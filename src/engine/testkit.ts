@@ -226,8 +226,8 @@ export const CARDS: CardDef[] = [
     abilities: [trig('fall', [{ kind: 'draw', amount: 1 }])],
   }),
   spirit('phantom_wisp', 'Phantom Wisp', cost(1, 'shade'), 2, 1, { keywords: ['phantom'] }),
-  spirit('dread_hound', 'Daunting Hound', cost(2, 'shade'), 3, 2, { keywords: ['dread'] }),
-  spirit('dread_kite', 'Daunting Kite', cost(2, 'shade'), 2, 2, { keywords: ['dread', 'drift'] }),
+  spirit('dread_hound', 'Looming Hound', cost(2, 'shade'), 3, 2, { keywords: ['dread'] }),
+  spirit('dread_kite', 'Looming Kite', cost(2, 'shade'), 2, 2, { keywords: ['dread', 'drift'] }),
   spirit('thorn_hedge', 'Thorn Hedge', cost(1, 'bloom'), 1, 4, { keywords: ['thorns'] }),
   spirit('venom_bramble', 'Blightsting Bramble', cost(1, 'shade'), 0, 3, { keywords: ['thorns', 'venom'] }),
   spirit('bond_bramble', 'Bond Bramble', cost(1, 'bloom'), 1, 3, { keywords: ['thorns', 'lifebond'] }),
@@ -349,7 +349,7 @@ export const CARDS: CardDef[] = [
   rite('bless_perennial', 'Bless Perennial', cost(0, 'bloom'), [
     { kind: 'grantKeyword', keyword: 'perennial', to: 'target', duration: 'permanent' },
   ], { side: 'friendly', kinds: ['spirit'] }),
-  rite('bless_thorns', 'Bless Thorns', cost(0, 'bloom'), [{ kind: 'grantKeyword', keyword: 'thorns', to: 'allFriendlySpirits', duration: 'turn' }]),
+  rite('bless_thorns', 'Bless Nettle', cost(0, 'bloom'), [{ kind: 'grantKeyword', keyword: 'thorns', to: 'allFriendlySpirits', duration: 'turn' }]),
   rite('bless_twin', 'Bless Twin', cost(0, 'ember'), [{ kind: 'grantKeyword', keyword: 'twinstrike', to: 'target', duration: 'turn' }], {
     side: 'friendly',
     kinds: ['spirit'],
