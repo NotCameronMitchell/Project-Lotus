@@ -69,6 +69,8 @@ export interface ToneOpts {
   lp?: number;
   /** Mark as a pitched note (checked against the pentatonic scale in tests). */
   pitched?: boolean;
+  /** A custom periodic wave instead of `type`. */
+  wave?: 'bell';
 }
 
 export interface NoiseOpts {
@@ -107,11 +109,12 @@ export class Synth {
     return start + a + d;
   }
 
-  tone({ f, f2, glide, type = 'sine', at = 0, a = 0.004, d, g, lp, pitched = false }: ToneOpts): void {
+  tone({ f, f2, glide, type = 'sine', at = 0, a = 0.004, d, g, lp, pitched = false, wave }: ToneOpts): void {
     const { ctx } = this;
     const start = this.t + at;
     const osc = ctx.createOscillator();
-    osc.type = type;
+    if (wave) osc.setPeriodicWave(this.waveFor(wave));
+    else osc.type = type;
     osc.frequency.setValueAtTime(f, start);
     if (f2 !== undefined) osc.frequency.exponentialRampToValueAtTime(f2, start + (glide ?? a + d));
     if (pitched) this.notes.push(f);
@@ -178,8 +181,7 @@ export class Synth {
       case 'ember': // crackle and taiko: a pitched-down thump, then sparks
         this.tone({ f: f, f2: f * 0.5, glide: 0.05, at, a: 0.002, d: d * 0.5, g });
         this.noise({ at: at + 0.01, d: 0.012, g: g * 0.5, filter: 'highpass', f: 2500 });
-        this.noise({ at: at + 0.05, d: 0.01, g: g * 0.35, filter: 'highpass', f: 3200 });
-        this.noise({ at: at + 0.11, d: 0.01, g: g * 0.25, filter: 'highpass', f: 2800 });
+        this.noise({ at: at + 0.07, d: 0.01, g: g * 0.3, filter: 'highpass', f: 3200 });
         break;
       case 'stone': // singing bowl and stone clack
         this.noise({ at, d: 0.025, g: g * 0.7, f: 2300, q: 5 });
@@ -192,11 +194,22 @@ export class Synth {
     }
   }
 
-  /** A small bell (sine plus octave and twelfth partials). */
+  /**
+   * A small bell: one oscillator whose periodic wave carries the octave and
+   * twelfth partials (2 nodes instead of 6, which keeps the prerender cheap).
+   */
   bell(i: number, { at = 0, d = 0.5, g = 0.3 }: { at?: number; d?: number; g?: number } = {}): void {
-    this.note(i, { at, d, g, a: 0.003 });
-    this.note(i + 5, { at, d: d * 0.5, g: g * 0.25, a: 0.003 });
-    this.tone({ f: note(i) * 3, at, d: d * 0.25, g: g * 0.12 });
+    this.tone({ f: note(i), at, d, g, a: 0.003, wave: 'bell', pitched: true });
+  }
+
+  private bellWave: PeriodicWave | null = null;
+
+  /** The bell's periodic wave (fundamental, octave, twelfth), made once per cue. */
+  private waveFor(name: 'bell'): PeriodicWave {
+    if (name === 'bell' && !this.bellWave) {
+      this.bellWave = this.ctx.createPeriodicWave(new Float32Array([0, 1, 0.3, 0.14]), new Float32Array(4));
+    }
+    return this.bellWave!;
   }
 }
 
@@ -220,7 +233,7 @@ export interface CueSpec {
   render(s: Synth, el: ElementVariant): void;
 }
 
-const fall = [4, 2, 0, -2] as const;
+const fall = [4, 2, 0] as const;
 
 /** Every cue of 6.10, keyed by its base id (element families without the element). */
 export const CUE_SPECS = {
@@ -433,11 +446,11 @@ export const CUE_SPECS = {
     },
   },
   'spirit.fall': {
-    dur: 0.51,
+    dur: 0.46,
     level: 0.5,
     elements: true,
     render: (s, el) => {
-      fall.forEach((i, k) => s.voice(el, i, { at: k * 0.08, d: 0.22, g: 0.3 }));
+      fall.forEach((i, k) => s.voice(el, i, { at: k * 0.09, d: 0.25, g: 0.3 }));
       s.noise({ a: 0.05, d: 0.3, g: 0.1, filter: 'lowpass', f: 900 });
     },
   },

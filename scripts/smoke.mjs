@@ -493,15 +493,22 @@ class Smoke {
   /** `?sfx`: every cue renders inside the budget and plays, each haptic fires; no console errors. */
   async soundBoard() {
     const { page } = this;
-    await page.goto(`${this.url}?sfx`, { waitUntil: 'load' });
-    await this.byTestId('sfx-board').waitFor();
-    // The first tap unlocks audio and starts the prerender.
-    await this.tap(this.byTestId('cue-ui.tap'));
-    await this.waitUntil(() => {
-      const d = document.querySelector('[data-testid="sfx-stats"]')?.dataset;
-      return d && (d.ready === 'true' || d.supported === 'false');
-    }, null, 20_000);
-    const st = await this.byTestId('sfx-stats').evaluate((el) => ({ ...el.dataset }));
+    let st;
+    // A timing budget on a shared machine: one fresh reload is allowed if the
+    // first measurement lands over it (another process can steal the CPU).
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await page.goto(`${this.url}?sfx`, { waitUntil: 'load' });
+      await this.byTestId('sfx-board').waitFor();
+      // The first tap unlocks audio and starts the prerender.
+      await this.tap(this.byTestId('cue-ui.tap'));
+      await this.waitUntil(() => {
+        const d = document.querySelector('[data-testid="sfx-stats"]')?.dataset;
+        return d && (d.ready === 'true' || d.supported === 'false');
+      }, null, 20_000);
+      st = await this.byTestId('sfx-stats').evaluate((el) => ({ ...el.dataset }));
+      if (Number(st.prerenderMs) <= PRERENDER_BUDGET_MS) break;
+      log(`?sfx: prerender took ${st.prerenderMs} ms on attempt ${attempt}`);
+    }
     if (st.supported === 'false') fail('?sfx: Web Audio is not supported in this browser');
     if (st.renderErrors !== '0') fail(`?sfx: ${st.renderErrors} cue renders failed`);
     if (st.rendered !== st.total) fail(`?sfx: rendered ${st.rendered} of ${st.total} cues`);

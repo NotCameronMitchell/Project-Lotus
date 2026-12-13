@@ -126,6 +126,11 @@ class FakeSource extends FakeNode {
 class FakeOsc extends FakeSource {
   type = 'sine';
   frequency = new FakeParam();
+  wave: unknown = null;
+  setPeriodicWave(w: unknown) {
+    this.wave = w;
+    this.type = 'custom';
+  }
 }
 
 class FakeBufferSource extends FakeSource {
@@ -184,6 +189,10 @@ class FakeContext {
   }
   createBufferSource() {
     return new FakeBufferSource(this);
+  }
+  createPeriodicWave(real: Float32Array, imag: Float32Array) {
+    if (real.length !== imag.length) throw new Error('periodic wave arrays differ in length');
+    return { real, imag };
   }
   createChannelMerger(_n: number) {
     return new FakeNode(this);
