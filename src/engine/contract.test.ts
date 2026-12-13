@@ -1,0 +1,242 @@
+/**
+ * WP-01: the v0.3 contract before the Bud works (plan 8.3 WP-01). These pin the
+ * stubs WP-03 replaces: `pass` is legal only for the player holding the say, which
+ * no v0.2 flow sets yet; the new actions are rejected; no choice ever opens; and
+ * the testkit helpers answer any choice with the assumed answer.
+ */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { cloneState } from './clone';
+import { REASONS } from './duel';
+import { applyAction, getLegalActions, IllegalActionError, MAX_BUD, TURN_CAP, validateAction, whoMustAct } from './index';
+import type { Action, BudItem, Choice, DuelState, PlayerId } from './index';
+import {
+  abilitiesOf,
+  answer,
+  answerAll,
+  assumedAnswerOf,
+  budOf,
+  build,
+  castAndUnfurl,
+  castCard,
+  itemDefId,
+  passAll,
+  playerRef,
+  spiritRef,
+  uidIn,
+  useTestDb,
+} from './testkit';
+
+beforeAll(useTestDb);
+
+const card = (id: string, defId: string, controller: PlayerId = 'player'): BudItem => ({
+  id,
+  batch: id,
+  controller,
+  source: { kind: 'card', card: { uid: `h-${id}`, defId, owner: controller } },
+});
+const ability = (id: string, batch: string, defId: string, controller: PlayerId = 'player'): BudItem => ({
+  id,
+  batch,
+  controller,
+  source: { kind: 'trigger', on: 'arrive', uid: `u-${id}`, defId },
+});
+
+/** A main1 state with something budding: `bud` bottom -> top, the say with `priority`. */
+function budding(bud: BudItem[], priority: PlayerId = 'enemy'): DuelState {
+  const s = build({
+    player: { hand: ['flare', 'moss_bear', 'shrine_bloom'], shrines: ['shrine_ember', 'shrine_bloom', 'shrine_bloom', 'shrine_bloom'] },
+    enemy: { spirits: ['cinder_pup'] },
+  });
+  return { ...s, bud, priority, passedBy: priority === 'player' ? 'enemy' : 'player' };
+}
+
+/** An empty window: the given phase with combat as the phase needs, `priority` first. */
+function windowState(phase: 'rustle' | 'brink' | 'dusk', priority: PlayerId, passedBy: PlayerId | null): DuelState {
+  const s = build({
+    phase,
+    player: { spirits: ['moss_bear'], hand: ['flare'] },
+    enemy: { spirits: ['cinder_pup'], deck: ['pebble', 'pebble'] },
+  });
+  const combat = phase === 'dusk' ? null : { attackers: [], blocks: {}, blocked: [], rake: {}, second: null };
+  return { ...s, combat, priority, passedBy };
+}
+
+const expectIllegal = (s: DuelState, a: Action, reason: string) => {
+  expect(validateAction(s, a)).toBe(reason);
+  expect(() => applyAction(s, a)).toThrow(IllegalActionError);
+};
+
+describe('v0.3 contract constants', () => {
+  it('exports the limits through the engine entry point', () => {
+    expect(TURN_CAP).toBe(80);
+    expect(MAX_BUD).toBe(12);
+  });
+});
+
+describe('whoMustAct with the say and choices (R-P1)', () => {
+  it('the player holding the say acts; a choice comes first', () => {
+    const s = budding([card('b1', 'flare')], 'enemy');
+    expect(whoMustAct(s)).toBe('enemy');
+    const order: Choice = { kind: 'order', player: 'player', ids: ['b1'] };
+    expect(whoMustAct({ ...s, choices: [order] })).toBe('player');
+    // Mulligan and the end ignore the say.
+    expect(whoMustAct({ ...s, phase: 'mulligan' })).toBe('player');
+    expect(whoMustAct({ ...s, phase: 'ended', winner: 'player' })).toBeNull();
+  });
+
+  it('a free step without the say has its phase actor', () => {
+    const s = build({ active: 'enemy' });
+    expect(whoMustAct(s)).toBe('enemy');
+    expect(whoMustAct({ ...s, phase: 'declareBlockers' })).toBe('player');
+  });
+});
+
+describe('WP-01 stubs', () => {
+  it('v0.2 flows never set the say, so pass is never legal and no choice opens', () => {
+    let s = build({
+      player: { hand: ['flare', 'moss_bear'], shrines: ['shrine_ember', 'shrine_bloom', 'shrine_bloom', 'shrine_bloom'] },
+      enemy: { spirits: ['cinder_pup'] },
+    });
+    expect(validateAction(s, { type: 'pass', player: 'player' })).toBe(REASONS.nothingToUnfurl);
+    expect(getLegalActions(s, 'player').some((a) => a.type === 'pass')).toBe(false);
+    s = applyAction(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'flare'), target: spiritRef(uidIn(s, 'enemy', 'spirits', 'cinder_pup')) });
+    s = applyAction(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'moss_bear') });
+    expect(s.bud).toEqual([]);
+    expect(s.priority).toBeNull();
+    expect(s.passedBy).toBeNull();
+    expect(s.choices).toEqual([]);
+    expect(s.resume).toBeNull();
+    expect(s.players.enemy.spirits).toHaveLength(0); // v0.2 behaviour: the rite resolved at once
+    expect(s.players.player.spirits.map((x) => x.defId)).toEqual(['moss_bear']);
+  });
+
+  it('with the say, pass is the only legal action; everything else waits', () => {
+    const s = budding([card('b1', 'flare', 'enemy')], 'player');
+    expect(getLegalActions(s, 'player')).toEqual([{ type: 'pass', player: 'player' }]);
+    expect(getLegalActions(s, 'enemy')).toEqual([]);
+    expect(validateAction(s, { type: 'pass', player: 'player' })).toBeNull();
+    expect(validateAction(s, { type: 'pass', player: 'enemy' })).toBe('It is not your turn to act.');
+    expectIllegal(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'flare'), target: playerRef('enemy') }, REASONS.handsown);
+    expectIllegal(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'moss_bear') }, REASONS.mainOnly);
+    expectIllegal(s, { type: 'playShrine', player: 'player', uid: uidIn(s, 'player', 'hand', 'shrine_bloom') }, REASONS.budFirst);
+    expectIllegal(s, { type: 'endTurn', player: 'player' }, REASONS.budFirst);
+    expectIllegal(s, { type: 'goToCombat', player: 'player' }, REASONS.budFirst);
+  });
+
+  it('rejects the new actions', () => {
+    const s = build({ player: { spirits: ['moss_bear'] } });
+    expectIllegal(s, { type: 'spur', player: 'player', uid: uidIn(s, 'player', 'spirits', 'moss_bear'), index: 0 }, REASONS.notYet);
+    expectIllegal(s, { type: 'rake', player: 'player', attacker: 'x', blockers: {}, toPlayer: 0 }, REASONS.notYet);
+    expectIllegal(s, { type: 'orderTriggers', player: 'player', ids: [] }, REASONS.nothingToChoose);
+    expectIllegal(s, { type: 'aim', player: 'player', id: 'b1', target: playerRef('enemy') }, REASONS.nothingToChoose);
+    expectIllegal(s, { type: 'stake', player: 'player', pay: true }, REASONS.nothingToChoose);
+  });
+
+  it('while a choice is open only its answer is considered ("Choose first."), and answers wait for WP-03', () => {
+    const s: DuelState = {
+      ...budding([ability('b1', 'b1', 'moss_bear'), ability('b2', 'b1', 'moss_bear')], 'player'),
+      choices: [{ kind: 'order', player: 'player', ids: ['b2', 'b1'] }],
+    };
+    expect(getLegalActions(s, 'player')).toEqual([]);
+    expectIllegal(s, { type: 'pass', player: 'player' }, REASONS.chooseFirst);
+    expectIllegal(s, { type: 'endTurn', player: 'player' }, REASONS.chooseFirst);
+    expectIllegal(s, { type: 'stake', player: 'player', pay: false }, REASONS.chooseFirst);
+    expectIllegal(s, { type: 'orderTriggers', player: 'player', ids: ['b2', 'b1'] }, REASONS.notYet);
+  });
+
+  it('an empty window closes after two passes in a row', () => {
+    // Rustle opens with the defender's say and the attacker counted as passed (plan 1.2):
+    // the defender's pass closes it, and attackers are declared.
+    let s = windowState('rustle', 'enemy', 'player');
+    expect(getLegalActions(s, 'enemy')).toEqual([{ type: 'pass', player: 'enemy' }]);
+    s = applyAction(s, { type: 'pass', player: 'enemy' });
+    expect(s.events).toContainEqual({ type: 'passed', player: 'enemy' });
+    expect([s.phase, s.priority, s.passedBy, s.lastAdd]).toEqual(['declareAttackers', null, null, null]);
+    expect(s.combat).not.toBeNull();
+
+    // Brink: the attacker first; closing it deals combat damage and goes to main2.
+    s = windowState('brink', 'player', null);
+    s = applyAction(s, { type: 'pass', player: 'player' });
+    expect([s.priority, s.passedBy]).toEqual(['enemy', 'player']);
+    s = applyAction(s, { type: 'pass', player: 'enemy' });
+    expect([s.phase, s.priority, s.combat]).toEqual(['main2', null, null]);
+
+    // Dusk: closing it ends the turn.
+    s = windowState('dusk', 'enemy', 'player');
+    s = passAll(s);
+    expect(s.active).toBe('enemy');
+    expect(s.phase).toBe('main1');
+    expect(s.priority).toBeNull();
+  });
+
+  it('unfurling a non-empty Bud is not implemented yet', () => {
+    const s = budding([card('b1', 'flare', 'enemy')], 'player');
+    expect(() => applyAction(s, { type: 'pass', player: 'player' })).toThrow(/WP-03/);
+  });
+});
+
+describe('clone covers the Bud, choices and combat', () => {
+  it('a clone shares no mutable structure with the original', () => {
+    const s: DuelState = {
+      ...budding([{ ...card('b1', 'flare'), target: playerRef('enemy'), offeringPaid: ['u1'] }], 'enemy'),
+      phase: 'brink',
+      combat: { attackers: ['a'], blocks: { b: 'a' }, blocked: ['a'], rake: { a: { blockers: { b: 1 }, toPlayer: 2 } }, second: ['a'] },
+      choices: [{ kind: 'order', player: 'player', ids: ['b1'] }],
+    };
+    const before = JSON.parse(JSON.stringify(s)) as DuelState;
+    const c = cloneState(s);
+    expect(c).toEqual({ ...s, events: [] });
+    // Bud items and choices are immutable once made, so the lists are copied, not the items.
+    expect(c.bud).not.toBe(s.bud);
+    expect(c.choices).not.toBe(s.choices);
+    c.bud.push(card('b2', 'flare'));
+    c.choices.length = 0;
+    c.combat!.blocked.push('x');
+    c.combat!.rake.a.blockers.b = 9;
+    c.combat!.second!.push('y');
+    c.combat!.attackers.push('z');
+    expect(JSON.parse(JSON.stringify(s))).toEqual(before);
+  });
+});
+
+describe('testkit helpers', () => {
+  it('budOf lists the Bud top first; abilitiesOf only abilities; itemDefId names the card', () => {
+    const s = budding([card('b1', 'flare'), ability('b2', 'b2', 'moss_bear', 'enemy'), card('b3', 'peck', 'enemy')]);
+    expect(budOf(s).map((b) => b.id)).toEqual(['b3', 'b2', 'b1']);
+    expect(abilitiesOf(s).map((b) => b.id)).toEqual(['b2']);
+    expect(budOf(s).map(itemDefId)).toEqual(['peck', 'moss_bear', 'flare']);
+  });
+
+  it('assumedAnswerOf: the pre-filled order, the first target, and Stake paid iff affordable', () => {
+    const s = budding([ability('b1', 'b1', 'moss_bear'), ability('b2', 'b1', 'moss_bear')], 'player');
+    expect(assumedAnswerOf(s, { kind: 'order', player: 'player', ids: ['b2', 'b1'] })).toEqual({
+      type: 'orderTriggers', player: 'player', ids: ['b2', 'b1'],
+    });
+    expect(assumedAnswerOf(s, { kind: 'aim', player: 'player', id: 'b1', targets: [playerRef('enemy'), playerRef('player')] })).toEqual({
+      type: 'aim', player: 'player', id: 'b1', target: playerRef('enemy'),
+    });
+    const stake = (amount: number): Choice => ({ kind: 'stake', player: 'player', id: 'b1', amount, by: 'enemy', nipUid: 'n', nipDefId: 'peck' });
+    // Four ready shrines (and an empty pool): 4 can be staked, 5 can't.
+    expect(assumedAnswerOf(s, stake(4))).toEqual({ type: 'stake', player: 'player', pay: true });
+    expect(assumedAnswerOf(s, stake(5))).toEqual({ type: 'stake', player: 'player', pay: false });
+  });
+
+  it('answer needs an open choice; answerAll and passAll leave quiet states alone', () => {
+    const s = build();
+    expect(() => answer(s)).toThrow(/no choice/);
+    expect(answerAll(s)).toBe(s);
+    expect(passAll(s)).toBe(s);
+  });
+
+  it('castCard and castAndUnfurl cast as v0.2 did', () => {
+    const s = build({
+      player: { hand: ['flare', 'moss_bear'], shrines: ['shrine_ember', 'shrine_bloom', 'shrine_bloom', 'shrine_bloom'] },
+      enemy: { spirits: ['cinder_pup'] },
+    });
+    const a = castCard(s, 'flare', spiritRef(uidIn(s, 'enemy', 'spirits', 'cinder_pup')));
+    expect(a.players.enemy.spirits).toHaveLength(0);
+    const b = castAndUnfurl(a, 'moss_bear');
+    expect(b.players.player.spirits.map((x) => x.defId)).toEqual(['moss_bear']);
+    expect([b.bud, b.priority, b.choices]).toEqual([[], null, []]);
+  });
+});
