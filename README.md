@@ -130,14 +130,11 @@ npx gh-pages -d dist   # or push the contents of dist/ to a gh-pages branch
 
 Then set **Settings → Pages → Source** to that branch.
 
-**With Actions:**
-
-1. Set Pages' source to **GitHub Actions**.
-2. Add a workflow that runs `npm ci && npm run build`.
-3. Upload `dist/` with `actions/upload-pages-artifact` and publish it with
-   `actions/deploy-pages`.
-
-The included CI workflow does not deploy.
+**With Actions (set up):** `.github/workflows/deploy.yml` tests, builds and
+publishes the game on every push to `main` (or run it by hand from the Actions
+tab). One-time setup: **Settings → Pages → Build and deployment → Source:
+GitHub Actions**. The game is then at
+`https://notcameronmitchell.github.io/Project-Lotus/`.
 
 When you release an update, bump `VERSION` in `public/sw.js`. Installed copies
 then drop their old offline cache. Navigations are network-first, so online
