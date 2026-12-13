@@ -1,6 +1,6 @@
 /**
- * Engine tests for the second batch of v0.2 keywords: Twofold, Everlasting,
- * Phantom, Daunting, Thorns, Riteflare and Perennial, and how they interact.
+ * Engine tests for the second batch of v0.2 keywords: Shears (twinstrike), Everlasting,
+ * Phantom, Looming (dread), Nettle (thorns), Riteflare and Perennial, and how they interact.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -58,7 +58,7 @@ function fight(spec: BuildSpec, attackers: string[], blocks: Array<[blocker: str
 }
 
 // ---------------------------------------------------------------------------
-// Twofold
+// Shears (twinstrike)
 // ---------------------------------------------------------------------------
 
 describe('twinstrike', () => {
@@ -183,7 +183,7 @@ describe('phantom', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Daunting
+// Looming (dread)
 // ---------------------------------------------------------------------------
 
 describe('dread', () => {
@@ -228,7 +228,7 @@ describe('dread', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Thorns
+// Nettle (thorns)
 // ---------------------------------------------------------------------------
 
 describe('thorns', () => {
