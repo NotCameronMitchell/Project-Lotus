@@ -192,8 +192,8 @@ the next opponent's name, elements and passive visible before you fight.
 - After every win: **pick 1 of 3 cards** (or skip for +5 petals).
 - After an elite: also **pick 1 of 3 relics**.
 - After duels 2, 4 and 6: you may **prune** (remove) one card from your deck.
-- Petals: +10 per normal win, +20 per elite, +40 for the boss, +5 per duel won
-  on a loss; multiplied by the difficulty bonus.
+- Petals: +10 per normal win, +20 per elite, +40 for the boss, multiplied by
+  the difficulty bonus. Petals earned are kept even if the run is lost.
 
 ### 6.4 Shrine attunement
 - Basic shrines are not drafted; the deck's **shrine count** tracks your deck
@@ -226,8 +226,15 @@ the next opponent's name, elements and passive visible before you fight.
 **Unlocks** are earned by milestones (win your first duel, beat an elite, beat
 the boss, win a run with each element, …). They add cards to the draft pool
 (per-element "seed packs" of extra cards), new relics, and **Thorn** difficulty
-levels (Thorn 1–5: enemies get +2 life per level, then better decks, extra
-starting shrines…; each level adds +20% petals).
+levels; each level adds +20% petals and stacks:
+
+| Thorn | Adds |
+|---|---|
+| 1 | enemies +2 life per Thorn level |
+| 2 | enemies start each duel with an extra shrine in play |
+| 3 | one fewer Rebirth (min 0) |
+| 4 | enemy spirits get +1/+0 |
+| 5 | elites and the boss get +5 more life |
 
 Starting pool: the base set of each element is unlocked from the start, so the
 first run is already fully playable with all five elements.
