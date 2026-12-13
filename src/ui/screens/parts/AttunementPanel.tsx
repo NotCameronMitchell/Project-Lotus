@@ -1,6 +1,6 @@
-import { ELEMENTS, ELEMENT_INFO } from '../../../engine';
+import { ELEMENTS, ELEMENT_INFO, tryGetCardDef } from '../../../engine';
 import type { Element, RunState } from '../../../engine';
-import { shrineTarget } from '../../../run';
+import { isEnergyTalisman, shrineTarget } from '../../../run';
 import { actions } from '../../store';
 import { ElementBadge } from '../../components/ElementBadge';
 import { showCardDetail } from '../../components/CardDetailSheet';
@@ -50,6 +50,8 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
   const shrines = { ...zeroByElement(), ...run.shrines };
   const duals = groupDeck(draftedShrines(run));
   const dualTotal = duals.reduce((s, d) => s + d.count, 0);
+  // Energy talismans are extra energy sources on top of the shrine target (listed, not counted).
+  const energyTalismans = groupDeck(run.deck.filter((id) => isEnergyTalisman(tryGetCardDef(id))));
   const total = basicShrines(run) + dualTotal;
   const target = shrineTarget(run);
   const diff = total - target;
@@ -139,18 +141,24 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
             ) : (
               <span class="attune-count">
                 <span class="stepper-value">{shrines[e]}</span>
-                <span class="tiny faint"> shrines</span>
+                <span class="tiny faint"> {shrines[e] === 1 ? 'shrine' : 'shrines'}</span>
               </span>
             )}
           </div>
         ))}
       </div>
 
-      {duals.length > 0 && (
+      {duals.length + energyTalismans.length > 0 && (
         <div class="attune-duals">
-          <span class="tiny faint">Dual shrines you drafted (count toward the total):</span>
+          <span class="tiny faint">
+            {energyTalismans.length === 0
+              ? 'Dual shrines you drafted (count toward the total):'
+              : duals.length === 0
+                ? 'Energy talismans you drafted (extra energy on top of the total):'
+                : 'Dual shrines (count toward the total) and energy talismans (extra energy) you drafted:'}
+          </span>
           <div class="row wrap gap-xs">
-            {duals.map((d) => (
+            {[...duals, ...energyTalismans].map((d) => (
               <button type="button" key={d.id} class="chip" onClick={() => showCardDetail(d.def)}>
                 <span aria-hidden="true">{d.def.glyph}</span> {d.def.name}
                 {d.count > 1 && <b> ×{d.count}</b>}
@@ -165,7 +173,8 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
         <ShareBar label="Shrines" values={shrineShare} />
       </div>
       <p class="tiny faint">
-        Your deck wants max(10, ¾ × spirits &amp; rites) shrines; drafted dual shrines count toward it.
+        Your deck wants max(10, ¾ × spirits, rites &amp; other talismans) shrines; drafted dual shrines count toward
+        it. Energy talismans are extra energy on top.
       </p>
     </section>
   );

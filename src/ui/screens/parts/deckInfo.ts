@@ -23,7 +23,7 @@ export interface DeckEntry {
   count: number;
 }
 
-const TYPE_ORDER: Record<CardType, number> = { spirit: 0, rite: 1, shrine: 2 };
+const TYPE_ORDER: Record<CardType, number> = { spirit: 0, rite: 1, talisman: 2, shrine: 3 };
 const elementRank = (def: CardDef): number =>
   def.elements.length === 0 ? 99 : ELEMENTS.indexOf(def.elements[0]) + (def.elements.length > 1 ? 0.5 : 0);
 
@@ -32,7 +32,7 @@ export function compareCards(a: CardDef, b: CardDef): number {
   return totalCost(a) - totalCost(b) || elementRank(a) - elementRank(b) || a.name.localeCompare(b.name);
 }
 
-/** Sort: type (spirit, rite, shrine), then cost, element, name. */
+/** Sort: type (spirit, rite, talisman, shrine), then cost, element, name. */
 export function compareByType(a: CardDef, b: CardDef): number {
   return TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || compareCards(a, b);
 }
@@ -55,6 +55,7 @@ export function groupDeck(ids: readonly string[]): DeckEntry[] {
 export interface DeckSections {
   spirits: DeckEntry[];
   rites: DeckEntry[];
+  talismans: DeckEntry[];
   shrines: DeckEntry[];
 }
 
@@ -62,6 +63,7 @@ export function splitByType(entries: readonly DeckEntry[]): DeckSections {
   return {
     spirits: entries.filter((e) => e.def.type === 'spirit'),
     rites: entries.filter((e) => e.def.type === 'rite'),
+    talismans: entries.filter((e) => e.def.type === 'talisman'),
     shrines: entries.filter((e) => e.def.type === 'shrine'),
   };
 }

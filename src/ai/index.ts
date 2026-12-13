@@ -8,6 +8,11 @@
  *    the turn;
  *  - declareAttackers: the best simulated attacker subset;
  *  - declareBlockers: the best simulated block assignment.
+ * v0.2: talismans are valued as permanents (energy talismans as energy sources),
+ * floating energy is only cast with the follow-up it enables (look-ahead), extra
+ * turns and wheels are scored by simulation plus the evaluation (turns don't always
+ * alternate), and the combat model knows Quickstrike, Twofold, Thorns,
+ * Everlasting, Phantom, Daunting and Perennial (Veiled and block legality come from the engine).
  * Deterministic (no Math.random). Never throws; always returns a legal action.
  */
 import { getLegalActions, validateAction, whoMustAct } from '../engine';

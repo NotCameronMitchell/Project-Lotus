@@ -24,15 +24,22 @@ export interface PhaseBarProps {
   thinking?: boolean;
   /** Two buttons with long labels: tighten the main button. */
   wide?: boolean;
+  /** Small gold chip after the title (e.g. "⏳+1" for a queued extra turn). */
+  badge?: { text: string; label: string } | null;
 }
 
-export function PhaseBar({ turn, title, hint, tone, primary, secondary, thinking, wide }: PhaseBarProps) {
+export function PhaseBar({ turn, title, hint, tone, primary, secondary, thinking, wide, badge }: PhaseBarProps) {
   return (
     <div class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''}`} data-testid="phase-bar">
       <div class="phase-info">
         <div class="phase-title">
           {turn > 0 && <span class="phase-turn">T{turn}</span>}
           <span class="phase-title-text">{title}</span>
+          {badge && (
+            <span class="extra-turn-chip" title={badge.label} aria-label={badge.label} data-testid="extra-turn-chip">
+              {badge.text}
+            </span>
+          )}
           {thinking && <span class="thinking-dots" aria-hidden="true"><i /><i /><i /></span>}
         </div>
         <div class="phase-hint" aria-live="polite">

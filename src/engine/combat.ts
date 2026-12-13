@@ -12,8 +12,8 @@ import {
   type PendingTrigger,
 } from './resolve';
 import { opponentOf } from './types';
-import type { DuelState, PlayerId, TargetRef } from './types';
-import { computeStats, findSpirit, hasKeyword } from './views';
+import type { CardDef, DuelState, PlayerId, SpiritInPlay, TargetRef } from './types';
+import { computeStats, currentPower, findSpirit, hasKeyword } from './views';
 
 /** Can this spirit be declared as an attacker right now (ignores phase)? */
 export function canAttack(state: DuelState, uid: string): boolean {
@@ -29,16 +29,20 @@ export function canAttack(state: DuelState, uid: string): boolean {
 /**
  * Could `blockerUid` block `attackerUid` if it were attacking (ignores phase and
  * whether the attacker is actually in combat)? Useful for AI attack planning.
+ * Phantom: never. Drift: only by Drift or Canopy. Daunting: only by a spirit whose
+ * current power is at least the attacker's current power.
  */
 export function couldBlock(state: DuelState, blockerUid: string, attackerUid: string): boolean {
   const b = findSpirit(state, blockerUid);
   const a = findSpirit(state, attackerUid);
   if (!a || !b || a.owner === b.owner || b.exhausted) return false;
   const ad = getCardDef(a.defId);
+  if (hasKeyword(a, ad, 'phantom')) return false;
   if (hasKeyword(a, ad, 'drift')) {
     const bd = getCardDef(b.defId);
     if (!hasKeyword(b, bd, 'drift') && !hasKeyword(b, bd, 'canopy')) return false;
   }
+  if (hasKeyword(a, ad, 'dread') && currentPower(state, b) < currentPower(state, a)) return false;
   return true;
 }
 
@@ -128,7 +132,15 @@ interface Hit {
   amount: number;
 }
 
-/** Simultaneous combat damage, lifebond, game-over check, deaths, strike then fall triggers (checked per effect); then main 2. */
+/**
+ * Combat damage. Without Quickstrike or Twofold in combat this is one
+ * simultaneous step. Otherwise spirits with Quickstrike or Twofold (attackers
+ * and blockers) deal their damage in a first step; then spirits without
+ * Quickstrike that are still in combat (Twofold included: again) deal theirs.
+ * Who strikes when is fixed as damage begins. Each step: simultaneous damage,
+ * Thorns, Lifebond, deaths, game-over check, then strike triggers before fall
+ * triggers (game over checked per effect). Then main 2.
+ */
 export function resolveCombatDamage(ctx: Ctx): void {
   const st = ctx.state;
   const c = st.combat;
@@ -136,36 +148,77 @@ export function resolveCombatDamage(ctx: Ctx): void {
     enterMain2(ctx);
     return;
   }
+  // Attackers that are blocked as damage begins: if their blocker leaves before
+  // they deal damage, they deal none (overgrow: all of it goes to the player).
+  const blocked = new Set<string>();
+  for (const [b, a] of Object.entries(c.blocks)) if (findSpirit(st, b) && findSpirit(st, a)) blocked.add(a);
+
+  // quick: deals damage in the first step only; twin: in both steps.
+  const quick = new Set<string>();
+  const twin = new Set<string>();
+  const inCombat = [...c.attackers, ...Object.keys(c.blocks)];
+  for (const uid of inCombat) {
+    const s = findSpirit(st, uid);
+    if (!s) continue;
+    const def = getCardDef(s.defId);
+    if (hasKeyword(s, def, 'twinstrike')) twin.add(uid);
+    else if (hasKeyword(s, def, 'quickstrike')) quick.add(uid);
+  }
+  if (quick.size > 0 || twin.size > 0) {
+    if (damageStep(ctx, blocked, (uid) => quick.has(uid) || twin.has(uid))) return;
+    if (!st.combat) return;
+    if (damageStep(ctx, blocked, (uid) => !quick.has(uid))) return;
+  } else if (damageStep(ctx, blocked, () => true)) {
+    return;
+  }
+  enterMain2(ctx);
+}
+
+/** One combat damage step for the spirits `deals` accepts. Returns true if the duel ended. */
+function damageStep(ctx: Ctx, blocked: ReadonlySet<string>, deals: (uid: string) => boolean): boolean {
+  const st = ctx.state;
+  const c = st.combat!;
   const attackerSide = st.active;
   const defender = opponentOf(attackerSide);
   const blockerOf = new Map<string, string>();
   for (const [b, a] of Object.entries(c.blocks)) if (findSpirit(st, b) && findSpirit(st, a)) blockerOf.set(a, b);
 
-  // Snapshot stats before any damage is dealt.
+  // Snapshot stats before any damage of this step is dealt.
   const hits: Hit[] = [];
-  const lifebond = new Map<string, { owner: PlayerId; total: number; label: string }>();
+  const lifebond: LifebondTotals = new Map();
   for (const a of c.attackers) {
     const as = findSpirit(st, a);
     if (!as) continue;
-    const ast = computeStats(st, as);
-    const aPow = Math.max(0, ast.power);
-    const aVenom = hasKeyword(as, ast.def, 'venom');
-    if (hasKeyword(as, ast.def, 'lifebond')) lifebond.set(a, { owner: as.owner, total: 0, label: spiritLabel(as) });
     const b = blockerOf.get(a);
-    if (b) {
+    if (deals(a)) {
+      const ast = computeStats(st, as);
+      const aPow = Math.max(0, ast.power);
+      const aVenom = hasKeyword(as, ast.def, 'venom');
+      const aOvergrow = hasKeyword(as, ast.def, 'overgrow');
+      if (hasKeyword(as, ast.def, 'lifebond')) lifebond.set(a, { owner: as.owner, total: 0, label: spiritLabel(as) });
+      const hit = (target: TargetRef, amount: number): void => {
+        hits.push({ source: a, sourceDefId: as.defId, sourceOwner: as.owner, venom: aVenom, target, amount });
+      };
+      if (b) {
+        const bs = findSpirit(st, b)!;
+        const bst = computeStats(st, bs);
+        let toBlocker = aPow;
+        let excess = 0;
+        if (aOvergrow) {
+          const lethal = aVenom && aPow >= 1 ? 1 : Math.max(0, bst.toughness - bs.damage);
+          toBlocker = Math.min(aPow, lethal);
+          excess = aPow - toBlocker;
+        }
+        hit({ kind: 'spirit', uid: b }, toBlocker);
+        if (excess > 0) hit({ kind: 'player', player: defender }, excess);
+      } else if (!blocked.has(a) || aOvergrow) {
+        // Unblocked, or blocked but its blocker is gone and it has Overgrow.
+        hit({ kind: 'player', player: defender }, aPow);
+      }
+    }
+    if (b && deals(b)) {
       const bs = findSpirit(st, b)!;
       const bst = computeStats(st, bs);
-      let toBlocker = aPow;
-      let excess = 0;
-      if (hasKeyword(as, ast.def, 'overgrow')) {
-        const lethal = aVenom && aPow >= 1 ? 1 : Math.max(0, bst.toughness - bs.damage);
-        toBlocker = Math.min(aPow, lethal);
-        excess = aPow - toBlocker;
-      }
-      hits.push({ source: a, sourceDefId: as.defId, sourceOwner: as.owner, venom: aVenom, target: { kind: 'spirit', uid: b }, amount: toBlocker });
-      if (excess > 0) {
-        hits.push({ source: a, sourceDefId: as.defId, sourceOwner: as.owner, venom: aVenom, target: { kind: 'player', player: defender }, amount: excess });
-      }
       if (hasKeyword(bs, bst.def, 'lifebond')) lifebond.set(b, { owner: bs.owner, total: 0, label: spiritLabel(bs) });
       hits.push({
         source: b,
@@ -175,12 +228,10 @@ export function resolveCombatDamage(ctx: Ctx): void {
         target: { kind: 'spirit', uid: a },
         amount: Math.max(0, bst.power),
       });
-    } else {
-      hits.push({ source: a, sourceDefId: as.defId, sourceOwner: as.owner, venom: aVenom, target: { kind: 'player', player: defender }, amount: aPow });
     }
   }
 
-  // 1. All damage at once.
+  // 1. All damage of this step at once.
   const strikers: string[] = [];
   for (const h of hits) {
     if (h.amount <= 0) continue;
@@ -200,19 +251,33 @@ export function resolveCombatDamage(ctx: Ctx): void {
     if (lb) lb.total += h.amount;
   }
 
-  // 2. Lifebond.
+  // 2. Thorns: each spirit with Thorns that a spirit just dealt combat damage to
+  //    deals 1 damage back to that spirit. This is not combat damage (no strike,
+  //    no Thorns in return); the Thorns spirit's Blightsting and Lifebond apply. It
+  //    happens before deaths, so a Thorns spirit dealt lethal damage still pricks.
+  for (const h of hits) {
+    if (h.amount <= 0 || h.target.kind !== 'spirit') continue;
+    const thorny = findSpirit(st, h.target.uid);
+    if (!thorny) continue;
+    const td = getCardDef(thorny.defId);
+    if (!hasKeyword(thorny, td, 'thorns')) continue;
+    const victim = findSpirit(st, h.source);
+    if (victim) prick(ctx, thorny, td, victim, lifebond);
+  }
+
+  // 3. Lifebond.
   for (const lb of lifebond.values()) gainLife(ctx, lb.owner, lb.total, lb.label);
 
-  // 3. Deaths (fall triggers are only queued here).
+  // 4. Deaths (fall triggers are only queued here).
   runStateChecks(ctx);
 
-  // 4. Game over is checked right after the simultaneous damage (and lifebond),
+  // 5. Game over is checked right after the simultaneous damage (and lifebond),
   //    before any strike or fall trigger resolves: a fall trigger can't revive a
   //    player who is already at 0, nor turn a lethal attack into a loss. If both
   //    players are at 0 or less at this moment, the player (human) loses.
-  if (checkGameOver(ctx)) return;
+  if (checkGameOver(ctx)) return true;
 
-  // 5. Strike triggers before fall triggers. From here on the normal rule applies:
+  // 6. Strike triggers before fall triggers. From here on the normal rule applies:
   //    game over is checked after each effect.
   const strikes: PendingTrigger[] = [];
   for (const uid of strikers) {
@@ -224,6 +289,23 @@ export function resolveCombatDamage(ctx: Ctx): void {
   ctx.pending = [...strikes, ...ctx.pending];
   processPending(ctx);
   runStateChecks(ctx);
-  if (checkGameOver(ctx)) return;
-  enterMain2(ctx);
+  return checkGameOver(ctx);
+}
+
+type LifebondTotals = Map<string, { owner: PlayerId; total: number; label: string }>;
+
+/** Thorns: `thorny` deals 1 (non-combat) damage to `victim`. Blightsting marks it; Lifebond adds to `lifebond`. */
+function prick(ctx: Ctx, thorny: SpiritInPlay, td: CardDef, victim: SpiritInPlay, lifebond: LifebondTotals): void {
+  victim.damage += 1;
+  if (hasKeyword(thorny, td, 'venom')) victim.venomed = true;
+  ctx.emit({ type: 'damage', target: { kind: 'spirit', uid: victim.uid }, amount: 1, source: thorny.uid });
+  ctx.log(`${spiritLabel(thorny)} pricks ${spiritLabel(victim, false)} for 1 damage (Thorns).`);
+  if (hasKeyword(thorny, td, 'lifebond')) {
+    let lb = lifebond.get(thorny.uid);
+    if (!lb) {
+      lb = { owner: thorny.owner, total: 0, label: spiritLabel(thorny) };
+      lifebond.set(thorny.uid, lb);
+    }
+    lb.total += 1;
+  }
 }

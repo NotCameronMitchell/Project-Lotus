@@ -5,7 +5,7 @@
 import { getCardDef } from './db';
 import { handDemand } from './payment';
 import { Rng } from './rng';
-import { ELEMENTS, opponentOf } from './types';
+import { ELEMENT_INFO, ELEMENTS, KEYWORD_INFO, opponentOf } from './types';
 import type {
   CardDef,
   DuelState,
@@ -17,7 +17,7 @@ import type {
   TargetRef,
   TriggerKind,
 } from './types';
-import { computeStats, findSpirit, relicEffects } from './views';
+import { computeStats, findSpirit, hasKeyword, isOnBattlefield, relicEffects } from './views';
 
 export const LOG_CAP = 200;
 export const TURN_CAP = 80;
@@ -30,17 +30,26 @@ export interface PendingTrigger {
   defId: string;
   controller: PlayerId;
   target?: TargetRef;
-  /** Skip the trigger if its spirit has left the battlefield (dawn / attack). */
+  /**
+   * Skip the trigger if its spirit/talisman has left the battlefield
+   * (dawn / attack / riteCast / allyArrive). Fall-type triggers resolve anyway.
+   */
   requirePresent: boolean;
+  /**
+   * A keyword's built-in trigger instead of the card's abilities of `kind`:
+   * - kindle (kind riteCast): the spirit gets +1/+1 this turn;
+   * - perennial (kind fall): the fallen card returns from its owner's Fallen pile to their hand.
+   */
+  builtin?: 'kindle' | 'perennial';
 }
 
 /** Where an effect comes from. */
 export interface Source {
   controller: PlayerId;
-  /** Card uid (rite) or spirit uid (ability). */
+  /** Card uid (rite) or spirit/talisman uid (ability). */
   uid: string;
   defId: string;
-  /** The ability's spirit, for the 'self' selector. */
+  /** The ability's spirit (or talisman), for the 'self' selector and sacrifice's "never this one". */
   selfUid?: string;
   target?: TargetRef;
 }
@@ -190,17 +199,121 @@ export function removeSpirit(state: DuelState, uid: string): SpiritInPlay | unde
   return undefined;
 }
 
-/** Spirits fall (in the given order): to the owner's Fallen pile (tokens vanish); fall triggers are queued. */
+interface Watcher {
+  uid: string;
+  defId: string;
+}
+
+/** `p`'s spirits (battlefield order), then talismans, that have a `kind` trigger. */
+export function watchers(state: DuelState, p: PlayerId, kind: TriggerKind): Watcher[] {
+  const out: Watcher[] = [];
+  const ps = state.players[p];
+  for (const s of ps.spirits) if (hasTrigger(getCardDef(s.defId), kind)) out.push(s);
+  for (const t of ps.talismans) if (hasTrigger(getCardDef(t.defId), kind)) out.push(t);
+  return out;
+}
+
+/** Queue `kind` triggers of every watcher of `p` (spirits, then talismans), optionally skipping one uid. */
+export function queueWatchers(ctx: Ctx, p: PlayerId, kind: TriggerKind, requirePresent: boolean, except?: string): void {
+  for (const w of watchers(ctx.state, p, kind)) {
+    if (w.uid === except) continue;
+    ctx.pending.push({ kind, sourceUid: w.uid, defId: w.defId, controller: p, requirePresent });
+  }
+}
+
+/**
+ * Spirits arrived under `owner`'s control together: queue allyArrive triggers.
+ * For each arrival (in order), each other spirit (battlefield order) then talisman of
+ * `owner` with allyArrive triggers once; spirits arriving together trigger each other.
+ */
+export function queueAllyArrive(ctx: Ctx, owner: PlayerId, arrived: readonly string[]): void {
+  if (arrived.length === 0) return;
+  const ws = watchers(ctx.state, owner, 'allyArrive');
+  if (ws.length === 0) return;
+  for (const a of arrived) {
+    for (const w of ws) {
+      if (w.uid === a) continue;
+      ctx.pending.push({ kind: 'allyArrive', sourceUid: w.uid, defId: w.defId, controller: owner, requirePresent: true });
+    }
+  }
+}
+
+/**
+ * Spirits fall (in the given order): to the owner's Fallen pile (tokens vanish).
+ * For each one, its fall trigger is queued, then the allyFall triggers of its
+ * owner's other spirits (battlefield order) and talismans, then (Perennial, not
+ * tokens) its return from the Fallen pile to its owner's hand. Watchers are taken
+ * before anything leaves, so spirits falling together see each other fall.
+ * Everlasting does not stop this: it only prevents damage, Blightsting and destroy effects.
+ */
 export function killSpirits(ctx: Ctx, uids: readonly string[]): void {
   const st = ctx.state;
+  let allyWatch: Record<PlayerId, Watcher[]> | null = null;
   for (const uid of uids) {
+    if (!allyWatch) allyWatch = { player: watchers(st, 'player', 'allyFall'), enemy: watchers(st, 'enemy', 'allyFall') };
     const s = removeSpirit(st, uid);
     if (!s) continue;
+    const def = getCardDef(s.defId);
     if (!s.isToken) st.players[s.owner].graveyard.push({ uid: s.uid, defId: s.defId, owner: s.owner });
     ctx.emit({ type: 'spiritFell', uid: s.uid, defId: s.defId, owner: s.owner });
     ctx.log(`${spiritLabel(s)} falls.`);
-    if (hasTrigger(getCardDef(s.defId), 'fall')) {
+    if (hasTrigger(def, 'fall')) {
       ctx.pending.push({ kind: 'fall', sourceUid: s.uid, defId: s.defId, controller: s.owner, requirePresent: false });
+    }
+    for (const w of allyWatch[s.owner]) {
+      if (w.uid === s.uid) continue;
+      ctx.pending.push({ kind: 'allyFall', sourceUid: w.uid, defId: w.defId, controller: s.owner, requirePresent: false });
+    }
+    if (!s.isToken && hasKeyword(s, def, 'perennial')) {
+      ctx.pending.push({ kind: 'fall', sourceUid: s.uid, defId: s.defId, controller: s.owner, requirePresent: false, builtin: 'perennial' });
+    }
+  }
+}
+
+/**
+ * Perennial: the fallen card goes from its owner's Fallen pile back to their hand
+ * (if it is still there: a wheel or recall may have moved it meanwhile). Emits
+ * `recall`, the event for "a card returns from the Fallen pile to the hand".
+ */
+function returnPerennial(ctx: Ctx, t: PendingTrigger): void {
+  const ps = ctx.state.players[t.controller];
+  const i = ps.graveyard.findIndex((c) => c.uid === t.sourceUid);
+  if (i < 0) return;
+  const [c] = ps.graveyard.splice(i, 1);
+  ps.hand.push(c);
+  ctx.emit({ type: 'recall', player: c.owner, defId: c.defId });
+  ctx.log(`${spiritLabel(c)} returns to its owner's hand (Perennial).`);
+}
+
+/** Riteflare: the spirit gets +1/+1 this turn (if it is still on the battlefield). */
+function kindle(ctx: Ctx, t: PendingTrigger): void {
+  const s = findSpirit(ctx.state, t.sourceUid);
+  if (!s) return;
+  s.tempPower += 1;
+  s.tempToughness += 1;
+  ctx.emit({ type: 'buff', uid: s.uid, power: 1, toughness: 1 });
+  ctx.log(`${spiritLabel(s)} gets +1/+1 this turn (Riteflare).`);
+}
+
+/**
+ * "Whenever you cast a rite" (after the rite resolved): for each of `p`'s spirits in
+ * battlefield order, its Riteflare (+1/+1 this turn) then its riteCast triggers; then
+ * the riteCast triggers of `p`'s talismans. Spirits that leave first don't trigger.
+ */
+export function queueRiteCast(ctx: Ctx, p: PlayerId): void {
+  const ps = ctx.state.players[p];
+  for (const s of ps.spirits) {
+    const def = getCardDef(s.defId);
+    if (hasKeyword(s, def, 'kindle')) {
+      ctx.pending.push({ kind: 'riteCast', sourceUid: s.uid, defId: s.defId, controller: p, requirePresent: true, builtin: 'kindle' });
+    }
+    if (hasTrigger(def, 'riteCast')) {
+      ctx.pending.push({ kind: 'riteCast', sourceUid: s.uid, defId: s.defId, controller: p, requirePresent: true });
+    }
+  }
+  for (const t of ps.talismans) {
+    if (hasTrigger(getCardDef(t.defId), 'riteCast')) {
+      ctx.pending.push({ kind: 'riteCast', sourceUid: t.uid, defId: t.defId, controller: p, requirePresent: true });
     }
   }
 }
@@ -230,7 +343,11 @@ export function summonToken(ctx: Ctx, owner: PlayerId, tokenId: string, arrived:
 // State-based checks & game over
 // ---------------------------------------------------------------------------
 
-/** Spirits with lethal damage, toughness <= 0, or venom fall (simultaneously), until stable. */
+/**
+ * Spirits with toughness <= 0, lethal damage, or venom fall (simultaneously), until
+ * stable. Everlasting spirits ignore lethal damage and venom (the venom mark is
+ * cleared) but still fall at toughness <= 0.
+ */
 export function runStateChecks(ctx: Ctx): void {
   const st = ctx.state;
   if (st.phase === 'ended') return;
@@ -238,12 +355,13 @@ export function runStateChecks(ctx: Ctx): void {
     const dead: string[] = [];
     for (const p of [st.active, opponentOf(st.active)]) {
       for (const s of st.players[p].spirits) {
-        if (s.venomed) {
+        const { def, toughness } = computeStats(st, s);
+        if (toughness <= 0) {
           dead.push(s.uid);
-          continue;
+        } else if (s.venomed || s.damage >= toughness) {
+          if (!hasKeyword(s, def, 'everlasting')) dead.push(s.uid);
+          else s.venomed = false;
         }
-        const t = computeStats(st, s).toughness;
-        if (t <= 0 || s.damage >= t) dead.push(s.uid);
       }
     }
     if (dead.length === 0) return;
@@ -426,12 +544,16 @@ export function applyEffect(ctx: Ctx, eff: Effect, src: Source): void {
       for (const s of spiritsOf(ctx, select(ctx, eff.to, src))) {
         const list = eff.duration === 'permanent' ? s.permKeywords : s.tempKeywords;
         if (!list.includes(eff.keyword)) list.push(eff.keyword);
-        ctx.log(`${spiritLabel(s)} gains ${eff.keyword}${eff.duration === 'turn' ? ' this turn' : ''}.`);
+        ctx.log(`${spiritLabel(s)} gains ${KEYWORD_INFO[eff.keyword].name}${eff.duration === 'turn' ? ' this turn' : ''}.`);
       }
       return;
     }
     case 'destroy': {
-      const uids = spiritsOf(ctx, select(ctx, eff.to, src)).map((s) => s.uid);
+      const uids: string[] = [];
+      for (const s of spiritsOf(ctx, select(ctx, eff.to, src))) {
+        if (hasKeyword(s, getCardDef(s.defId), 'everlasting')) ctx.log(`${spiritLabel(s)} is Everlasting and can't be destroyed.`);
+        else uids.push(s.uid);
+      }
       if (uids.length) killSpirits(ctx, battlefieldOrder(st, uids));
       return;
     }
@@ -447,8 +569,11 @@ export function applyEffect(ctx: Ctx, eff: Effect, src: Source): void {
       return;
     }
     case 'summon': {
-      for (let i = 0; i < eff.count; i++) summonToken(ctx, you, eff.token, true, true);
-      if (eff.count > 0) ctx.log(`${does(you, 'summon')} ${eff.count > 1 ? `${eff.count}× ` : ''}${cardName(eff.token)}.`);
+      if (eff.count <= 0) return;
+      const arrived: string[] = [];
+      for (let i = 0; i < eff.count; i++) arrived.push(summonToken(ctx, you, eff.token, true, true).uid);
+      queueAllyArrive(ctx, you, arrived);
+      ctx.log(`${does(you, 'summon')} ${eff.count > 1 ? `${eff.count}× ` : ''}${cardName(eff.token)}.`);
       return;
     }
     case 'drain':
@@ -481,21 +606,100 @@ export function applyEffect(ctx: Ctx, eff: Effect, src: Source): void {
       ctx.log(`${does(you, 'recall')} ${cardName(c.defId)} from the Fallen pile.`);
       return;
     }
+    case 'addEnergy': {
+      if (eff.amount <= 0) return;
+      const pool = st.players[you].pool;
+      for (let i = 0; i < eff.amount; i++) pool.push(eff.element ?? 'any');
+      ctx.emit({ type: 'energyAdded', player: you, amount: eff.amount, ...(eff.element ? { element: eff.element } : {}) });
+      const what = eff.element ? `${ELEMENT_INFO[eff.element].name} energy` : 'energy of any element';
+      ctx.log(`${does(you, 'gain')} ${eff.amount} ${what}.`);
+      return;
+    }
+    case 'extraTurn': {
+      st.players[you].extraTurns++;
+      ctx.emit({ type: 'extraTurn', player: you });
+      ctx.log(`${who(you)} will take an extra turn.`);
+      return;
+    }
+    case 'wheel': {
+      const order: PlayerId[] = [st.active, opponentOf(st.active)];
+      for (const p of order) {
+        const ps = st.players[p];
+        ps.deck = ctx.rng.shuffle(ps.deck.concat(ps.hand, ps.graveyard));
+        ps.hand = [];
+        ps.graveyard = [];
+      }
+      ctx.emit({ type: 'wheel', draw: eff.draw });
+      ctx.log('Each player shuffles their hand and Fallen pile into their deck.');
+      for (const p of order) drawCards(ctx, p, eff.draw);
+      return;
+    }
+    case 'sacrifice': {
+      if (eff.count <= 0) return;
+      const list = st.players[you].spirits;
+      const cands: Array<{ s: SpiritInPlay; i: number; token: number; v: number }> = [];
+      list.forEach((s, i) => {
+        if (s.uid === src.selfUid) return;
+        const stats = computeStats(st, s);
+        cands.push({ s, i, token: s.isToken ? 0 : 1, v: Math.max(0, stats.power) + stats.toughness });
+      });
+      if (cands.length === 0) return;
+      cands.sort((a, b) => a.token - b.token || a.v - b.v || a.i - b.i);
+      const chosen = cands.slice(0, eff.count).map((c) => c.s);
+      for (const c of chosen) ctx.log(`${does(you, 'offer')} up ${cardName(c.defId)}.`);
+      killSpirits(ctx, battlefieldOrder(st, chosen.map((c) => c.uid)));
+      return;
+    }
+    case 'search': {
+      const ps = st.players[you];
+      const idx: number[] = [];
+      ps.deck.forEach((c, i) => {
+        if (getCardDef(c.defId).type === eff.cardType) idx.push(i);
+      });
+      if (idx.length === 0) {
+        ctx.log(`${does(you, 'find')} no ${eff.cardType} in ${you === 'player' ? 'your' : 'its'} deck.`);
+        return;
+      }
+      const [c] = ps.deck.splice(ctx.rng.pick(idx), 1);
+      ps.hand.push(c);
+      ctx.emit({ type: 'search', player: you, defId: c.defId });
+      ctx.log(you === 'player' ? `You find ${cardName(c.defId)} in your deck.` : `Enemy finds a ${eff.cardType} in its deck.`);
+      return;
+    }
   }
 }
 
 /** Resolve effects in order; state-based checks and the game-over check after each. */
 export function resolveEffects(ctx: Ctx, effects: readonly Effect[], src: Source): void {
-  for (const eff of effects) {
+  for (let i = 0; i < effects.length; i++) {
+    const eff = effects[i];
     if (ctx.state.phase === 'ended') return;
+    // An offering (sacrifice) is a cost: without enough spirits to offer, the rest does nothing.
+    if (eff.kind === 'sacrifice' && eff.count > 0) {
+      const have = ctx.state.players[src.controller].spirits.filter((s) => s.uid !== src.selfUid).length;
+      if (have < eff.count) {
+        if (i < effects.length - 1) {
+          ctx.log(`${src.controller === 'player' ? 'You have' : 'Enemy has'} nothing to offer up for ${cardName(src.defId)}, so it does nothing more.`);
+        }
+        return;
+      }
+    }
     applyEffect(ctx, eff, src);
     runStateChecks(ctx);
     checkGameOver(ctx);
   }
 }
 
-/** Resolve all triggered abilities of `kind` on a spirit def. */
+/** Resolve all triggered abilities of `kind` on a spirit/talisman def (or a keyword's built-in trigger). */
 export function resolveTrigger(ctx: Ctx, t: PendingTrigger): void {
+  if (t.builtin === 'kindle') {
+    kindle(ctx, t);
+    return;
+  }
+  if (t.builtin === 'perennial') {
+    returnPerennial(ctx, t);
+    return;
+  }
   const def = getCardDef(t.defId);
   if (!def.abilities) return;
   const src: Source = { controller: t.controller, uid: t.sourceUid, defId: t.defId, selfUid: t.sourceUid, target: t.target };
@@ -513,7 +717,7 @@ export function processPending(ctx: Ctx): void {
       return;
     }
     const t = ctx.pending.shift()!;
-    if (t.requirePresent && !findSpirit(ctx.state, t.sourceUid)) continue;
+    if (t.requirePresent && !isOnBattlefield(ctx.state, t.sourceUid)) continue;
     resolveTrigger(ctx, t);
   }
 }

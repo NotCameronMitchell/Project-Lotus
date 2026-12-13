@@ -6,6 +6,7 @@ import { installBackNav, setScreenBack } from './backNav';
 import { actions, useStore } from './store';
 import type { Screen } from './store';
 import { Button } from './components/Button';
+import { Gallery, isGalleryRequested } from './art/Gallery';
 import { CardDetailHost, closeCardDetail } from './components/CardDetailSheet';
 import { Toast } from './components/Toast';
 import { CodexScreen } from './screens/CodexScreen';
@@ -90,11 +91,15 @@ function MainScreen({ screen, run }: { screen: Screen; run: RunState | null }) {
   }
 }
 
+/** `?gallery` opens the hidden dev card gallery instead of the game (constant per page load). */
+const SHOW_GALLERY = isGalleryRequested();
+
 /**
  * Router. 'run' renders by run.stage; 'deck' shows DeckScreen as an overlay
  * above the (still mounted) run screen. Toast and card details are global.
  */
 export function App() {
+  if (SHOW_GALLERY) return <Gallery />;
   const screen = useStore((s) => s.screen);
   const run = useStore((s) => s.run);
   const fast = useStore((s) => s.meta.settings.fastAnimations);

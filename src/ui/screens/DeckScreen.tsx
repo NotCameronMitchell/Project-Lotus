@@ -32,6 +32,7 @@ export function DeckScreen() {
   const sections = splitByType(groupDeck(run.deck));
   const spirits = sumCounts(sections.spirits);
   const rites = sumCounts(sections.rites);
+  const talismans = sumCounts(sections.talismans);
   const shrines = basicShrines(run) + draftedShrines(run).length;
   const top = deckElements(run).slice(0, 2);
   const locked = run.stage === 'duel';
@@ -62,6 +63,11 @@ export function DeckScreen() {
             <span>
               <b>{rites}</b> <span class="muted">rites</span>
             </span>
+            {talismans > 0 && (
+              <span data-testid="deck-talisman-count">
+                <b>{talismans}</b> <span class="muted">{talismans === 1 ? 'talisman' : 'talismans'}</span>
+              </span>
+            )}
             <span>
               <b>{shrines}</b> <span class="muted">shrines</span>
             </span>
@@ -80,7 +86,7 @@ export function DeckScreen() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'cards', label: `Cards · ${spirits + rites}`, testId: 'deck-tab-cards' },
+            { value: 'cards', label: `Cards · ${spirits + rites + talismans}`, testId: 'deck-tab-cards' },
             { value: 'shrines', label: `Shrines · ${shrines}`, testId: 'deck-tab-shrines' },
           ]}
         />

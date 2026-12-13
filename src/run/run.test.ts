@@ -4,7 +4,7 @@ import { applyAction, ELEMENTS, UNLOCK_IDS, whoMustAct } from '../engine';
 import type { AiStyle, DuelState, Element, MetaState, PlayerId, RunState, UnlockId } from '../engine';
 import { chooseAiAction } from '../ai';
 import { Rng } from '../engine/rng';
-import { DRAFT_RARITY, LATE_RELIC_RARITY, RELIC_RARITY, generateOffer, relicOffer, relicPool } from './offers';
+import { DRAFT_RARITY, LATE_RELIC_RARITY, RELIC_RARITY, REWARD_RARITY, generateOffer, offerableCards, relicOffer, relicPool, rewardCardOffer } from './offers';
 import {
   adjustShrine,
   attune,
@@ -12,8 +12,15 @@ import {
   basicShrineCount,
   basicShrineTarget,
   buyUpgrade,
+  copyLimit,
   currentOpponent,
   deckElements,
+  dualShrineIds,
+  energyTalismanCount,
+  isDualShrine,
+  isEnergyTalisman,
+  MYTHIC_MAX_COPIES,
+  MAX_COPIES,
   DRAFT_PICKS,
   draftPick,
   draftPool,
@@ -36,6 +43,7 @@ import {
   saveRun,
   setAttunementMode,
   shrineTarget,
+  spellCount,
   startDuel,
   startingLives,
   startRun,
@@ -161,7 +169,14 @@ describe('meta & upgrades', () => {
     for (const u of UNLOCKS) {
       for (const s of [u.name, u.glyph, u.condition, u.reward]) expect(s.length).toBeGreaterThan(0);
     }
-    expect(UNLOCKS.find((u) => u.id === 'elder_spirits')!.reward).toContain('5');
+    const elders = CARDS.filter((c) => c.unlock === 'elder_spirits').length;
+    expect(elders).toBeGreaterThan(0);
+    expect(UNLOCKS.find((u) => u.id === 'elder_spirits')!.reward).toContain(`Adds ${elders} elder spirit`);
+    // Every seeds unlock names its own card count.
+    for (const e of ELEMENTS) {
+      const n = CARDS.filter((c) => c.unlock === `${e}_seeds`).length;
+      expect(UNLOCKS.find((u) => u.id === `${e}_seeds`)!.reward).toContain(`Adds ${n} `);
+    }
   });
 
   it('buys upgrades level by level, charging the listed costs, up to the cap', () => {
@@ -214,6 +229,166 @@ describe('draft pool', () => {
     expect(withSeeds.some((id) => def(id).unlock === 'elder_spirits')).toBe(false);
     const all = draftPool(meta0({ unlocks: [...UNLOCK_IDS] }));
     expect(all.length).toBe(CARDS.filter((c) => !c.token && !c.basic).length);
+  });
+});
+
+describe('v0.2 content: mythics, talismans and dual shrines', () => {
+  const mythics = () => CARDS.filter((c) => c.rarity === 'mythic' && !c.token);
+
+  it('the draft pool includes talismans, mythics, Echoes cards and every dual shrine', () => {
+    const pool = new Set(draftPool(newMeta()));
+    const talismans = CARDS.filter((c) => c.type === 'talisman' && !c.unlock);
+    expect(talismans.length).toBeGreaterThan(5);
+    for (const c of talismans) expect(pool.has(c.id), c.id).toBe(true);
+    const free = mythics().filter((c) => !c.unlock);
+    expect(free.length).toBeGreaterThan(5);
+    for (const c of free) expect(pool.has(c.id), c.id).toBe(true);
+    const echoes = CARDS.filter((c) => c.id.startsWith('ec_') && !c.token && !c.unlock);
+    expect(echoes.length).toBeGreaterThan(10);
+    for (const c of echoes) expect(pool.has(c.id), c.id).toBe(true);
+    // Duals are found from the card data: allied and non-allied (sets/multi.ts) alike.
+    const duals = dualShrineIds();
+    expect(duals).toEqual(CARDS.filter((c) => c.type === 'shrine' && !c.basic && c.elements.length === 2).map((c) => c.id));
+    expect(duals).toContain('shrine_bloom_tide');
+    expect(duals).toContain('shrine_bloom_shade');
+    expect(duals.length).toBeGreaterThanOrEqual(10);
+    for (const id of duals) expect(pool.has(id), id).toBe(true);
+    expect(isDualShrine(def('shrine_bloom'))).toBe(false);
+    expect(isDualShrine(def('fernback_elk'))).toBe(false);
+    // Unlocked mythics/talismans/Echoes cards join with their unlock.
+    const all = new Set(draftPool(meta0({ unlocks: [...UNLOCK_IDS] })));
+    for (const c of CARDS) if (!c.token && !c.basic) expect(all.has(c.id), c.id).toBe(true);
+  });
+
+  it('caps mythics at one copy and other cards at three; capped cards are never offered', () => {
+    expect(MYTHIC_MAX_COPIES).toBe(1);
+    expect(MAX_COPIES).toBe(3);
+    const m = mythics();
+    expect(m.length).toBeGreaterThan(0);
+    for (const c of m) expect(copyLimit(c)).toBe(1);
+    expect(copyLimit(def('fernback_elk'))).toBe(3);
+    const meta = meta0({ unlocks: [...UNLOCK_IDS] });
+    // One copy of every mythic: none is offerable any more.
+    const held = m.map((c) => c.id);
+    const run = runWithDeck(held, {}, meta);
+    const offerable = offerableCards(run, meta).map((c) => c.id);
+    for (const id of held) expect(offerable).not.toContain(id);
+    expect(offerable).toContain('fernback_elk');
+    // Two copies of a common: still offerable; three: not.
+    expect(offerableCards(runWithDeck(rep('fernback_elk', 2), {}, meta), meta).map((c) => c.id)).toContain('fernback_elk');
+    expect(offerableCards(runWithDeck(rep('fernback_elk', 3), {}, meta), meta).map((c) => c.id)).not.toContain('fernback_elk');
+    // End to end: a drafter that grabs every mythic it sees never ends up with two of one.
+    let seen = 0;
+    for (let seed = 0; seed < 120; seed++) {
+      const done = draftAll(startRun(meta, seed, 0).run, meta, (offer) => offer.find((id) => def(id).rarity === 'mythic') ?? offer[0]);
+      const ms = done.deck.filter((id) => def(id).rarity === 'mythic');
+      seen += ms.length;
+      expect(new Set(ms).size).toBe(ms.length);
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  it('reward offers use the mythic weights: normal 55/32/11/2, elite 35/40/20/5', () => {
+    expect(REWARD_RARITY.normal).toEqual({ common: 55, uncommon: 32, rare: 11, mythic: 2 });
+    expect(REWARD_RARITY.elite).toEqual({ common: 35, uncommon: 40, rare: 20, mythic: 5 });
+    const meta = newMeta();
+    const pool = offerableCards(runWithDeck([]), meta);
+    const share = (tier: 'normal' | 'elite') => {
+      const rng = new Rng(tier === 'normal' ? 11 : 12);
+      const counts = { common: 0, uncommon: 0, rare: 0, mythic: 0 };
+      const N = 6000;
+      for (let i = 0; i < N; i++) {
+        const [id] = generateOffer(rng, pool, { size: 1, rarity: REWARD_RARITY[tier], top: [], bias: 0 });
+        counts[def(id).rarity]++;
+      }
+      return { common: counts.common / N, rare: counts.rare / N, mythic: counts.mythic / N };
+    };
+    const normal = share('normal');
+    const elite = share('elite');
+    expect(Math.abs(normal.mythic - 0.02)).toBeLessThan(0.012);
+    expect(Math.abs(elite.mythic - 0.05)).toBeLessThan(0.02);
+    expect(Math.abs(normal.common - 0.55)).toBeLessThan(0.06);
+    expect(Math.abs(elite.common - 0.35)).toBeLessThan(0.06);
+    expect(elite.mythic).toBeGreaterThan(normal.mythic);
+    expect(elite.rare).toBeGreaterThan(normal.rare);
+    // Relic offers never pick a mythic weight (there are no mythic relics).
+    expect(RELIC_RARITY.mythic).toBe(0);
+    expect(LATE_RELIC_RARITY.mythic).toBe(0);
+  });
+
+  it('every draftable mythic, colorless ones included, is offered in at least ~3% of runs', () => {
+    // Regression: colorless cards were only drawn in off-element slots, so the colorless
+    // mythics (Starpetal Offering, Lacquered Nesting Guardian) showed up in ~0.6% of runs.
+    const meta = meta0({ unlocks: UNLOCK_IDS.filter((u) => !u.startsWith('thorn')) });
+    const ids = draftPool(meta).filter((id) => def(id).rarity === 'mythic');
+    const runs = new Map<string, number>(ids.map((id) => [id, 0]));
+    const N = 600;
+    for (let seed = 1; seed <= N; seed++) {
+      let run = startRun(meta, seed * 7919, 0).run;
+      const offered = new Set<string>();
+      while (run.draft) {
+        for (const id of run.draft.offer) offered.add(id);
+        run = draftPick(run, meta, run.draft.offer[0]);
+      }
+      const rng = new Rng(seed);
+      for (let i = 0; i < 7; i++) for (const id of rewardCardOffer(run, meta, rng, i === 3 || i === 6 ? 'elite' : 'normal')) offered.add(id);
+      for (const id of offered) if (runs.has(id)) runs.set(id, runs.get(id)! + 1);
+    }
+    const rare = [...runs].filter(([, n]) => n / N < 0.03).map(([id, n]) => `${id} ${((100 * n) / N).toFixed(1)}%`);
+    expect(rare).toEqual([]);
+    expect(ids).toContain('pr_starpetal_offering');
+    expect(ids).toContain('ec_mu_lacquered_nesting_guardian');
+  });
+
+  it('energy talismans are extra energy sources: they neither raise the target nor replace a basic shrine', () => {
+    const energy = CARDS.filter((c) => c.type === 'talisman' && (c.produces?.length ?? 0) > 0 && !c.unlock);
+    expect(energy.length).toBeGreaterThan(1);
+    for (const c of energy) expect(isEnergyTalisman(c)).toBe(true);
+    expect(isEnergyTalisman(def('ta_patient_water_clock'))).toBe(false);
+    const b = baseCards('bloom');
+    const spells = Array.from({ length: 14 }, (_, i) => b[i % b.length]);
+    const plain = runWithDeck(spells);
+    expect(shrineTarget(plain)).toBe(11);
+    expect(basicShrineCount(plain)).toBe(11);
+    const withTalismans = runWithDeck([...spells, 'pr_everspring_peach', 'ta_fivefold_prism', 'ta_patient_water_clock']);
+    // The water clock is a spell (15 spells -> 11); the two energy talismans are extra sources.
+    expect(spellCount(withTalismans)).toBe(15);
+    expect(energyTalismanCount(withTalismans)).toBe(2);
+    expect(shrineTarget(withTalismans)).toBe(11);
+    expect(basicShrineTarget(withTalismans)).toBe(11);
+    expect(basicShrineCount(withTalismans)).toBe(11);
+    expect(fullDeck(withTalismans)).toHaveLength(17 + 11);
+    // Regression (CB-02): a drafted energy talisman used to replace a free basic shrine,
+    // so a 2-cost one was a net loss. Now it is ramp: one more energy source in the deck.
+    const tide = baseCards('tide');
+    const tideSpells = Array.from({ length: 14 }, (_, i) => tide[i % tide.length]);
+    const before = runWithDeck(tideSpells);
+    const after = runWithDeck([...tideSpells, 'ti_pearl_compass']);
+    expect(basicShrineCount(after)).toBe(basicShrineCount(before));
+    expect(fullDeck(after)).toHaveLength(fullDeck(before).length + 1);
+    // Dual shrines (non-allied ones too) still replace basics; energy talismans don't.
+    const both = runWithDeck([...spells, 'shrine_bloom_shade', 'pr_everspring_peach']);
+    expect(basicShrineTarget(both)).toBe(11 - 1);
+  });
+
+  it('deckElements counts talisman pips; energy talismans only break ties, like dual shrines', () => {
+    const t = baseCards('tide').filter((id) => def(id).cost.pips.length === 1);
+    const st = baseCards('stone').filter((id) => def(id).cost.pips.length === 1);
+    // A talisman's pip counts like a spell's.
+    expect(def('ta_warbanner_of_the_pyre').cost.pips).toEqual(['ember']);
+    expect(deckElements(runWithDeck([t[0], 'ta_warbanner_of_the_pyre']))).toEqual(['tide', 'ember']);
+    expect(deckElements(runWithDeck([t[0], 'ta_warbanner_of_the_pyre', 'ta_warbanner_of_the_pyre']))).toEqual(['ember', 'tide']);
+    // A pip-less energy talisman only breaks ties...
+    expect(def('pr_first_coin_of_the_mountain').cost.pips).toEqual([]);
+    expect(deckElements(runWithDeck([t[0], st[0]]))).toEqual(['tide', 'stone']);
+    expect(deckElements(runWithDeck([t[0], st[0], 'pr_first_coin_of_the_mountain']))).toEqual(['stone', 'tide']);
+    // ...never makes an element main...
+    expect(deckElements(runWithDeck([t[0], 'pr_first_coin_of_the_mountain']))).toEqual(['tide']);
+    // ...and one that makes every element breaks no tie.
+    expect(deckElements(runWithDeck([t[0], st[0], 'ta_fivefold_prism']))).toEqual(['tide', 'stone']);
+    // Only sources so far: their elements.
+    expect(deckElements(runWithDeck(['pr_first_coin_of_the_mountain']))).toEqual(['stone']);
+    expect(deckElements(runWithDeck(['shrine_bloom_shade']))).toEqual(['bloom', 'shade']);
   });
 });
 
@@ -319,6 +494,7 @@ describe('draft', () => {
     expect(run.stage).toBe('ladder');
     expect(run.draft).toBeNull();
     expect(fullDeck(run)).toHaveLength(DRAFT_PICKS + basicShrineCount(run));
+    // Shrines: basic shrines + drafted duals (energy talismans are extra sources on top).
     expect(basicShrineCount(run) + run.deck.filter((id) => def(id).type === 'shrine').length).toBe(shrineTarget(run));
   });
 
@@ -412,29 +588,39 @@ describe('draft', () => {
 
   it('gives dual shrines of the top two elements a mild boost', () => {
     const rng = new Rng(5);
-    const duals = CARDS.filter((c) => c.type === 'shrine' && c.elements.length === 2);
+    const duals = CARDS.filter((c) => c.type === 'shrine' && c.elements.length === 2 && !c.basic);
     const counts: Record<string, number> = {};
-    for (let i = 0; i < 3000; i++) {
+    const N = 6000;
+    for (let i = 0; i < N; i++) {
       const [id] = generateOffer(rng, duals, { size: 1, rarity: DRAFT_RARITY, top: ['bloom', 'tide'], bias: 1 });
       counts[id] = (counts[id] ?? 0) + 1;
     }
-    // bloom_tide (both elements) vs tide_shade / stone_bloom (one element): weights 2 : 1 : 1
-    expect(counts.shrine_bloom_tide / 3000).toBeGreaterThan(0.43);
-    expect(counts.shrine_bloom_tide / 3000).toBeLessThan(0.57);
-    expect(counts.shrine_ember_stone).toBeUndefined();
+    // bloom_tide (both elements) weighs 2, every other dual touching bloom or tide weighs 1.
+    const touching = duals.filter((c) => c.elements.some((e) => e === 'bloom' || e === 'tide'));
+    const share = 2 / (2 + touching.length - 1);
+    expect(Math.abs(counts.shrine_bloom_tide / N - share)).toBeLessThan(0.05);
+    // Duals touching neither top element are never drawn from the top slot.
+    for (const c of duals) if (!touching.includes(c)) expect(counts[c.id], c.id).toBeUndefined();
+    // Non-allied duals (sets/multi.ts) are among them and get offered too.
+    expect(touching.length).toBeGreaterThan(3);
+    for (const c of touching) expect(counts[c.id], c.id).toBeGreaterThan(0);
   });
 
-  it('roughly follows the draft rarity weights (65/28/7)', () => {
+  it('roughly follows the draft rarity weights (60/28/10/2)', () => {
+    expect(DRAFT_RARITY).toEqual({ common: 60, uncommon: 28, rare: 10, mythic: 2 });
     const meta = newMeta();
-    const r: Record<string, number> = { common: 0, uncommon: 0, rare: 0 };
+    const r: Record<string, number> = { common: 0, uncommon: 0, rare: 0, mythic: 0 };
     let n = 0;
-    for (let seed = 0; seed < 300; seed++) {
+    for (let seed = 0; seed < 600; seed++) {
       for (const id of startRun(meta, seed, 0).run.draft!.offer) (r[def(id).rarity]++, n++);
     }
-    expect(r.common / n).toBeGreaterThan(0.55);
-    expect(r.common / n).toBeLessThan(0.75);
-    expect(r.rare / n).toBeGreaterThan(0.02);
-    expect(r.rare / n).toBeLessThan(0.13);
+    expect(r.common / n).toBeGreaterThan(0.5);
+    expect(r.common / n).toBeLessThan(0.7);
+    expect(r.rare / n).toBeGreaterThan(0.05);
+    expect(r.rare / n).toBeLessThan(0.16);
+    // Mythics: rare but present (about 2%).
+    expect(r.mythic).toBeGreaterThan(0);
+    expect(r.mythic / n).toBeLessThan(0.05);
   });
 
   it('rerolls spend a reroll and replace the offer; none left or no offer gives null', () => {
@@ -753,7 +939,7 @@ describe('rewards', () => {
     expect(pool.filter((r) => r.rarity === 'rare').length / pool.length).toBeGreaterThan(RELIC_RARITY.rare / 100 + 0.1);
     const base = runWithDeck(['cinder_pup'], {}, meta);
     const share = (position: number) => {
-      const counts = { common: 0, uncommon: 0, rare: 0 };
+      const counts = { common: 0, uncommon: 0, rare: 0, mythic: 0 };
       const rng = new Rng(99 + position);
       const n = 3000;
       for (let i = 0; i < n; i++) {

@@ -1,20 +1,28 @@
 # Project Lotus
 
 A mystic-garden **roguelite card duel** game for your phone. Draft a deck of
-spirits and rites, then fight through a gauntlet of eight duels in which
-spirits attack and block. What you earn carries over to the next run.
+spirits, rites and talismans, then fight through a gauntlet of eight duels in
+which spirits attack and block. What you earn carries over to the next run.
 
-- Plays in a phone browser in portrait, one thumb, tap to select and tap to act.
+- Plays in a phone browser in portrait with one thumb: **drag a card** from your
+  hand onto the board to play it, or tap it and press Play.
+- **352 cards** (342 you can draft) across five elements, with 17 keywords,
+  talismans, and 20 mythic cards, including the "primal" set of game-warping
+  power cards.
+- Every card has its own **procedurally drawn illustration**, generated in code
+  (no image files).
 - An installable web app (PWA) that works offline once loaded.
 - Saves after every action. Close the tab mid-duel and pick up where you left off.
 - All content is original: elements, cards, keywords, relics and opponents.
 
-The full rules and design spec are in **[docs/DESIGN.md](docs/DESIGN.md)**.
+The full rules and design spec are in **[docs/DESIGN.md](docs/DESIGN.md)**; the
+v0.2 balance pass is written up in **[docs/BALANCE.md](docs/BALANCE.md)**.
 
 ## How to play
 
 **A run.** You start with only shrines. Make **14 draft picks**, choosing one of
-three cards each time. Then climb the gauntlet: three normal duels, an
+three cards each time (mythics are rare, and a deck holds at most one copy of
+each). Then climb the gauntlet: three normal duels, an
 **elite**, two more normal duels, another elite, and finally the **boss**.
 
 - **Rewards.** After each win, take one of three cards or skip it for petals.
@@ -29,12 +37,19 @@ Bring the opponent's life to 0 to win.
 | Step | What happens |
 |---|---|
 | Dawn | Ready your shrines and spirits, then draw a card. The player who goes first skips the turn-1 draw. |
-| Main | Play up to **one shrine** per turn. Cast spirits and rites with **energy**: each shrine gives 1 energy of its element. Paying is automatic. |
-| Combat | Choose attackers; attacking **exhausts** them. The defender assigns at most one blocker to each attacker. Damage is simultaneous, and unblocked damage hits the player. |
-| Main 2 | Play more cards. Then end your turn: damage on spirits heals and "this turn" effects expire. |
+| Main | Play up to **one shrine** per turn. Cast spirits, rites and talismans with **energy**: each shrine gives 1 energy of its element. Paying is automatic. |
+| Combat | Choose attackers; attacking **exhausts** them. The defender assigns at most one blocker to each attacker. Damage is simultaneous (Quickstrike and Twofold spirits strike first), and unblocked damage hits the player. |
+| Main 2 | Play more cards. Then end your turn: damage on spirits heals, "this turn" effects expire and unspent floating energy is lost. |
 
 - **Spirits** stay on the battlefield until they fall.
 - **Rites** are one-shot effects. Afterwards they go to the **Fallen pile**.
+- **Talismans** are permanent objects: they never leave play and can't attack,
+  block or be damaged. Some exhaust for energy like a shrine (without using
+  your shrine drop); others have an ongoing bonus or trigger.
+- Some cards add **floating energy** for the turn, give you an **extra turn**,
+  make both players shuffle their hand and Fallen pile back and draw anew,
+  **offer up** your weakest spirit as a cost (no spirit to offer, no cast), or
+  **search** your deck for a card.
 - **Drawing from an empty deck** deals increasing damage to you (Wilting).
 
 **Keywords.**
@@ -46,21 +61,35 @@ Bring the opponent's life to 0 to win.
 | 🌳 Canopy | Can block Drift spirits. |
 | ⚓ Rooted | Can't attack. |
 | 🌿 Overgrow | Excess combat damage to its blocker goes through to the player. |
-| ☠️ Venom | Any damage it deals to a spirit destroys that spirit. |
+| ☠️ Blightsting | Any damage it deals to a spirit destroys that spirit. |
 | 💗 Lifebond | You heal as much as it deals. |
 | 👁️ Vigil | Attacking doesn't exhaust it. |
+| 🗡️ Quickstrike | Deals combat damage before spirits without Quickstrike. |
+| 🛡️ Veiled | Can't be the target of your opponent's rites or abilities. |
+| ⚔️ Twofold | Deals combat damage twice: first with Quickstrike spirits, then again at the normal time. |
+| ♾️ Everlasting | Can't be destroyed by damage, Blightsting or destroy effects. |
+| 👻 Phantom | Can't be blocked. |
+| 😱 Daunting | Can't be blocked by spirits with less power. |
+| 🌵 Thorns | Whenever a spirit deals combat damage to this, this deals 1 damage to that spirit. |
+| 🕯️ Riteflare | After each rite you cast resolves, this gets +1/+1 this turn. |
+| 🔁 Perennial | When this falls, return it to its owner's hand. |
 
 **Controls.**
 
-- Tap a card in your hand to see it, then tap **Play**. If it needs a target,
-  the valid ones glow: tap one.
+- **Drag to play:** slide a card up out of your hand and let go over the board.
+  If it needs a target, the valid ones glow: drop it on one (or let go anywhere
+  else to pick the target with a tap). A card you can't afford snaps back and
+  says what's missing. Let go over the hand to cancel. Sideways swipes still
+  scroll the hand.
+- **Or tap:** tap a card in your hand to see it, then tap **Play**. If it needs
+  a target, the valid ones glow: tap one.
 - Tap your spirits to choose attackers.
 - To block, tap your spirit, then the attacker it should block.
 - Press and hold any card (or tap ⓘ) for full details.
 
 **Between runs.** Petals 🪷 buy permanent upgrades in the **Lotus Tree**.
 Milestones unlock new cards, relics and the **Thorn** difficulty levels.
-The **Codex** lists every card and relic.
+The **Codex** lists every card (filter by element, type and rarity) and relic.
 
 ## Getting started
 
@@ -71,6 +100,10 @@ npm install
 npm run dev        # dev server on all interfaces; open the printed URL on your phone (same Wi-Fi)
 ```
 
+Add `?gallery` to the URL to browse every card face and illustration
+(`?gallery=sm`, `=lg`, `=art`, `=portrait`; filter with `&el=bloom`,
+`&type=talisman`, `&rarity=mythic` or `&q=text`).
+
 ### Scripts
 
 | Script | What it does |
@@ -79,8 +112,8 @@ npm run dev        # dev server on all interfaces; open the printed URL on your 
 | `npm run build` | Typecheck, then the production build into `dist/`. |
 | `npm run preview` | Serves the built `dist/` locally (also `--host`). |
 | `npm run typecheck` | `tsc --noEmit` (strict TypeScript). |
-| `npm test` | Vitest unit tests: engine rules, content checks, AI, run/meta logic and duel UI logic. |
-| `npm run sim` | Long AI-vs-AI balance simulation of every opponent against every other. Prints win rates per opponent and per card (about 1–2 minutes). `SIM_REPS=n` sets duels per pairing; `SIM_RELICS=0` turns opponent passives off. |
+| `npm test` | Vitest unit tests: engine rules, content checks (every set), card art, AI, run/meta logic and duel UI logic. |
+| `npm run sim` | Long AI-vs-AI balance simulations (about 3–4 minutes on 4 cores): every opponent against every other (`SIM_REPS=n` duels per pairing, `SIM_RELICS=0` turns opponent passives off), then a run-level sim that drafts and plays whole runs for 15 deck plans (`BAL_QUICK=1` for a quick pass, `BAL_SEEDS=n` for more seeds). See [docs/BALANCE.md](docs/BALANCE.md). |
 | `npm run smoke` | End-to-end mobile smoke test. Run `npm run build` first. Details below. |
 
 **What the smoke test does.** It serves `dist/` with `vite preview` on a free
@@ -88,6 +121,8 @@ port and opens it in headless Chromium as a 390×844 touch phone. Then it plays
 through real taps:
 
 - the draft, two duels with a simple tap-bot, a reward, and a reload in the middle of a duel.
+  The bot plays cards by real drag gestures (touch and mouse) about half the time and
+  with tap + Play otherwise; every duel must play at least one card by drag.
   If the simple bot loses, later duels use an AI-guided bot: the game AI picks each move
   and the bot performs it with taps;
 - then it fast-forwards the rest of the run with the AI playing both seats;
@@ -146,17 +181,20 @@ players get the new version straight away.
 src/
   engine/   rules engine: pure TypeScript, deterministic, no DOM.
             types.ts is the shared contract.
-  data/     cards, tokens, relics, opponents, and the rules-text generator
-  ai/       opponent AI (main phase, attacks, blocks) + balance sim (*.sim.ts)
+  data/     cards, tokens, relics, opponents, and the rules-text generator.
+            cards.ts holds shrines, tokens and the base set; sets/ holds the
+            expansion, talismans, primal mythics and the Echoes set
+  ai/       opponent AI (main phase, attacks, blocks) + opponent sim (*.sim.ts)
   run/      run state machine (draft, gauntlet, rewards, attunement),
-            meta progression, saves
+            meta progression, saves, run-level balance sim
   ui/       Preact app: store.ts (state + actions), App.tsx (router),
-            screens/, duel/ (duel board), components/, CSS
+            screens/, duel/ (duel board, drag-to-play), art/ (procedural
+            card art and the ?gallery page), components/, CSS
   main.tsx  entry: registers the game data, mounts the app, registers the
             service worker, exposes the window.__lotus debug hook
 public/     web manifest, service worker, icons
 scripts/    smoke.mjs (Playwright smoke test), make-icons.mjs (icon generator)
-docs/       DESIGN.md: game design and rules spec
+docs/       DESIGN.md: game design and rules spec; BALANCE.md: balance notes
 ```
 
 The engine is deterministic for a given seed. `applyAction(state, action)`

@@ -3,9 +3,11 @@ import {
   ALLIED_PAIRS,
   ELEMENTS,
   KEYWORDS,
+  KEYWORD_INFO,
   UNLOCK_IDS,
   ELEMENT_INFO,
   type CardDef,
+  type CardType,
   type Effect,
   type Element,
   type Keyword,
@@ -28,6 +30,22 @@ import {
   describeTarget,
   formatCost,
 } from './index';
+import { ANY_ELEMENT, cost as mkCost, fx, on, anthem, talisman as mkTalisman, rite as mkRite, spirit as mkSpirit } from './builders';
+import { CARD_TYPE_LABEL, RARITY_LABEL, describeAbility, describeEffects } from './text';
+import { BLOOM_SET } from './sets/bloom';
+import { TIDE_SET } from './sets/tide';
+import { SHADE_SET } from './sets/shade';
+import { EMBER_SET } from './sets/ember';
+import { STONE_SET } from './sets/stone';
+import { MULTI_SET } from './sets/multi';
+import { TALISMAN_SET } from './sets/talismans';
+import { PRIMAL_SET } from './sets/primal';
+import { ECHOES_BLOOM } from './sets/echoes_bloom';
+import { ECHOES_TIDE } from './sets/echoes_tide';
+import { ECHOES_SHADE } from './sets/echoes_shade';
+import { ECHOES_EMBER } from './sets/echoes_ember';
+import { ECHOES_STONE } from './sets/echoes_stone';
+import { ECHOES_MULTI } from './sets/echoes_multi';
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -55,8 +73,22 @@ function effectsOf(c: CardDef): Array<{ effect: Effect; on: TriggerKind | 'rite'
 }
 const selectorOf = (e: Effect): Selector | undefined => ('to' in e ? e.to : undefined);
 
+/** Cards of the v0.2 expansion (src/data/sets/*): the v0.1 set-composition tests don't apply to them. */
+const EXPANSION_IDS = new Set(
+  [
+    ...BLOOM_SET, ...TIDE_SET, ...SHADE_SET, ...EMBER_SET, ...STONE_SET, ...MULTI_SET, ...TALISMAN_SET, ...PRIMAL_SET,
+    ...ECHOES_BLOOM, ...ECHOES_TIDE, ...ECHOES_SHADE, ...ECHOES_EMBER, ...ECHOES_STONE, ...ECHOES_MULTI,
+  ].map((c) => c.id),
+);
+/** The v0.1 cards (src/data/cards.ts). */
+const ORIGINAL = CARDS.filter((c) => !EXPANSION_IDS.has(c.id));
+
 const BASE_MONO = (el: Element): CardDef[] =>
-  CARDS.filter((c) => isPlayable(c) && !c.unlock && c.elements.length === 1 && c.elements[0] === el);
+  ORIGINAL.filter((c) => isPlayable(c) && !c.unlock && c.elements.length === 1 && c.elements[0] === el);
+
+const TALISMAN_TRIGGERS: TriggerKind[] = ['dawn', 'arrive', 'riteCast', 'allyArrive', 'allyFall'];
+const CARD_TYPES: CardType[] = ['shrine', 'spirit', 'rite', 'talisman'];
+const RARITIES = ['common', 'uncommon', 'rare', 'mythic'];
 
 const GAUNTLET_TIERS: OpponentTier[] = ['normal', 'normal', 'normal', 'elite', 'normal', 'normal', 'elite', 'boss'];
 
@@ -130,8 +162,8 @@ describe('ids', () => {
       expect(t.keywords ?? []).toEqual(x.kw);
       expect(t.unlock).toBeUndefined();
     }
-    // tokens are the only token cards
-    expect(CARDS.filter((c) => c.token).map((c) => c.id).sort()).toEqual([...TOKEN_IDS].sort());
+    // tokens are the only token cards of the original set (expansion sets may add their own tokens)
+    expect(ORIGINAL.filter((c) => c.token).map((c) => c.id).sort()).toEqual([...TOKEN_IDS].sort());
   });
 
   it('required difficulty relics exist', () => {
@@ -197,9 +229,38 @@ describe('references', () => {
 // ---------------------------------------------------------------------------
 
 describe('card rules', () => {
-  it('spirits have power/toughness; rites have effects; shrines have neither', () => {
+  it('every card has a known type and rarity', () => {
     for (const c of CARDS) {
-      if (c.type === 'spirit') {
+      expect(CARD_TYPES, c.id).toContain(c.type);
+      expect(RARITIES, c.id).toContain(c.rarity);
+    }
+  });
+
+  it('spirits have power/toughness; rites have effects; talismans have energy or abilities; shrines have neither', () => {
+    for (const c of CARDS) {
+      expect(c.produces === undefined || c.type === 'talisman', `${c.id}: only talismans produce energy`).toBe(true);
+      if (c.type === 'talisman') {
+        expect(c.power, c.id).toBeUndefined();
+        expect(c.toughness, c.id).toBeUndefined();
+        expect(c.keywords, c.id).toBeUndefined();
+        expect(c.effects, c.id).toBeUndefined();
+        expect(c.token, c.id).toBeFalsy();
+        expect(c.basic, c.id).toBeFalsy();
+        expect(c.entersExhausted, c.id).toBeFalsy();
+        expect(Boolean(c.produces?.length) || Boolean(c.abilities?.length), `${c.id} does something`).toBe(true);
+        if (c.produces) {
+          expect(c.produces.length, c.id).toBeGreaterThan(0);
+          expect(new Set(c.produces).size, c.id).toBe(c.produces.length);
+          for (const e of c.produces) expect(ELEMENTS, c.id).toContain(e);
+        }
+        for (const a of c.abilities ?? []) {
+          if (a.kind === 'trigger') expect(TALISMAN_TRIGGERS, `${c.id}: talisman trigger ${a.on}`).toContain(a.on);
+        }
+        // Element identity: its pips, else what it produces (all five = colorless).
+        const pips = [...new Set(c.cost.pips)];
+        const expected = pips.length ? pips : c.produces && c.produces.length < 5 ? c.produces : [];
+        expect(sameSet(c.elements, expected), c.id).toBe(true);
+      } else if (c.type === 'spirit') {
         expect(Number.isInteger(c.power), c.id).toBe(true);
         expect(Number.isInteger(c.toughness), c.id).toBe(true);
         expect(c.power!, c.id).toBeGreaterThanOrEqual(0);
@@ -207,6 +268,7 @@ describe('card rules', () => {
         expect(c.effects, c.id).toBeUndefined();
       } else if (c.type === 'rite') {
         expect(c.effects?.length ?? 0, c.id).toBeGreaterThan(0);
+        expect(c.token, c.id).toBeFalsy();
         expect(c.power, c.id).toBeUndefined();
         expect(c.toughness, c.id).toBeUndefined();
         expect(c.abilities, c.id).toBeUndefined();
@@ -231,6 +293,11 @@ describe('card rules', () => {
         const sel = selectorOf(effect);
         if (sel === 'target') expect(['rite', 'arrive'], `${c.id}: 'target' only in rites/arrive`).toContain(on);
         if (on === 'rite') expect(sel, `${c.id}: no 'self' in rites`).not.toBe('self');
+        if (c.type === 'talisman') {
+          // Talismans aren't spirits: no 'self', no "other" (relative to itself) selectors.
+          expect(sel, `${c.id}: no 'self' on talismans`).not.toBe('self');
+          expect(sel, `${c.id}: no 'otherFriendlySpirits' on talismans`).not.toBe('otherFriendlySpirits');
+        }
       }
     }
   });
@@ -249,22 +316,38 @@ describe('card rules', () => {
     }
   });
 
-  it('pip elements match card elements for spirits and rites', () => {
-    for (const c of CARDS.filter(isPlayable)) {
+  it('pip elements match card elements for spirits and rites (colorless only for mythics)', () => {
+    for (const c of CARDS.filter((x) => x.type === 'spirit' || x.type === 'rite').filter(isPlayable)) {
       expect(sameSet(c.cost.pips, c.elements), c.id).toBe(true);
-      expect(c.cost.pips.length, `${c.id} needs at least one pip`).toBeGreaterThan(0);
+      if (c.rarity !== 'mythic') expect(c.cost.pips.length, `${c.id} needs at least one pip`).toBeGreaterThan(0);
       expect(c.cost.generic, c.id).toBeGreaterThanOrEqual(0);
+    }
+    for (const c of CARDS) {
+      expect(Number.isInteger(c.cost.generic) && c.cost.generic >= 0, c.id).toBe(true);
+      for (const e of c.cost.pips) expect(ELEMENTS, c.id).toContain(e);
     }
   });
 
-  it('effect amounts are positive and anthems only appear on spirits', () => {
+  it('effect amounts are positive and abilities only appear on spirits and talismans', () => {
     for (const c of CARDS) {
       for (const { effect } of effectsOf(c)) {
         if ('amount' in effect) expect(effect.amount, c.id).toBeGreaterThan(0);
         if (effect.kind === 'buff') expect(effect.power !== 0 || effect.toughness !== 0, c.id).toBe(true);
+        if (effect.kind === 'wheel') expect(effect.draw, c.id).toBeGreaterThan(0);
+        if (effect.kind === 'sacrifice') expect(effect.count, c.id).toBeGreaterThan(0);
+        if (effect.kind === 'search') expect(CARD_TYPES, c.id).toContain(effect.cardType);
+        if (effect.kind === 'addEnergy' && effect.element) expect(ELEMENTS, c.id).toContain(effect.element);
       }
-      if (c.type !== 'spirit') expect(c.abilities, c.id).toBeUndefined();
+      if (c.type !== 'spirit' && c.type !== 'talisman') expect(c.abilities, c.id).toBeUndefined();
     }
+  });
+
+  it('mythics are draftable spells or talismans, never tokens, shrines or unlock-free commons', () => {
+    for (const c of CARDS.filter((x) => x.rarity === 'mythic')) {
+      expect(c.token, c.id).toBeFalsy();
+      expect(c.type, c.id).not.toBe('shrine');
+    }
+    for (const c of CARDS.filter((x) => x.token || x.type === 'shrine')) expect(c.rarity, c.id).not.toBe('mythic');
   });
 
   it('content exercises every effect kind, selector, trigger and keyword', () => {
@@ -280,30 +363,83 @@ describe('card rules', () => {
         if (on !== 'rite') triggers.add(on);
       }
       for (const k of c.keywords ?? []) keywords.add(k);
+      // A keyword that only appears through a grant still counts.
+      for (const { effect } of effectsOf(c)) if (effect.kind === 'grantKeyword') keywords.add(effect.keyword);
     }
     const allKinds: Effect['kind'][] = [
       'damage', 'heal', 'draw', 'discard', 'buff', 'grantKeyword', 'destroy',
       'bounce', 'exhaust', 'summon', 'drain', 'loseLife', 'rampShrine', 'recall',
+      'addEnergy', 'extraTurn', 'wheel', 'sacrifice', 'search',
     ];
     const allSelectors: Selector[] = [
       'target', 'self', 'you', 'opponent', 'allFriendlySpirits', 'otherFriendlySpirits',
       'allEnemySpirits', 'allSpirits', 'randomEnemySpirit',
     ];
-    const allTriggers: TriggerKind[] = ['arrive', 'fall', 'strike', 'attack', 'dawn'];
+    const allTriggers: TriggerKind[] = ['arrive', 'fall', 'strike', 'attack', 'dawn', 'riteCast', 'allyArrive', 'allyFall'];
     for (const k of allKinds) expect(kinds.has(k), k).toBe(true);
     for (const s of allSelectors) expect(selectors.has(s), s).toBe(true);
     for (const t of allTriggers) expect(triggers.has(t), t).toBe(true);
     for (const k of KEYWORDS) expect(keywords.has(k), k).toBe(true);
+    // Talismans: at least one energy talisman and one with abilities.
+    const talismans = CARDS.filter((c) => c.type === 'talisman');
+    expect(talismans.some((c) => c.produces?.length), 'energy talisman').toBe(true);
+    expect(talismans.some((c) => c.abilities?.length), 'talisman with abilities').toBe(true);
+  });
+
+  it('keywords on cards always matter (no duplicates, no combinations where one does nothing)', () => {
+    for (const c of CARDS) {
+      const kw = c.keywords ?? [];
+      expect(new Set(kw).size, `${c.id}: duplicate keyword`).toBe(kw.length);
+      if (kw.length) expect(c.type, `${c.id}: only spirits have keywords`).toBe('spirit');
+      const has = (k: Keyword) => kw.includes(k);
+      // Tokens vanish instead of going to the Fallen pile, so Perennial would do nothing.
+      if (c.token) expect(has('perennial'), `${c.id}: Perennial token`).toBe(false);
+      // Phantom already can't be blocked; Twofold already strikes in the Quickstrike step.
+      if (has('phantom')) expect(has('drift') || has('dread'), `${c.id}: Phantom + Drift/Daunting`).toBe(false);
+      if (has('twinstrike')) expect(has('quickstrike'), `${c.id}: Twofold + Quickstrike`).toBe(false);
+      // Evasion on a spirit that can't attack, or Daunting with no power.
+      if (has('rooted')) expect(has('phantom') || has('dread'), `${c.id}: Rooted + Phantom/Daunting`).toBe(false);
+      if (has('dread')) expect(c.power ?? 0, `${c.id}: Daunting with 0 power`).toBeGreaterThan(0);
+    }
   });
 
   it('player-facing card text avoids other games’ terminology', () => {
-    const banned = /\b(mana|tap|taps|tapped|untap|graveyard|creature|creatures|sorcery|instant|planeswalker|trample|flying|haste|deathtouch|lifelink)\b/i;
+    const banned =
+      /\b(mana|tap|taps|tapped|untap|graveyard|creature|creatures|sorcery|instant|planeswalker|trample|flying|haste|deathtouch|lifelink|first strike|hexproof|mox|moxen|timetwister|ancestral recall|time walk|black lotus|power nine)\b/i;
+    // Generated rules text is held to a stricter standard (no other game's keyword actions).
+    const bannedRules =
+      /\b(sacrifice|sacrifices|scry|exile|exiled|tutor|library|artifact|shroud|double strike|indestructible|unblockable|menace|prowess|persist|undying|intimidate|skulk|regenerate)\b/i;
     for (const c of CARDS) {
       const text = [c.name, c.flavor ?? '', ...describeCard(c)].join(' ');
       expect(banned.test(text), `${c.id}: ${text}`).toBe(false);
+      const rules = describeCard(c).join(' ');
+      expect(bannedRules.test(rules), `${c.id}: ${rules}`).toBe(false);
     }
     for (const r of RELICS) expect(banned.test(`${r.name} ${r.text}`), r.id).toBe(false);
+    for (const k of KEYWORDS) {
+      const { name, text } = KEYWORD_INFO[k];
+      expect(banned.test(`${name} ${text}`) || bannedRules.test(`${name} ${text}`), k).toBe(false);
+    }
     for (const o of OPPONENTS) expect(banned.test(`${o.name} ${o.title} ${o.taunt ?? ''}`), o.id).toBe(false);
+  });
+
+  it('keyword names are original: no other card game’s keyword or card names', () => {
+    // Retired names (v0.2 renamed them): Ward is another game's keyword; Twinstrike,
+    // Kindle, Venom and Dread are other games' card names. Plus common keyword names.
+    const otherGames =
+      /\b(ward|twinstrike|kindle|venom|dread|vigilance|flash|reach|trample|menace|defender|deathtouch|lifelink|hexproof|indestructible|flying|haste|prowess|toxic|wither|infect|fear|shroud|flanking|bushido|ninjutsu|cascade|convoke|delve|evoke|kicker|landfall|morph|cycling|storm|affinity|exalted|annihilator|undying|persist|rampage|banding|horsemanship|phasing|first strike|double strike)\b/i;
+    for (const k of KEYWORDS) expect(otherGames.test(KEYWORD_INFO[k].name), `${k}: ${KEYWORD_INFO[k].name}`).toBe(false);
+    for (const c of CARDS) {
+      const rules = describeCard(c).join(' ');
+      expect(otherGames.test(rules), `${c.id}: ${rules}`).toBe(false);
+      // Card names must not suggest a retired keyword name either.
+      expect(/\b(ward|kindle|twinstrike|venom|dread)\b/i.test(c.name), `${c.id}: ${c.name}`).toBe(false);
+    }
+    expect(KEYWORD_INFO.ward.name).toBe('Veiled');
+    expect(KEYWORD_INFO.twinstrike.name).toBe('Twofold');
+    expect(KEYWORD_INFO.kindle.name).toBe('Riteflare');
+    expect(KEYWORD_INFO.venom.name).toBe('Blightsting');
+    expect(KEYWORD_INFO.dread.name).toBe('Daunting');
   });
 });
 
@@ -328,13 +464,13 @@ describe('card set', () => {
   });
 
   it.each(ELEMENTS)('%s has 3 seed cards', (el) => {
-    const seeds = CARDS.filter((c) => c.unlock === `${el}_seeds`);
+    const seeds = ORIGINAL.filter((c) => c.unlock === `${el}_seeds`);
     expect(seeds).toHaveLength(3);
     for (const c of seeds) expect(c.elements, c.id).toEqual([el]);
   });
 
   it('one two-element base card per allied pair', () => {
-    const duo = CARDS.filter((c) => isPlayable(c) && c.elements.length === 2);
+    const duo = ORIGINAL.filter((c) => isPlayable(c) && c.type !== 'shrine' && c.elements.length === 2);
     expect(duo).toHaveLength(5);
     for (const [a, b] of ALLIED_PAIRS) {
       const matches = duo.filter((c) => sameSet(c.elements, [a, b]));
@@ -345,7 +481,7 @@ describe('card set', () => {
   });
 
   it('five rare elder spirits, one per element', () => {
-    const elders = CARDS.filter((c) => c.unlock === 'elder_spirits');
+    const elders = ORIGINAL.filter((c) => c.unlock === 'elder_spirits');
     expect(elders).toHaveLength(5);
     for (const c of elders) {
       expect(c.type).toBe('spirit');
@@ -354,8 +490,79 @@ describe('card set', () => {
     expect(sameSet(elders.flatMap((c) => c.elements), [...ELEMENTS])).toBe(true);
   });
 
-  it('only shrines and tokens may be colorless or free', () => {
-    for (const c of CARDS.filter(isPlayable)) expect(totalCost(c), c.id).toBeGreaterThanOrEqual(1);
+  it('only shrines, tokens, talismans and mythics may be colorless or free', () => {
+    for (const c of CARDS.filter(isPlayable)) {
+      if (c.type === 'talisman' || c.rarity === 'mythic') continue;
+      expect(totalCost(c), c.id).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  /** Everything a card does, apart from its cost, stats, name, art and rarity. */
+  const rulesKey = (c: CardDef) =>
+    JSON.stringify([
+      c.type,
+      [...(c.keywords ?? [])].sort(),
+      c.abilities ?? [],
+      c.effects ?? [],
+      c.target ?? null,
+      c.produces ?? null,
+      c.entersExhausted ?? false,
+    ]);
+  const pipCount = (c: CardDef) => {
+    const n: Record<string, number> = {};
+    for (const p of c.cost.pips) n[p] = (n[p] ?? 0) + 1;
+    return n;
+  };
+  /** a's pips are a sub-multiset of b's: anything that pays b's pips also pays a's. */
+  const pipsWithin = (a: CardDef, b: CardDef) => {
+    const pa = pipCount(a);
+    const pb = pipCount(b);
+    return Object.keys(pa).every((k) => pa[k] <= (pb[k] ?? 0));
+  };
+
+  it('cards of the same element never share a glyph (the art is drawn around it)', () => {
+    const seen = new Map<string, string>();
+    const report: string[] = [];
+    for (const c of CARDS.filter(isPlayable)) {
+      const key = `${[...c.elements].sort().join('+')} ${c.glyph}`;
+      const other = seen.get(key);
+      if (other) report.push(`${c.id} has the same glyph as ${other}`);
+      else seen.set(key, c.id);
+    }
+    expect(report).toEqual([]);
+  });
+
+  it('no two draftable cards are exact copies (same rules, cost and stats under another name)', () => {
+    const seen = new Map<string, string>();
+    const report: string[] = [];
+    for (const c of CARDS.filter(isPlayable)) {
+      const key = JSON.stringify([rulesKey(c), c.cost.generic, [...c.cost.pips].sort(), c.power ?? null, c.toughness ?? null]);
+      const other = seen.get(key);
+      if (other) report.push(`${c.id} copies ${other}`);
+      else seen.set(key, c.id);
+    }
+    expect(report).toEqual([]);
+  });
+
+  it('no card is strictly worse than another non-mythic card with the same rules text', () => {
+    const cards = CARDS.filter(isPlayable);
+    const report: string[] = [];
+    for (const worse of cards) {
+      for (const better of cards) {
+        if (better === worse || rulesKey(better) !== rulesKey(worse)) continue;
+        // Mythics (one copy, rarely offered) may beat a common version: the primal relics do on purpose.
+        if (better.rarity === 'mythic' && worse.rarity !== 'mythic') continue;
+        const cheaper = totalCost(better) <= totalCost(worse) && pipsWithin(better, worse);
+        const bigger = (better.power ?? 0) >= (worse.power ?? 0) && (better.toughness ?? 0) >= (worse.toughness ?? 0);
+        const strictly =
+          totalCost(better) < totalCost(worse) ||
+          better.cost.pips.length < worse.cost.pips.length ||
+          (better.power ?? 0) > (worse.power ?? 0) ||
+          (better.toughness ?? 0) > (worse.toughness ?? 0);
+        if (cheaper && bigger && strictly) report.push(`${worse.id} is strictly worse than ${better.id}`);
+      }
+    }
+    expect(report).toEqual([]);
   });
 
   /**
@@ -366,6 +573,8 @@ describe('card set', () => {
   it('no spirit is far above the stat curve', () => {
     const KW: Record<Keyword, number> = {
       swift: 1, drift: 1.5, canopy: 0.5, rooted: -2, overgrow: 0.5, venom: 1.5, lifebond: 1, vigil: 0.5,
+      quickstrike: 1.5, ward: 1,
+      twinstrike: 2.5, everlasting: 2, phantom: 2, dread: 1, thorns: 0.75, kindle: 1, perennial: 1.5,
     };
     const tokenValue = (id: string): number => {
       const t = card(id);
@@ -389,9 +598,16 @@ describe('card set', () => {
         case 'loseLife': return -e.amount * 0.5;
         case 'rampShrine': return 2;
         case 'recall': return 2;
+        case 'addEnergy': return e.amount;
+        case 'extraTurn': return 6;
+        case 'wheel': return e.draw;
+        case 'sacrifice': return -1.5 * e.count;
+        case 'search': return 1.5;
       }
     };
-    const TRIGGER_WEIGHT: Record<TriggerKind, number> = { arrive: 1, fall: 0.75, strike: 0.75, attack: 0.75, dawn: 1.5 };
+    const TRIGGER_WEIGHT: Record<TriggerKind, number> = {
+      arrive: 1, fall: 0.75, strike: 0.75, attack: 0.75, dawn: 1.5, riteCast: 1, allyArrive: 1, allyFall: 0.75,
+    };
 
     const report: string[] = [];
     for (const c of CARDS.filter((x) => x.type === 'spirit' && !x.token)) {
@@ -401,7 +617,7 @@ describe('card set', () => {
         if (a.kind === 'anthem') score += (a.power + a.toughness) * 1.25;
         else score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
       }
-      const budget = 2 * totalCost(c) + 1 + (c.unlock === 'elder_spirits' ? 2 : 0);
+      const budget = 2 * totalCost(c) + 1 + (c.unlock === 'elder_spirits' || c.rarity === 'mythic' ? 2 : 0);
       if (score > budget + 2.5) report.push(`${c.id}: score ${score.toFixed(1)} > budget ${budget}`);
       // also catch spirits that are pointlessly weak
       if (score < budget - 4) report.push(`${c.id}: score ${score.toFixed(1)} far below budget ${budget}`);
@@ -512,6 +728,148 @@ describe('rules text', () => {
     );
     expect(describeEffect({ kind: 'heal', amount: 3, to: 'you' })).toBe('Gain 3 life.');
     expect(describeEffect({ kind: 'loseLife', amount: 2 })).toBe('You lose 2 life.');
+  });
+});
+
+describe('rules text (v0.2 mechanics)', () => {
+  const testRite = (effects: Effect[]) =>
+    mkRite({ id: 'x_rite', name: 'X', cost: mkCost(1, 'tide'), rarity: 'rare', glyph: '✦', flavor: 'x', effects });
+  const testSpirit = (abilities: CardDef['abilities']) =>
+    mkSpirit({ id: 'x_spirit', name: 'X', cost: mkCost(1, 'shade'), rarity: 'rare', glyph: '✿', flavor: 'x', power: 1, toughness: 1, abilities });
+
+  it('describes the new effects', () => {
+    expect(describeEffect(fx.addEnergy(3))).toBe('Gain 3 energy of any element this turn.');
+    expect(describeEffect(fx.addEnergy(1, 'ember'))).toBe('Gain 1 Ember energy this turn.');
+    expect(describeEffect(fx.extraTurn())).toBe('Take an extra turn after this one.');
+    expect(describeEffect(fx.wheel(7))).toBe('Each player shuffles their hand and Fallen pile into their deck, then draws seven cards.');
+    expect(describeEffect(fx.wheel(1))).toBe('Each player shuffles their hand and Fallen pile into their deck, then draws a card.');
+    expect(describeEffect(fx.search('spirit'))).toBe('Put a random spirit card from your deck into your hand.');
+    expect(describeEffect(fx.search('talisman'))).toBe('Put a random talisman card from your deck into your hand.');
+    expect(describeEffect(fx.sacrifice(1))).toBe('Offer up your weakest spirit (tokens first).');
+    expect(describeEffect(fx.sacrifice(2))).toBe('Offer up your two weakest spirits (tokens first).');
+  });
+
+  it('merges repeated and paired effects into one sentence', () => {
+    const rampTwice = testRite([fx.ramp(true), fx.ramp(true)]);
+    expect(describeCard(rampTwice)).toEqual(['Put two shrines from your deck into play exhausted.']);
+    const twiceRandom = testRite([fx.damage(2, 'randomEnemySpirit'), fx.damage(2, 'randomEnemySpirit')]);
+    expect(describeCard(twiceRandom)).toEqual(['Deal 2 damage to a random enemy spirit, twice.']);
+    expect(describeCard(testRite([fx.addEnergy(1, 'ember'), fx.addEnergy(1, 'bloom')]))).toEqual([
+      'Gain 1 Ember energy and 1 Bloom energy this turn.',
+    ]);
+    expect(describeCard(testRite([fx.search('spirit'), fx.search('rite'), fx.loseLife(3)]))).toEqual([
+      'Put a random spirit card and a random rite card from your deck into your hand. You lose 3 life.',
+    ]);
+    expect(describeCard(testRite([fx.summon('token_husk', 1), fx.summon('token_pebble', 1)]))).toEqual([
+      'Summon a 1/1 Shade Husk token and a 0/2 Stone Pebble token with Rooted.',
+    ]);
+    // Different amounts or a chosen target never merge into "twice".
+    expect(describeCard(testRite([fx.damage(2, 'randomEnemySpirit'), fx.damage(1, 'randomEnemySpirit')]))[0]).not.toContain('twice');
+  });
+
+  it('sacrifice on a spirit says "other" (it never takes itself)', () => {
+    const s = testSpirit([on('arrive', fx.sacrifice(1), fx.draw(2))]);
+    expect(describeCard(s)).toEqual(['On arrival: Offer up your weakest other spirit (tokens first). Draw two cards.']);
+    expect(describeCard(testRite([fx.sacrifice(1), fx.draw(3)]))).toEqual(['Offer up your weakest spirit (tokens first). Draw three cards.']);
+  });
+
+  it('describes the new triggers', () => {
+    expect(describeAbility(on('riteCast', fx.damage(1, 'opponent')))).toBe('After each rite you cast: Deal 1 damage to your opponent.');
+    expect(describeAbility(on('allyArrive', fx.buff(1, 1, 'self', 'permanent')))).toBe(
+      'Whenever another spirit arrives under your control: This spirit gets +1/+1 permanently.',
+    );
+    expect(describeAbility(on('allyFall', fx.drain(1)))).toBe(
+      'Whenever another spirit you control falls: Your opponent loses 1 life and you gain 1 life.',
+    );
+  });
+
+  it('describes keywords, including Quickstrike and Veiled', () => {
+    const s = mkSpirit({ id: 'x', name: 'X', cost: mkCost(1, 'stone'), rarity: 'common', glyph: '✿', flavor: 'x', power: 2, toughness: 2, keywords: ['quickstrike', 'ward'] });
+    expect(describeCard(s)).toEqual(['Quickstrike, Veiled']);
+  });
+
+  it('describes the second batch of keywords (keyword line, grants and token keywords)', () => {
+    const all: Keyword[] = ['twinstrike', 'everlasting', 'phantom', 'dread', 'thorns', 'kindle', 'perennial'];
+    const s = mkSpirit({
+      id: 'x', name: 'X', cost: mkCost(3, 'shade'), rarity: 'rare', glyph: '✿', flavor: 'x', power: 3, toughness: 3,
+      keywords: all, abilities: [on('riteCast', fx.draw(1))],
+    });
+    expect(describeCard(s)).toEqual([
+      'Twofold, Everlasting, Phantom, Daunting, Thorns, Riteflare, Perennial',
+      'After each rite you cast: Draw a card.',
+    ]);
+    const r = mkRite({
+      id: 'y', name: 'Y', cost: mkCost(1, 'stone'), rarity: 'common', glyph: '✦', flavor: 'x',
+      effects: [fx.buff(1, 1, 'target', 'turn'), fx.grant('everlasting', 'target', 'turn'), fx.grant('phantom', 'allFriendlySpirits', 'turn')],
+      target: { side: 'friendly', kinds: ['spirit'] },
+    });
+    expect(describeEffects(r.effects!, r)).toBe(
+      'Target friendly spirit gets +1/+1 and gains Everlasting this turn. Each spirit you control gains Phantom this turn.',
+    );
+    for (const k of all) {
+      expect(describeEffect(fx.grant(k, 'self', 'permanent'))).toBe(`This spirit gains ${KEYWORD_INFO[k].name}.`);
+    }
+  });
+
+  it('every keyword has a distinct name, glyph and one-sentence reminder text', () => {
+    const names = new Set<string>();
+    const glyphs = new Set<string>();
+    for (const k of KEYWORDS) {
+      const info = KEYWORD_INFO[k];
+      expect(info.name, k).toMatch(/^[A-Z][a-z]+$/);
+      // Names match the internal id, except the five renamed in v0.2 (ids kept for saves).
+      const renamed: Partial<Record<string, string>> = { ward: 'veiled', twinstrike: 'twofold', kindle: 'riteflare', venom: 'blightsting', dread: 'daunting' };
+      expect(info.name.toLowerCase(), k).toBe(renamed[k] ?? k);
+      expect(info.glyph.length, k).toBeGreaterThan(0);
+      expect(info.text, k).toMatch(/^[A-Z].*\.$/);
+      names.add(info.name);
+      glyphs.add(info.glyph);
+    }
+    expect(names.size).toBe(KEYWORDS.length);
+    expect(glyphs.size).toBe(KEYWORDS.length);
+  });
+
+  it('describes talismans: energy line first, then abilities; anthems and ally triggers have no "other"', () => {
+    const mox = mkTalisman({ id: 'x1', name: 'X1', cost: mkCost(0), rarity: 'mythic', glyph: '💎', flavor: 'x', produces: ['ember'] });
+    expect(describeCard(mox)).toEqual(['Exhaust: gain 1 Ember energy.']);
+    expect(cardTypeLine(mox)).toBe('Talisman — Ember');
+    const prism = mkTalisman({ id: 'x2', name: 'X2', cost: mkCost(2), rarity: 'rare', glyph: '🔮', flavor: 'x', produces: ANY_ELEMENT });
+    expect(describeCard(prism)).toEqual(['Exhaust: gain 1 energy of any element.']);
+    expect(cardTypeLine(prism)).toBe('Talisman — Colorless');
+    const duo = mkTalisman({ id: 'x3', name: 'X3', cost: mkCost(1), rarity: 'uncommon', glyph: '🔮', flavor: 'x', produces: ['ember', 'stone'] });
+    expect(describeCard(duo)).toEqual(['Exhaust: gain 1 Ember or Stone energy.']);
+    expect(cardTypeLine(duo)).toBe('Talisman — Ember · Stone');
+    const banner = mkTalisman({
+      id: 'x4', name: 'X4', cost: mkCost(2, 'tide'), rarity: 'rare', glyph: '🏳️', flavor: 'x',
+      produces: ['tide'],
+      abilities: [anthem(1, 1), anthem(1, 0, 'tide'), on('allyArrive', fx.heal(1, 'you')), on('allyFall', fx.draw(1)), on('dawn', fx.draw(1))],
+    });
+    expect(cardTypeLine(banner)).toBe('Talisman — Tide');
+    expect(describeCard(banner)).toEqual([
+      'Exhaust: gain 1 Tide energy.',
+      'Spirits you control get +1/+1.',
+      'Tide spirits you control get +1/+0.',
+      'Whenever a spirit arrives under your control: Gain 1 life.',
+      'Whenever a spirit you control falls: Draw a card.',
+      'At dawn: Draw a card.',
+    ]);
+  });
+
+  it('type lines for colorless spells, labels for rarities and card types', () => {
+    expect(cardTypeLine(mkRite({ id: 'x', name: 'X', cost: mkCost(0), rarity: 'mythic', glyph: '✦', flavor: 'x', effects: [fx.addEnergy(3)] }))).toBe(
+      'Rite — Colorless',
+    );
+    expect(RARITY_LABEL).toEqual({ common: 'Common', uncommon: 'Uncommon', rare: 'Rare', mythic: 'Mythic' });
+    expect(CARD_TYPE_LABEL.talisman).toBe('Talisman');
+  });
+
+  it('describeEffects keeps "it" wording with the new effects mixed in', () => {
+    const r = mkRite({
+      id: 'x', name: 'X', cost: mkCost(1, 'ember'), rarity: 'rare', glyph: '✦', flavor: 'x',
+      effects: [fx.damage(2, 'target'), fx.addEnergy(1, 'ember')],
+      target: { side: 'enemy', kinds: ['spirit'] },
+    });
+    expect(describeEffects(r.effects!, r)).toBe('Deal 2 damage to target enemy spirit. Gain 1 Ember energy this turn.');
   });
 });
 
@@ -631,10 +989,13 @@ describe('opponents', () => {
     const counts = new Map<string, number>();
     for (const id of o.deck) counts.set(id, (counts.get(id) ?? 0) + 1);
     for (const [id, n] of counts) if (!card(id).basic) expect(n, id).toBeLessThanOrEqual(3);
+    // mythics: at most one copy per deck
+    for (const [id, n] of counts) if (card(id).rarity === 'mythic') expect(n, id).toBeLessThanOrEqual(1);
 
     // life, relics, first turn by tier
-    // Early-ladder normals (slot 0) may be a little softer: they are a new player's first duel.
-    const lifeRange = { normal: [o.slots.includes(0) ? 15 : 16, 20], elite: [20, 22], boss: [24, 30] }[o.tier];
+    // Ranges come from the run-level balance sim (npm run sim, docs/BALANCE.md): opponents use the
+    // same AI as the player, so their life is the main difficulty dial.
+    const lifeRange = { normal: [10, 18], elite: [13, 21], boss: [18, 30] }[o.tier];
     expect(o.life).toBeGreaterThanOrEqual(lifeRange[0]);
     expect(o.life).toBeLessThanOrEqual(lifeRange[1]);
     const relics = o.relics ?? [];
@@ -653,5 +1014,14 @@ describe('opponents', () => {
       return os.reduce((s, o) => s + o.life, 0) / os.length;
     };
     expect(avgLife([4, 5])).toBeGreaterThan(avgLife([0]));
+  });
+
+  it('average life rises by tier: normal < elite < boss', () => {
+    const avg = (tier: OpponentTier) => {
+      const os = byTier(tier);
+      return os.reduce((s, o) => s + o.life, 0) / os.length;
+    };
+    expect(avg('elite')).toBeGreaterThan(avg('normal'));
+    expect(avg('boss')).toBeGreaterThan(avg('elite'));
   });
 });

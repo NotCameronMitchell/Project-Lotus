@@ -1,6 +1,11 @@
 /**
- * Energy & auto-payment. Each ready shrine produces 1 energy of one of its
- * elements.
+ * Energy & auto-payment. Energy comes from three places:
+ *  - the floating pool (addEnergy effects; emptied at end of turn): an element
+ *    entry pays like a basic shrine, an 'any' entry like a source of every element;
+ *  - ready shrines and ready energy talismans ("sources"): each exhausts for 1
+ *    energy of one of its elements (a talisman producing all five pays any pip).
+ * The pool is spent before sources unless keeping a pool entry (and exhausting a
+ * source instead) leaves more of the other hand cards payable (planPlayerPayment).
  *
  * Existence (canPayCost, and the fallback planner):
  *  1. pays pips with basic (single-element) matching shrines first,
@@ -18,14 +23,24 @@
  */
 import { getCardDef } from './db';
 import { ELEMENTS } from './types';
-import type { CardInstance, Cost, DuelState, Element, PlayerId, ShrineInPlay } from './types';
+import type { CardInstance, Cost, DuelState, Element, PlayerId, PlayerState, ShrineInPlay, TalismanInPlay } from './types';
+import { sourceElements } from './views';
 import type { EnergySummary } from './views';
+
+/** Anything that exhausts for energy: a shrine or an energy talisman. */
+export interface EnergySource {
+  uid: string;
+  defId: string;
+  exhausted: boolean;
+}
+
+const elementsOf = (s: EnergySource): readonly Element[] => sourceElements(getCardDef(s.defId));
 
 export type Demand = Record<Element, number>;
 
 const zeroDemand = (): Demand => ({ bloom: 0, tide: 0, shade: 0, ember: 0, stone: 0 });
 
-/** Total pips per element over the spirits/rites in `hand`. */
+/** Total pips per element over the spirits/rites/talismans in `hand`. */
 export function handDemand(hand: readonly CardInstance[]): Demand {
   const d = zeroDemand();
   for (const c of hand) {
@@ -36,7 +51,7 @@ export function handDemand(hand: readonly CardInstance[]): Demand {
   return d;
 }
 
-/** Costs of the spirits/rites in `hand` (for planPayment's look-ahead). */
+/** Costs of the spirits/rites/talismans in `hand` (for planPayment's look-ahead). */
 export function handCosts(hand: readonly CardInstance[]): Cost[] {
   const out: Cost[] = [];
   for (const c of hand) {
@@ -49,18 +64,21 @@ export function handCosts(hand: readonly CardInstance[]): Cost[] {
 /** Shrines grouped by element set: shrines of one kind are interchangeable. */
 interface ShrineKind {
   els: readonly Element[];
+  /** Floating pool entries (kept apart from sources with the same elements, so pool use can be preferred). */
+  pool: boolean;
   /** Indexes into the ready list, in battlefield order. */
   idx: number[];
 }
 
-function groupKinds(els: readonly (readonly Element[])[]): ShrineKind[] {
+function groupKinds(els: readonly (readonly Element[])[], isPool?: readonly boolean[]): ShrineKind[] {
   const byKey = new Map<string, ShrineKind>();
   const out: ShrineKind[] = [];
   els.forEach((e, i) => {
-    const key = [...e].sort().join('|');
+    const pool = !!isPool?.[i];
+    const key = `${pool ? 'p' : 's'}:${[...e].sort().join('|')}`;
     let k = byKey.get(key);
     if (!k) {
-      k = { els: e, idx: [] };
+      k = { els: e, pool, idx: [] };
       byKey.set(key, k);
       out.push(k);
     }
@@ -120,34 +138,60 @@ const SEARCH_CAP = 4000;
  * `others` (the other hand cards' costs) only affect which shrines are chosen,
  * never whether payment is possible.
  */
-export function planPayment(
-  shrines: readonly ShrineInPlay[],
+export function planPayment<T extends EnergySource>(
+  shrines: readonly T[],
   cost: Cost,
   demand: Demand | null,
   others?: readonly Cost[],
-): ShrineInPlay[] | null {
-  const pips = cost.pips;
-  const generic = Math.max(0, cost.generic);
-  const total = generic + pips.length;
+): T[] | null {
+  const total = Math.max(0, cost.generic) + cost.pips.length;
   if (total === 0) return [];
-  const ready: ShrineInPlay[] = [];
-  for (const s of shrines) if (!s.exhausted) ready.push(s);
-  if (ready.length < total) return null;
+  const ready: T[] = [];
+  const els: Array<readonly Element[]> = [];
+  for (const s of shrines) {
+    if (s.exhausted) continue;
+    const e = elementsOf(s);
+    if (e.length === 0) continue;
+    ready.push(s);
+    els.push(e);
+  }
+  const used = planUnits(els, null, cost, demand, others ?? []);
+  if (!used) return null;
+  const out: T[] = [];
+  for (let i = 0; i < ready.length; i++) if (used[i]) out.push(ready[i]);
+  return out;
+}
 
-  const els = ready.map((s) => getCardDef(s.defId).elements);
-  const kinds = groupKinds(els);
+/**
+ * The planner on energy units (each pays 1 energy of one of its elements).
+ * `isPool[i]` marks floating pool entries: on otherwise equal plans the pool is
+ * spent first, but a pool entry is kept (and a ready source spent instead) when
+ * that leaves more of the other hand cards payable. Returns the units used.
+ */
+function planUnits(
+  els: readonly (readonly Element[])[],
+  isPool: readonly boolean[] | null,
+  cost: Cost,
+  demand: Demand | null,
+  others: readonly Cost[],
+): boolean[] | null {
+  const total = Math.max(0, cost.generic) + cost.pips.length;
+  if (total === 0) return new Array<boolean>(els.length).fill(false);
+  if (els.length < total) return null;
+
+  const kinds = groupKinds(els, isPool ?? undefined);
   const avail = kinds.map((k) => k.idx.length);
   if (!payableWithCounts(kinds, avail, cost)) return null;
 
   const supply = zeroDemand();
   for (const e of els) for (const x of e) supply[x]++;
   const value = kinds.map((k) => kindValue(k.els, demand, supply));
-  const others2 = others ?? [];
 
   // Enumerate spend vectors (how many of each kind), best first by score.
   let best: number[] | null = null;
   let bestN = -1;
   let bestCost = -1;
+  let bestPool = -1;
   let bestSpent = Infinity;
   let visited = 0;
   const c = new Array<number>(kinds.length).fill(0);
@@ -157,9 +201,9 @@ export function planPayment(
     // Only vectors that can actually pay (the pips must fit inside the chosen shrines).
     let n = 0;
     let tc = 0;
-    if (others2.length > 0) {
+    if (others.length > 0) {
       for (let j = 0; j < kinds.length; j++) rem[j] = avail[j] - c[j];
-      for (const o of others2) {
+      for (const o of others) {
         if (payableWithCounts(kinds, rem, o)) {
           n++;
           tc += Math.max(0, o.generic) + o.pips.length;
@@ -167,13 +211,21 @@ export function planPayment(
       }
     }
     let spent = 0;
-    for (let j = 0; j < kinds.length; j++) spent += c[j] * value[j];
+    let pool = 0;
+    for (let j = 0; j < kinds.length; j++) {
+      spent += c[j] * value[j];
+      if (kinds[j].pool) pool += c[j];
+    }
     const better =
-      n > bestN || (n === bestN && (tc > bestCost || (tc === bestCost && spent < bestSpent - 1e-9)));
+      n > bestN ||
+      (n === bestN &&
+        (tc > bestCost ||
+          (tc === bestCost && (pool > bestPool || (pool === bestPool && spent < bestSpent - 1e-9)))));
     if (better) {
       best = c.slice();
       bestN = n;
       bestCost = tc;
+      bestPool = pool;
       bestSpent = spent;
     }
   };
@@ -196,18 +248,21 @@ export function planPayment(
   };
   const complete = rec(0, total);
 
-  const used = new Array<boolean>(ready.length).fill(false);
+  const used = new Array<boolean>(els.length).fill(false);
   const chosen = best as number[] | null;
   if (complete && chosen) {
     chosen.forEach((n, j) => {
       for (let k = 0; k < n; k++) used[kinds[j].idx[k]] = true;
     });
-  } else if (!greedyPay(els, cost, (i) => value[kinds.findIndex((k) => k.idx.includes(i))], used)) {
-    return null;
+    return used;
   }
-  const out: ShrineInPlay[] = [];
-  for (let i = 0; i < ready.length; i++) if (used[i]) out.push(ready[i]);
-  return out;
+  // Too many combinations: greedy, spending pool entries first.
+  const kindOf = new Array<number>(els.length).fill(0);
+  kinds.forEach((k, j) => {
+    for (const i of k.idx) kindOf[i] = j;
+  });
+  const valueOf = (i: number): number => value[kindOf[i]] - (kinds[kindOf[i]].pool ? 1000 : 0);
+  return greedyPay(els, cost, valueOf, used) ? used : null;
 }
 
 /** The greedy planner (basics for pips, duals by backtracking, generic least valuable first). Fills `used`. */
@@ -260,26 +315,202 @@ function greedyPay(els: readonly (readonly Element[])[], cost: Cost, valueOf: (i
   return true;
 }
 
-export function canPayCost(state: DuelState, player: PlayerId, cost: Cost): boolean {
-  const pips = cost.pips;
-  const total = Math.max(0, cost.generic) + pips.length;
+// ---------------------------------------------------------------------------
+// Player-level payment: the pool and shrines & energy talismans together
+// ---------------------------------------------------------------------------
+
+/** A player's energy sources (shrines, then energy talismans), ready or not, in battlefield order. */
+export function energySources(ps: PlayerState): Array<ShrineInPlay | TalismanInPlay> {
+  if (ps.talismans.length === 0) return ps.shrines;
+  const out: Array<ShrineInPlay | TalismanInPlay> = ps.shrines.slice();
+  for (const t of ps.talismans) if (sourceElements(getCardDef(t.defId)).length > 0) out.push(t);
+  return out;
+}
+
+/** One way to spend the pool on a cost: the pool indexes used and what is left for sources. */
+interface PoolSplit {
+  used: number[];
+  rest: Cost;
+  /** Pips paid by 'any' entries (to prefer covering scarce elements). */
+  covered: Element[];
+}
+
+/** Distinct sub-multisets of size k of `items` (as element lists). */
+function subMultisets(items: readonly Element[], k: number): Element[][] {
+  const counts: number[] = ELEMENTS.map((e) => items.filter((x) => x === e).length);
+  const out: Element[][] = [];
+  const pick: Element[] = [];
+  const rec = (j: number, left: number): void => {
+    if (left === 0) {
+      out.push(pick.slice());
+      return;
+    }
+    if (j === ELEMENTS.length) return;
+    for (let n = Math.min(counts[j], left); n >= 0; n--) {
+      for (let i = 0; i < n; i++) pick.push(ELEMENTS[j]);
+      rec(j + 1, left - n);
+      pick.length -= n;
+    }
+  };
+  rec(0, k);
+  return out;
+}
+
+/**
+ * Ways to spend the pool on `cost` (pool first): element entries pay matching pips,
+ * 'any' entries pay remaining pips (every distinct choice of which pips when there
+ * are fewer 'any' entries than pips left), then leftovers pay generic (element
+ * entries before 'any'). Always at least one split.
+ */
+function poolSplits(pool: ReadonlyArray<Element | 'any'>, cost: Cost): PoolSplit[] {
+  const used = new Array<boolean>(pool.length).fill(false);
+  const remaining: Element[] = [];
+  for (const e of cost.pips) {
+    let k = -1;
+    for (let i = 0; i < pool.length; i++) {
+      if (!used[i] && pool[i] === e) {
+        k = i;
+        break;
+      }
+    }
+    if (k >= 0) used[k] = true;
+    else remaining.push(e);
+  }
+  const anyIdx: number[] = [];
+  for (let i = 0; i < pool.length; i++) if (pool[i] === 'any') anyIdx.push(i);
+  const k = Math.min(anyIdx.length, remaining.length);
+  const choices = k === remaining.length ? [remaining.slice()] : subMultisets(remaining, k);
+  const out: PoolSplit[] = [];
+  for (const covered of choices) {
+    const u = used.slice();
+    for (let j = 0; j < k; j++) u[anyIdx[j]] = true;
+    const restPips = remaining.slice();
+    for (const e of covered) restPips.splice(restPips.indexOf(e), 1);
+    let generic = Math.max(0, cost.generic);
+    for (let i = 0; i < pool.length && generic > 0; i++) {
+      if (!u[i] && pool[i] !== 'any') {
+        u[i] = true;
+        generic--;
+      }
+    }
+    for (let i = 0; i < pool.length && generic > 0; i++) {
+      if (!u[i]) {
+        u[i] = true;
+        generic--;
+      }
+    }
+    const idx: number[] = [];
+    for (let i = 0; i < pool.length; i++) if (u[i]) idx.push(i);
+    out.push({ used: idx, rest: { generic, pips: restPips }, covered });
+  }
+  return out;
+}
+
+/** Can ready sources (element lists) pay `cost`? */
+function sourcesCanPay(els: readonly (readonly Element[])[], cost: Cost): boolean {
+  const total = Math.max(0, cost.generic) + cost.pips.length;
   if (total === 0) return true;
-  const els: Element[][] = [];
-  for (const s of state.players[player].shrines) if (!s.exhausted) els.push(getCardDef(s.defId).elements);
   if (els.length < total) return false;
   return greedyPay(els, cost, () => 0, new Array<boolean>(els.length).fill(false));
 }
 
+function readySourceElements(ps: PlayerState): Array<readonly Element[]> {
+  const els: Array<readonly Element[]> = [];
+  for (const s of ps.shrines) if (!s.exhausted) els.push(getCardDef(s.defId).elements);
+  for (const t of ps.talismans) {
+    if (t.exhausted) continue;
+    const e = sourceElements(getCardDef(t.defId));
+    if (e.length > 0) els.push(e);
+  }
+  return els;
+}
+
+/** How `ps` pays a cost: pool entries spent (indexes into ps.pool) and sources to exhaust. */
+export interface PaymentPlan {
+  pool: number[];
+  sources: Array<ShrineInPlay | TalismanInPlay>;
+}
+
+/**
+ * Plan paying `cost` for player state `ps`. Floating pool entries and ready
+ * sources are planned together (an element entry acts like a basic shrine, an
+ * 'any' entry like a source of every element): the plan keeps the most other
+ * hand cards (`hand`) payable, then spends the pool before sources, then the
+ * least useful energy. So the pool is spent first unless keeping some of it
+ * (and exhausting a shrine instead) lets another hand card still be cast.
+ * Null if unpayable.
+ */
+export function planPlayerPayment(ps: PlayerState, cost: Cost, hand: readonly CardInstance[]): PaymentPlan | null {
+  const total = Math.max(0, cost.generic) + cost.pips.length;
+  if (total === 0) return { pool: [], sources: [] };
+  const sources = energySources(ps);
+  const demand = handDemand(hand);
+  const others = handCosts(hand);
+  if (ps.pool.length === 0) {
+    const plan = planPayment(sources, cost, demand, others);
+    return plan ? { pool: [], sources: plan } : null;
+  }
+  const els: Array<readonly Element[]> = [];
+  const isPool: boolean[] = [];
+  const ref: number[] = [];
+  ps.pool.forEach((e, i) => {
+    els.push(e === 'any' ? ELEMENTS : [e]);
+    isPool.push(true);
+    ref.push(i);
+  });
+  sources.forEach((s, i) => {
+    if (s.exhausted) return;
+    const e = elementsOf(s);
+    if (e.length === 0) return;
+    els.push(e);
+    isPool.push(false);
+    ref.push(i);
+  });
+  const used = planUnits(els, isPool, cost, demand, others);
+  if (!used) return null;
+  const plan: PaymentPlan = { pool: [], sources: [] };
+  for (let i = 0; i < els.length; i++) {
+    if (!used[i]) continue;
+    if (isPool[i]) plan.pool.push(ref[i]);
+    else plan.sources.push(sources[ref[i]]);
+  }
+  return plan;
+}
+
+export function canPayCost(state: DuelState, player: PlayerId, cost: Cost): boolean {
+  const total = Math.max(0, cost.generic) + cost.pips.length;
+  if (total === 0) return true;
+  const ps = state.players[player];
+  const els = readySourceElements(ps);
+  if (ps.pool.length === 0) return sourcesCanPay(els, cost);
+  if (els.length + ps.pool.length < total) return false;
+  for (const sp of poolSplits(ps.pool, cost)) if (sourcesCanPay(els, sp.rest)) return true;
+  return false;
+}
+
 export function getEnergy(state: DuelState, player: PlayerId): EnergySummary {
+  const ps = state.players[player];
   const byElement = zeroDemand();
   let flexible = 0;
   let total = 0;
-  for (const s of state.players[player].shrines) {
-    if (s.exhausted) continue;
+  let talismans = 0;
+  const add = (els: readonly Element[]): void => {
     total++;
-    const els = getCardDef(s.defId).elements;
     if (els.length === 1) byElement[els[0]]++;
-    else if (els.length > 1) flexible++;
+    else flexible++;
+  };
+  for (const s of ps.shrines) if (!s.exhausted) add(getCardDef(s.defId).elements);
+  for (const t of ps.talismans) {
+    if (t.exhausted) continue;
+    const els = sourceElements(getCardDef(t.defId));
+    if (els.length === 0) continue;
+    talismans++;
+    add(els);
   }
-  return { byElement, flexible, total };
+  for (const e of ps.pool) {
+    total++;
+    if (e === 'any') flexible++;
+    else byElement[e]++;
+  }
+  return { byElement, flexible, total, pool: ps.pool.length, talismans };
 }

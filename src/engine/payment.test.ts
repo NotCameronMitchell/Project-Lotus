@@ -29,6 +29,8 @@ describe('energy & auto-pay', () => {
       byElement: { bloom: 0, tide: 0, shade: 0, ember: 2, stone: 1 },
       flexible: 1,
       total: 4,
+      pool: 0,
+      talismans: 0,
     });
     expect(getEnergy(s, 'enemy').total).toBe(0);
   });

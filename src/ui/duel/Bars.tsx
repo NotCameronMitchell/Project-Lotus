@@ -1,8 +1,8 @@
 /** Enemy bar, player bar, shrine row and the player portraits (life + target). */
 import { useState } from 'preact/hooks';
 import type { ComponentChildren, JSX } from 'preact';
-import { ELEMENT_INFO, getCardDef, getEnergy, getGameDb } from '../../engine';
-import type { DuelState, OpponentDef, PlayerId, RelicDef } from '../../engine';
+import { ELEMENTS, ELEMENT_INFO, getCardDef, getEnergy, getGameDb } from '../../engine';
+import type { DuelState, Element, OpponentDef, PlayerId, RelicDef } from '../../engine';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { elementClasses } from '../components/elements';
 import { RelicChip, RelicInfo } from '../components/RelicChip';
@@ -38,6 +38,8 @@ export interface PortraitProps {
   elements: OpponentDef['elements'];
   /** Valid target for the card being cast. */
   target?: boolean;
+  /** A dragged card is held over it. */
+  hot?: boolean;
   /** Preview of incoming combat damage (blocking). */
   incoming?: number;
   floats: FloatFx[];
@@ -47,13 +49,13 @@ export interface PortraitProps {
 }
 
 /** Round glyph portrait with a life pill; also the player's target button. */
-export function Portrait({ player, glyph, life, maxLife, elements, target, incoming, floats, flashes, onClick, label }: PortraitProps) {
+export function Portrait({ player, glyph, life, maxLife, elements, target, hot, incoming, floats, flashes, onClick, label }: PortraitProps) {
   const flash = flashes.find((f) => f.player === player);
   const low = life <= Math.max(5, Math.round(maxLife * 0.25));
   return (
     <button
       type="button"
-      class={`portrait portrait-${player} ${target ? 'is-target' : ''} ${flash ? `flash-${flash.cls}` : ''}`}
+      class={`portrait portrait-${player} ${target ? 'is-target' : ''} ${target && hot ? 'is-drop-hover' : ''} ${flash ? `flash-${flash.cls}` : ''}`}
       style={flash ? ({ '--fx-delay': `${flash.delay}ms` } as JSX.CSSProperties) : undefined}
       data-testid={player === 'player' ? 'player-portrait' : 'enemy-portrait'}
       aria-label={`${label}: ${life} life${target ? ' (tap to target)' : ''}`}
@@ -150,17 +152,53 @@ function ShrinePips({ groups }: { groups: ShrineGroup[] }) {
   );
 }
 
+/** Floating energy (pool) grouped: 'any' first, then elements in wheel order. */
+export function poolGroups(pool: ReadonlyArray<Element | 'any'>): Array<{ key: Element | 'any'; n: number; glyph: string; name: string }> {
+  const out: Array<{ key: Element | 'any'; n: number; glyph: string; name: string }> = [];
+  const any = pool.filter((p) => p === 'any').length;
+  if (any) out.push({ key: 'any', n: any, glyph: '✨', name: 'any element' });
+  for (const e of ELEMENTS) {
+    const n = pool.filter((p) => p === e).length;
+    if (n) out.push({ key: e, n, glyph: ELEMENT_INFO[e].glyph, name: ELEMENT_INFO[e].name });
+  }
+  return out;
+}
+
+/** "+3 ✨" / "+1 🔥" chips for floating energy (usually spent first, gone at end of turn). */
+function PoolChips({ pool, small }: { pool: ReadonlyArray<Element | 'any'>; small?: boolean }) {
+  const groups = poolGroups(pool);
+  if (groups.length === 0) return null;
+  return (
+    <span
+      class={`pool-chips ${small ? 'is-small' : ''}`}
+      data-testid="energy-pool"
+      aria-label={`Floating energy this turn: ${groups.map((g) => `${g.n} ${g.name}`).join(', ')}`}
+      title="Floating energy: usually spent first, gone at the end of the turn"
+    >
+      {groups.map((g) => (
+        <span key={g.key} class={`pool-chip ${g.key === 'any' ? 'is-any' : `el-${g.key}`}`}>
+          +{g.n}
+          <span class="pool-chip-glyph" aria-hidden="true">
+            {g.glyph}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export interface EnemyBarProps {
   duel: DuelState;
   opponent: OpponentDef;
   target: boolean;
+  hot?: boolean;
   floats: FloatFx[];
   flashes: FlashFx[];
   onPortrait: () => void;
   onFallen: () => void;
 }
 
-export function EnemyBar({ duel, opponent, target, floats, flashes, onPortrait, onFallen }: EnemyBarProps) {
+export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onFallen }: EnemyBarProps) {
   const ps = duel.players.enemy;
   const groups = groupShrines(ps.shrines);
   return (
@@ -172,6 +210,7 @@ export function EnemyBar({ duel, opponent, target, floats, flashes, onPortrait, 
         maxLife={ps.maxLife}
         elements={opponent.elements}
         target={target}
+        hot={hot}
         floats={floats}
         flashes={flashes}
         onClick={onPortrait}
@@ -197,6 +236,15 @@ export function EnemyBar({ duel, opponent, target, floats, flashes, onPortrait, 
           <Counter icon="deck" value={ps.deck.length} label="Cards in deck" />
           <Counter icon="fallen" value={ps.graveyard.length} label="Fallen pile" onClick={onFallen} />
           <ShrinePips groups={groups} />
+          <span class="counter-wrap">
+            <PoolChips pool={ps.pool} small />
+            <Floats floats={floats} at="e:enemy" />
+          </span>
+          {ps.extraTurns > 0 && (
+            <span class="extra-turn-chip is-small" title="Extra turn coming" aria-label={`${ps.extraTurns} extra turn${ps.extraTurns === 1 ? '' : 's'} coming`}>
+              ⏳+{ps.extraTurns}
+            </span>
+          )}
         </div>
       </div>
     </header>
@@ -206,6 +254,7 @@ export function EnemyBar({ duel, opponent, target, floats, flashes, onPortrait, 
 export interface PlayerBarProps {
   duel: DuelState;
   target: boolean;
+  hot?: boolean;
   incoming?: number;
   floats: FloatFx[];
   flashes: FlashFx[];
@@ -215,7 +264,7 @@ export interface PlayerBarProps {
   onMenu: () => void;
 }
 
-export function PlayerBar({ duel, target, incoming, floats, flashes, onPortrait, onFallen, onLog, onMenu }: PlayerBarProps) {
+export function PlayerBar({ duel, target, hot, incoming, floats, flashes, onPortrait, onFallen, onLog, onMenu }: PlayerBarProps) {
   const ps = duel.players.player;
   return (
     <div class="duel-bar player-bar">
@@ -226,6 +275,7 @@ export function PlayerBar({ duel, target, incoming, floats, flashes, onPortrait,
         maxLife={ps.maxLife}
         elements={[]}
         target={target}
+        hot={hot}
         incoming={incoming}
         floats={floats}
         flashes={flashes}
@@ -305,23 +355,29 @@ function ShrineChip({ group, flash }: { group: ShrineGroup; flash: boolean }) {
   );
 }
 
-/** Your shrines grouped by element (ready/total) and total ready energy. */
-export function ShrineRow({ duel, newShrines }: { duel: DuelState; newShrines: Set<string> }) {
+/**
+ * Your energy bar: total energy ready (shrines, energy talismans and floating
+ * energy), the floating pool as chips, then your shrines grouped by element.
+ */
+export function ShrineRow({ duel, newShrines, floats = [], drop }: { duel: DuelState; newShrines: Set<string>; floats?: FloatFx[]; drop?: boolean }) {
   const ps = duel.players.player;
   const groups = groupShrines(ps.shrines);
   const energy = getEnergy(duel, 'player').total;
-  const width = groups.reduce((n, g) => n + (g.elements.length > 1 ? 74 : 66), 0) + 104;
+  const poolW = poolGroups(ps.pool).length * 46;
+  const width = groups.reduce((n, g) => n + (g.elements.length > 1 ? 74 : 66), 0) + 104 + poolW;
   const crowded = width > Math.min(typeof window === 'undefined' ? 390 : window.innerWidth, 480) - 20;
   const overflowing = crowded && width - 60 - groups.length * 8 > Math.min(typeof window === 'undefined' ? 390 : window.innerWidth, 480) - 20;
   return (
-    <div class={`shrine-row ${crowded ? 'is-crowded' : ''}`} data-testid="player-shrines">
-      <span class="energy-total" aria-label={`${energy} energy ready`} title="Energy ready">
+    <div class={`shrine-row ${crowded ? 'is-crowded' : ''} ${drop ? 'is-drop-zone' : ''}`} data-testid="player-shrines">
+      <span class="energy-total" aria-label={`${energy} energy ready`} title="Energy ready" data-testid="energy-total">
         <span class="energy-icon" aria-hidden="true">
           ✦
         </span>
         <span class="energy-num">{energy}</span>
         <span class="energy-label">energy</span>
+        <Floats floats={floats} at="e:player" />
       </span>
+      <PoolChips pool={ps.pool} />
       <div class={`shrine-chips ${overflowing ? 'is-overflowing' : ''}`}>
         {groups.length === 0 && <span class="faint tiny">No shrines yet: play one from your hand</span>}
         {groups.map((g) => (

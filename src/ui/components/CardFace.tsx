@@ -2,6 +2,7 @@ import type { ComponentChildren, JSX } from 'preact';
 import { cardTypeLine, describeCard } from '../../data';
 import { KEYWORD_INFO, tryGetCardDef } from '../../engine';
 import type { CardDef, Keyword } from '../../engine';
+import { CardArt } from '../art/CardArt';
 import { CostPips } from './CostPips';
 import { elementClasses } from './elements';
 import { showCardDetail } from './CardDetailSheet';
@@ -47,9 +48,12 @@ export interface CardFaceProps {
   children?: ComponentChildren;
   class?: string;
   style?: JSX.CSSProperties;
+  /** Turn off the mythic foil sheen (e.g. on a drag ghost). Default false. */
+  noFoil?: boolean;
 }
 
-const TRIGGER_RE = /^(On arrival|On fall|On strike|When attacking|At dawn):\s*/;
+/** Rules lines that start with a trigger/activation label ("On arrival:", "Whenever …:", "Exhaust:"). */
+const TRIGGER_RE = /^((?:On|When|Whenever|At)\b[^:]{0,70}|Exhaust):\s*/;
 
 function RulesLine({ text }: { text: string }) {
   const m = TRIGGER_RE.exec(text);
@@ -76,9 +80,15 @@ function statClass(current: number, printed: number): string {
   return '';
 }
 
+/** Small type marks for small cards without power/toughness. */
+const TYPE_MARK: Partial<Record<CardDef['type'], string>> = { rite: '✦', talisman: '◈' };
+
 /**
- * A full card face drawn in CSS: name, cost pips, glyph art on the element
- * gradient, type line, generated rules text, flavor, power/toughness, rarity gem.
+ * A full card face: an element-tinted engraved frame with corner filigree, a name
+ * banner with cost gems, a procedural illustration (see ../art), a type bar with
+ * the rarity gem, a parchment rules box with keyword chips and flavor, and a
+ * power/toughness shield. Mythic cards get an animated foil sheen.
+ * sm shows only the art, name, cost, keyword glyphs and power/toughness.
  * Long-press (or right-click / the ⓘ button) opens the CardDetailSheet.
  */
 export function CardFace(props: CardFaceProps) {
@@ -98,6 +108,7 @@ export function CardFace(props: CardFaceProps) {
     children,
     class: cls,
     style,
+    noFoil,
   } = props;
   const def = resolveDef(card);
 
@@ -129,13 +140,27 @@ export function CardFace(props: CardFaceProps) {
   const shownT = toughness - damage;
   const keywords = props.keywords ?? def.keywords ?? [];
 
-  // Rules text; the keyword line (first line when the card has keywords) is drawn as chips.
+  // Rules text; the printed keyword line is drawn as chips instead.
   let lines = describeCard(def);
-  if (def.type !== 'shrine' && def.keywords?.length) lines = lines.slice(1);
+  if (def.type !== 'shrine' && def.keywords?.length) {
+    const kwLine = def.keywords.map((k) => KEYWORD_INFO[k].name).join(', ');
+    lines = lines.filter((l) => l !== kwLine);
+  }
+
+  // At md the parchment holds ~4 short lines: only print the flavor when it fits whole.
+  const estLines = (text: string, perLine: number) => Math.ceil(text.length / perLine);
+  const kwText = keywords.map((k) => `${KEYWORD_INFO[k].name}   `).join('');
+  const textLines = (keywords.length ? estLines(kwText, 20) : 0) + lines.reduce((n, l) => n + estLines(l, 17), 0);
+  const flavorFits = !!def.flavor && textLines + estLines(def.flavor, 19) <= 4;
+  // Long rules text steps the md font down (CSS) so the last line isn't cut on narrow cards.
+  const density = textLines >= 7 ? ' text-xdense' : textLines >= 4 ? ' text-dense' : '';
 
   // Long single words ("Lanternbearer") can't wrap: shrink the name a little instead of breaking mid-word.
   const longestWord = def.name.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0);
-  const nameFit = longestWord >= 11 ? 'name-xl' : longestWord >= 9 ? 'name-long' : '';
+  const nameFit = longestWord >= 11 ? 'name-xl' : longestWord >= 9 || def.name.length >= 18 ? 'name-long' : '';
+  const foil = def.rarity === 'mythic' && !noFoil;
+  // Free spirits/rites/talismans show a "0" gem; shrines have no cost at all.
+  const freeShown = def.type !== 'shrine';
 
   const classes = [
     'card',
@@ -160,9 +185,11 @@ export function CardFace(props: CardFaceProps) {
 
   const pt = isSpirit && (
     <span class="card-pt" aria-label={`Power ${power}, toughness ${shownT}`}>
-      <span class={statClass(power, printedP)}>{power}</span>
-      <span class="card-pt-sep">/</span>
-      <span class={damage > 0 ? 'stat-hurt' : statClass(toughness, printedT)}>{shownT}</span>
+      <span class="card-pt-face">
+        <span class={statClass(power, printedP)}>{power}</span>
+        <span class="card-pt-sep">/</span>
+        <span class={damage > 0 ? 'stat-hurt' : statClass(toughness, printedT)}>{shownT}</span>
+      </span>
     </span>
   );
 
@@ -194,17 +221,18 @@ export function CardFace(props: CardFaceProps) {
       }
     : {};
 
+  const foilLayer = foil && <span class="card-foil" aria-hidden="true" />;
+
   if (size === 'sm') {
+    const typeMark = TYPE_MARK[def.type];
     return (
       <div class={classes} style={mergedStyle} role={role} aria-label={def.name} aria-disabled={disabled || undefined} {...keyProps} {...lp}>
         <div class="card-inner">
           <div class="card-art">
-            <span class="card-glyph" aria-hidden="true">
-              {def.glyph}
-            </span>
+            <CardArt def={def} variant="portrait" />
           </div>
           <div class="card-top">
-            <CostPips cost={def.cost} size="sm" />
+            <CostPips cost={def.cost} size="sm" showZero={freeShown} />
             {keywords.length > 0 && (
               <span class="card-kw-mini" aria-label={keywords.map((k) => KEYWORD_INFO[k].name).join(', ')}>
                 {keywords.slice(0, 3).map((k) => (
@@ -214,9 +242,14 @@ export function CardFace(props: CardFaceProps) {
             )}
           </div>
           <div class="card-name">{def.name}</div>
-          {pt}
-          {def.type === 'rite' && <span class="card-type-mark" aria-hidden="true">✦</span>}
+          {typeMark && (
+            <span class="card-type-mark" aria-hidden="true">
+              {typeMark}
+            </span>
+          )}
+          {foilLayer}
         </div>
+        {pt}
         {count !== undefined && <span class="card-count">×{count}</span>}
         {infoBtn}
         {children}
@@ -229,35 +262,37 @@ export function CardFace(props: CardFaceProps) {
       <div class="card-inner">
         <div class="card-head">
           <span class="card-name">{def.name}</span>
-          <CostPips cost={def.cost} size={size === 'lg' ? 'md' : 'sm'} />
         </div>
         <div class="card-art">
-          <span class="card-glyph" aria-hidden="true">
-            {def.glyph}
-          </span>
+          <CardArt def={def} />
+          <CostPips cost={def.cost} size={size === 'lg' ? 'md' : 'sm'} class="card-cost" showZero={freeShown} />
         </div>
         <div class="card-typeline">
           <span class="card-type-text">{cardTypeLine(def)}</span>
           <span class={`card-gem gem-${def.rarity}`} title={def.rarity} aria-label={def.rarity} />
         </div>
-        <div class="card-text">
-          {keywords.length > 0 && (
-            <p class="card-rule card-kw-line">
-              {keywords.map((k) => (
-                <span key={k} class="card-kw" title={KEYWORD_INFO[k].text}>
-                  <span class="kw-glyph">{KEYWORD_INFO[k].glyph}</span>
-                  {KEYWORD_INFO[k].name}
-                </span>
-              ))}
-            </p>
-          )}
-          {lines.map((l, i) => (
-            <RulesLine key={i} text={l} />
-          ))}
-          {def.flavor && <p class="card-flavor">{def.flavor}</p>}
+        <div class={`card-text${isSpirit ? ' has-pt' : ''}${flavorFits ? ' flavor-fits' : ''}${density}`}>
+          <div class="card-text-body">
+            {isSpirit && <span class="card-pt-space" aria-hidden="true" />}
+            {keywords.length > 0 && (
+              <p class="card-rule card-kw-line">
+                {keywords.map((k) => (
+                  <span key={k} class="card-kw" title={KEYWORD_INFO[k].text}>
+                    <span class="kw-glyph">{KEYWORD_INFO[k].glyph}</span>
+                    {KEYWORD_INFO[k].name}
+                  </span>
+                ))}
+              </p>
+            )}
+            {lines.map((l, i) => (
+              <RulesLine key={i} text={l} />
+            ))}
+            {def.flavor && <p class="card-flavor">{def.flavor}</p>}
+          </div>
         </div>
-        {pt}
+        {foilLayer}
       </div>
+      {pt}
       {count !== undefined && <span class="card-count">×{count}</span>}
       {infoBtn}
       {children}

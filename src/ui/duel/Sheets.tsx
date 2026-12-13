@@ -7,6 +7,23 @@ import { CardFace } from '../components/CardFace';
 import { ConfirmModal, Sheet } from '../components/Sheet';
 import { OpponentInfo } from './Overlays';
 
+const LOG_ICONS: Array<[RegExp, string]> = [
+  [/\(Thorns\)\.$/, '🌵'],
+  [/\(Perennial\)\.$/, '🔁'],
+  [/\(Riteflare\)\.$/, '🕯️'],
+  [/\bfinds? (no |a |an )?.* in (your|its) deck\.$/, '🔍'],
+  [/\boffers? up\b/, '🩸'],
+  [/\bextra turn\b/, '⏳'],
+  [/shuffles their hand and Fallen pile/, '🌀'],
+  [/\bgains? \d+ (\w+ )?energy\b/, '✨'],
+];
+
+/** A small glyph for log lines about v0.2 mechanics (search, sacrifice, extra turns...). */
+export function logIcon(line: string): string | null {
+  for (const [re, icon] of LOG_ICONS) if (re.test(line)) return icon;
+  return null;
+}
+
 /** Duel log, grouped by turn, newest at the bottom (scrolled into view on open). */
 export function LogSheet({ open, log, onClose, enemyName }: { open: boolean; log: LogEntry[]; onClose: () => void; enemyName: string }) {
   const end = useRef<HTMLDivElement>(null);
@@ -34,11 +51,19 @@ export function LogSheet({ open, log, onClose, enemyName }: { open: boolean; log
         {groups.map((g, i) => (
           <section key={i} class="log-turn">
             <div class="log-turn-head">{g.turn === 0 ? 'Setup' : `Turn ${g.turn}`}</div>
-            {g.lines.map((l, j) => (
-              <p key={j} class={`log-line ${/^(You|Your)\b/.test(l) ? 'is-mine' : /^Enemy\b/.test(l) ? 'is-theirs' : ''}`}>
-                {name(l)}
-              </p>
-            ))}
+            {g.lines.map((l, j) => {
+              const icon = logIcon(l);
+              return (
+                <p key={j} class={`log-line ${/^(You|Your)\b/.test(l) ? 'is-mine' : /^Enemy\b/.test(l) ? 'is-theirs' : ''}`}>
+                  {icon && (
+                    <span class="log-icon" aria-hidden="true">
+                      {icon}
+                    </span>
+                  )}
+                  {name(l)}
+                </p>
+              );
+            })}
           </section>
         ))}
         <div ref={end} />
@@ -148,6 +173,9 @@ export function OpponentSheet({ open, opponent, duel, onClose, onFallen }: {
           <span class="badge">✋ {ps.hand.length} in hand</span>
           <span class="badge">🎴 {ps.deck.length} in deck</span>
           <span class="badge">⛩️ {ps.shrines.length} {ps.shrines.length === 1 ? 'shrine' : 'shrines'}</span>
+          {ps.talismans.length > 0 && (
+            <span class="badge">◈ {ps.talismans.length} {ps.talismans.length === 1 ? 'talisman' : 'talismans'}</span>
+          )}
         </div>
         <Button block onClick={onFallen} icon="🥀">
           Fallen pile ({ps.graveyard.length})

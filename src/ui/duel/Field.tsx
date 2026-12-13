@@ -2,7 +2,8 @@
 import { useRef } from 'preact/hooks';
 import type { JSX } from 'preact';
 import { KEYWORD_INFO } from '../../engine';
-import type { PlayerId, SpiritView } from '../../engine';
+import type { Keyword, PlayerId, SpiritView } from '../../engine';
+import { CardArt } from '../art/CardArt';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { elementClasses } from '../components/elements';
 import { useLongPress } from '../components/useLongPress';
@@ -26,6 +27,8 @@ export interface SpiritUi {
   pair?: { n: number; color: string; role: 'attacker' | 'blocker' };
   /** Show the "just arrived" sleepy marker. */
   sleepy?: boolean;
+  /** A dragged card is held over this valid target (bright glow). */
+  hot?: boolean;
 }
 
 export interface SpiritTileProps {
@@ -48,6 +51,19 @@ function markOf(marks: MarkFx[] | undefined, kinds: MarkFx['cls'][]): MarkFx | u
   return marks?.find((m) => kinds.includes(m.cls));
 }
 
+/**
+ * Keyword icons that fit on a tile of width `w`, in the art's top-right corner
+ * above the power/toughness badge: one column of up to 3, else a two-column
+ * grid of up to 6 cells (4 on narrow tiles). When they don't all fit: the first
+ * few plus a "+N" chip (the details list them all).
+ */
+export function tileKeywords(kws: readonly Keyword[], w: number): { shown: Keyword[]; more: number; grid: boolean } {
+  const max = w >= 74 ? 6 : 4;
+  const grid = kws.length > 3;
+  if (kws.length <= max) return { shown: kws.slice(), more: 0, grid };
+  return { shown: kws.slice(0, max - 1), more: kws.length - (max - 1), grid };
+}
+
 /** One spirit on the battlefield. Tap = act (per mode); long-press = details. */
 export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }: SpiritTileProps) {
   const def = view.def;
@@ -68,8 +84,11 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }
   const pulse = markOf(marks, ['attack', 'block', 'arrive']);
   const hit = markOf(marks, ['hit']);
   const buff = markOf(marks, ['buff']);
+  const thorns = markOf(marks, ['thorns']);
   const kws = view.keywords;
-  const shownKws = kws.length > 3 ? kws.slice(0, 2) : kws;
+  const { shown: shownKws, more: moreKws, grid: kwGrid } = tileKeywords(kws, width);
+  const temp = new Set(kws.filter((k) => !(def.keywords ?? []).includes(k)));
+  const mythic = def.rarity === 'mythic';
 
   const cls = [
     'spirit',
@@ -78,7 +97,9 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }
     ui.selected ? 'is-selected' : '',
     ui.attacking ? 'is-attacking' : '',
     ui.target ? 'is-target' : '',
+    ui.hot ? 'is-drop-hover' : '',
     ui.dim ? 'is-dim' : '',
+    mythic ? 'is-mythic' : '',
     view.exhausted ? 'is-exhausted' : '',
     view.isToken ? 'is-token' : '',
     ghost ? `is-ghost ghost-${ghost.kind}` : '',
@@ -120,16 +141,16 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }
           <div class={`spirit-body ${elementClasses(def.elements)}`}>
             <div class="spirit-inner">
               <div class="spirit-art">
-                <span class="spirit-glyph" aria-hidden="true">
-                  {def.glyph}
-                </span>
+                <CardArt def={def} variant="portrait" foil={mythic} />
               </div>
               {shownKws.length > 0 && (
-                <span class="spirit-kws" aria-hidden="true">
+                <span class={`spirit-kws ${kwGrid ? 'is-grid' : ''}`} aria-hidden="true" data-testid="spirit-keywords">
                   {shownKws.map((k) => (
-                    <span key={k}>{KEYWORD_INFO[k].glyph}</span>
+                    <span key={k} class={`spirit-kw ${temp.has(k) ? 'is-granted' : ''}`} title={KEYWORD_INFO[k].name}>
+                      {KEYWORD_INFO[k].glyph}
+                    </span>
                   ))}
-                  {kws.length > 3 && <span class="spirit-kws-more">+{kws.length - 2}</span>}
+                  {moreKws > 0 && <span class="spirit-kws-more">+{moreKws}</span>}
                 </span>
               )}
               {ui.sleepy && (
@@ -146,12 +167,22 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }
             </div>
           </div>
           {buff && <span class="spirit-buff-ring" style={{ '--fx-delay': `${buff.delay}ms` } as JSX.CSSProperties} />}
+          {thorns && (
+            <span class="spirit-thorns" style={{ '--fx-delay': `${thorns.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
+              🌵
+            </span>
+          )}
         </div>
       </div>
       {ui.pair && (
         <span class={`pair-badge pair-${ui.pair.role}`} style={{ '--pair': ui.pair.color } as JSX.CSSProperties}>
           <span aria-hidden="true">{ui.pair.role === 'attacker' ? '⚔' : '🛡'}</span>
           {ui.pair.n}
+        </span>
+      )}
+      {ghost?.kind === 'perennial' && (
+        <span class="spirit-perennial" style={{ '--ghost-delay': `${ghost.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
+          🔁
         </span>
       )}
       {floats?.map((f) => (
@@ -179,6 +210,8 @@ export interface FieldProps {
   emptyText: string;
   /** Extra class for highlighting (e.g. targeting). */
   class?: string;
+  /** Drop zone for a dragged card: shown while one is held ('hot': over it now). */
+  drop?: { label: string; hot: boolean } | null;
 }
 
 const GAP = 6;
@@ -214,7 +247,7 @@ function fitTiles(n: number, width: number, height: number): TileFit {
 }
 
 /** A battlefield. Tiles shrink to fit, wrap to two rows when tall enough, else scroll sideways. */
-export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, emptyText, class: cls }: FieldProps) {
+export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, emptyText, class: cls, drop }: FieldProps) {
   const ref = useRef<HTMLDivElement>(null);
   const size = useElementSize(ref);
   const items = withGhosts(views, ghosts, owner);
@@ -240,7 +273,7 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
   }
 
   return (
-    <div class={`field field-${owner} ${cls ?? ''}`} ref={ref} data-testid={`field-${owner}`}>
+    <div class={`field field-${owner} ${drop ? 'is-drop-zone' : ''} ${drop?.hot ? 'is-drop-hot' : ''} ${cls ?? ''}`} ref={ref} data-testid={`field-${owner}`}>
       <div
         class={`field-row ${scrolls ? 'is-scrolling' : ''} ${wrapped ? 'is-wrapped' : ''} ${w < 72 ? 'is-tight' : ''}`}
         style={wrapped ? { maxWidth: `${layout.perRow * w + GAP * (layout.perRow - 1) + 17}px` } : undefined}
@@ -258,7 +291,12 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
           />
         ))}
       </div>
-      {items.length === 0 && <div class="field-empty">{emptyText}</div>}
+      {items.length === 0 && !drop && <div class="field-empty">{emptyText}</div>}
+      {drop && (
+        <div class="drop-zone" aria-hidden="true" data-testid="drop-zone">
+          <span class="drop-zone-label">{drop.label}</span>
+        </div>
+      )}
     </div>
   );
 }

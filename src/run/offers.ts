@@ -6,23 +6,31 @@ import { CARDS, RELICS } from '../data';
 import { ELEMENTS } from '../engine/types';
 import type { CardDef, Element, MetaState, OpponentTier, Rarity, RelicDef, RunState } from '../engine/types';
 import type { Rng } from '../engine/rng';
-import { cardDef, deckElements } from './deck';
+import { cardDef, deckElements, isDualShrine } from './deck';
 import { upgradeLevel } from './meta';
 
 export type RarityWeights = Record<Rarity, number>;
 
-/** Max copies of any one card in run.deck. */
+/** Max copies of any one (non-mythic) card in run.deck. */
 export const MAX_COPIES = 3;
+/** Max copies of a mythic card in run.deck. */
+export const MYTHIC_MAX_COPIES = 1;
+
+/** How many copies of this card a deck may hold (mythic 1, others 3). */
+export function copyLimit(def: CardDef): number {
+  return def.rarity === 'mythic' ? MYTHIC_MAX_COPIES : MAX_COPIES;
+}
 /** Picks in the opening draft (14: the spell count of the hand-built opponent decks). */
 export const DRAFT_PICKS = 14;
 /** Picks (0-based index) before this one are uniform across elements. */
 const OPEN_DRAFT_PICKS = 2;
 
-export const DRAFT_RARITY: RarityWeights = { common: 65, uncommon: 28, rare: 7 };
+export const DRAFT_RARITY: RarityWeights = { common: 60, uncommon: 28, rare: 10, mythic: 2 };
 export const REWARD_RARITY: Record<OpponentTier, RarityWeights> = {
-  normal: { common: 60, uncommon: 32, rare: 8 },
-  elite: { common: 40, uncommon: 42, rare: 18 },
-  boss: { common: 40, uncommon: 42, rare: 18 },
+  normal: { common: 55, uncommon: 32, rare: 11, mythic: 2 },
+  elite: { common: 35, uncommon: 40, rare: 20, mythic: 5 },
+  // The boss ends the run (no reward); same as elite for completeness.
+  boss: { common: 35, uncommon: 40, rare: 20, mythic: 5 },
 };
 /** Share of offer slots drawn from the deck's top two elements. */
 export const DRAFT_BIAS = 0.7;
@@ -30,7 +38,7 @@ export const REWARD_BIAS = 0.75;
 /** Weight multiplier for dual shrines whose two elements are the deck's top two. */
 const DUAL_SHRINE_BOOST = 2;
 
-const RARITIES: Rarity[] = ['common', 'uncommon', 'rare'];
+const RARITIES: Rarity[] = ['common', 'uncommon', 'rare', 'mythic'];
 
 /** Number of choices per card offer (3, or 4 with Wider Petals). */
 export function offerSize(meta: MetaState): number {
@@ -40,7 +48,10 @@ export function offerSize(meta: MetaState): number {
 const unlocked = (meta: MetaState, unlock: string | undefined): boolean =>
   unlock === undefined || (meta.unlocks as readonly string[]).includes(unlock);
 
-/** Card ids currently in the draft pool for this meta (base + unlocked; no tokens/basic shrines). */
+/**
+ * Card ids currently in the draft pool for this meta (base + unlocked; no
+ * tokens/basic shrines). Includes dual shrines, talismans and mythics.
+ */
 export function draftPool(meta: MetaState): string[] {
   return CARDS.filter((c) => !c.token && !c.basic && unlocked(meta, c.unlock)).map((c) => c.id);
 }
@@ -69,16 +80,16 @@ export function keepsakePool(meta: MetaState, top?: readonly Element[]): RelicDe
 }
 
 /**
- * Draft-pool cards the run may still take (fewer than MAX_COPIES in the deck).
+ * Draft-pool cards the run may still take (fewer copies in the deck than its
+ * copyLimit: 1 for mythics, 3 for others).
  * `avoid` ids (e.g. the offer being rerolled) are left out when enough other cards remain.
  */
 export function offerableCards(run: RunState, meta: MetaState, avoid: readonly string[] = [], size = 0): CardDef[] {
   const copies = new Map<string, number>();
   for (const id of run.deck) copies.set(id, (copies.get(id) ?? 0) + 1);
   const pool = draftPool(meta)
-    .filter((id) => (copies.get(id) ?? 0) < MAX_COPIES)
     .map((id) => cardDef(id))
-    .filter((c): c is CardDef => c !== undefined);
+    .filter((c): c is CardDef => c !== undefined && (copies.get(c.id) ?? 0) < copyLimit(c));
   if (avoid.length === 0) return pool;
   const fresh = pool.filter((c) => !avoid.includes(c.id));
   return fresh.length >= size ? fresh : pool;
@@ -95,15 +106,34 @@ export interface OfferOptions {
 
 const touches = (c: CardDef, els: readonly Element[]): boolean => c.elements.some((e) => els.includes(e));
 
+/**
+ * Candidates for a slot drawn for the top elements. Colorless cards (no element)
+ * fit every deck, so they can fill such a slot too: at their share of the whole
+ * pool (as in an unbiased slot), not lumped in with the top elements' cards,
+ * where the many colorless talismans would crowd out the deck's own element
+ * cards. Colorless mythics do join the top elements' mythics, so they are
+ * offered about as often as an element's mythics.
+ */
+function topCandidates(rng: Rng, remaining: CardDef[], top: readonly Element[]): CardDef[] {
+  const colorless = remaining.filter((c) => c.elements.length === 0);
+  if (colorless.length > 0 && rng.next() < colorless.length / remaining.length) return colorless;
+  return remaining.filter((c) => touches(c, top) || (c.elements.length === 0 && c.rarity === 'mythic'));
+}
+
+/** Rarities present among `items`, keeping only weighted ones when any is (a weight of 0 means "never", if avoidable). */
+function presentRarities(items: ReadonlyArray<{ rarity: Rarity }>, weights: RarityWeights): Rarity[] {
+  const present = RARITIES.filter((r) => items.some((c) => c.rarity === r));
+  const weighted = present.filter((r) => (weights[r] ?? 0) > 0);
+  return weighted.length > 0 ? weighted : present;
+}
+
 /** Pick a rarity (renormalised over rarities present), then a card of it. */
 function pickByRarity(rng: Rng, cands: CardDef[], rarity: RarityWeights, top: Element[]): CardDef {
-  const present = RARITIES.filter((r) => cands.some((c) => c.rarity === r));
-  const r = rng.weighted(present, (x) => rarity[x]);
+  const present = presentRarities(cands, rarity);
+  const r = rng.weighted(present, (x) => rarity[x] ?? 0);
   const group = cands.filter((c) => c.rarity === r);
   if (top.length < 2) return rng.pick(group);
-  return rng.weighted(group, (c) =>
-    c.type === 'shrine' && c.elements.length >= 2 && c.elements.every((e) => top.includes(e)) ? DUAL_SHRINE_BOOST : 1,
-  );
+  return rng.weighted(group, (c) => (isDualShrine(c) && c.elements.every((e) => top.includes(e)) ? DUAL_SHRINE_BOOST : 1));
 }
 
 /** Choose an element uniformly (among `elements` with candidates), then its cards. */
@@ -120,9 +150,11 @@ function byRandomElement(rng: Rng, remaining: CardDef[], elements: readonly Elem
 /**
  * Build an offer of up to `size` distinct cards from `pool`.
  * Without `top`: each slot picks an element uniformly, then a card by rarity.
- * With `top`: each slot is drawn from the top elements with chance `bias`,
- * otherwise from the other elements (so pivots stay possible); at least one
- * card always touches a top element when the pool allows it.
+ * With `top`: each slot is drawn from the top elements (or, at their share of
+ * the pool, colorless cards, which fit any deck) with chance `bias`, otherwise
+ * from the other elements (so
+ * pivots stay possible); at least one card always touches a top element when
+ * the pool allows it.
  */
 export function generateOffer(rng: Rng, pool: CardDef[], opts: OfferOptions): string[] {
   const offer: CardDef[] = [];
@@ -132,7 +164,7 @@ export function generateOffer(rng: Rng, pool: CardDef[], opts: OfferOptions): st
     const remaining = pool.filter((c) => !offer.includes(c));
     if (remaining.length === 0) break;
     let cands: CardDef[] = [];
-    if (top.length > 0 && rng.next() < opts.bias) cands = remaining.filter((c) => touches(c, top));
+    if (top.length > 0 && rng.next() < opts.bias) cands = topCandidates(rng, remaining, top);
     if (cands.length === 0) cands = byRandomElement(rng, remaining, top.length > 0 ? others : ELEMENTS);
     offer.push(pickByRarity(rng, cands, opts.rarity, top));
   }
@@ -178,9 +210,9 @@ export function rewardCardOffer(
   });
 }
 
-/** Relic offer rarity weights: the first elite, and the later ones (more rares). */
-export const RELIC_RARITY: RarityWeights = { common: 60, uncommon: 30, rare: 10 };
-export const LATE_RELIC_RARITY: RarityWeights = { common: 45, uncommon: 35, rare: 20 };
+/** Relic offer rarity weights: the first elite, and the later ones (more rares). There are no mythic relics. */
+export const RELIC_RARITY: RarityWeights = { common: 60, uncommon: 30, rare: 10, mythic: 0 };
+export const LATE_RELIC_RARITY: RarityWeights = { common: 45, uncommon: 35, rare: 20, mythic: 0 };
 /** Ladder positions from which relic offers use LATE_RELIC_RARITY. */
 const LATE_RELIC_POSITION = 5;
 
@@ -194,8 +226,8 @@ export function relicOffer(run: RunState, meta: MetaState, rng: Rng): string[] {
   let cands = relicPool(meta).filter((r) => !run.relics.includes(r.id));
   const out: string[] = [];
   while (out.length < 3 && cands.length > 0) {
-    const present = RARITIES.filter((x) => cands.some((r) => r.rarity === x));
-    const rarity = rng.weighted(present, (x) => weights[x]);
+    const present = presentRarities(cands, weights);
+    const rarity = rng.weighted(present, (x) => weights[x] ?? 0);
     const pick = rng.pick(cands.filter((r) => r.rarity === rarity));
     out.push(pick.id);
     cands = cands.filter((r) => r.id !== pick.id);

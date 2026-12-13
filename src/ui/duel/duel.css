@@ -652,10 +652,28 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   background:
     radial-gradient(60% 55% at 50% 50%, rgba(255, 255, 255, 0.35), transparent 70%),
     var(--el-fill, linear-gradient(160deg, var(--none-a), var(--none-b)));
-  box-shadow: inset 0 -10px 14px rgba(0, 0, 0, 0.32);
+}
+
+/* The card's illustration (portrait crop) fills the window; a soft vignette keeps badges readable. */
+.spirit-art .card-art-img {
+  position: absolute;
+  inset: 0;
+}
+
+.spirit-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  box-shadow:
+    inset 0 -10px 14px rgba(0, 0, 0, 0.32),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(10, 6, 22, 0.18), transparent 26%, transparent 70%, rgba(10, 6, 22, 0.3));
 }
 
 .spirit-glyph {
@@ -714,32 +732,85 @@
   position: absolute;
   top: 3cqw;
   right: 3cqw;
+  z-index: 2;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   gap: 1px;
   padding: 1.5cqw;
   border-radius: 6cqw;
-  background: rgba(10, 6, 22, 0.62);
-  font-size: max(11px, 15cqw);
+  background: rgba(10, 6, 22, 0.66);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+  font-size: max(11px, 14cqw);
   line-height: 1.1;
 }
 
+.spirit-kw {
+  display: block;
+}
+
+/* Four or more: a 2-column grid, so it stays clear of the power/toughness badge. */
+.spirit-kws.is-grid {
+  display: inline-grid;
+  grid-template-columns: repeat(2, auto);
+  justify-items: center;
+  column-gap: 1px;
+  font-size: max(10px, 12.5cqw);
+}
+
+.spirit-kws.is-grid .spirit-kws-more {
+  min-width: 0;
+  width: 1.3em;
+  font-size: 0.8em;
+}
+
+/* Granted by an effect (not printed): a faint gold halo. */
+.spirit-kw.is-granted {
+  filter: drop-shadow(0 0 2px rgba(255, 212, 121, 0.95));
+}
+
 .spirit-kws-more {
-  font-size: 0.75em;
+  min-width: 1.4em;
+  padding: 0 1px;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 0.72em;
   font-weight: 900;
+  color: #1a0f2e;
+  background: rgba(255, 241, 194, 0.92);
 }
 
 .spirit-sleepy {
   position: absolute;
   top: 3cqw;
   left: 3cqw;
+  z-index: 2;
   padding: 1cqw 2cqw;
   border-radius: 6cqw;
   background: rgba(10, 6, 22, 0.6);
   font-size: max(11px, 15cqw);
   line-height: 1.1;
   animation: sleepy calc(2400ms * var(--anim)) ease-in-out infinite;
+}
+
+/* Mythic spirits: an iridescent frame (the art carries the foil sheen). */
+.spirit.is-mythic .spirit-body {
+  background:
+    conic-gradient(
+      from 200deg at 50% 50%,
+      rgba(255, 106, 58, 0.9),
+      rgba(255, 211, 106, 0.9),
+      rgba(125, 255, 196, 0.85),
+      rgba(106, 216, 255, 0.9),
+      rgba(192, 139, 255, 0.9),
+      rgba(255, 139, 208, 0.9),
+      rgba(255, 106, 58, 0.9)
+    ),
+    var(--el-fill, linear-gradient(160deg, var(--none-a), var(--none-b)));
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.5),
+    0 0 12px rgba(255, 160, 130, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.45);
 }
 
 .spirit.is-token .spirit-body {
@@ -782,6 +853,16 @@
 .spirit.is-target .spirit-body {
   animation: target-glow calc(1200ms * var(--anim)) ease-in-out infinite;
   filter: none;
+}
+
+/* A dragged card is held over this target: it will be cast at it on release. */
+.spirit.is-drop-hover .spirit-body {
+  animation: none;
+  transform: scale(1.09);
+  box-shadow:
+    0 0 0 3px #fff3c4,
+    0 0 26px 9px rgba(246, 213, 142, 0.9),
+    0 10px 22px rgba(0, 0, 0, 0.6);
 }
 
 .spirit.is-dim .spirit-body {
@@ -882,6 +963,47 @@
 
 .spirit.ghost-bounce .spirit-pulse {
   animation: spirit-bounce calc(560ms * var(--anim)) ease-in var(--ghost-delay, 0ms) both;
+}
+
+/* Perennial: it falls, then goes back to its owner's hand. */
+.spirit.ghost-perennial .spirit-pulse {
+  animation: spirit-perennial calc(860ms * var(--anim)) ease-in-out var(--ghost-delay, 0ms) both;
+}
+
+.spirit-perennial {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  z-index: 6;
+  font-size: 26px;
+  line-height: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(126, 225, 154, 0.95));
+  animation: perennial-mark calc(860ms * var(--anim)) ease-out var(--ghost-delay, 0ms) both;
+}
+
+/* Thorns: the spirit pricks back whoever hit it. */
+.spirit-thorns {
+  position: absolute;
+  inset: -6px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px rgba(150, 230, 120, 0.9));
+  animation: thorns-pop calc(680ms * var(--anim)) ease-out var(--fx-delay, 0ms) both;
+}
+
+.spirit-thorns::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, rgba(150, 230, 120, 0.9) 0deg 6deg, transparent 6deg 30deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 46%, #000 50%, #000 64%, transparent 70%);
+  mask-image: radial-gradient(circle, transparent 46%, #000 50%, #000 64%, transparent 70%);
 }
 
 /* effects on tiles */
@@ -2058,6 +2180,715 @@
   .thinking-dots i,
   .portrait-incoming {
     animation: none;
+  }
+}
+
+/* ---------- drag to play ---------- */
+html.is-card-dragging,
+html.is-card-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+/* Your side of the board while a card is held: release here to play it. */
+.drop-zone {
+  position: absolute;
+  inset: 6px 8px;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 6px;
+  border-radius: 18px;
+  border: 2px dashed rgba(111, 224, 214, 0.5);
+  background: radial-gradient(80% 90% at 50% 100%, rgba(111, 224, 214, 0.1), rgba(111, 224, 214, 0.03) 70%);
+  pointer-events: none;
+  animation: zone-in calc(180ms * var(--anim)) ease-out both;
+  transition:
+    border-color calc(140ms * var(--anim)) ease,
+    background-color calc(140ms * var(--anim)) ease,
+    box-shadow calc(140ms * var(--anim)) ease;
+}
+
+.field.is-drop-hot .drop-zone {
+  border-color: rgba(190, 255, 246, 0.95);
+  background-color: rgba(111, 224, 214, 0.12);
+  box-shadow:
+    inset 0 0 26px rgba(111, 224, 214, 0.35),
+    0 0 18px rgba(111, 224, 214, 0.22);
+}
+
+.drop-zone-label {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(16, 32, 40, 0.88);
+  border: 1px solid rgba(111, 224, 214, 0.55);
+  color: #d2fff8;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.field.is-drop-hot .drop-zone-label {
+  background: rgba(30, 90, 90, 0.95);
+  box-shadow: 0 0 14px rgba(111, 224, 214, 0.5);
+}
+
+.shrine-row.is-drop-zone .shrine-chips {
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 2px rgba(111, 224, 214, 0.55);
+  background: rgba(111, 224, 214, 0.08);
+}
+
+.portrait.is-drop-hover .portrait-ring {
+  animation: none;
+  transform: scale(1.12);
+  box-shadow:
+    0 0 0 3px #fff3c4,
+    0 0 26px 9px rgba(246, 213, 142, 0.9);
+}
+
+/* The held card (a lifted copy) */
+.drag-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.drag-ghost {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  transform-origin: 50% 70%;
+}
+
+.drag-ghost-inner {
+  transform: scale(1.14);
+  transform-origin: 50% 50%;
+  animation: ghost-lift calc(170ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1.3) both;
+  transition:
+    transform calc(160ms * var(--anim)) ease,
+    opacity calc(160ms * var(--anim)) ease,
+    filter calc(160ms * var(--anim)) ease;
+}
+
+.drag-ghost .card {
+  box-shadow:
+    0 22px 34px rgba(0, 0, 0, 0.55),
+    0 8px 12px rgba(0, 0, 0, 0.4),
+    0 0 0 2px rgba(190, 255, 246, 0.95),
+    0 0 22px 6px rgba(111, 224, 214, 0.55);
+}
+
+.drag-ghost.is-bad .card {
+  filter: saturate(0.5) brightness(0.82);
+  box-shadow:
+    0 22px 34px rgba(0, 0, 0, 0.55),
+    0 8px 12px rgba(0, 0, 0, 0.4),
+    0 0 0 2px rgba(255, 130, 150, 0.95),
+    0 0 18px 4px rgba(255, 90, 120, 0.45);
+}
+
+/* Over the hand: releasing puts it back. */
+.drag-ghost.over-hand .drag-ghost-inner {
+  transform: scale(1.04);
+  opacity: 0.82;
+}
+
+/* Over a target: it shrinks and fades so the target's glow (and art) stays visible. */
+.drag-ghost.over-target .drag-ghost-inner {
+  transform: scale(0.78);
+  opacity: 0.55;
+}
+
+.drag-ghost.over-target .card {
+  box-shadow:
+    0 22px 34px rgba(0, 0, 0, 0.55),
+    0 0 0 2px #fff3c4,
+    0 0 24px 8px rgba(246, 213, 142, 0.75);
+}
+
+.drag-ghost.phase-back .drag-ghost-inner,
+.drag-ghost.phase-land .drag-ghost-inner {
+  transform: scale(1);
+  opacity: 1;
+}
+
+.drag-ghost-reason {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 14px);
+  transform: translateX(-50%);
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(70, 16, 40, 0.96);
+  border: 1px solid rgba(255, 120, 150, 0.75);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  color: #ffd6de;
+  font-size: 12.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  animation: zone-in calc(160ms * var(--anim)) ease-out both;
+}
+
+/* Where a played card lands */
+.drop-burst {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.drop-burst-ring {
+  position: absolute;
+  left: -44px;
+  top: -44px;
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  border: 3px solid var(--el-a, var(--gold));
+  box-shadow:
+    0 0 18px var(--el-a, var(--gold)),
+    inset 0 0 16px var(--el-b, var(--gold));
+  animation: burst-ring calc(620ms * var(--anim)) ease-out both;
+}
+
+.drop-burst-ring-2 {
+  border-width: 2px;
+  border-color: #fff6d6;
+  animation-delay: calc(90ms * var(--anim));
+}
+
+.drop-burst-spark {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fffbe8;
+  box-shadow: 0 0 10px 2px var(--el-a, var(--gold));
+  transform: rotate(var(--a)) translateX(8px);
+  animation: burst-spark calc(560ms * var(--anim)) ease-out both;
+}
+
+/* Hand cards: sideways swipes scroll the hand, upward drags pick a card up. */
+.hand-row,
+.hand-slot {
+  touch-action: pan-x;
+}
+
+.hand-slot.is-playable .card:not(.is-selected) {
+  transform: translateY(-4px);
+}
+
+.hand-slot.is-drag-source .card {
+  opacity: 0.28;
+  filter: grayscale(0.6);
+  transform: scale(0.94);
+  animation: none;
+}
+
+.hand.is-dealing .hand-slot {
+  animation: hand-deal calc(420ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--deal-i, 0) * 70ms * var(--anim));
+}
+
+/* Mythic cards in hand keep a warm iridescent halo. */
+.hand-slot .card.rarity-mythic {
+  box-shadow:
+    -3px 4px 10px rgba(0, 0, 0, 0.55),
+    0 0 10px 2px rgba(255, 170, 120, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+
+.hand-slot .card.rarity-mythic.is-glow {
+  animation-name: card-glow-mythic;
+}
+
+/* ---------- talismans ---------- */
+.talisman-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 10px;
+}
+
+.talisman-row-mark {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.talisman-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.talisman-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.talisman-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  height: 30px;
+  max-width: 168px;
+  padding: 2px 7px 2px 2px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border-strong);
+  background: linear-gradient(135deg, rgba(70, 50, 120, 0.75), rgba(36, 24, 66, 0.8));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  touch-action: manipulation;
+  transition:
+    opacity calc(200ms * var(--anim)) ease,
+    filter calc(200ms * var(--anim)) ease;
+}
+
+.talisman-chip:active {
+  transform: scale(0.96);
+}
+
+.talisman-art {
+  position: relative;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.4),
+    0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform calc(200ms * var(--anim)) ease;
+}
+
+.talisman-art .card-art-img {
+  position: absolute;
+  inset: 0;
+}
+
+.talisman-name {
+  min-width: 0;
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.talisman-makes {
+  flex: 0 0 auto;
+  padding: 2px 4px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(246, 213, 142, 0.16);
+  border: 1px solid rgba(246, 213, 142, 0.45);
+}
+
+.talisman-makes.is-any {
+  background: linear-gradient(135deg, rgba(255, 150, 200, 0.3), rgba(120, 230, 255, 0.3));
+}
+
+.talisman-chip.is-compact {
+  padding-right: 4px;
+}
+
+.talisman-chip.is-exhausted {
+  opacity: 0.55;
+}
+
+.talisman-chip.is-exhausted .talisman-art {
+  filter: saturate(0.35) brightness(0.7);
+  transform: rotate(-10deg) scale(0.92);
+}
+
+.talisman-chip.is-exhausted .talisman-makes {
+  opacity: 0.6;
+}
+
+.talisman-chip.rarity-mythic {
+  border-color: rgba(255, 190, 150, 0.85);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    0 0 10px rgba(255, 150, 120, 0.45);
+}
+
+.talisman-chip.is-new {
+  animation: chip-new calc(800ms * var(--anim)) ease-out var(--fx-delay, 0ms) both;
+}
+
+/* ---------- floating energy, extra turns ---------- */
+.energy-total {
+  position: relative;
+}
+
+.energy-total .duel-float {
+  top: -6px;
+  font-size: 18px;
+  white-space: nowrap;
+}
+
+.pool-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.pool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 7px 4px 8px;
+  border-radius: 999px;
+  color: #fff3c4;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  background: linear-gradient(135deg, rgba(246, 213, 142, 0.32), rgba(255, 140, 200, 0.2));
+  border: 1px solid rgba(246, 213, 142, 0.65);
+  box-shadow: 0 0 10px rgba(246, 213, 142, 0.35);
+  animation: pool-shimmer calc(2200ms * var(--anim)) ease-in-out infinite;
+}
+
+.pool-chip:not(.is-any) {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--el-a) 45%, transparent), color-mix(in srgb, var(--el-b) 35%, transparent));
+}
+
+.pool-chip-glyph {
+  font-size: 11px;
+}
+
+.pool-chips.is-small .pool-chip {
+  padding: 2px 5px 2px 6px;
+  font-size: 11px;
+}
+
+.pool-chips.is-small .pool-chip-glyph {
+  font-size: 9px;
+}
+
+.extra-turn-chip {
+  flex: 0 0 auto;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #2a1a00;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: linear-gradient(135deg, #ffe39a, #f6b94e);
+  box-shadow: 0 0 10px rgba(246, 213, 142, 0.6);
+}
+
+/* In the phase bar the chip sits on the top edge, so it never squeezes the title ("Your turn"). */
+.phase-title > .extra-turn-chip {
+  position: absolute;
+  top: -9px;
+  left: 14px;
+  margin-left: 0;
+}
+
+.extra-turn-chip.is-small {
+  margin-left: 0;
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
+.turn-banner.is-extra {
+  background: linear-gradient(90deg, rgba(70, 48, 8, 0) 0%, rgba(70, 48, 8, 0.85) 14%, rgba(70, 48, 8, 0.85) 86%, rgba(70, 48, 8, 0) 100%);
+  border-color: rgba(246, 213, 142, 0.55);
+}
+
+.turn-banner.is-extra .turn-banner-text {
+  color: #ffe9a8;
+  text-shadow:
+    0 0 20px rgba(246, 213, 142, 0.9),
+    0 2px 0 rgba(90, 50, 0, 0.6);
+  animation: extra-pop calc(700ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1.4) var(--fx-delay, 0ms) both;
+}
+
+.turn-banner.is-extra .turn-banner-sub {
+  color: #ffe9a8;
+}
+
+/* ---------- the wheel ---------- */
+.vortex {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: vortex-fade var(--vortex-dur, 1400ms) ease-in-out var(--fx-delay, 0ms) both;
+}
+
+.vortex-swirl {
+  position: absolute;
+  width: 150vmin;
+  height: 150vmin;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent,
+    rgba(77, 208, 225, 0.45) 8%,
+    transparent 22%,
+    rgba(180, 140, 255, 0.45) 36%,
+    transparent 50%,
+    rgba(246, 165, 214, 0.4) 64%,
+    transparent 78%,
+    rgba(246, 213, 142, 0.4) 90%,
+    transparent
+  );
+  -webkit-mask-image: radial-gradient(circle, transparent 6%, #000 22%, #000 42%, transparent 66%);
+  mask-image: radial-gradient(circle, transparent 6%, #000 22%, #000 42%, transparent 66%);
+  animation: vortex-spin var(--vortex-dur, 1400ms) cubic-bezier(0.5, 0, 0.5, 1) var(--fx-delay, 0ms) both;
+}
+
+.vortex-swirl-2 {
+  width: 95vmin;
+  height: 95vmin;
+  opacity: 0.85;
+  animation-direction: reverse;
+}
+
+.vortex-core {
+  position: relative;
+  font-size: 64px;
+  filter: drop-shadow(0 0 18px rgba(120, 220, 255, 0.85));
+  animation: vortex-core var(--vortex-dur, 1400ms) ease-in-out var(--fx-delay, 0ms) both;
+}
+
+/* ---------- notices & log ---------- */
+.notice-icon {
+  margin-right: 6px;
+}
+
+.notice.is-gold {
+  /* Gold notices carry the big moments (extra turn, wheel): wrap to two lines rather than cut. */
+  white-space: normal;
+  text-align: center;
+  border-radius: 16px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: #ffe9a8;
+  border-color: rgba(246, 213, 142, 0.75);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.45),
+    0 0 16px rgba(246, 213, 142, 0.35);
+}
+
+.log-icon {
+  margin-right: 5px;
+}
+
+/* ---------- keyframes (v0.2) ---------- */
+@keyframes zone-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ghost-lift {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.14);
+  }
+}
+
+@keyframes burst-ring {
+  0% {
+    opacity: 1;
+    transform: scale(0.25);
+  }
+  70% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes burst-spark {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--a)) translateX(8px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateX(54px) scale(0.3);
+  }
+}
+
+@keyframes hand-deal {
+  0% {
+    opacity: 0;
+    transform: translateY(-60px) rotate(-14deg) scale(0.7);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(4px) rotate(2deg) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes card-glow-mythic {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px rgba(255, 190, 150, 0.85),
+      0 0 10px 3px rgba(255, 150, 120, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(255, 240, 200, 1),
+      0 0 20px 7px rgba(255, 170, 200, 0.7);
+  }
+}
+
+@keyframes spirit-perennial {
+  0% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.06);
+    filter: brightness(1.4) saturate(1.3) drop-shadow(0 0 10px rgba(126, 225, 154, 0.9));
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(40px) scale(0.55) rotate(6deg);
+    filter: brightness(1.2) drop-shadow(0 0 6px rgba(126, 225, 154, 0.6));
+  }
+}
+
+@keyframes perennial-mark {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(0.4) rotate(-90deg);
+  }
+  35% {
+    opacity: 1;
+    transform: translate(-50%, -8px) scale(1.15) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 30px) scale(0.8) rotate(180deg);
+  }
+}
+
+@keyframes thorns-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-20deg);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.08) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.2) rotate(12deg);
+  }
+}
+
+@keyframes pool-shimmer {
+  0%,
+  100% {
+    box-shadow: 0 0 8px rgba(246, 213, 142, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 14px rgba(246, 213, 142, 0.6);
+  }
+}
+
+@keyframes extra-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes vortex-fade {
+  0% {
+    opacity: 0;
+  }
+  20%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes vortex-spin {
+  from {
+    transform: rotate(0deg) scale(0.6);
+  }
+  to {
+    transform: rotate(540deg) scale(1.1);
+  }
+}
+
+@keyframes vortex-core {
+  0% {
+    transform: scale(0.3) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.1) rotate(-360deg);
+  }
+  100% {
+    transform: scale(0.2) rotate(-720deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pool-chip,
+  .drag-ghost-inner {
+    animation: none;
+  }
+  .vortex-swirl,
+  .vortex-core {
+    animation-duration: 1ms;
   }
 }
 

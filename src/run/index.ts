@@ -49,7 +49,7 @@ export {
   GAUNTLET_TIERS,
   PRUNE_POSITIONS,
 } from './run';
-export { offerSize, draftPool, MAX_COPIES, DRAFT_PICKS } from './offers';
+export { offerSize, draftPool, MAX_COPIES, MYTHIC_MAX_COPIES, copyLimit, DRAFT_PICKS } from './offers';
 
 // --- deck & attunement -----------------------------------------------------------
 export {
@@ -64,4 +64,9 @@ export {
   basicShrineCount,
   spellCount,
   dualShrineCount,
+  // v0.2: energy talismans count as energy sources; dual shrines detected from the card data
+  energyTalismanCount,
+  isEnergyTalisman,
+  isDualShrine,
+  dualShrineIds,
 } from './deck';

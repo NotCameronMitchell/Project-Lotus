@@ -16,6 +16,12 @@ export interface SelfPlayOptions {
   /** Apply the opponents' relics (default true). */
   relics?: boolean;
   maxActions?: number;
+  /** Optional deck lists overriding the opponents' decks (e.g. random decks of new content). */
+  playerDeck?: string[];
+  enemyDeck?: string[];
+  /** Optional AI styles overriding the opponents' styles. */
+  playerStyle?: AiStyle;
+  enemyStyle?: AiStyle;
 }
 
 export interface SelfPlayResult {
@@ -27,8 +33,10 @@ export interface SelfPlayResult {
   /** The first illegal action produced, if any. */
   illegal: { action: Action; reason: string } | null;
   endedBy: 'life' | 'wilting' | 'turnCap' | 'actionCap' | 'illegal';
-  /** Card def ids each side cast (spirits & rites; repeats kept). */
+  /** Card def ids each side cast (spirits, rites & talismans; repeats kept). */
   casts: Record<PlayerId, string[]>;
+  /** How often each event type happened (e.g. extraTurn, wheel, search, energyAdded, talismanArrived). */
+  eventCounts: Record<string, number>;
   final: DuelState;
 }
 
@@ -40,8 +48,8 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
   const useRelics = opts.relics ?? true;
   let s = createDuel({
     seed: opts.seed,
-    playerDeck: p.deck,
-    enemyDeck: e.deck,
+    playerDeck: opts.playerDeck ?? p.deck,
+    enemyDeck: opts.enemyDeck ?? e.deck,
     playerLife: p.life,
     enemyLife: e.life,
     playerRelics: useRelics ? (p.relics ?? []) : [],
@@ -49,7 +57,8 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
     first: opts.first,
     freeMulligans: 1,
   });
-  const styles: Record<PlayerId, AiStyle> = { player: p.aiStyle, enemy: e.aiStyle };
+  const styles: Record<PlayerId, AiStyle> = { player: opts.playerStyle ?? p.aiStyle, enemy: opts.enemyStyle ?? e.aiStyle };
+  const eventCounts: Record<string, number> = {};
   const maxActions = opts.maxActions ?? 3000;
   const decisionMs: number[] = [];
   let actions = 0;
@@ -75,7 +84,10 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
     s = applyAction(s, a);
     actions++;
     lastWilt = s.events.some((ev) => ev.type === 'wilt');
-    for (const ev of s.events) if (ev.type === 'cast') casts[ev.player].push(ev.defId);
+    for (const ev of s.events) {
+      eventCounts[ev.type] = (eventCounts[ev.type] ?? 0) + 1;
+      if (ev.type === 'cast') casts[ev.player].push(ev.defId);
+    }
   }
   if (s.phase === 'ended') {
     const loser = s.winner === 'player' ? 'enemy' : 'player';
@@ -83,5 +95,5 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
     else if (lastWilt) endedBy = 'wilting';
     else endedBy = 'life';
   }
-  return { winner: s.winner, turns: s.turn, actions, decisionMs, illegal, endedBy, casts, final: s };
+  return { winner: s.winner, turns: s.turn, actions, decisionMs, illegal, endedBy, casts, eventCounts, final: s };
 }

@@ -1,202 +1,46 @@
-import type {
-  Ability,
-  CardDef,
-  Cost,
-  Duration,
-  Effect,
-  Element,
-  Keyword,
-  Rarity,
-  Selector,
-  TargetSpec,
-  TriggerKind,
-  UnlockId,
-} from '../engine/types';
+import type { CardDef, Element } from '../engine/types';
+import {
+  BL,
+  TI,
+  SH,
+  EM,
+  ST,
+  cost,
+  fx,
+  on,
+  anthem,
+  tgt,
+  spirit,
+  rite,
+  basicShrine,
+  dualShrine,
+  token,
+} from './builders';
+import { BLOOM_SET } from './sets/bloom';
+import { TIDE_SET } from './sets/tide';
+import { SHADE_SET } from './sets/shade';
+import { EMBER_SET } from './sets/ember';
+import { STONE_SET } from './sets/stone';
+import { MULTI_SET } from './sets/multi';
+import { TALISMAN_SET } from './sets/talismans';
+import { PRIMAL_SET } from './sets/primal';
+import { ECHOES_BLOOM } from './sets/echoes_bloom';
+import { ECHOES_TIDE } from './sets/echoes_tide';
+import { ECHOES_SHADE } from './sets/echoes_shade';
+import { ECHOES_EMBER } from './sets/echoes_ember';
+import { ECHOES_STONE } from './sets/echoes_stone';
+import { ECHOES_MULTI } from './sets/echoes_multi';
 
 /*
- * All Project Lotus cards: basic & dual shrines, tokens, spirits and rites.
+ * All Project Lotus cards: basic & dual shrines, tokens, spirits, rites and talismans.
  *
  * Layout:
- *   - shrines (5 basic + 5 dual)
- *   - tokens (5)
- *   - per element: 12 base cards (no unlock) + 3 "<element>_seeds" cards
- *   - 5 two-element cards (one per allied pair, base set)
- *   - 5 elder spirits (unlock 'elder_spirits')
- *
- * Every behaviour is plain data (Effect / Ability from engine/types), so the
- * engine, the AI and the rules text (./text.ts) all read the same definition.
+ *   - this file: shrines, tokens, the original base set per element, the first
+ *     two-element cards and the elder spirits
+ *   - ./sets/*.ts: the expansion (more cards per element, multi-element cards,
+ *     talismans, and the mythic "primal" cards)
+ *   - builders live in ./builders.ts
  */
-
-// ---------------------------------------------------------------------------
-// Small builders (keep the card list readable)
-// ---------------------------------------------------------------------------
-
-const BL: Element = 'bloom';
-const TI: Element = 'tide';
-const SH: Element = 'shade';
-const EM: Element = 'ember';
-const ST: Element = 'stone';
-
-const cost = (generic: number, ...pips: Element[]): Cost => ({ generic, pips });
-const free = (): Cost => ({ generic: 0, pips: [] });
-
-/** Unique pip elements in order of first appearance. */
-const pipElements = (c: Cost): Element[] => [...new Set(c.pips)];
-
-const fx = {
-  damage: (amount: number, to: Selector): Effect => ({ kind: 'damage', amount, to }),
-  heal: (amount: number, to: Selector): Effect => ({ kind: 'heal', amount, to }),
-  draw: (amount: number): Effect => ({ kind: 'draw', amount }),
-  discard: (amount: number): Effect => ({ kind: 'discard', amount }),
-  buff: (power: number, toughness: number, to: Selector, duration: Duration): Effect => ({
-    kind: 'buff',
-    power,
-    toughness,
-    to,
-    duration,
-  }),
-  grant: (keyword: Keyword, to: Selector, duration: Duration): Effect => ({ kind: 'grantKeyword', keyword, to, duration }),
-  destroy: (to: Selector): Effect => ({ kind: 'destroy', to }),
-  bounce: (to: Selector): Effect => ({ kind: 'bounce', to }),
-  exhaust: (to: Selector): Effect => ({ kind: 'exhaust', to }),
-  summon: (tokenId: string, count: number): Effect => ({ kind: 'summon', token: tokenId, count }),
-  drain: (amount: number): Effect => ({ kind: 'drain', amount }),
-  loseLife: (amount: number): Effect => ({ kind: 'loseLife', amount }),
-  ramp: (exhausted: boolean): Effect => ({ kind: 'rampShrine', exhausted }),
-  recall: (): Effect => ({ kind: 'recall' }),
-};
-
-const on = (trigger: TriggerKind, ...effects: Effect[]): Ability => ({ kind: 'trigger', on: trigger, effects });
-const anthem = (power: number, toughness: number, element?: Element): Ability =>
-  element ? { kind: 'anthem', element, power, toughness } : { kind: 'anthem', power, toughness };
-
-const tgt = {
-  enemySpirit: (limits: Pick<TargetSpec, 'maxPower' | 'exhaustedOnly'> = {}): TargetSpec => ({
-    side: 'enemy',
-    kinds: ['spirit'],
-    ...limits,
-  }),
-  friendlySpirit: (): TargetSpec => ({ side: 'friendly', kinds: ['spirit'] }),
-  anySpirit: (): TargetSpec => ({ side: 'any', kinds: ['spirit'] }),
-  /** Any spirit or player. */
-  any: (): TargetSpec => ({ side: 'any', kinds: ['spirit', 'player'] }),
-  /** An enemy spirit or the enemy player. */
-  enemy: (): TargetSpec => ({ side: 'enemy', kinds: ['spirit', 'player'] }),
-};
-
-interface CommonSpec {
-  id: string;
-  name: string;
-  cost: Cost;
-  rarity: Rarity;
-  glyph: string;
-  flavor: string;
-  unlock?: UnlockId;
-}
-
-interface SpiritSpec extends CommonSpec {
-  power: number;
-  toughness: number;
-  keywords?: Keyword[];
-  abilities?: Ability[];
-  target?: TargetSpec;
-}
-
-interface RiteSpec extends CommonSpec {
-  effects: Effect[];
-  target?: TargetSpec;
-}
-
-function spirit(s: SpiritSpec): CardDef {
-  const def: CardDef = {
-    id: s.id,
-    name: s.name,
-    type: 'spirit',
-    elements: pipElements(s.cost),
-    cost: s.cost,
-    rarity: s.rarity,
-    power: s.power,
-    toughness: s.toughness,
-    glyph: s.glyph,
-    flavor: s.flavor,
-  };
-  if (s.keywords?.length) def.keywords = s.keywords;
-  if (s.abilities?.length) def.abilities = s.abilities;
-  if (s.target) def.target = s.target;
-  if (s.unlock) def.unlock = s.unlock;
-  return def;
-}
-
-function rite(r: RiteSpec): CardDef {
-  const def: CardDef = {
-    id: r.id,
-    name: r.name,
-    type: 'rite',
-    elements: pipElements(r.cost),
-    cost: r.cost,
-    rarity: r.rarity,
-    effects: r.effects,
-    glyph: r.glyph,
-    flavor: r.flavor,
-  };
-  if (r.target) def.target = r.target;
-  if (r.unlock) def.unlock = r.unlock;
-  return def;
-}
-
-function basicShrine(element: Element, name: string, glyph: string, flavor: string): CardDef {
-  return {
-    id: `shrine_${element}`,
-    name,
-    type: 'shrine',
-    elements: [element],
-    cost: free(),
-    rarity: 'common',
-    glyph,
-    flavor,
-    basic: true,
-  };
-}
-
-function dualShrine(a: Element, b: Element, name: string, glyph: string, flavor: string): CardDef {
-  return {
-    id: `shrine_${a}_${b}`,
-    name,
-    type: 'shrine',
-    elements: [a, b],
-    cost: free(),
-    rarity: 'uncommon',
-    glyph,
-    flavor,
-    entersExhausted: true,
-  };
-}
-
-function token(
-  id: string,
-  name: string,
-  element: Element,
-  stats: [power: number, toughness: number],
-  glyph: string,
-  flavor: string,
-  keywords?: Keyword[],
-): CardDef {
-  const def: CardDef = {
-    id,
-    name,
-    type: 'spirit',
-    elements: [element],
-    cost: free(),
-    rarity: 'common',
-    power: stats[0],
-    toughness: stats[1],
-    glyph,
-    flavor,
-    token: true,
-  };
-  if (keywords?.length) def.keywords = keywords;
-  return def;
-}
 
 // ---------------------------------------------------------------------------
 // Shrines
@@ -274,7 +118,7 @@ const BLOOM: CardDef[] = [
     name: 'Fernback Elk',
     cost: cost(2, BL),
     rarity: 'common',
-    power: 3,
+    power: 2,
     toughness: 4,
     keywords: ['canopy'],
     glyph: '🦌',
@@ -297,7 +141,7 @@ const BLOOM: CardDef[] = [
     name: 'Bark-Clad Ox',
     cost: cost(3, BL),
     rarity: 'common',
-    power: 4,
+    power: 3,
     toughness: 5,
     glyph: '🐂',
     flavor: 'Moss on its shoulders, a meadow in its wake.',
@@ -307,7 +151,7 @@ const BLOOM: CardDef[] = [
     name: 'Blossom Matriarch',
     cost: cost(2, BL, BL),
     rarity: 'rare',
-    power: 3,
+    power: 2,
     toughness: 3,
     abilities: [anthem(1, 1, BL)],
     glyph: '🌺',
@@ -318,8 +162,8 @@ const BLOOM: CardDef[] = [
     name: 'Ancient Lilyback',
     cost: cost(4, BL, BL),
     rarity: 'uncommon',
-    power: 6,
-    toughness: 6,
+    power: 5,
+    toughness: 5,
     keywords: ['canopy'],
     abilities: [on('arrive', fx.heal(3, 'you'))],
     glyph: '🐸',
@@ -340,14 +184,14 @@ const BLOOM: CardDef[] = [
     name: 'Taproot Call',
     cost: cost(1, BL),
     rarity: 'common',
-    effects: [fx.ramp(true), fx.heal(2, 'you')],
+    effects: [fx.ramp(false)],
     glyph: '🌾',
     flavor: 'Deep below, the roots find another spring.',
   }),
   rite({
     id: 'old_grove_graft',
     name: 'Old Grove Graft',
-    cost: cost(1, BL),
+    cost: cost(2, BL),
     rarity: 'uncommon',
     effects: [fx.buff(2, 2, 'target', 'permanent')],
     target: tgt.friendlySpirit(),
@@ -361,15 +205,15 @@ const BLOOM: CardDef[] = [
     rarity: 'uncommon',
     effects: [fx.damage(4, 'target')],
     target: tgt.enemySpirit({ exhaustedOnly: true }),
-    glyph: '🌵',
+    glyph: '🌿',
     flavor: 'The garden lets you in. Leaving is another matter.',
   }),
   rite({
     id: 'hundredfold_bloom',
     name: 'Hundredfold Bloom',
-    cost: cost(3, BL, BL),
+    cost: cost(4, BL, BL),
     rarity: 'rare',
-    effects: [fx.summon('token_sprout', 2), fx.buff(1, 1, 'allFriendlySpirits', 'permanent')],
+    effects: [fx.buff(1, 1, 'allFriendlySpirits', 'permanent'), fx.summon('token_sprout', 2)],
     glyph: '💐',
     flavor: 'One season of rain, a hundred seasons of flowers.',
   }),
@@ -392,7 +236,7 @@ const BLOOM: CardDef[] = [
     cost: cost(2, BL),
     rarity: 'uncommon',
     power: 1,
-    toughness: 2,
+    toughness: 1,
     abilities: [on('dawn', fx.buff(1, 1, 'self', 'permanent'))],
     glyph: '🎋',
     flavor: 'Patience is just growth you cannot see yet.',
@@ -403,7 +247,7 @@ const BLOOM: CardDef[] = [
     name: 'Gardenheart Vessel',
     cost: cost(3, BL, BL),
     rarity: 'rare',
-    power: 4,
+    power: 3,
     toughness: 4,
     abilities: [on('arrive', fx.summon('token_sprout', 2))],
     glyph: '🏺',
@@ -476,13 +320,13 @@ const TIDE: CardDef[] = [
   spirit({
     id: 'riverborn_trickster',
     name: 'Riverborn Trickster',
-    cost: cost(2, TI, TI),
+    cost: cost(1, TI, TI),
     rarity: 'uncommon',
-    power: 3,
+    power: 2,
     toughness: 2,
     abilities: [on('arrive', fx.bounce('target'))],
     target: tgt.enemySpirit(),
-    glyph: '🦦',
+    glyph: '🎩',
     flavor: 'Whatever it borrows, the river eventually returns.',
   }),
   spirit({
@@ -520,7 +364,7 @@ const TIDE: CardDef[] = [
   rite({
     id: 'moonpool_reverie',
     name: 'Moonpool Reverie',
-    cost: cost(2, TI),
+    cost: cost(1, TI),
     rarity: 'uncommon',
     effects: [fx.draw(2)],
     glyph: '🌙',
@@ -586,7 +430,7 @@ const TIDE: CardDef[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Shade 🌑 — destruction, drain, Venom, fall triggers, paying life
+// Shade 🌑 — destruction, drain, Blightsting, fall triggers, paying life
 // ---------------------------------------------------------------------------
 
 const SHADE: CardDef[] = [
@@ -746,7 +590,7 @@ const SHADE: CardDef[] = [
     cost: cost(2, SH, SH),
     rarity: 'rare',
     power: 3,
-    toughness: 3,
+    toughness: 2,
     keywords: ['drift'],
     abilities: [on('strike', fx.discard(1))],
     glyph: '🌘',
@@ -762,11 +606,11 @@ const SHADE: CardDef[] = [
 const EMBER: CardDef[] = [
   spirit({
     id: 'kindle_newt',
-    name: 'Kindle Newt',
+    name: 'Ashfoot Newt',
     cost: cost(0, EM),
     rarity: 'common',
     power: 2,
-    toughness: 1,
+    toughness: 2,
     glyph: '🦎',
     flavor: 'It lives in the coals and bites anything colder than itself.',
   }),
@@ -871,7 +715,7 @@ const EMBER: CardDef[] = [
   rite({
     id: 'molten_verdict',
     name: 'Molten Verdict',
-    cost: cost(2, EM, EM),
+    cost: cost(1, EM, EM),
     rarity: 'uncommon',
     effects: [fx.damage(4, 'target')],
     target: tgt.enemy(),
@@ -893,7 +737,7 @@ const EMBER: CardDef[] = [
     name: 'Fuseling',
     cost: cost(0, EM),
     rarity: 'common',
-    power: 1,
+    power: 2,
     toughness: 1,
     keywords: ['swift'],
     abilities: [on('fall', fx.damage(1, 'opponent'))],
@@ -906,7 +750,7 @@ const EMBER: CardDef[] = [
     name: 'Hearthfire Keeper',
     cost: cost(2, EM),
     rarity: 'uncommon',
-    power: 2,
+    power: 3,
     toughness: 2,
     abilities: [on('arrive', fx.summon('token_cinder', 1))],
     glyph: '🪔',
@@ -916,7 +760,7 @@ const EMBER: CardDef[] = [
   rite({
     id: 'skyfire_comet',
     name: 'Skyfire Comet',
-    cost: cost(3, EM, EM),
+    cost: cost(2, EM, EM),
     rarity: 'rare',
     effects: [fx.damage(5, 'target')],
     target: tgt.any(),
@@ -980,7 +824,7 @@ const STONE: CardDef[] = [
     name: 'Granite Tortoise',
     cost: cost(3, ST),
     rarity: 'uncommon',
-    power: 3,
+    power: 2,
     toughness: 5,
     keywords: ['lifebond'],
     glyph: '🐢',
@@ -992,7 +836,7 @@ const STONE: CardDef[] = [
     cost: cost(2, ST, ST),
     rarity: 'uncommon',
     power: 2,
-    toughness: 4,
+    toughness: 3,
     abilities: [anthem(1, 1, ST)],
     glyph: '🔔',
     flavor: 'One deep toll, and every stone on the mountain stands straighter.',
@@ -1003,14 +847,14 @@ const STONE: CardDef[] = [
     cost: cost(4, ST, ST),
     rarity: 'rare',
     power: 5,
-    toughness: 7,
+    toughness: 6,
     keywords: ['vigil', 'lifebond'],
     glyph: '🗻',
     flavor: 'Climbers mistake it for the summit, until the summit opens its eyes.',
   }),
   rite({
     id: 'bedrock_ward',
-    name: 'Bedrock Ward',
+    name: 'Bedrock Brace',
     cost: cost(0, ST),
     rarity: 'common',
     effects: [fx.buff(1, 3, 'target', 'turn')],
@@ -1087,7 +931,7 @@ const STONE: CardDef[] = [
     cost: cost(2, ST, ST),
     rarity: 'rare',
     power: 2,
-    toughness: 4,
+    toughness: 3,
     keywords: ['vigil'],
     abilities: [anthem(1, 1)],
     glyph: '🐘',
@@ -1141,7 +985,7 @@ const DUO: CardDef[] = [
     cost: cost(3, EM, ST),
     rarity: 'rare',
     power: 4,
-    toughness: 5,
+    toughness: 4,
     keywords: ['vigil'],
     abilities: [on('attack', fx.buff(1, 0, 'otherFriendlySpirits', 'turn'))],
     glyph: '🌋',
@@ -1152,8 +996,8 @@ const DUO: CardDef[] = [
     name: 'Orchard Warden',
     cost: cost(2, ST, BL),
     rarity: 'rare',
-    power: 3,
-    toughness: 4,
+    power: 2,
+    toughness: 3,
     abilities: [on('dawn', fx.summon('token_sprout', 1))],
     glyph: '🍐',
     flavor: 'Every morning she plants one seed between the stones.',
@@ -1170,8 +1014,8 @@ const ELDERS: CardDef[] = [
     name: 'Elder Lotusheart',
     cost: cost(4, BL, BL),
     rarity: 'rare',
-    power: 6,
-    toughness: 6,
+    power: 5,
+    toughness: 5,
     keywords: ['canopy'],
     abilities: [on('dawn', fx.buff(1, 1, 'otherFriendlySpirits', 'permanent'))],
     glyph: '🪷',
@@ -1184,9 +1028,9 @@ const ELDERS: CardDef[] = [
     cost: cost(4, TI, TI),
     rarity: 'rare',
     power: 4,
-    toughness: 5,
+    toughness: 4,
     keywords: ['drift'],
-    abilities: [on('arrive', fx.bounce('target'), fx.draw(2))],
+    abilities: [on('arrive', fx.bounce('target'), fx.draw(1))],
     target: tgt.enemySpirit(),
     glyph: '🐋',
     flavor: 'It swallowed the moon once, and gave it back as a pearl.',
@@ -1197,7 +1041,7 @@ const ELDERS: CardDef[] = [
     name: 'Elder Mourncrown',
     cost: cost(4, SH, SH),
     rarity: 'rare',
-    power: 5,
+    power: 4,
     toughness: 5,
     keywords: ['venom'],
     abilities: [on('arrive', fx.destroy('target'), fx.loseLife(3))],
@@ -1226,7 +1070,7 @@ const ELDERS: CardDef[] = [
     rarity: 'rare',
     power: 4,
     toughness: 8,
-    keywords: ['vigil', 'lifebond'],
+    keywords: ['vigil'],
     abilities: [anthem(1, 1)],
     glyph: '⛰️',
     flavor: 'The mountain was here first. The garden grew in its shadow.',
@@ -1245,4 +1089,18 @@ export const CARDS: CardDef[] = [
   ...STONE,
   ...DUO,
   ...ELDERS,
+  ...BLOOM_SET,
+  ...TIDE_SET,
+  ...SHADE_SET,
+  ...EMBER_SET,
+  ...STONE_SET,
+  ...MULTI_SET,
+  ...TALISMAN_SET,
+  ...PRIMAL_SET,
+  ...ECHOES_BLOOM,
+  ...ECHOES_TIDE,
+  ...ECHOES_SHADE,
+  ...ECHOES_EMBER,
+  ...ECHOES_STONE,
+  ...ECHOES_MULTI,
 ];

@@ -5,9 +5,12 @@ import type { CardDef, GameDb, OpponentDef, RelicDef } from './types';
  * (see src/data/index.ts `initGameDb`). Engine tests register their own fixtures.
  */
 let db: GameDb | null = null;
+/** db.cards, cached: getCardDef is the hottest function in the engine (AI look-ahead). */
+let cards: Record<string, CardDef> | null = null;
 
 export function setGameDb(next: GameDb): void {
   db = next;
+  cards = next.cards;
 }
 
 export function getGameDb(): GameDb {
@@ -16,7 +19,7 @@ export function getGameDb(): GameDb {
 }
 
 export function getCardDef(id: string): CardDef {
-  const def = getGameDb().cards[id];
+  const def = cards !== null ? cards[id] : getGameDb().cards[id];
   if (!def) throw new Error(`Unknown card id: ${id}`);
   return def;
 }

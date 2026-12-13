@@ -1,6 +1,6 @@
 {
   "name": "project-lotus",
-  "version": "1.0.0",
+  "version": "0.2.0",
   "description": "A mystic-garden roguelite card duel game for mobile web",
   "scripts": {
     "dev": "vite --host",

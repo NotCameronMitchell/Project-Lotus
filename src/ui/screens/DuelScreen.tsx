@@ -9,7 +9,7 @@
  * mid enemy turn (the AI driver picks up) and mid blocking.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { canAttack, getCardDef, getCastableCards, getOpponentDef, getPlayableShrines, getSpiritViews, whoMustAct } from '../../engine';
+import { canAttack, getCardDef, getCastableCards, getEnergy, getOpponentDef, getPlayableShrines, getSpiritViews, whoMustAct } from '../../engine';
 import type { Action, DuelState, OpponentDef, PlayerId, RunState, SpiritView, TargetRef } from '../../engine';
 import { actions, getState, useStore } from '../store';
 import { Button } from '../components/Button';
@@ -19,14 +19,20 @@ import { CostPips } from '../components/CostPips';
 import { EnemyBar, PlayerBar, ShrineRow } from '../duel/Bars';
 import { BlockLines } from '../duel/BlockLines';
 import type { Pair } from '../duel/BlockLines';
+import { useHandDrag } from '../duel/drag';
+import type { DragHover, DragZones, DropResult, Rect } from '../duel/drag';
+import { DragLayer } from '../duel/DragLayer';
 import { Field } from '../duel/Field';
 import type { SpiritUi } from '../duel/Field';
 import { Hand } from '../duel/Hand';
+import { TalismanRow } from '../duel/Talismans';
 import { useAnimSpeed, useDuelFx, useEnemyDriver, useViewport } from '../duel/hooks';
 import {
   EMPTY_BLOCK_PLAN,
   attackBlockedReason,
   checkPlay,
+  decideDrop,
+  dragTargets,
   incomingDamage,
   pairColor,
   phaseLabel,
@@ -36,8 +42,10 @@ import {
   refKey,
   sanitizeBlocks,
   tapForBlock,
+  targetName,
+  targetPolarity,
 } from '../duel/logic';
-import type { BlockPlan } from '../duel/logic';
+import type { BlockPlan, DropSpot } from '../duel/logic';
 import { FxLayer, GameOverOverlay, IntroOverlay, MulliganOverlay, TurnBanners } from '../duel/Overlays';
 import { PhaseBar } from '../duel/PhaseBar';
 import type { PhaseBarProps, PhaseButton } from '../duel/PhaseBar';
@@ -57,6 +65,47 @@ const FALLBACK_OPPONENT: OpponentDef = {
   life: 20,
   aiStyle: 'midrange',
   slots: [],
+};
+
+/** 'p:enemy' / 's:<uid>' back to a target. */
+function refFromKey(key: string): TargetRef {
+  return key.startsWith('p:') ? { kind: 'player', player: key.slice(2) as PlayerId } : { kind: 'spirit', uid: key.slice(2) };
+}
+
+/** Viewport center of an element (null if not on screen). */
+function centerOf(el: Element | null | undefined): { x: number; y: number } | null {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0) return null;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+/** The element showing a target (spirit tile or portrait). */
+function targetEl(board: HTMLElement | null, ref: TargetRef): HTMLElement | null {
+  if (ref.kind === 'player') return document.querySelector<HTMLElement>(`[data-testid="${ref.player}-portrait"]`);
+  return (board ?? document).querySelector<HTMLElement>(`[data-testid="spirit"][data-uid="${ref.uid}"]`);
+}
+
+/** A target's hit box: its rect, clipped to a scrolling row, padded a little for fingers. */
+function targetRect(el: HTMLElement): Rect | null {
+  const r = el.getBoundingClientRect();
+  let { left, top, right, bottom } = r;
+  const row = el.closest('.field-row.is-scrolling');
+  if (row) {
+    const rr = row.getBoundingClientRect();
+    left = Math.max(left, rr.left);
+    right = Math.min(right, rr.right);
+  }
+  if (right - left < 8 || bottom - top < 8) return null;
+  const pad = 6;
+  return { left: left - pad, top: top - pad, right: right + pad, bottom: bottom + pad };
+}
+
+const DROP_LABEL: Record<string, string> = {
+  spirit: 'Release to summon',
+  talisman: 'Release to place',
+  shrine: 'Release to play the shrine',
+  rite: 'Release to cast',
 };
 
 function opponentFor(run: RunState): OpponentDef {
@@ -104,7 +153,9 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [showOver, setShowOver] = useState(!!duel.winner);
 
-  const { fx, busyUntil, gameOverAt } = useDuelFx(duel, speed, enemyName);
+  // Set right before a card dragged onto the board is played: no spotlight for it (it lands visibly).
+  const quietFx = useRef(false);
+  const { fx, busyUntil, gameOverAt } = useDuelFx(duel, speed, enemyName, quietFx);
 
   const actor = whoMustAct(duel);
   const phase = duel.phase;
@@ -126,6 +177,8 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     setAttackers([]);
     setPlan(EMPTY_BLOCK_PLAN);
     if (phase !== 'main1' && phase !== 'main2') setTargeting(null);
+    // A new step (e.g. the enemy's turn begins): drop whatever card is held.
+    drag.cancel();
   }, [stepKey]);
 
   // Game over: let the final effects play, then show the overlay.
@@ -258,6 +311,106 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     if (p === 'enemy') setPanel('opponent');
   };
 
+  // ---- drag to play ----------------------------------------------------------
+  const measureDropZones = (uid: string): DragZones => {
+    const cur = getState().run?.duel;
+    const handEl = document.querySelector<HTMLElement>('[data-testid="hand"]');
+    const handTop = handEl ? handEl.getBoundingClientRect().top + 10 : window.innerHeight;
+    const targets: DragZones['targets'] = [];
+    const check = cur ? checkPlay(cur, uid) : null;
+    if (cur && check?.ok && check.needsChoice) {
+      // Drag targets only: a damage rite never drops on your own portrait or spirits.
+      for (const t of dragTargets(cur, uid, 'player', check)) {
+        const el = targetEl(boardRef.current, t);
+        const rect = el ? targetRect(el) : null;
+        if (rect) targets.push({ key: refKey(t), rect });
+      }
+    }
+    // Releasing plays the card over your field (a shrine: down to your shrine row);
+    // the band above the hand (your bar, shrines, talismans) puts it back.
+    const card = cur?.players.player.hand.find((c) => c.uid === uid);
+    const isShrine = !!card && getCardDef(card.defId).type === 'shrine';
+    const edge = document.querySelector<HTMLElement>(isShrine ? '[data-testid="player-shrines"]' : '[data-testid="field-player"]');
+    const boardBottom = edge ? Math.min(handTop, edge.getBoundingClientRect().bottom) : undefined;
+    return boardBottom === undefined ? { handTop, targets } : { handTop, targets, boardBottom };
+  };
+
+  const dropCard = (uid: string, hover: DragHover): DropResult => {
+    const back: DropResult = { kind: 'back' };
+    const cur = getState().run?.duel;
+    const card = cur?.players.player.hand.find((c) => c.uid === uid);
+    if (!cur || !card) return back;
+    const spot: DropSpot =
+      hover.kind === 'hand' ? { kind: 'hand' } : hover.kind === 'target' ? { kind: 'target', ref: refFromKey(hover.key) } : { kind: 'board' };
+    const d = decideDrop(cur, uid, spot);
+    switch (d.kind) {
+      case 'cancel':
+        return back;
+      case 'reject':
+        actions.showToast(d.reason);
+        return back;
+      case 'choose':
+        // Dropped away from a target: pick one by tapping (or Cancel).
+        setSelected(uid);
+        setTargeting(uid);
+        return back;
+      case 'play': {
+        const def = getCardDef(card.defId);
+        // Where it lands: on its target, into the shrine row, else where it was let go.
+        const to = d.target
+          ? centerOf(targetEl(boardRef.current, d.target))
+          : def.type === 'shrine'
+            ? centerOf(document.querySelector('[data-testid="player-shrines"] .shrine-chips'))
+            : null;
+        quietFx.current = def.type === 'spirit' || def.type === 'talisman';
+        const res = act(d.action);
+        if (!res) {
+          quietFx.current = false;
+          return back;
+        }
+        setTargeting(null);
+        setSelected(null);
+        return to ? { kind: 'played', to } : { kind: 'played' };
+      }
+    }
+  };
+
+  const drag = useHandDrag({
+    speed,
+    canStart: (uid) => {
+      const cur = getState().run?.duel;
+      return !!cur && !cur.winner && cur.phase !== 'mulligan' && cur.players.player.hand.some((c) => c.uid === uid) && panel === null && !detailOpen;
+    },
+    measure: measureDropZones,
+    onStart: () => {
+      setTargeting(null);
+      setSelected(null);
+    },
+    onDrop: dropCard,
+  });
+  const dragView = drag.view;
+  // The held card left the hand some other way (or the duel ended): let go of it.
+  useEffect(() => {
+    if (dragView?.phase === 'drag' && (!inHand(dragView.uid) || duel.winner)) drag.cancel();
+  });
+  const dragCheck = dragView && dragView.phase === 'drag' && inHand(dragView.uid) ? checkPlay(duel, dragView.uid) : null;
+  /** A playable targeted card is held: its targets glow. */
+  const dragAim = !!dragCheck?.ok && dragCheck.needsChoice;
+  const aiming = targetMode || dragAim;
+  const dragAimTargets = dragAim && dragCheck && dragView ? dragTargets(duel, dragView.uid, me, dragCheck) : [];
+  const aimKeys = targetMode ? targetKeys : new Set<string>(dragAimTargets.map(refKey));
+  const hotKey = dragView?.phase === 'drag' && dragView.hover.kind === 'target' ? dragView.hover.key : null;
+  const dragDef = dragView ? getCardDef(dragView.defId) : null;
+  const overBoard = dragView?.hover.kind === 'board';
+  const fieldDrop =
+    dragCheck?.ok && dragDef
+      ? dragAim
+        ? overBoard
+          ? { label: dragCheck.autoTarget ? 'Release to cast' : 'Release, then tap a target', hot: true }
+          : null
+        : { label: DROP_LABEL[dragDef.type] ?? 'Release to play', hot: overBoard }
+      : null;
+
   // ---- derived view data -----------------------------------------------------
   const castable = myMain ? getCastableCards(duel, me) : [];
   const shrinesPlayable = myMain ? getPlayableShrines(duel, me) : [];
@@ -281,8 +434,9 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
       ui.attacking = true;
       ui.pair = { n: atkIdx + 1, color: pairColor(atkIdx), role: 'attacker' };
     }
-    if (targetMode) {
-      ui.target = targetKeys.has(`s:${v.uid}`);
+    if (aiming) {
+      ui.target = aimKeys.has(`s:${v.uid}`);
+      ui.hot = ui.target && hotKey === `s:${v.uid}`;
       ui.dim = !ui.target;
       return ui;
     }
@@ -318,7 +472,7 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     : [];
 
   // ---- phase bar -------------------------------------------------------------
-  const bar = ((): Omit<PhaseBarProps, 'turn'> => {
+  const baseBar = ((): Omit<PhaseBarProps, 'turn'> => {
     const wait: PhaseButton = { label: 'Enemy turn…', disabled: true, variant: 'secondary' };
     if (duel.winner || phase === 'ended') {
       const won = duel.winner === 'player';
@@ -442,6 +596,33 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     };
   })();
 
+  // While a card is held, the phase bar says what releasing it will do.
+  let bar = baseBar;
+  if (dragCheck && dragDef) {
+    if (!dragCheck.ok) bar = { ...baseBar, title: "Can't play", hint: dragCheck.short ?? dragCheck.reason ?? '', tone: 'alert' };
+    else if (dragAim) {
+      // Name what is under the finger; alert when a harmful card is aimed at your own side.
+      const hot = hotKey ? refFromKey(hotKey) : null;
+      const yours = !!hot && (hot.kind === 'player' ? hot.player === me : getSpiritViews(duel, me).some((v) => v.uid === hot.uid));
+      const alarm = yours && targetPolarity(dragDef) !== 'helpful';
+      bar = {
+        ...baseBar,
+        title: hot ? `${alarm ? '⚠ ' : ''}Target: ${hot.kind === 'player' && hot.player === me ? 'YOU' : targetName(duel, hot, enemyName)}` : 'Pick a target',
+        hint: hot ? `Release to cast ${dragDef.name}` : dragAimTargets.length > 0 ? 'Drop it on a glowing target' : 'Release, then tap a target',
+        tone: alarm ? 'alert' : 'target',
+      };
+    } else {
+      bar = {
+        ...baseBar,
+        title: dragDef.name,
+        hint: dragView?.hover.kind === 'hand' ? 'Drag it up onto the board' : (DROP_LABEL[dragDef.type] ?? 'Release to play'),
+        tone: 'mine',
+      };
+    }
+  }
+  const myExtra = duel.players.player.extraTurns;
+  const badge = myExtra > 0 && !duel.winner ? { text: `⏳+${myExtra}`, label: `You will take ${myExtra === 1 ? 'an extra turn' : `${myExtra} extra turns`}` } : null;
+
   // ---- sizes -----------------------------------------------------------------
   const vh = viewport.height;
   const handW = Math.round(Math.max(60, Math.min(86, 64 + (vh - 640) * 0.1)));
@@ -451,7 +632,7 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
   const selDef = selCard ? getCardDef(selCard.defId) : null;
   const selCheck = sel ? checkPlay(duel, sel) : null;
   const sheetOpen = !!selDef && !targetUid;
-  const energy = duel.players.player.shrines.filter((s) => !s.exhausted).length;
+  const energy = getEnergy(duel, me).total;
 
   const playFooter = selDef && selCheck && (
     <div class="play-foot">
@@ -476,10 +657,16 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
 
   const newShrines = new Set(fx.marks.filter((m) => m.cls === 'arrive').map((m) => m.uid));
   const gauntletTotal = run.gauntlet.length || 8;
+  // The wheel re-deals both hands: remount the hand so the new cards deal in.
+  const lastWheel = useRef(0);
+  const wheelNow = fx.vortex.length ? fx.vortex[fx.vortex.length - 1].id : 0;
+  if (wheelNow > lastWheel.current) lastWheel.current = wheelNow;
+  const ghostOk = dragView?.phase === 'land' ? true : !!(dragView && inHand(dragView.uid) && checkPlay(duel, dragView.uid).ok);
+  const ghostReason = dragView && !ghostOk && inHand(dragView.uid) ? checkPlay(duel, dragView.uid).short : undefined;
 
   return (
     <div
-      class={`screen screen-fixed duel-screen ${targetMode ? 'is-targeting' : ''} ${blockMode ? 'is-blocking' : ''} ${attackMode ? 'is-choosing-attack' : ''}`}
+      class={`screen screen-fixed duel-screen ${targetMode ? 'is-targeting' : ''} ${blockMode ? 'is-blocking' : ''} ${attackMode ? 'is-choosing-attack' : ''} ${dragView ? 'is-dragging-card' : ''} ${dragAim ? 'is-drag-aiming' : ''}`}
       data-phase={phase}
       data-actor={actor ?? 'none'}
       data-testid="duel-screen"
@@ -494,13 +681,15 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
       <EnemyBar
         duel={duel}
         opponent={opponent}
-        target={targetKeys.has('p:enemy')}
+        target={aimKeys.has('p:enemy')}
+        hot={hotKey === 'p:enemy'}
         floats={fx.floats}
         flashes={fx.flashes}
         onPortrait={() => onPortrait('enemy')}
         onFallen={() => setPanel('pile-enemy')}
       />
       <div class="board" ref={boardRef}>
+        <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} />
         <Field
           owner="enemy"
           views={enemyViews}
@@ -511,7 +700,7 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
           onTap={onSpiritTap}
           emptyText={`${enemyName} has no spirits yet`}
         />
-        <PhaseBar turn={duel.turn} {...bar} />
+        <PhaseBar turn={duel.turn} {...bar} badge={badge} />
         <Field
           owner="player"
           views={playerViews}
@@ -521,14 +710,17 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
           uiFor={uiFor}
           onTap={onSpiritTap}
           emptyText="Your spirits arrive here"
+          drop={fieldDrop}
         />
+        <TalismanRow owner="player" talismans={duel.players.player.talismans} marks={fx.marks} />
         <BlockLines boardRef={boardRef} pairs={pairs} attackerSide="enemy" />
         <TurnBanners fx={fx} />
       </div>
-      <ShrineRow duel={duel} newShrines={newShrines} />
+      <ShrineRow duel={duel} newShrines={newShrines} floats={fx.floats} drop={!!dragCheck?.ok && dragDef?.type === 'shrine'} />
       <PlayerBar
         duel={duel}
-        target={targetKeys.has('p:player')}
+        target={aimKeys.has('p:player')}
+        hot={hotKey === 'p:player'}
         incoming={incoming?.total}
         floats={fx.floats}
         flashes={fx.flashes}
@@ -537,9 +729,22 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
         onLog={() => setPanel('log')}
         onMenu={() => setPanel('menu')}
       />
-      <Hand cards={hand} cardWidth={handW} selected={sel} playable={playable} dimOthers={targetMode} onSelect={onHandSelect} />
+      <Hand
+        key={`hand-${lastWheel.current}`}
+        cards={hand}
+        cardWidth={handW}
+        selected={sel}
+        playable={playable}
+        dimOthers={targetMode}
+        onSelect={onHandSelect}
+        dragUid={dragView && dragView.phase !== 'land' ? dragView.uid : null}
+        onCardPointerDown={drag.onPointerDown}
+        isDragging={drag.isDragging}
+        redeal={lastWheel.current > 0}
+      />
 
       <FxLayer fx={fx} />
+      <DragLayer drag={drag} ok={ghostOk} reason={ghostReason} />
 
       {showIntro && (
         <IntroOverlay opponent={opponent} duel={duel} position={run.position} total={gauntletTotal} onBegin={() => setIntroDone(true)} />

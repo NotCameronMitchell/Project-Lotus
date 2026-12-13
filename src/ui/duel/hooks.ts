@@ -110,8 +110,10 @@ function addEntries(fx: FxState, entries: FxEntry[]): FxState {
  * Watches the duel state; whenever it changes (one engine action), turns its
  * events into effects and removes each one when it has played. The state the
  * screen mounts with is never animated (resume after reload).
+ * `quiet`: set to true just before the player plays a card by dragging it onto
+ * the board (read and cleared with the next state): its spotlight is skipped.
  */
-export function useDuelFx(duel: DuelState | null, speed: number, enemyName: string): DuelFx {
+export function useDuelFx(duel: DuelState | null, speed: number, enemyName: string, quiet?: { current: boolean }): DuelFx {
   const [fx, setFx] = useState<FxState>(EMPTY_FX);
   const [gameOverAt, setGameOverAt] = useState<number | null>(null);
   const prev = useRef<DuelState | null>(duel);
@@ -122,10 +124,13 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
   useLayoutEffect(() => {
     const p = prev.current;
     prev.current = duel;
-    if (!duel || !p || p === duel || !duel.events?.length) return;
+    if (!duel || !p || p === duel) return;
+    const quietOwnCast = !!quiet?.current;
+    if (quiet) quiet.current = false;
+    if (!duel.events?.length) return;
     let batch;
     try {
-      batch = buildFx(p, duel, { speed, enemyName, nextId: () => ids.current++ });
+      batch = buildFx(p, duel, { speed, enemyName, nextId: () => ids.current++, quietOwnCast });
     } catch (err) {
       console.error('[lotus] duel fx failed', err);
       return;

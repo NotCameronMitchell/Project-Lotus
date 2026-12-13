@@ -3,7 +3,7 @@
  * (base + permanent + temporary + anthems + relic anthems).
  */
 import { getCardDef, getRelicDef } from './db';
-import type { CardDef, DuelState, Element, Keyword, PlayerId, RelicEffect, SpiritInPlay } from './types';
+import type { CardDef, DuelState, Element, Keyword, PlayerId, RelicEffect, SpiritInPlay, TalismanInPlay } from './types';
 
 /** Computed (current) view of a spirit on the battlefield, including anthems, relics and buffs. */
 export interface SpiritView {
@@ -20,12 +20,42 @@ export interface SpiritView {
   isToken: boolean;
 }
 
-/** Untapped energy available to a player: count of ready shrines per element (dual shrines counted in `flexible`). */
+/**
+ * Energy available to a player right now, counting every source: ready shrines,
+ * ready energy talismans and the floating pool. Each source/pool entry is 1 energy.
+ */
 export interface EnergySummary {
+  /** Energy that can only be of this element: ready single-element shrines/talismans and pool entries of it. */
   byElement: Record<Element, number>;
-  /** Ready shrines producing more than one element (counted once here, not in byElement). */
+  /**
+   * Energy that can be of more than one element (counted once here, not in byElement):
+   * ready dual shrines, ready multi-element talismans and 'any' pool entries.
+   */
   flexible: number;
+  /** All energy available (ready shrines + ready energy talismans + pool). */
   total: number;
+  /** Floating pool entries (included in byElement/flexible/total). */
+  pool: number;
+  /** Ready energy talismans (included in byElement/flexible/total). */
+  talismans: number;
+}
+
+/** Elements an energy source produces: a shrine's elements, a talisman's `produces` (empty: no energy). */
+export function sourceElements(def: CardDef): readonly Element[] {
+  if (def.type === 'talisman') return def.produces ?? [];
+  if (def.type === 'shrine') return def.elements;
+  return [];
+}
+
+export function findTalisman(state: DuelState, uid: string): TalismanInPlay | undefined {
+  for (const t of state.players.player.talismans) if (t.uid === uid) return t;
+  for (const t of state.players.enemy.talismans) if (t.uid === uid) return t;
+  return undefined;
+}
+
+/** A spirit or talisman with this uid is on the battlefield. */
+export function isOnBattlefield(state: DuelState, uid: string): boolean {
+  return findSpirit(state, uid) !== undefined || findTalisman(state, uid) !== undefined;
 }
 
 export function findSpirit(state: DuelState, uid: string): SpiritInPlay | undefined {
@@ -56,11 +86,23 @@ export function computeStats(state: DuelState, s: SpiritInPlay): Stats {
   let power = (def.power ?? 0) + s.permPower + s.tempPower;
   let toughness = (def.toughness ?? 0) + s.permToughness + s.tempToughness;
   const owner = state.players[s.owner];
+  // Spirit anthems: other spirits you control.
   for (const o of owner.spirits) {
     if (o.uid === s.uid) continue;
     const od = getCardDef(o.defId);
     if (!od.abilities) continue;
     for (const ab of od.abilities) {
+      if (ab.kind === 'anthem' && (ab.element === undefined || def.elements.includes(ab.element))) {
+        power += ab.power;
+        toughness += ab.toughness;
+      }
+    }
+  }
+  // Talisman anthems: all spirits you control (there is no "other").
+  for (const t of owner.talismans) {
+    const td = getCardDef(t.defId);
+    if (!td.abilities) continue;
+    for (const ab of td.abilities) {
       if (ab.kind === 'anthem' && (ab.element === undefined || def.elements.includes(ab.element))) {
         power += ab.power;
         toughness += ab.toughness;

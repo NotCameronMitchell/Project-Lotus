@@ -60,6 +60,29 @@ function rite(id: string, name: string, c: Cost, effects: Effect[], target?: Tar
   return { id, name, type: 'rite', elements: [...new Set(c.pips)], cost: c, rarity: 'common', effects, target, glyph: '✦' };
 }
 
+const ALL5: Element[] = ['bloom', 'tide', 'shade', 'ember', 'stone'];
+
+function talisman(
+  id: string,
+  name: string,
+  c: Cost,
+  opts: { produces?: Element[]; abilities?: Ability[]; target?: TargetSpec } = {},
+): CardDef {
+  const pips = [...new Set(c.pips)];
+  return {
+    id,
+    name,
+    type: 'talisman',
+    elements: pips.length ? pips : opts.produces && opts.produces.length < 5 ? [...opts.produces] : [],
+    produces: opts.produces,
+    cost: c,
+    rarity: 'rare',
+    abilities: opts.abilities,
+    target: opts.target,
+    glyph: '🧿',
+  };
+}
+
 const trig = (on: TriggerKind, effects: Effect[]): Ability => ({ kind: 'trigger', on, effects });
 
 export const CARDS: CardDef[] = [
@@ -147,9 +170,106 @@ export const CARDS: CardDef[] = [
   spirit('hollow_husk', 'Hollow Husk', cost(0, 'shade'), 1, 0, {
     abilities: [trig('arrive', [{ kind: 'draw', amount: 1 }])],
   }),
+  // v0.2 keywords
+  spirit('quick_blade', 'Quick Blade', cost(1, 'ember'), 2, 1, { keywords: ['quickstrike'] }),
+  spirit('quick_asp', 'Quick Asp', cost(0, 'shade'), 1, 1, { keywords: ['quickstrike', 'venom'] }),
+  spirit('quick_boar', 'Quick Boar', cost(2, 'ember'), 4, 2, { keywords: ['quickstrike', 'overgrow'] }),
+  spirit('quick_leech', 'Quick Leech', cost(1, 'shade'), 2, 2, {
+    keywords: ['quickstrike', 'lifebond'],
+    abilities: [trig('strike', [{ kind: 'draw', amount: 1 }])],
+  }),
+  spirit('ward_owl', 'Veiled Owl', cost(1, 'tide'), 2, 2, { keywords: ['ward'] }),
+  // v0.2 triggers
+  spirit('rite_fox', 'Rite Fox', cost(1, 'ember'), 1, 2, {
+    abilities: [trig('riteCast', [{ kind: 'buff', power: 1, toughness: 1, to: 'self', duration: 'turn' }])],
+  }),
+  spirit('rite_scribe', 'Rite Scribe', cost(1, 'tide'), 1, 1, {
+    abilities: [trig('riteCast', [{ kind: 'draw', amount: 1 }])],
+  }),
+  spirit('pack_wolf', 'Pack Wolf', cost(1, 'bloom'), 1, 1, {
+    abilities: [trig('allyArrive', [{ kind: 'buff', power: 1, toughness: 0, to: 'self', duration: 'permanent' }])],
+  }),
+  spirit('mourner', 'Mourner', cost(1, 'shade'), 1, 2, {
+    abilities: [trig('allyFall', [{ kind: 'drain', amount: 1 }])],
+  }),
+  spirit('altar_keeper', 'Altar Keeper', cost(1, 'shade'), 2, 2, {
+    abilities: [trig('arrive', [{ kind: 'sacrifice', count: 1 }, { kind: 'draw', amount: 1 }])],
+  }),
+  spirit('arrival_scout', 'Arrival Scout', cost(1, 'tide'), 1, 1, {
+    abilities: [trig('allyArrive', [{ kind: 'draw', amount: 1 }])],
+  }),
+  spirit('ripple_imp', 'Ripple Imp', cost(1, 'ember'), 2, 2, {
+    abilities: [trig('arrive', [{ kind: 'damage', amount: 1, to: 'allSpirits' }])],
+  }),
+  spirit('turn_sage', 'Turn Sage', cost(2, 'tide'), 1, 1, {
+    abilities: [trig('fall', [{ kind: 'extraTurn' }])],
+  }),
+  // v0.2 keywords (second batch)
+  spirit('twin_blade', 'Twin Blade', cost(1, 'ember'), 2, 2, { keywords: ['twinstrike'] }),
+  spirit('twin_leech', 'Twin Leech', cost(1, 'shade'), 2, 3, { keywords: ['twinstrike', 'lifebond'] }),
+  spirit('twin_boar', 'Twin Boar', cost(2, 'ember'), 3, 3, { keywords: ['twinstrike', 'overgrow'] }),
+  spirit('twin_raider', 'Twin Raider', cost(1, 'ember'), 1, 1, {
+    keywords: ['twinstrike'],
+    abilities: [trig('strike', [{ kind: 'drain', amount: 1 }])],
+  }),
+  spirit('quick_wall', 'Quick Wall', cost(1, 'stone'), 1, 4, { keywords: ['quickstrike'] }),
+  spirit('ever_golem', 'Ever Golem', cost(2, 'stone'), 2, 2, { keywords: ['everlasting'] }),
+  spirit('ever_moth', 'Ever Moth', cost(1, 'shade'), 1, 1, {
+    keywords: ['everlasting'],
+    abilities: [trig('fall', [{ kind: 'draw', amount: 1 }])],
+  }),
+  spirit('phantom_wisp', 'Phantom Wisp', cost(1, 'shade'), 2, 1, { keywords: ['phantom'] }),
+  spirit('dread_hound', 'Daunting Hound', cost(2, 'shade'), 3, 2, { keywords: ['dread'] }),
+  spirit('dread_kite', 'Daunting Kite', cost(2, 'shade'), 2, 2, { keywords: ['dread', 'drift'] }),
+  spirit('thorn_hedge', 'Thorn Hedge', cost(1, 'bloom'), 1, 4, { keywords: ['thorns'] }),
+  spirit('venom_bramble', 'Blightsting Bramble', cost(1, 'shade'), 0, 3, { keywords: ['thorns', 'venom'] }),
+  spirit('bond_bramble', 'Bond Bramble', cost(1, 'bloom'), 1, 3, { keywords: ['thorns', 'lifebond'] }),
+  spirit('kindle_imp', 'Riteflare Imp', cost(1, 'ember'), 1, 1, { keywords: ['kindle'] }),
+  spirit('kindle_scribe', 'Riteflare Scribe', cost(1, 'ember'), 1, 2, {
+    keywords: ['kindle'],
+    abilities: [trig('riteCast', [{ kind: 'buff', power: 2, toughness: 0, to: 'self', duration: 'turn' }])],
+  }),
+  spirit('seed_bulb', 'Seed Bulb', cost(1, 'bloom'), 1, 1, { keywords: ['perennial'] }),
+  spirit('seed_moth', 'Seed Moth', cost(1, 'bloom'), 1, 1, {
+    keywords: ['perennial'],
+    abilities: [trig('fall', [{ kind: 'draw', amount: 1 }])],
+  }),
+  spirit('seed_keeper', 'Seed Keeper', cost(1, 'shade'), 1, 1, {
+    keywords: ['perennial'],
+    abilities: [trig('fall', [{ kind: 'recall' }])],
+  }),
+  spirit('seed_wheel', 'Seed Wheel', cost(1, 'tide'), 1, 1, {
+    keywords: ['perennial'],
+    abilities: [trig('fall', [{ kind: 'wheel', draw: 1 }])],
+  }),
   // Tokens
   spirit('sprout', 'Sprout', cost(0), 1, 1, { elements: ['bloom'], token: true }),
+  spirit('seed_sprout', 'Seed Sprout', cost(0), 1, 1, { elements: ['bloom'], token: true, keywords: ['perennial'] }),
   spirit('ember_mote', 'Ember Mote', cost(0), 1, 1, { elements: ['ember'], token: true }),
+  spirit('pack_pup', 'Pack Pup', cost(0), 1, 1, {
+    elements: ['bloom'],
+    token: true,
+    abilities: [trig('allyArrive', [{ kind: 'buff', power: 1, toughness: 0, to: 'self', duration: 'permanent' }])],
+  }),
+
+  // Talismans
+  talisman('ember_charm', 'Ember Charm', cost(0), { produces: ['ember'] }),
+  talisman('duo_charm', 'Duo Charm', cost(1), { produces: ['bloom', 'tide'] }),
+  talisman('prism_charm', 'Prism Charm', cost(1), { produces: ALL5 }),
+  talisman('banner_charm', 'Banner Charm', cost(2), { abilities: [{ kind: 'anthem', power: 1, toughness: 1 }] }),
+  talisman('ember_banner', 'Ember Banner', cost(1, 'ember'), { abilities: [{ kind: 'anthem', element: 'ember', power: 1, toughness: 0 }] }),
+  talisman('dawn_charm', 'Dawn Charm', cost(1), { abilities: [trig('dawn', [{ kind: 'heal', amount: 1, to: 'you' }])] }),
+  talisman('rite_charm', 'Rite Charm', cost(1), { abilities: [trig('riteCast', [{ kind: 'damage', amount: 1, to: 'opponent' }])] }),
+  talisman('arrival_charm', 'Arrival Charm', cost(1), { abilities: [trig('allyArrive', [{ kind: 'heal', amount: 1, to: 'you' }])] }),
+  talisman('grief_charm', 'Grief Charm', cost(1), { abilities: [trig('allyFall', [{ kind: 'draw', amount: 1 }])] }),
+  talisman('snare_charm', 'Snare Charm', cost(1), {
+    abilities: [trig('arrive', [{ kind: 'destroy', to: 'target' }, { kind: 'draw', amount: 1 }])],
+    target: { side: 'enemy', kinds: ['spirit'] },
+  }),
+  talisman('bolt_charm', 'Bolt Charm', cost(0, 'ember'), {
+    abilities: [trig('arrive', [{ kind: 'damage', amount: 2, to: 'target' }, { kind: 'draw', amount: 1 }])],
+    target: { side: 'enemy', kinds: ['spirit', 'player'] },
+  }),
 
   // Rites
   rite('flare', 'Flare', cost(0, 'ember'), [{ kind: 'damage', amount: 3, to: 'target' }], { side: 'any', kinds: ['spirit', 'player'] }),
@@ -193,6 +313,40 @@ export const CARDS: CardDef[] = [
   rite('team_heal', 'Team Heal', cost(0, 'bloom'), [{ kind: 'heal', amount: 2, to: 'allFriendlySpirits' }]),
   rite('kill_self_spirits', 'Self Purge', cost(0, 'shade'), [{ kind: 'destroy', to: 'allFriendlySpirits' }]),
   rite('free_draw', 'Free Draw', cost(0), [{ kind: 'draw', amount: 1 }]),
+  // v0.2 effects
+  rite('lotus_flash', 'Lotus Flash', cost(0), [{ kind: 'addEnergy', amount: 3 }]),
+  rite('ember_flash', 'Ember Flash', cost(0), [{ kind: 'addEnergy', amount: 2, element: 'ember' }]),
+  rite('time_skip', 'Time Skip', cost(1, 'tide'), [{ kind: 'extraTurn' }]),
+  rite('whirl', 'Whirl', cost(1, 'tide'), [{ kind: 'wheel', draw: 3 }]),
+  rite('offering', 'Offering', cost(0, 'shade'), [{ kind: 'sacrifice', count: 1 }, { kind: 'draw', amount: 2 }]),
+  rite('double_offering', 'Double Offering', cost(0, 'shade'), [{ kind: 'sacrifice', count: 2 }]),
+  rite('seek_spirit', 'Seek Spirit', cost(0, 'bloom'), [{ kind: 'search', cardType: 'spirit' }]),
+  rite('seek_talisman', 'Seek Talisman', cost(0, 'stone'), [{ kind: 'search', cardType: 'talisman' }]),
+  rite('pack_call', 'Pack Call', cost(0, 'bloom'), [{ kind: 'summon', token: 'pack_pup', count: 2 }]),
+  rite('three_pips', 'Three Pips', cost(1, 'ember', 'tide', 'stone'), [{ kind: 'draw', amount: 1 }]),
+  // v0.2 keyword support
+  rite('doom', 'Doom', cost(0, 'shade'), [{ kind: 'destroy', to: 'target' }], { side: 'any', kinds: ['spirit'] }),
+  rite('shrink', 'Shrink', cost(0, 'shade'), [{ kind: 'buff', power: -3, toughness: -3, to: 'target', duration: 'turn' }], {
+    side: 'any',
+    kinds: ['spirit'],
+  }),
+  rite('bless_ever', 'Bless Ever', cost(0, 'stone'), [{ kind: 'grantKeyword', keyword: 'everlasting', to: 'target', duration: 'turn' }], {
+    side: 'friendly',
+    kinds: ['spirit'],
+  }),
+  rite('bless_phantom', 'Bless Phantom', cost(0, 'shade'), [{ kind: 'grantKeyword', keyword: 'phantom', to: 'target', duration: 'turn' }], {
+    side: 'friendly',
+    kinds: ['spirit'],
+  }),
+  rite('bless_perennial', 'Bless Perennial', cost(0, 'bloom'), [
+    { kind: 'grantKeyword', keyword: 'perennial', to: 'target', duration: 'permanent' },
+  ], { side: 'friendly', kinds: ['spirit'] }),
+  rite('bless_thorns', 'Bless Thorns', cost(0, 'bloom'), [{ kind: 'grantKeyword', keyword: 'thorns', to: 'allFriendlySpirits', duration: 'turn' }]),
+  rite('bless_twin', 'Bless Twin', cost(0, 'ember'), [{ kind: 'grantKeyword', keyword: 'twinstrike', to: 'target', duration: 'turn' }], {
+    side: 'friendly',
+    kinds: ['spirit'],
+  }),
+  rite('seed_call', 'Seed Call', cost(0, 'bloom'), [{ kind: 'summon', token: 'seed_sprout', count: 2 }]),
 ];
 
 const relic = (id: string, effects: RelicEffect[]): RelicDef => ({ id, name: id, glyph: '◆', text: id, effects, rarity: 'common' });
@@ -226,6 +380,7 @@ export function useTestDb(): void {
 // ---------------------------------------------------------------------------
 
 export type ShrineSpec = string | { defId: string; exhausted?: boolean };
+export type TalismanSpec = ShrineSpec;
 export type SpiritSpec = string | (Partial<SpiritInPlay> & { defId: string });
 
 export interface SideSpec {
@@ -235,6 +390,9 @@ export interface SideSpec {
   graveyard?: string[];
   shrines?: ShrineSpec[];
   spirits?: SpiritSpec[];
+  talismans?: TalismanSpec[];
+  pool?: Array<Element | 'any'>;
+  extraTurns?: number;
   relics?: string[];
   shrinePlayedThisTurn?: boolean;
   turnsTaken?: number;
@@ -287,6 +445,12 @@ export function build(spec: BuildSpec = {}): DuelState {
           ...o,
         };
       }),
+      talismans: (s.talismans ?? []).map((x) => {
+        const o = typeof x === 'string' ? { defId: x } : x;
+        return { uid: uid(), defId: o.defId, owner: id, exhausted: o.exhausted ?? false };
+      }),
+      pool: (s.pool ?? []).slice(),
+      extraTurns: s.extraTurns ?? 0,
       shrinePlayedThisTurn: s.shrinePlayedThisTurn ?? false,
       wiltCount: s.wiltCount ?? 0,
       turnsTaken: s.turnsTaken ?? 1,
@@ -317,7 +481,7 @@ export function build(spec: BuildSpec = {}): DuelState {
 export function uidIn(
   state: DuelState,
   p: PlayerId,
-  zone: 'hand' | 'deck' | 'graveyard' | 'spirits' | 'shrines',
+  zone: 'hand' | 'deck' | 'graveyard' | 'spirits' | 'shrines' | 'talismans',
   defId: string,
   n = 0,
 ): string {

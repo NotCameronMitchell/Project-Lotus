@@ -6,6 +6,7 @@
 import { GAME_DB } from '../data';
 import { ELEMENTS, KEYWORDS, UNLOCK_IDS } from '../engine/types';
 import type {
+  CardType,
   DraftState,
   DuelState,
   Element,
@@ -156,7 +157,8 @@ const PLAYER_IDS = ['player', 'enemy'] as const;
 const isPlayerId = (v: unknown): boolean => (PLAYER_IDS as readonly unknown[]).includes(v);
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isKeyword = (v: unknown): boolean => (KEYWORDS as readonly unknown[]).includes(v);
-const isCardType = (v: unknown, type: 'shrine' | 'spirit'): boolean => isCardId(v) && GAME_DB.cards[v].type === type;
+const isCardType = (v: unknown, type: CardType): boolean => isCardId(v) && GAME_DB.cards[v].type === type;
+const isPoolEntry = (v: unknown): boolean => v === 'any' || (ELEMENTS as readonly unknown[]).includes(v);
 
 function validCardInstance(v: unknown): boolean {
   return isObj(v) && typeof v.uid === 'string' && isCardId(v.defId) && isPlayerId(v.owner);
@@ -164,6 +166,10 @@ function validCardInstance(v: unknown): boolean {
 
 function validShrineInPlay(v: unknown): boolean {
   return isObj(v) && typeof v.uid === 'string' && isCardType(v.defId, 'shrine') && isPlayerId(v.owner) && isBool(v.exhausted);
+}
+
+function validTalismanInPlay(v: unknown): boolean {
+  return isObj(v) && typeof v.uid === 'string' && isCardType(v.defId, 'talisman') && isPlayerId(v.owner) && isBool(v.exhausted);
 }
 
 function validSpiritInPlay(v: unknown): boolean {
@@ -202,6 +208,11 @@ function validPlayerState(v: unknown, id: string): boolean {
     v.shrines.every(validShrineInPlay) &&
     Array.isArray(v.spirits) &&
     v.spirits.every(validSpiritInPlay) &&
+    Array.isArray(v.talismans) &&
+    v.talismans.every(validTalismanInPlay) &&
+    Array.isArray(v.pool) &&
+    v.pool.every(isPoolEntry) &&
+    isCount(v.extraTurns) &&
     isBool(v.shrinePlayedThisTurn) &&
     isCount(v.wiltCount) &&
     isCount(v.turnsTaken) &&
@@ -216,6 +227,31 @@ function validCombat(v: unknown): boolean {
   if (v === null) return true;
   if (!isObj(v) || !listOf(v.attackers, (x) => typeof x === 'string') || !isObj(v.blocks)) return false;
   return Object.values(v.blocks).every((x) => typeof x === 'string');
+}
+
+/**
+ * Save migration for duels saved by v0.1, whose players have no `talismans`,
+ * `pool` or `extraTurns`: fill in the defaults (none, empty, 0). Only missing
+ * fields are filled; anything present is left for validDuel to check. Returns
+ * the input unchanged when it isn't shaped like a duel at all.
+ */
+export function migrateDuel(v: unknown): unknown {
+  if (!isObj(v) || !isObj(v.players)) return v;
+  const players: Record<string, unknown> = { ...v.players };
+  let changed = false;
+  for (const id of PLAYER_IDS) {
+    const p = v.players[id];
+    if (!isObj(p)) continue;
+    if (p.talismans !== undefined && p.pool !== undefined && p.extraTurns !== undefined) continue;
+    players[id] = {
+      ...p,
+      talismans: p.talismans === undefined ? [] : p.talismans,
+      pool: p.pool === undefined ? [] : p.pool,
+      extraTurns: p.extraTurns === undefined ? 0 : p.extraTurns,
+    };
+    changed = true;
+  }
+  return changed ? { ...v, players } : v;
 }
 
 /**
@@ -272,7 +308,8 @@ export function normalizeRun(raw: unknown): RunState | null {
   const rawReward = (raw.reward ?? null) as RewardState | null;
   const reward = rawReward ? { ...rawReward, petals: petalCount(rawReward.petals) } : null;
   let stage = raw.stage as RunState['stage'];
-  let duel = validDuel(raw.duel) ? sanitizeDuel(raw.duel) : null;
+  const savedDuel = migrateDuel(raw.duel);
+  let duel = validDuel(savedDuel) ? sanitizeDuel(savedDuel) : null;
   if (stage === 'draft' && (!draft || draft.offer.length === 0)) return null;
   if (stage === 'reward' && !reward) return null;
   // A duel that can't be resumed is restarted from the ladder (same opponent).

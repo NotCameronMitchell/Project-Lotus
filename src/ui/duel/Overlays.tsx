@@ -195,7 +195,8 @@ export function TurnBanners({ fx }: { fx: FxState }) {
       {fx.banners.map((b) => (
         <div
           key={b.id}
-          class={`turn-banner ${b.mine ? 'is-mine' : 'is-theirs'}`}
+          class={`turn-banner ${b.mine ? 'is-mine' : 'is-theirs'} ${b.extra ? 'is-extra' : ''}`}
+          data-testid={b.extra ? 'extra-turn-banner' : undefined}
           style={{ '--fx-delay': `${b.delay}ms` } as JSX.CSSProperties}
           aria-hidden="true"
         >
@@ -207,10 +208,22 @@ export function TurnBanners({ fx }: { fx: FxState }) {
   );
 }
 
-/** Cast spotlight and notices. Purely visual (never blocks taps). */
+/** Cast spotlight, the wheel's vortex and notices. Purely visual (never blocks taps). */
 export function FxLayer({ fx }: { fx: FxState }) {
   return (
     <div class="fx-layer" aria-hidden="true">
+      {fx.vortex.map((v) => (
+        <div
+          key={v.id}
+          class="vortex"
+          data-testid="wheel-vortex"
+          style={{ '--fx-delay': `${v.delay}ms`, '--vortex-dur': `${v.duration}ms` } as JSX.CSSProperties}
+        >
+          <span class="vortex-swirl" />
+          <span class="vortex-swirl vortex-swirl-2" />
+          <span class="vortex-core">🌀</span>
+        </div>
+      ))}
       {fx.spots.map((s) => (
         <div
           key={s.id}
@@ -225,7 +238,8 @@ export function FxLayer({ fx }: { fx: FxState }) {
       {fx.notices.length > 0 && (
         <div class="notices">
           {fx.notices.map((n) => (
-            <div key={n.id} class="notice" style={{ '--fx-delay': `${n.delay}ms` } as JSX.CSSProperties}>
+            <div key={n.id} class={`notice ${n.tone ? `is-${n.tone}` : ''}`} style={{ '--fx-delay': `${n.delay}ms` } as JSX.CSSProperties}>
+              {n.icon && <span class="notice-icon">{n.icon}</span>}
               {n.text}
             </div>
           ))}

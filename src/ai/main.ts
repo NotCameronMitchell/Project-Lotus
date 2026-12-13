@@ -1,10 +1,10 @@
 /**
  * Main-phase decisions: which shrine to play and which card (and target) to cast.
  */
-import { getCardDef, getLegalActions, getPlayableShrines, getSpiritView } from '../engine';
+import { ELEMENTS, getCardDef, getLegalActions, getPlayableShrines, getSpiritView, sourceElements } from '../engine';
 import type { Action, CardDef, Cost, DuelState, Effect, Element, PlayerId, TargetRef } from '../engine';
 import { hasPotentialAttacker, planAttackFromMain } from './combat';
-import { evaluate, readyEnergy, totalCost, type EvalCtx } from './eval';
+import { evaluate, totalCost, type EvalCtx } from './eval';
 import type { Limits } from './limits';
 import { Budget, sim } from './sim';
 
@@ -76,13 +76,21 @@ export function chooseShrine(state: DuelState, me: PlayerId): string | null {
   const uids = getPlayableShrines(state, me);
   if (uids.length === 0) return null;
   const ps = state.players[me];
-  const ready: Element[][] = [];
-  const all: Element[][] = [];
+  // Energy sources: shrines and energy talismans (all of them next turn), plus this turn's pool.
+  const ready: Array<readonly Element[]> = [];
+  const all: Array<readonly Element[]> = [];
   for (const s of ps.shrines) {
     const els = getCardDef(s.defId).elements;
     all.push(els);
     if (!s.exhausted) ready.push(els);
   }
+  for (const t of ps.talismans) {
+    const els = sourceElements(getCardDef(t.defId));
+    if (els.length === 0) continue;
+    all.push(els);
+    if (!t.exhausted) ready.push(els);
+  }
+  for (const e of ps.pool) ready.push(e === 'any' ? ELEMENTS : [e]);
   const spells: CardDef[] = [];
   for (const c of ps.hand) {
     const d = getCardDef(c.defId);
@@ -127,9 +135,15 @@ export function chooseShrine(state: DuelState, me: PlayerId): string | null {
 // Casting
 // ---------------------------------------------------------------------------
 
-/** Cards whose value mostly shows up in this turn's combat (tricks, exhausting blockers, Swift, anthems). */
-function combatRelevant(def: CardDef): boolean {
-  if (def.type === 'spirit') {
+/** Keywords whose grant mostly matters in this turn's combat. */
+const COMBAT_GRANTS = new Set(['drift', 'rooted', 'phantom', 'dread', 'quickstrike', 'twinstrike', 'everlasting', 'swift', 'overgrow', 'venom']);
+
+/**
+ * Cards whose value mostly shows up in this turn's combat (tricks, exhausting
+ * blockers, Swift, anthems; with a Riteflare or riteCast spirit in play, every rite).
+ */
+function combatRelevant(def: CardDef, riteBoost: boolean): boolean {
+  if (def.type === 'spirit' || def.type === 'talisman') {
     if (def.keywords?.includes('swift')) return true;
     for (const ab of def.abilities ?? []) {
       if (ab.kind === 'anthem') return true;
@@ -137,22 +151,38 @@ function combatRelevant(def: CardDef): boolean {
     }
     return false;
   }
+  if (riteBoost && def.type === 'rite') return true;
   return (def.effects ?? []).some(effectIsCombat) || (def.effects ?? []).some((e) => e.kind === 'destroy' || e.kind === 'damage' || e.kind === 'bounce');
 }
 
-function effectIsCombat(e: NonNullable<CardDef['effects']>[number]): boolean {
+function effectIsCombat(e: Effect): boolean {
   if (e.kind === 'buff') return e.duration === 'turn' || e.to !== 'self';
-  if (e.kind === 'grantKeyword') return e.duration === 'turn' || e.keyword === 'drift' || e.keyword === 'rooted';
+  if (e.kind === 'grantKeyword') return e.duration === 'turn' || COMBAT_GRANTS.has(e.keyword);
   return e.kind === 'exhaust';
+}
+
+/** All effects a card produces when cast (rite effects, or a spirit's/talisman's arrival triggers). */
+function castEffects(def: CardDef): Effect[] {
+  if (def.type === 'rite') return def.effects ?? [];
+  const out: Effect[] = [];
+  for (const ab of def.abilities ?? []) if (ab.kind === 'trigger' && ab.on === 'arrive') out.push(...ab.effects);
+  return out;
+}
+
+/**
+ * Casts that mostly enable other casts this turn: floating energy, and free
+ * energy talismans (they enter ready). Always followed by a look-ahead cast.
+ */
+function enablesCasts(def: CardDef): boolean {
+  if (def.type === 'talisman' && def.produces && def.produces.length > 0 && totalCost(def) === 0) return true;
+  return castEffects(def).some((e) => e.kind === 'addEnergy');
 }
 
 const MIN_GAIN = 0.2;
 
 /** The effects of a card that use its chosen target (rite effects, or a spirit's arrival trigger). */
 function targetEffects(def: CardDef): Effect[] {
-  const all: Effect[] = def.type === 'rite' ? (def.effects ?? []) : [];
-  if (def.type === 'spirit') for (const ab of def.abilities ?? []) if (ab.kind === 'trigger' && ab.on === 'arrive') all.push(...ab.effects);
-  return all.filter((e) => 'to' in e && e.to === 'target');
+  return castEffects(def).filter((e) => 'to' in e && e.to === 'target');
 }
 
 function isHarmful(e: Effect): boolean {
@@ -180,10 +210,13 @@ function targetRank(state: DuelState, me: PlayerId, def: CardDef, t: TargetRef |
   let k = v.power + v.toughness + 0.5 * v.keywords.length;
   if (harmful) {
     if (own) k -= 100;
+    // Everlasting spirits shrug off damage and destroy effects (bounce and exhaust still work).
+    const ever = v.keywords.includes('everlasting');
     let dmg = 0;
     for (const e of effs) if (e.kind === 'damage') dmg += e.amount;
-    const kills = effs.some((e) => e.kind === 'destroy') || (dmg > 0 && v.toughness - v.damage <= dmg);
+    const kills = !ever && (effs.some((e) => e.kind === 'destroy') || (dmg > 0 && v.toughness - v.damage <= dmg));
     if (kills) k += 50;
+    if (ever && !effs.some((e) => e.kind === 'bounce' || e.kind === 'exhaust' || (e.kind === 'buff' && e.toughness < 0))) k -= 60;
   } else if (!own) {
     k -= 100;
   }
@@ -229,6 +262,26 @@ export function castOrder(state: DuelState, me: PlayerId): Action[] {
 }
 
 /**
+ * Energy spent since `state` (the tempo term): ready energy sources that are now
+ * exhausted, plus floating energy used up (energy added to the pool and left
+ * unspent counts against it: it empties at end of turn).
+ */
+function energySpender(state: DuelState, me: PlayerId): (s: DuelState) => number {
+  const ps0 = state.players[me];
+  const ready = new Set<string>();
+  for (const x of ps0.shrines) if (!x.exhausted) ready.add(x.uid);
+  for (const x of ps0.talismans) if (!x.exhausted) ready.add(x.uid);
+  const pool0 = ps0.pool.length;
+  return (s) => {
+    const ps = s.players[me];
+    let n = pool0 - ps.pool.length;
+    for (const x of ps.shrines) if (x.exhausted && ready.has(x.uid)) n++;
+    for (const x of ps.talismans) if (x.exhausted && ready.has(x.uid)) n++;
+    return n;
+  };
+}
+
+/**
  * The best cast action for `me`, or null if nothing beats doing nothing.
  * Scores each legal cast (one per target) by simulating it, with a shallow
  * look-ahead for a follow-up cast, a tempo bonus for energy spent and (in
@@ -241,8 +294,8 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
   const distinct = new Set(casts.map((a) => (a as { uid: string }).uid)).size;
   // Keep part of the budget for the look-ahead once every card has been scored once.
   const reserve = Math.max(30, Math.round(budget.limit * 0.35));
-  const energy0 = readyEnergy(state, me);
-  const score = (s: DuelState): number => evaluate(s, ctx) + ctx.w.tempo * (energy0 - readyEnergy(s, me));
+  const spent = energySpender(state, me);
+  const score = (s: DuelState): number => evaluate(s, ctx) + ctx.w.tempo * spent(s);
   const base = score(state);
 
   interface Cand {
@@ -268,10 +321,13 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
   // Winning immediately beats everything.
   for (const c of cands) if (c.state.phase === 'ended' && c.state.winner === me) return c.action;
 
-  // Shallow look-ahead: best follow-up cast from the top candidates.
+  // Shallow look-ahead: best follow-up cast from the top candidates, and always
+  // after an energy card (floating energy is only worth the cast it enables).
   const order = cands.map((_, i) => i).sort((x, y) => cands[y].s1 - cands[x].s1 || x - y);
   const topK = order.slice(0, 6);
-  for (const i of topK) {
+  const ahead = order.filter((i) => enablesCasts(cands[i].def));
+  for (const i of topK) if (!ahead.includes(i)) ahead.push(i);
+  for (const i of ahead) {
     const c = cands[i];
     if (c.state.phase === 'ended') continue;
     const follow = castOrder(c.state, me);
@@ -293,8 +349,13 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
       return plan ? Math.max(0, plan.value - plan.baseline) : 0;
     };
     const rescore = new Set<number>(topK.slice(0, 2));
+    // Riteflare and "whenever you cast a rite" spirits make every rite a combat trick.
+    const riteBoost = state.players[me].spirits.some((x) => {
+      const v = getSpiritView(state, x.uid);
+      return v.keywords.includes('kindle') || (v.def.abilities ?? []).some((ab) => ab.kind === 'trigger' && ab.on === 'riteCast');
+    });
     order.forEach((i) => {
-      if (rescore.size < limits.rescore && combatRelevant(cands[i].def)) rescore.add(i);
+      if (rescore.size < limits.rescore && combatRelevant(cands[i].def, riteBoost)) rescore.add(i);
     });
     const anyAttacker = hasPotentialAttacker(state, me) || [...rescore].some((i) => hasPotentialAttacker(cands[i].state, me));
     if (anyAttacker) {

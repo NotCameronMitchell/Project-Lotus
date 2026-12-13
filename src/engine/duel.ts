@@ -3,7 +3,7 @@ import { cloneState } from './clone';
 import { canAttack, canBlock, doDeclareAttackers, doDeclareBlockers } from './combat';
 import { getCardDef, getRelicDef, tryGetCardDef } from './db';
 import { IllegalActionError } from './errors';
-import { canPayCost, handCosts, handDemand, planPayment } from './payment';
+import { canPayCost, planPlayerPayment } from './payment';
 import {
   checkGameOver,
   Ctx,
@@ -16,6 +16,9 @@ import {
   moveTop,
   newSpirit,
   processPending,
+  queueAllyArrive,
+  queueRiteCast,
+  queueWatchers,
   refLabel,
   resolveEffects,
   runStateChecks,
@@ -35,7 +38,7 @@ import type {
   TargetRef,
   TargetSpec,
 } from './types';
-import { currentPower, relicEffects } from './views';
+import { currentPower, hasKeyword, relicEffects } from './views';
 
 const MAX_MULLIGANS = 3;
 const OPENING_HAND = 7;
@@ -59,12 +62,18 @@ export function whoMustAct(state: DuelState): PlayerId | null {
   }
 }
 
-/** True if casting this card requires choosing a target (a spirit may skip it when no legal target exists). */
+/**
+ * True if casting this card requires choosing a target (a spirit or talisman may
+ * skip it when no legal target exists).
+ */
 export function needsTarget(def: CardDef): boolean {
-  return def.target !== undefined && (def.type === 'rite' || def.type === 'spirit');
+  return def.target !== undefined && (def.type === 'rite' || def.type === 'spirit' || def.type === 'talisman');
 }
 
-/** Legal targets for a target spec from `player`'s point of view. */
+/**
+ * Legal targets for a target spec from `player`'s point of view. Spirits with
+ * Veiled can't be chosen by their controller's opponent.
+ */
 export function targetsForSpec(state: DuelState, player: PlayerId, spec: TargetSpec): TargetRef[] {
   const out: TargetRef[] = [];
   const opp = opponentOf(player);
@@ -76,6 +85,7 @@ export function targetsForSpec(state: DuelState, player: PlayerId, spec: TargetS
       for (const s of state.players[side].spirits) {
         if (spec.exhaustedOnly && !s.exhausted) continue;
         if (spec.maxPower !== undefined && currentPower(state, s) > spec.maxPower) continue;
+        if (side !== player && hasKeyword(s, getCardDef(s.defId), 'ward')) continue;
         out.push({ kind: 'spirit', uid: s.uid });
       }
     }
@@ -102,6 +112,17 @@ export function getValidTargets(state: DuelState, player: PlayerId, cardUid: str
   return targetsForSpec(state, player, def.target);
 }
 
+/**
+ * Spirits a rite must offer up (its sacrifice effects): an offering is a cost, so
+ * the rite can only be cast while you control at least that many spirits.
+ */
+export function riteOfferCount(def: CardDef): number {
+  if (def.type !== 'rite') return 0;
+  let n = 0;
+  for (const e of def.effects ?? []) if (e.kind === 'sacrifice') n += Math.max(0, e.count);
+  return n;
+}
+
 export function getCastableCards(state: DuelState, player: PlayerId): string[] {
   if (!isMain(state) || state.active !== player) return [];
   const out: string[] = [];
@@ -110,6 +131,7 @@ export function getCastableCards(state: DuelState, player: PlayerId): string[] {
     if (def.type === 'shrine') continue;
     if (!canPayCost(state, player, def.cost)) continue;
     if (def.type === 'rite' && def.target && targetsForSpec(state, player, def.target).length === 0) continue;
+    if (state.players[player].spirits.length < riteOfferCount(def)) continue;
     out.push(c.uid);
   }
   return out;
@@ -187,8 +209,11 @@ export function validateAction(state: DuelState, action: Action): string | null 
       const c = handCard(state, p, action.uid);
       if (!c) return 'That card is not in your hand.';
       const def = getCardDef(c.defId);
-      if (def.type !== 'spirit' && def.type !== 'rite') return 'Shrines are played, not cast.';
+      if (def.type === 'shrine') return 'Shrines are played, not cast.';
       if (!canPayCost(state, p, def.cost)) return 'Not enough energy.';
+      if (state.players[p].spirits.length < riteOfferCount(def)) {
+        return riteOfferCount(def) === 1 ? 'You have no spirit to offer up.' : 'You have too few spirits to offer up.';
+      }
       if (def.target) {
         const targets = targetsForSpec(state, p, def.target);
         if (targets.length === 0) {
@@ -248,6 +273,9 @@ function newPlayer(id: PlayerId, life: number, relics: string[], freeMulligans: 
     graveyard: [],
     shrines: [],
     spirits: [],
+    talismans: [],
+    pool: [],
+    extraTurns: 0,
     shrinePlayedThisTurn: false,
     wiltCount: 0,
     turnsTaken: 0,
@@ -377,6 +405,7 @@ function beginTurn(ctx: Ctx): void {
   ctx.emit({ type: 'turnStart', player: p, turn: st.turn });
   ctx.log(`Turn ${st.turn}: ${p === 'player' ? 'your' : "Enemy's"} turn.`);
   for (const s of ps.shrines) s.exhausted = false;
+  for (const t of ps.talismans) t.exhausted = false;
   for (const s of ps.spirits) {
     s.exhausted = false;
     s.arrivedThisTurn = false;
@@ -384,11 +413,8 @@ function beginTurn(ctx: Ctx): void {
   ps.shrinePlayedThisTurn = false;
   ps.turnsTaken++;
 
-  for (const s of ps.spirits) {
-    if (hasTrigger(getCardDef(s.defId), 'dawn')) {
-      ctx.pending.push({ kind: 'dawn', sourceUid: s.uid, defId: s.defId, controller: p, requirePresent: true });
-    }
-  }
+  // Dawn triggers: spirits (battlefield order), then talismans.
+  queueWatchers(ctx, p, 'dawn', true);
   processPending(ctx);
   if (checkGameOver(ctx)) return;
 
@@ -401,16 +427,22 @@ function beginTurn(ctx: Ctx): void {
   checkGameOver(ctx);
 }
 
+/**
+ * End-of-turn cleanup (damage, "this turn" effects, energy pools), then the next
+ * turn: an extra turn of the active player if one is queued, else the opponent's.
+ */
 function endTurn(ctx: Ctx): void {
   const st = ctx.state;
   for (const p of ['player', 'enemy'] as const) {
-    for (const s of st.players[p].spirits) {
+    const ps = st.players[p];
+    for (const s of ps.spirits) {
       s.damage = 0;
       s.tempPower = 0;
       s.tempToughness = 0;
       if (s.tempKeywords.length) s.tempKeywords = [];
       s.venomed = false;
     }
+    if (ps.pool.length) ps.pool = [];
   }
   settle(ctx);
   if (st.phase === 'ended') return;
@@ -418,7 +450,13 @@ function endTurn(ctx: Ctx): void {
     endDuel(ctx, 'enemy', `Turn ${TURN_CAP} is reached: the garden withers.`);
     return;
   }
-  st.active = opponentOf(st.active);
+  const ps = st.players[st.active];
+  if (ps.extraTurns > 0) {
+    ps.extraTurns--;
+    ctx.log(`${does(st.active, 'take')} an extra turn.`);
+  } else {
+    st.active = opponentOf(st.active);
+  }
   st.turn++;
   beginTurn(ctx);
 }
@@ -458,29 +496,41 @@ function doCast(ctx: Ctx, p: PlayerId, uid: string, target: TargetRef | undefine
   const [c] = ps.hand.splice(i, 1);
   const def = getCardDef(c.defId);
 
-  const pay = planPayment(ps.shrines, def.cost, handDemand(ps.hand), handCosts(ps.hand));
+  // Pay: floating pool (usually first) and shrines & energy talismans, planned together.
+  const pay = planPlayerPayment(ps, def.cost, ps.hand);
   if (!pay) throw new IllegalActionError('Not enough energy.');
-  for (const s of pay) s.exhausted = true;
+  for (const s of pay.sources) s.exhausted = true;
+  if (pay.pool.length) {
+    const spent = new Set(pay.pool);
+    ps.pool = ps.pool.filter((_, k) => !spent.has(k));
+  }
 
   ctx.emit({ type: 'cast', player: p, uid, defId: c.defId, ...(target ? { target } : {}) });
   ctx.log(`${does(p, 'cast')} ${def.name}${target ? ` targeting ${refLabel(st, target)}` : ''}.`);
 
   const src = { controller: p, uid, defId: c.defId, target };
-  if (def.type === 'spirit') {
-    const s = newSpirit(uid, c.defId, p, false, true);
-    if (!ps.hasCastSpirit) {
-      for (const e of relicEffects(st, p)) {
-        if (e.kind === 'firstSpiritBuff') {
-          s.permPower += e.power;
-          s.permToughness += e.toughness;
-          ctx.emit({ type: 'buff', uid, power: e.power, toughness: e.toughness });
+  if (def.type === 'spirit' || def.type === 'talisman') {
+    if (def.type === 'spirit') {
+      const s = newSpirit(uid, c.defId, p, false, true);
+      if (!ps.hasCastSpirit) {
+        for (const e of relicEffects(st, p)) {
+          if (e.kind === 'firstSpiritBuff') {
+            s.permPower += e.power;
+            s.permToughness += e.toughness;
+            ctx.emit({ type: 'buff', uid, power: e.power, toughness: e.toughness });
+          }
         }
       }
+      ps.hasCastSpirit = true;
+      ps.spirits.push(s);
+      ctx.emit({ type: 'spiritArrived', player: p, uid, defId: c.defId });
+      queueAllyArrive(ctx, p, [uid]);
+    } else {
+      // Talismans enter ready; they are not spirits (no firstSpiritBuff, no allyArrive).
+      ps.talismans.push({ uid, defId: c.defId, owner: p, exhausted: false });
+      ctx.emit({ type: 'talismanArrived', player: p, uid, defId: c.defId });
     }
-    ps.hasCastSpirit = true;
-    ps.spirits.push(s);
-    ctx.emit({ type: 'spiritArrived', player: p, uid, defId: c.defId });
-    // DESIGN 5.5: a spirit cast with no legal target still arrives, but its whole
+    // DESIGN 5.5: a card cast with no legal target still arrives, but its whole
     // arrival ability (every effect in it, not just the targeted one) does nothing.
     const fizzles = def.target !== undefined && target === undefined && hasTrigger(def, 'arrive');
     if (fizzles) ctx.log(`${def.name} has no target: its arrival ability does nothing.`);
@@ -493,6 +543,10 @@ function doCast(ctx: Ctx, p: PlayerId, uid: string, target: TargetRef | undefine
   } else {
     if (def.effects) resolveEffects(ctx, def.effects, src);
     ps.graveyard.push(c);
+    // "Whenever you cast a rite": after the rite's own effects, for each of the
+    // caster's spirits (battlefield order: Riteflare, then riteCast triggers) then
+    // talismans still on the battlefield.
+    if (st.phase !== 'ended') queueRiteCast(ctx, p);
   }
   runStateChecks(ctx);
   processPending(ctx);

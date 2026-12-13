@@ -1,8 +1,12 @@
 /**
  * Deck analysis and shrine attunement (DESIGN.md 6.4).
  *
- * run.deck holds the drafted cards (spirits, rites, dual shrines); basic
- * shrines are not drafted but attuned: run.shrines holds a count per element.
+ * run.deck holds the drafted cards (spirits, rites, talismans, dual shrines);
+ * basic shrines are not drafted but attuned: run.shrines holds a count per element.
+ * Drafted dual shrines count toward the shrine target (fewer basic shrines are
+ * attuned). Energy talismans (talismans that `produce` energy) are extra energy
+ * sources on top of it: they are not spells (they don't raise the target) and
+ * they don't replace a basic shrine, so they add ramp like real acceleration.
  */
 import { GAME_DB } from '../data';
 import { ELEMENTS } from '../engine/types';
@@ -22,7 +26,27 @@ export function cardDef(id: string): CardDef | undefined {
 
 const isShrine = (id: string): boolean => cardDef(id)?.type === 'shrine';
 
-/** Element pips of the non-shrine cards in a deck list. */
+/**
+ * A dual shrine: any non-basic shrine card with two elements (allied or not).
+ * Detected from the card data, so new duals (e.g. in sets/multi.ts) just work.
+ */
+export function isDualShrine(def: CardDef | undefined): boolean {
+  return !!def && def.type === 'shrine' && !def.basic && !def.token && def.elements.length === 2;
+}
+
+/** Every dual shrine card in the game (from all cards). */
+export function dualShrineIds(): string[] {
+  return Object.values(GAME_DB.cards)
+    .filter(isDualShrine)
+    .map((c) => c.id);
+}
+
+/** A talisman that produces energy (an energy source like a shrine). */
+export function isEnergyTalisman(def: CardDef | undefined): boolean {
+  return !!def && def.type === 'talisman' && (def.produces?.length ?? 0) > 0;
+}
+
+/** Element pips of the non-shrine cards in a deck list (spirits, rites and talismans). */
 export function pipCounts(deck: readonly string[]): Record<Element, number> {
   const out = zeroShrines();
   for (const id of deck) {
@@ -33,9 +57,15 @@ export function pipCounts(deck: readonly string[]): Record<Element, number> {
   return out;
 }
 
-/** Number of non-shrine cards (spirits & rites) in run.deck. */
+/**
+ * Number of spells in run.deck: spirits, rites and talismans that don't produce
+ * energy (energy talismans count as energy sources instead, see energyTalismanCount).
+ */
 export function spellCount(run: RunState): number {
-  return run.deck.filter((id) => cardDef(id) !== undefined && !isShrine(id)).length;
+  return run.deck.filter((id) => {
+    const def = cardDef(id);
+    return def !== undefined && def.type !== 'shrine' && !isEnergyTalisman(def);
+  }).length;
 }
 
 /** Number of drafted (dual) shrines in run.deck. */
@@ -43,19 +73,26 @@ export function dualShrineCount(run: RunState): number {
   return run.deck.filter(isShrine).length;
 }
 
+/** Number of energy talismans in run.deck (extra energy sources on top of the shrine target). */
+export function energyTalismanCount(run: RunState): number {
+  return run.deck.filter((id) => isEnergyTalisman(cardDef(id))).length;
+}
+
 /**
- * The run's main elements, most first: elements with pips on its spirits/rites,
- * ordered by pip count. Drafted dual shrines only break ties among those
- * elements (a dual alone never makes an element "main"); ties after that keep
- * the wheel order of ELEMENTS. A deck with no pips at all (only dual shrines so
- * far) falls back to the dual shrines' elements.
+ * The run's main elements, most first: elements with pips on its spirits, rites
+ * and talismans, ordered by pip count. Drafted dual shrines and the energy
+ * talismans' `produces` only break ties among those elements (they alone never
+ * make an element "main"; a talisman that makes any element breaks no tie); ties
+ * after that keep the wheel order of ELEMENTS. A deck with no pips at all (only
+ * dual shrines / energy talismans so far) falls back to their elements.
  */
 export function deckElements(run: RunState): Element[] {
   const pips = pipCounts(run.deck);
   const duals = zeroShrines();
   for (const id of run.deck) {
     const def = cardDef(id);
-    if (def?.type === 'shrine' && def.elements.length >= 2) for (const e of def.elements) duals[e] += 1;
+    if (isDualShrine(def)) for (const e of def!.elements) duals[e] += 1;
+    else if (isEnergyTalisman(def) && def!.produces!.length < ELEMENTS.length) for (const e of def!.produces!) duals[e] += 1;
   }
   const hasPips = ELEMENTS.some((e) => pips[e] > 0);
   const primary = hasPips ? pips : duals;
@@ -69,7 +106,11 @@ export function shrineTarget(run: RunState): number {
   return Math.max(MIN_SHRINES, Math.round(spellCount(run) * SHRINES_PER_SPELL));
 }
 
-/** Basic shrines auto-attunement aims for: shrineTarget minus drafted dual shrines (min 0). */
+/**
+ * Basic shrines auto-attunement aims for: shrineTarget minus the drafted dual
+ * shrines, min 0. Energy talismans don't replace basic shrines (they are extra
+ * sources), so drafting one never costs the deck a free shrine.
+ */
 export function basicShrineTarget(run: RunState): number {
   return Math.max(0, shrineTarget(run) - dualShrineCount(run));
 }

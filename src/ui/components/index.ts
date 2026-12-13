@@ -11,6 +11,7 @@ export {
   closeCardDetail,
   relatedKeywords,
   relatedTokens,
+  cardKindLabel,
 } from './CardDetailSheet';
 export type { CardDetailOptions, CardDetailSheetProps } from './CardDetailSheet';
 export { CostPips } from './CostPips';
@@ -25,3 +26,5 @@ export { TopBar, PetalCount } from './TopBar';
 export { useLongPress } from './useLongPress';
 export type { LongPressOptions, LongPressHandlers } from './useLongPress';
 export { elementClasses, elementGradient, elementNames } from './elements';
+export { CardArt, cardArtSvg, cardArtUrl } from '../art/CardArt';
+export type { ArtVariant, CardArtProps } from '../art/CardArt';

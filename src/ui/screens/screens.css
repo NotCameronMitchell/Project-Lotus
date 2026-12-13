@@ -1704,6 +1704,11 @@ button.status-cell:active {
 .codex-slot {
   position: relative;
   animation: fade-in calc(240ms * var(--anim)) ease-out both;
+  /* ~350 cards: off-screen ones skip style, layout and paint until scrolled near,
+     which makes the Codex open several times faster. The placeholder size is the
+     card's own (5:7); `auto` keeps the real size once a card has been shown. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--slot-w, 110px) auto calc(var(--slot-w, 110px) * 1.4);
 }
 
 .codex-slot.is-locked .card {
@@ -1779,4 +1784,76 @@ button.status-cell:active {
 
 .codex-relic-lock {
   padding-left: 64px;
+}
+
+/* ---------- v0.2: talismans, mythics & rarity filters ---------- */
+.card-row-glyph {
+  position: relative;
+  overflow: hidden;
+}
+
+.card-row-glyph .card-art-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
+.card-row-glyph::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  pointer-events: none;
+}
+
+.card-row-talisman {
+  color: #9fe3ff;
+}
+
+.card-row.is-mythic {
+  border-color: rgba(255, 150, 90, 0.55);
+  box-shadow: 0 0 0 1px rgba(255, 110, 60, 0.18), 0 0 12px rgba(255, 110, 60, 0.18);
+}
+
+.card-row.is-mythic .card-row-name {
+  background: linear-gradient(90deg, #ffd0a0, #ff8a6a 50%, #e0a0ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.card-row.is-mythic .card-row-glyph {
+  box-shadow:
+    0 0 0 1.5px rgba(255, 150, 70, 0.9),
+    0 0 8px rgba(255, 110, 60, 0.6);
+}
+
+.filter-chip .filter-gem {
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+}
+
+.chip-row-types .filter-chip-text {
+  padding: 4px 12px;
+  font-size: 13.5px;
+}
+
+.filter-rarity-mythic.is-active {
+  border-color: #ff8a50;
+  background: rgba(255, 120, 60, 0.16);
+  box-shadow: 0 0 10px rgba(255, 120, 60, 0.3);
+}
+
+.colorless-mark {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #c9ccd8 45%, #7d8096 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
 }

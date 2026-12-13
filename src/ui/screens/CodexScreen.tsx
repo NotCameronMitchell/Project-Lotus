@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { CARDS, RELICS } from '../../data';
 import { ELEMENTS, ELEMENT_INFO } from '../../engine';
 import type { CardDef, CardType, Element, MetaState, Rarity, RelicDef } from '../../engine';
@@ -22,6 +22,7 @@ const MIN_CARD_W = 110;
 const MAX_CARD_W = 150;
 type ElementFilter = Element | 'all';
 type TypeFilter = CardType | 'all';
+type RarityFilter = Rarity | 'all';
 
 const isUnlocked = (meta: MetaState, unlock: string | undefined): boolean =>
   unlock === undefined || (meta.unlocks as readonly string[]).includes(unlock);
@@ -52,6 +53,7 @@ function CodexCard({ def, locked, width }: { def: CardDef; locked: boolean; widt
       data-testid="codex-card"
       data-card-id={def.id}
       data-locked={locked || undefined}
+      style={width ? { '--slot-w': `${width}px` } : undefined}
     >
       <CardFace card={def} size="md" width={width} onClick={open} onLongPress={open}>
         {locked && (
@@ -66,15 +68,25 @@ function CodexCard({ def, locked, width }: { def: CardDef; locked: boolean; widt
 }
 
 const TYPE_OPTIONS: Array<{ value: TypeFilter; label: string }> = [
-  { value: 'all', label: 'All' },
+  { value: 'all', label: 'All types' },
   { value: 'spirit', label: 'Spirits' },
   { value: 'rite', label: 'Rites' },
+  { value: 'talisman', label: 'Talismans' },
   { value: 'shrine', label: 'Shrines' },
+];
+
+const RARITY_OPTIONS: Array<{ value: RarityFilter; label: string }> = [
+  { value: 'all', label: 'Any rarity' },
+  { value: 'common', label: 'Common' },
+  { value: 'uncommon', label: 'Uncommon' },
+  { value: 'rare', label: 'Rare' },
+  { value: 'mythic', label: 'Mythic' },
 ];
 
 function CardsTab({ meta }: { meta: MetaState }) {
   const [el, setEl] = useState<ElementFilter>('all');
   const [type, setType] = useState<TypeFilter>('all');
+  const [rarity, setRarity] = useState<RarityFilter>('all');
   const [ref, width] = useElementWidth<HTMLDivElement>();
   // Three cards per row when they stay legible, otherwise two; measured so it never wraps.
   const cols = width > 0 && Math.floor((width - 2 * GRID_GAP) / 3) < MIN_CARD_W ? 2 : 3;
@@ -82,23 +94,42 @@ function CardsTab({ meta }: { meta: MetaState }) {
   const all = CARDS.filter((c) => !c.token);
   const shown = all
     .filter((c) => el === 'all' || c.elements.includes(el))
-    .filter((c) => type === 'all' || c.type === type);
+    .filter((c) => type === 'all' || c.type === type)
+    .filter((c) => rarity === 'all' || c.rarity === rarity);
   const lockedCount = shown.filter((c) => !isUnlocked(meta, c.unlock)).length;
 
-  // Sections: one per element (single-element cards), then two-element cards.
+  // Sections: one per element (single-element cards), then two-element cards, then colorless ones.
   const groups: Array<{ key: string; title: string; element?: Element; cards: CardDef[] }> = [];
   for (const e of ELEMENTS) {
     if (el !== 'all' && el !== e) continue;
     const cards = shown.filter((c) => c.elements.length === 1 && c.elements[0] === e).sort(compareByType);
     if (cards.length) groups.push({ key: e, title: ELEMENT_INFO[e].name, element: e, cards });
   }
-  const multi = shown.filter((c) => c.elements.length !== 1).sort(compareByType);
+  const multi = shown.filter((c) => c.elements.length > 1).sort(compareByType);
   if (multi.length)
     groups.push({
       key: 'multi',
       title: el === 'all' ? 'Two elements' : `${ELEMENT_INFO[el].name} pairs`,
       cards: multi,
     });
+  // Colorless cards (most talismans): any deck can use them.
+  const colorless = shown.filter((c) => c.elements.length === 0).sort(compareByType);
+  if (colorless.length) groups.push({ key: 'colorless', title: 'Colorless', cards: colorless });
+
+  // Sections render one per idle moment: the first visit draws ~350 cards and their art,
+  // which as one task froze the tap that opened the Codex.
+  const [sectionCount, setSectionCount] = useState(1);
+  const pending = width > 0 && sectionCount < groups.length;
+  useEffect(() => {
+    if (!pending) return;
+    const next = () => setSectionCount((n) => n + 1);
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(next, { timeout: 200 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = window.setTimeout(next, 16);
+    return () => window.clearTimeout(t);
+  }, [pending, sectionCount]);
 
   return (
     <div class="stack" ref={ref}>
@@ -133,19 +164,41 @@ function CardsTab({ meta }: { meta: MetaState }) {
             key={t.value}
             class={`filter-chip filter-chip-text ${type === t.value ? 'is-active' : ''}`}
             aria-pressed={type === t.value}
+            data-testid={`codex-type-${t.value}`}
             onClick={() => setType(t.value)}
           >
             {t.label}
           </button>
         ))}
       </div>
+      <div class="chip-row chip-row-types chip-row-rarity" role="group" aria-label="Filter by rarity">
+        {RARITY_OPTIONS.map((r) => (
+          <button
+            type="button"
+            key={r.value}
+            class={`filter-chip filter-chip-text filter-rarity-${r.value} ${rarity === r.value ? 'is-active' : ''}`}
+            aria-pressed={rarity === r.value}
+            data-testid={`codex-rarity-${r.value}`}
+            onClick={() => setRarity(r.value)}
+          >
+            {r.value !== 'all' && <span class={`card-gem gem-${r.value} filter-gem`} aria-hidden="true" />}
+            {r.label}
+          </button>
+        ))}
+      </div>
       <p class="tiny faint">
         {shown.length} cards{lockedCount > 0 ? ` · ${lockedCount} locked` : ''} · tap a card for details
       </p>
-      {groups.map((g) => (
+      {/* Cards render once the column width is known: rendering ~350 cards at a
+          guessed width and again at the measured one doubled the Codex's open time. */}
+      {width > 0 && groups.slice(0, sectionCount).map((g) => (
         <section key={g.key} class="codex-section">
           <h2 class="codex-section-head">
-            {g.element ? <ElementBadge element={g.element} size="sm" /> : <span class="pair-mark" aria-hidden="true" />}
+            {g.element ? (
+              <ElementBadge element={g.element} size="sm" />
+            ) : (
+              <span class={g.key === 'colorless' ? 'colorless-mark' : 'pair-mark'} aria-hidden="true" />
+            )}
             <span>{g.title}</span>
             <span class="tiny faint">{g.cards.length}</span>
           </h2>
@@ -161,11 +214,12 @@ function CardsTab({ meta }: { meta: MetaState }) {
   );
 }
 
-const RARITY_ORDER: Rarity[] = ['common', 'uncommon', 'rare'];
+const RARITY_ORDER: Rarity[] = ['common', 'uncommon', 'rare', 'mythic'];
 const RARITY_TITLE: Record<Rarity, string> = {
   common: 'Common relics',
   uncommon: 'Uncommon relics',
   rare: 'Rare relics',
+  mythic: 'Mythic relics',
 };
 
 function RelicRow({ relic, locked }: { relic: RelicDef; locked: boolean }) {

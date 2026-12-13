@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ELEMENTS, ELEMENT_INFO } from '../../engine';
-import { deckElements, offerSize } from '../../run';
+import { deckElements, energyTalismanCount, offerSize } from '../../run';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
 import { ElementBadge } from '../components/ElementBadge';
@@ -83,8 +83,12 @@ export function DraftScreen() {
     const cards = entries.filter((en) => en.def.type !== 'shrine' && en.def.elements.includes(e));
     return { e, cards, count: cards.reduce((s, en) => s + en.count, 0) };
   }).filter((g) => g.cards.length > 0);
+  // Colorless cards (most talismans) fit any deck: listed on their own.
+  const colorless = entries.filter((en) => en.def.type !== 'shrine' && en.def.elements.length === 0);
+  const colorlessCount = colorless.reduce((s, en) => s + en.count, 0);
   const duals = groupDeck(draftedShrines(run));
   const dualCount = duals.reduce((s, d) => s + d.count, 0);
+  const energyTalismans = energyTalismanCount(run);
   const guided = pickNo > 2;
 
   return (
@@ -171,6 +175,16 @@ export function DraftScreen() {
                     <CardChips entries={g.cards} />
                   </div>
                 ))}
+                {colorless.length > 0 && (
+                  <div class="el-group" data-testid="draft-colorless">
+                    <div class="el-group-head">
+                      <span class="colorless-mark" aria-hidden="true" />
+                      <span class="el-group-name">Colorless</span>
+                      <span class="el-group-count">×{colorlessCount}</span>
+                    </div>
+                    <CardChips entries={colorless} />
+                  </div>
+                )}
                 {duals.length > 0 && (
                   <div class="el-group">
                     <div class="el-group-head">
@@ -194,6 +208,11 @@ export function DraftScreen() {
               <ElementBadge key={e} element={e} size="sm" count={run.shrines[e]} />
             ))}
             {dualCount > 0 && <span class="tiny muted">+ {dualCount} dual</span>}
+            {energyTalismans > 0 && (
+              <span class="tiny muted">
+                + {energyTalismans} energy talisman{energyTalismans === 1 ? '' : 's'}
+              </span>
+            )}
           </div>
         </section>
       </div>

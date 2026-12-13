@@ -92,7 +92,24 @@ export function relatedTokens(def: CardDef): CardDef[] {
   return [...ids].map(lookup).filter((d): d is CardDef => !!d);
 }
 
-const RARITY_LABEL: Record<CardDef['rarity'], string> = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare' };
+const RARITY_LABEL: Record<CardDef['rarity'], string> = {
+  common: 'Common',
+  uncommon: 'Uncommon',
+  rare: 'Rare',
+  mythic: 'Mythic',
+};
+
+const TYPE_LABEL: Record<CardDef['type'], string> = {
+  spirit: 'Spirit',
+  rite: 'Rite',
+  shrine: 'Shrine',
+  talisman: 'Talisman',
+};
+
+/** "Rare Spirit", "Mythic Talisman", "Token Spirit". */
+export function cardKindLabel(def: CardDef): string {
+  return def.token ? `Token ${TYPE_LABEL[def.type]}` : `${RARITY_LABEL[def.rarity]} ${TYPE_LABEL[def.type]}`;
+}
 
 /** Body of the detail view: big card, elements/rarity, keyword glossary, tokens. */
 export function CardDetailBody({ def, options = {} }: { def: CardDef; options?: CardDetailOptions }) {
@@ -133,8 +150,30 @@ export function CardDetailBody({ def, options = {} }: { def: CardDef; options?: 
         {def.elements.map((e) => (
           <ElementBadge key={e} element={e} size="sm" showName />
         ))}
-        <span class={`badge badge-${def.rarity}`}>{def.token ? 'Token' : RARITY_LABEL[def.rarity]}</span>
+        <span class={`badge badge-${def.token ? 'common' : def.rarity}`}>{cardKindLabel(def)}</span>
       </div>
+      {def.type === 'talisman' && (
+        <section class="card-detail-section">
+          <h3 class="section-label">Talisman</h3>
+          <p class="small muted">
+            A lasting object: it stays on the battlefield, but it isn't a spirit, so it can't attack, block or be damaged.
+            {def.produces?.length ? ' Exhaust it for energy, like a shrine. Playing it does not use your shrine for the turn.' : ''}
+          </p>
+          {!!def.produces?.length && (
+            <div class="card-detail-produces">
+              <span>Gives energy:</span>
+              {def.produces.length === 5 ? (
+                <span class="badge">Any element</span>
+              ) : (
+                def.produces.map((e) => <ElementBadge key={e} element={e} size="sm" showName />)
+              )}
+            </div>
+          )}
+        </section>
+      )}
+      {def.rarity === 'mythic' && !def.token && (
+        <p class="small muted card-detail-note">Mythic: a primal card of great power. At most one copy per deck.</p>
+      )}
       {keywords.length > 0 && (
         <section class="card-detail-section">
           <h3 class="section-label">Keywords</h3>

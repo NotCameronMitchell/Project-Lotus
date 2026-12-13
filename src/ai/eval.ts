@@ -3,12 +3,24 @@
  * from one side's point of view (higher = better for `me`).
  *
  * Terms: non-linear life totals, lasting spirit value (stats, keywords,
- * abilities; "this turn" buffs ignored), shrines, cards in hand, and the
- * threat of the next attack (the opponent's crack-back on my turn, my own
- * follow-up attack on theirs). Style weights tune the balance.
+ * abilities; "this turn" buffs ignored), talismans, energy sources (shrines and
+ * energy talismans), cards in hand, the threat of the next attack (the
+ * opponent's crack-back on my turn, my own follow-up attack on theirs) and
+ * queued extra turns (turns don't always alternate). Style weights tune the balance.
  */
 import { getCardDef, getSpiritViews, opponentOf } from '../engine';
-import type { AiStyle, CardDef, DuelState, Effect, Keyword, PlayerId, SpiritInPlay, SpiritView } from '../engine';
+import type {
+  AiStyle,
+  CardDef,
+  DuelState,
+  Effect,
+  Keyword,
+  PlayerId,
+  PlayerState,
+  SpiritInPlay,
+  SpiritView,
+  TriggerKind,
+} from '../engine';
 
 export interface Weights {
   /** Weight of my own life score. */
@@ -109,15 +121,18 @@ export function oppLifeScore(life: number): number {
 
 export const totalCost = (def: CardDef): number => def.cost.generic + def.cost.pips.length;
 
-interface BoardCounts {
+export interface BoardCounts {
   friendly: number;
   enemy: number;
 }
 
-/** Rough value of a list of effects (used for triggered abilities and hold values). */
-export function effectsValue(effects: readonly Effect[], counts: BoardCounts): number {
+/**
+ * Rough value of a list of effects (used for triggered abilities and hold values).
+ * `onSpirit`: the source is a spirit (a sacrifice never takes it); false for talismans.
+ */
+export function effectsValue(effects: readonly Effect[], counts: BoardCounts, onSpirit = true): number {
   let v = 0;
-  for (const e of effects) v += effectValue(e, counts);
+  for (const e of effects) v += effectValue(e, counts, onSpirit);
   return v;
 }
 
@@ -136,7 +151,7 @@ function selectorCount(to: string, counts: BoardCounts): number {
   }
 }
 
-function effectValue(e: Effect, counts: BoardCounts): number {
+function effectValue(e: Effect, counts: BoardCounts, onSpirit = true): number {
   switch (e.kind) {
     case 'damage':
       if (e.to === 'you') return -0.9 * e.amount;
@@ -160,6 +175,7 @@ function effectValue(e: Effect, counts: BoardCounts): number {
     case 'grantKeyword':
       return (e.duration === 'permanent' ? 0.8 : 0.2) * Math.abs(selectorCount(e.to, counts));
     case 'destroy':
+      if (e.to === 'allSpirits') return 2 * (counts.enemy - counts.friendly);
       return e.to === 'allEnemySpirits' ? 4 * Math.max(1, counts.enemy) : 4;
     case 'bounce':
       return 2.5;
@@ -175,8 +191,40 @@ function effectValue(e: Effect, counts: BoardCounts): number {
       return 1.5;
     case 'recall':
       return 1.8;
+    case 'addEnergy':
+      // Floating energy lasts only this turn; repeated (dawn) energy is worth more via the trigger weight.
+      return 0.55 * e.amount;
+    case 'extraTurn':
+      return 4;
+    case 'wheel':
+      // Depends entirely on the hands and Fallen piles at the time: simulated when cast.
+      return 0;
+    case 'sacrifice':
+      // A cost: one of my (other) spirits falls, tokens first. A spirit's own ability never
+      // takes that spirit; a talisman's takes any of mine, and with none now, one still to come.
+      // (A recurring talisman sacrifice is priced higher: it keeps eating my spirits.)
+      if (!onSpirit) return -2.4 * Math.max(1, Math.min(e.count, counts.friendly));
+      return -1.6 * Math.min(e.count, Math.max(0, counts.friendly - 1));
+    case 'search':
+      return 1.7;
   }
 }
+
+/**
+ * How much a triggered ability's effects are worth on a permanent, by trigger kind
+ * (a rough "expected number of times it fires", relative to one cast).
+ * Arrival abilities are not counted: their value is realised (and simulated) on cast.
+ */
+const TRIGGER_WEIGHT: Record<TriggerKind, number> = {
+  arrive: 0,
+  dawn: 1.5,
+  fall: 0.6,
+  strike: 0.5,
+  attack: 0.4,
+  riteCast: 0.7,
+  allyArrive: 0.7,
+  allyFall: 0.5,
+};
 
 /** Lasting value of a spirit body with the given (lasting) stats & keywords. */
 export function spiritValue(def: CardDef, p: number, t: number, kws: readonly Keyword[], isToken: boolean, counts: BoardCounts): number {
@@ -190,6 +238,15 @@ export function spiritValue(def: CardDef, p: number, t: number, kws: readonly Ke
   if (has('venom')) v += p > 0 ? 1.8 : 0.6;
   if (has('lifebond')) v += 0.5 * p;
   if (has('vigil') && !rooted) v += 0.35 * p;
+  if (has('quickstrike')) v += 0.3 + 0.45 * p;
+  if (has('twinstrike')) v += 0.4 + 0.95 * p;
+  if (has('ward')) v += 0.5 + 0.12 * (p + Math.min(t, 6));
+  if (has('everlasting')) v += 1.0 + 0.35 * (p + Math.min(t, 6));
+  if (has('phantom') && !rooted) v += 0.4 + 0.75 * p;
+  if (has('dread') && !rooted && !has('phantom')) v += 0.2 + 0.3 * p;
+  if (has('thorns')) v += 0.35 + 0.08 * Math.min(t, 6);
+  if (has('kindle')) v += 0.6;
+  if (has('perennial') && !isToken) v += 0.9 + 0.15 * (p + Math.min(t, 6));
   if (rooted) v -= 0.9 * p;
   if (def.abilities) {
     for (const ab of def.abilities) {
@@ -197,26 +254,36 @@ export function spiritValue(def: CardDef, p: number, t: number, kws: readonly Ke
         v += 0.6 * (ab.power + ab.toughness);
         continue;
       }
-      switch (ab.on) {
-        case 'dawn':
-          v += 1.5 * effectsValue(ab.effects, counts);
-          break;
-        case 'fall':
-          v += 0.6 * effectsValue(ab.effects, counts);
-          break;
-        case 'strike':
-          if (p > 0 && !rooted) v += 0.5 * effectsValue(ab.effects, counts);
-          break;
-        case 'attack':
-          if (!rooted) v += 0.4 * effectsValue(ab.effects, counts);
-          break;
-        case 'arrive':
-          break;
-      }
+      if ((ab.on === 'strike' && (p <= 0 || rooted)) || (ab.on === 'attack' && rooted)) continue;
+      const wt = TRIGGER_WEIGHT[ab.on];
+      if (wt > 0) v += wt * effectsValue(ab.effects, counts);
     }
   }
   if (isToken) v -= 0.3;
   return Math.max(0.2, v);
+}
+
+/** Talismans never leave play, so their triggers fire more often than a spirit's. */
+const TALISMAN_TRIGGER_BONUS = 1.6;
+
+/**
+ * Lasting value of a talisman on the battlefield (energy is counted separately,
+ * as an energy source). Talismans never leave play, so their abilities keep paying.
+ */
+export function talismanValue(def: CardDef, counts: BoardCounts): number {
+  let v = def.produces && def.produces.length > 0 ? 0.2 : 0.5;
+  for (const ab of def.abilities ?? []) {
+    if (ab.kind === 'anthem') {
+      // The current boost already shows in my spirits' stats; this is the value for spirits to come.
+      v += 0.6 * (ab.power + ab.toughness) + 0.25 * (ab.power + ab.toughness) * Math.min(4, counts.friendly);
+      continue;
+    }
+    const wt = TRIGGER_WEIGHT[ab.on];
+    if (wt > 0) v += TALISMAN_TRIGGER_BONUS * wt * effectsValue(ab.effects, counts, false);
+  }
+  // A talisman that keeps sacrificing my spirits can be worth less than nothing.
+  const costly = (def.abilities ?? []).some((ab) => ab.kind === 'trigger' && ab.effects.some((e) => e.kind === 'sacrifice'));
+  return costly ? v : Math.max(0.2, v);
 }
 
 /** Lasting stats of a spirit (without "this turn" buffs/keywords). */
@@ -237,7 +304,9 @@ export function holdValue(def: CardDef): number {
   const c = totalCost(def);
   if (def.type === 'shrine') return 1.0;
   if (def.type === 'spirit') return 1.4 + 0.3 * c;
-  // Rites: removal is worth saving for a real target.
+  // Talismans: a permanent engine is worth casting whenever energy is spare (holding it forever is worth nothing).
+  if (def.type === 'talisman') return def.produces && def.produces.length > 0 ? 1.2 + 0.25 * c : 0.5 + 0.15 * c;
+  // Rites: removal is worth saving for a real target; an extra turn for a turn that uses it.
   let premium = 0;
   const hitsSpirits = def.target ? def.target.kinds.includes('spirit') && def.target.side !== 'friendly' : false;
   for (const e of def.effects ?? []) {
@@ -245,36 +314,57 @@ export function holdValue(def: CardDef): number {
     else if (e.kind === 'damage' && e.to === 'target' && hitsSpirits) premium = Math.max(premium, Math.min(2.5, 0.5 * e.amount));
     else if (e.kind === 'damage' && e.to === 'allEnemySpirits') premium = Math.max(premium, 2.5);
     else if (e.kind === 'bounce' && e.to === 'target' && hitsSpirits) premium = Math.max(premium, 1.0);
+    else if (e.kind === 'extraTurn') premium = Math.max(premium, 2.0);
   }
   return 1.0 + 0.3 * c + premium;
 }
 
 function shrineScore(n: number): number {
-  // Marginal value of the i-th shrine: early shrines matter most.
+  // Marginal value of the i-th energy source: early ones matter most.
   let v = 0;
   for (let i = 0; i < n; i++) v += i < 4 ? 2.4 : i < 6 ? 1.8 : i < 8 ? 1.0 : 0.4;
   return v;
 }
 
+/** Number of energy sources a player has (shrines plus energy-producing talismans). */
+export function sourceCount(ps: PlayerState): number {
+  let n = ps.shrines.length;
+  for (const t of ps.talismans) {
+    const d = getCardDef(t.defId);
+    if (d.produces && d.produces.length > 0) n++;
+  }
+  return n;
+}
+
 // ---------------------------------------------------------------------------
-// Guaranteed damage (each blocker stops one attacker; Drift needs Drift/Canopy)
+// Guaranteed damage (each blocker stops one attacker; Drift needs Drift/Canopy,
+// Phantom can't be blocked, Daunting needs a blocker with at least its power)
 // ---------------------------------------------------------------------------
 
 export interface AttackerInfo {
+  /** Damage it deals to the defending player if unblocked (Twofold: twice its power). */
   p: number;
   drift: boolean;
   overgrow: boolean;
+  /** Phantom: can't be blocked. */
+  phantom?: boolean;
+  /** Daunting: the power a blocker needs (its own power); 0/undefined = no restriction. */
+  dread?: number;
 }
 
 export interface BlockerInfo {
   /** Can block Drift attackers. */
   air: boolean;
   t: number;
+  /** Current power (for Daunting). */
+  p?: number;
 }
 
 /**
  * Minimum damage the attackers deal if the defender blocks optimally to
- * prevent damage (chump blocks allowed). Exact for the Drift/Canopy rule.
+ * prevent damage (chump blocks allowed). Exact for the Drift/Canopy rule and
+ * Phantom; Daunting attackers count as unblockable when no blocker is strong
+ * enough, otherwise as ordinary attackers (an approximation).
  */
 export function guaranteedDamage(attackers: readonly AttackerInfo[], blockers: readonly BlockerInfo[]): number {
   let total = 0;
@@ -290,6 +380,12 @@ export function guaranteedDamage(attackers: readonly AttackerInfo[], blockers: r
   const drift: number[] = [];
   for (const a of attackers) {
     total += a.p;
+    if (a.phantom) continue;
+    if (a.dread && a.dread > 0) {
+      let ok = false;
+      for (const b of blockers) if ((b.p ?? 0) >= a.dread && (!a.drift || b.air)) ok = true;
+      if (!ok) continue;
+    }
     const prevented = a.overgrow ? Math.min(a.p, maxT) : a.p;
     (a.drift ? drift : normal).push(prevented);
   }
@@ -314,7 +410,10 @@ export function guaranteedDamage(attackers: readonly AttackerInfo[], blockers: r
 // ---------------------------------------------------------------------------
 
 interface SideSummary {
+  /** Spirits and talismans. */
   board: number;
+  /** Energy sources (shrines and energy talismans). */
+  sources: number;
   /** Next-turn attackers (lasting stats, not Rooted). */
   attackers: AttackerInfo[];
   /** Currently ready potential blockers. */
@@ -323,9 +422,10 @@ interface SideSummary {
 
 function summarize(state: DuelState, p: PlayerId): SideSummary {
   const views = getSpiritViews(state, p);
-  const raws = state.players[p].spirits;
+  const ps = state.players[p];
+  const raws = ps.spirits;
   const counts: BoardCounts = { friendly: raws.length, enemy: state.players[opponentOf(p)].spirits.length };
-  const out: SideSummary = { board: 0, attackers: [], readyBlockers: [] };
+  const out: SideSummary = { board: 0, sources: ps.shrines.length, attackers: [], readyBlockers: [] };
   for (let i = 0; i < views.length; i++) {
     const v = views[i];
     const raw = raws[i];
@@ -333,10 +433,41 @@ function summarize(state: DuelState, p: PlayerId): SideSummary {
     if (l.t <= 0) continue;
     out.board += spiritValue(v.def, l.p, l.t, l.kws, raw.isToken, counts);
     const rooted = l.kws.includes('rooted');
-    if (!rooted && l.p > 0) out.attackers.push({ p: l.p, drift: l.kws.includes('drift'), overgrow: l.kws.includes('overgrow') });
-    if (!raw.exhausted) out.readyBlockers.push({ air: l.kws.includes('drift') || l.kws.includes('canopy'), t: l.t });
+    if (!rooted && l.p > 0) {
+      out.attackers.push({
+        p: l.kws.includes('twinstrike') ? 2 * l.p : l.p,
+        drift: l.kws.includes('drift'),
+        overgrow: l.kws.includes('overgrow'),
+        phantom: l.kws.includes('phantom'),
+        dread: l.kws.includes('dread') ? l.p : 0,
+      });
+    }
+    if (!raw.exhausted) out.readyBlockers.push({ air: l.kws.includes('drift') || l.kws.includes('canopy'), t: l.t, p: l.p });
+  }
+  for (const t of ps.talismans) {
+    const d = getCardDef(t.defId);
+    if (d.produces && d.produces.length > 0) out.sources++;
+    out.board += talismanValue(d, counts);
   }
   return out;
+}
+
+/** Weight of the attack an extra turn gives (it is certain to come, unlike a crack-back threat). */
+const EXTRA_TURN_PRESS = 0.7;
+
+/**
+ * Value of the extra turn `side` has queued, from `side`'s point of view: its
+ * spirits all ready again for an attack into the other side's currently ready
+ * blockers, plus a draw, a shrine drop and refreshed energy for its hand.
+ */
+function extraTurnValue(w: Weights, side: SideSummary, other: SideSummary, ps: PlayerState, otherLife: number, lifeOf: (life: number) => number, lethal: number): number {
+  let v = w.cards * GENERIC_CARD * 0.8 + 0.3 * Math.min(side.sources, 2 * ps.hand.length) + (ps.hand.length > 0 ? 0.4 : 0);
+  const dmg = guaranteedDamage(side.attackers, other.readyBlockers);
+  if (dmg > 0) {
+    v += EXTRA_TURN_PRESS * (lifeOf(otherLife) - lifeOf(otherLife - dmg));
+    if (dmg >= otherLife) v += lethal;
+  }
+  return v;
 }
 
 /** Score `state` from ctx.me's perspective. Higher is better. */
@@ -353,7 +484,7 @@ export function evaluate(state: DuelState, ctx: EvalCtx): number {
   const ms = summarize(state, me);
   const os = summarize(state, opp);
   v += w.board * (ms.board - os.board);
-  v += shrineScore(mine.shrines.length) - shrineScore(theirs.shrines.length);
+  v += shrineScore(ms.sources) - shrineScore(os.sources);
 
   let hand = 0;
   for (const c of mine.hand) hand += ctx.knownHand.has(c.uid) ? holdValue(getCardDef(c.defId)) : GENERIC_CARD;
@@ -363,18 +494,27 @@ export function evaluate(state: DuelState, ctx: EvalCtx): number {
   if (mine.deck.length < 3) v -= (3 - mine.deck.length) * 0.8;
   if (theirs.deck.length < 3) v += (3 - theirs.deck.length) * 0.8;
 
+  const myLifeScaled = (life: number) => w.myLife * lifeScore(life);
+  const oppLifeScaled = (life: number) => w.oppLife * oppLifeScore(life);
   if (state.active === me) {
+    // An extra turn of mine comes before the opponent's crack-back.
+    const extra = mine.extraTurns > 0;
+    if (extra) v += extraTurnValue(w, ms, os, mine, theirs.life, oppLifeScaled, 15 * w.oppLife);
     // The opponent attacks next: my exhausted spirits can't block. With cards in
     // hand they may add a hasty attacker (or burn), so assume one hidden attacker.
     let atk = os.attackers;
-    if (theirs.hand.length > 0 && theirs.shrines.length >= 2) {
-      atk = atk.concat([{ p: Math.min(3, 1 + (theirs.shrines.length >> 1)), drift: false, overgrow: false }]);
+    if (theirs.hand.length > 0 && os.sources >= 2) {
+      atk = atk.concat([{ p: Math.min(3, 1 + (os.sources >> 1)), drift: false, overgrow: false }]);
     }
     const dmg = guaranteedDamage(atk, ms.readyBlockers);
     if (dmg > 0) {
-      v -= w.crack * w.myLife * (lifeScore(mine.life) - lifeScore(mine.life - dmg));
-      if (dmg >= mine.life) v -= 30 * w.myLife;
+      const f = extra ? 0.4 : 1;
+      v -= f * w.crack * w.myLife * (lifeScore(mine.life) - lifeScore(mine.life - dmg));
+      if (dmg >= mine.life) v -= f * 30 * w.myLife;
     }
+  } else if (theirs.extraTurns > 0) {
+    // The opponent goes again before I attack.
+    v -= extraTurnValue(w, os, ms, theirs, mine.life, myLifeScaled, 30 * w.myLife);
   } else {
     // I attack next: their exhausted spirits stay exhausted through my turn.
     const dmg = guaranteedDamage(ms.attackers, os.readyBlockers);
@@ -386,9 +526,15 @@ export function evaluate(state: DuelState, ctx: EvalCtx): number {
   return v;
 }
 
-/** Number of ready shrines (energy available now). */
+/** Number of ready energy sources (shrines and energy talismans) plus floating pool energy. */
 export function readyEnergy(state: DuelState, p: PlayerId): number {
-  let n = 0;
-  for (const s of state.players[p].shrines) if (!s.exhausted) n++;
+  const ps = state.players[p];
+  let n = ps.pool.length;
+  for (const s of ps.shrines) if (!s.exhausted) n++;
+  for (const t of ps.talismans) {
+    if (t.exhausted) continue;
+    const d = getCardDef(t.defId);
+    if (d.produces && d.produces.length > 0) n++;
+  }
   return n;
 }

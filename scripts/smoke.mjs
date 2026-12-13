@@ -11,6 +11,11 @@
  * (card, relic if offered, continue) → another duel. A reload mid-duel must
  * restore the duel screen.
  *
+ * Hand cards are played with real drag gestures (pointer down → move up onto the
+ * board or onto a glowing target → up), sent as touch events through CDP
+ * (Input.dispatchTouchEvent) and sometimes with the mouse; every other play uses
+ * tap → Play instead. Each UI duel must play at least one card by dragging.
+ *
  * The simple bot loses often, so once it has lost a duel, later UI duels use an
  * "AI-guided" tap-bot: it asks the game AI (window.__lotus.ai) for the move and
  * performs it with taps (selective attacks, block assignments, targets). If a
@@ -165,9 +170,13 @@ async function main() {
     page.setDefaultTimeout(20_000);
     const smoke = new Smoke(page, url);
     await Promise.race([
-      smoke.run(),
+      smoke.run().catch(async (err) => {
+        await smoke.failureReport();
+        throw err;
+      }),
       new Promise((_, reject) => setTimeout(() => reject(new SmokeError('smoke test timed out')), TOTAL_TIMEOUT_MS).unref()),
     ]);
+    log(`${smoke.dragPlays} cards played by drag (${smoke.dragMisses} drags fell back to tap + Play)`);
     log(`PASS · ${smoke.shotCount} screenshots in ${path.relative(ROOT, SHOTS)}/`);
   } finally {
     if (browser) await browser.close().catch(() => {});
@@ -194,11 +203,38 @@ class Smoke {
     this.runs = 0;
     this.reloadTested = false;
     this.shotOnce = new Set();
+    /** Plays this duel (any way) and plays by drag (all duels / this duel). */
+    this.duelPlays = 0;
+    this.duelDragPlays = 0;
+    this.dragPlays = 0;
+    this.dragTries = 0;
+    this.dragMisses = 0;
+    this.cdp = null;
 
     page.on('console', (msg) => {
       if (msg.type() === 'error') this.errors.push(`console.error: ${msg.text()}`);
     });
     page.on('pageerror', (err) => this.errors.push(`pageerror: ${err.message}`));
+  }
+
+  /** On failure: a screenshot and a short state dump, to see what the bot was looking at. */
+  async failureReport() {
+    try {
+      await this.page.screenshot({ path: path.join(SHOTS, 'zz-failure.png') });
+      const state = await this.page.evaluate(() => {
+        const d = window.__lotus?.store.getState().run?.duel;
+        return {
+          duel: d && { turn: d.turn, phase: d.phase, active: d.active, actor: window.__lotus.engine.whoMustAct(d), hand: d.players.player.hand.length },
+          classes: document.querySelector('.duel-screen')?.className ?? null,
+          overlay: !!document.querySelector('.overlay'),
+          ghost: !!document.querySelector('[data-testid="drag-ghost"]'),
+          toast: document.querySelector('.toast')?.textContent ?? null,
+        };
+      });
+      log(`failure state: ${JSON.stringify(state)} (screenshot zz-failure.png)`);
+    } catch {
+      /* the page may be gone */
+    }
   }
 
   checkErrors() {
@@ -477,6 +513,8 @@ class Smoke {
     const deadline = Date.now() + DUEL_TIMEOUT_MS;
     await this.byTestId('duel-screen').waitFor();
     log(`UI duel ${n}: start (${mode} tap-bot)`);
+    this.duelPlays = 0;
+    this.duelDragPlays = 0;
 
     const begin = this.byTestId('begin-duel');
     if (await begin.isVisible().catch(() => false)) {
@@ -523,7 +561,11 @@ class Smoke {
     const end = await this.info();
     const won = end.duel.winner === 'player';
     if (!won) this.lostDuels += 1;
-    log(`UI duel ${n}: ${won ? 'WON' : 'lost'} on turn ${end.duel.turn} (${end.duel.playerLife} vs ${end.duel.enemyLife})`);
+    log(
+      `UI duel ${n}: ${won ? 'WON' : 'lost'} on turn ${end.duel.turn} (${end.duel.playerLife} vs ${end.duel.enemyLife}), ` +
+        `${this.duelPlays} cards played, ${this.duelDragPlays} by drag`,
+    );
+    if (this.duelPlays > 0 && this.duelDragPlays === 0) fail(`UI duel ${n}: no card could be played by dragging`);
     const cont = this.byTestId('duel-continue');
     await cont.waitFor({ timeout: 20_000 });
     await this.shot(`duel-${n}-${won ? 'won' : 'lost'}`, { settle: 600 });
@@ -622,11 +664,182 @@ class Smoke {
     await this.waitDuelChange(this.duelSig(duel));
   }
 
+  /** A CDP session for raw touch input (created once). */
+  async touchSession() {
+    if (!this.cdp) this.cdp = await this.page.context().newCDPSession(this.page);
+    return this.cdp;
+  }
+
   /**
-   * Tap a hand card, then Play; pick a target if asked (`target` = the one to pick,
-   * else prefer enemies). Returns false if the Play button was disabled.
+   * Drag a hand card with a real gesture: press on the card's exposed left edge,
+   * move up past the drag threshold, glide onto `target` (or the player's side of
+   * the board), release. `via` = 'touch' (CDP touch events) or 'mouse'.
+   * Returns 'played' | 'targeting' (dropped away from a target) | 'back' (no drag / snapped back).
+   */
+  async dragCard(uid, target, via = 'touch') {
+    const { page } = this;
+    const ghost = page.locator('[data-testid="drag-ghost"]');
+    // The previous card's landing animation must finish before the next pick-up.
+    await ghost.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+    const slot = page.locator(`[data-testid="hand-card"][data-uid="${uid}"]`);
+    await slot.scrollIntoViewIfNeeded().catch(() => {});
+    if (!target) {
+      // A targeted card with no chosen target: aim at an enemy (as the tap path does), never our own spirits.
+      target = await page.evaluate((u) => {
+        const L = window.__lotus;
+        const d = L.store.getState().run?.duel;
+        if (!d) return null;
+        const aims = L.engine
+          .getLegalActions(d, 'player')
+          .filter((a) => a.type === 'cast' && a.uid === u && a.target)
+          .map((a) => a.target);
+        const enemySpirit = aims.find((t) => t.kind === 'spirit' && d.players.enemy.spirits.some((sp) => sp.uid === t.uid));
+        return enemySpirit ?? aims.find((t) => t.kind === 'player' && t.player === 'enemy') ?? null;
+      }, uid);
+    }
+    const pts = await page.evaluate(
+      ({ u, t }) => {
+        const el = document.querySelector(`[data-testid="hand-card"][data-uid="${u}"]`);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const y = r.top + r.height / 2;
+        let start = null;
+        for (const dx of [12, 18, 26, 8, r.width / 2]) {
+          const x = r.left + dx;
+          if (x < 2 || x > innerWidth - 2) continue;
+          const hit = document.elementFromPoint(x, y);
+          if (hit && el.contains(hit)) {
+            start = { x, y };
+            break;
+          }
+        }
+        if (!start) return null;
+        const center = (node) => {
+          const b = node.getBoundingClientRect();
+          const x = b.left + b.width / 2;
+          const yy = b.top + b.height / 2;
+          return b.width > 0 && x > 4 && x < innerWidth - 4 && yy > 4 && yy < r.top - 8 ? { x, y: yy } : null;
+        };
+        let end = null;
+        if (t?.kind === 'spirit') {
+          const node = document.querySelector(`[data-testid="spirit"][data-uid="${t.uid}"]`);
+          end = node && center(node);
+        } else if (t?.kind === 'player') {
+          const node = document.querySelector(`[data-testid="${t.player}-portrait"]`);
+          end = node && center(node);
+        }
+        if (!end) {
+          // The player's side of the board, on an empty spot (not on a spirit or a portrait) when possible.
+          const field = document.querySelector('[data-testid="field-player"]');
+          const b = field ? field.getBoundingClientRect() : { top: r.top - 200, height: 80, bottom: r.top - 120 };
+          const ys = [b.top + b.height * 0.25, b.top + 4, b.bottom - 4, b.top + b.height * 0.75];
+          const xs = [0.5, 0.12, 0.88, 0.3, 0.7].map((k) => Math.round(innerWidth * k));
+          for (const yy of ys) {
+            for (const x of xs) {
+              if (yy < 40 || yy > r.top - 20) continue;
+              const hit = document.elementFromPoint(x, yy);
+              if (hit && !hit.closest('[data-testid="spirit"], [data-testid$="-portrait"]')) {
+                end = { x, y: yy };
+                break;
+              }
+            }
+            if (end) break;
+          }
+          if (!end) end = { x: Math.round(innerWidth * 0.5), y: Math.max(60, Math.min(r.top - 40, b.top + b.height * 0.25)) };
+        }
+        return { start, end };
+      },
+      { u: uid, t: target },
+    );
+    if (!pts) return 'back';
+    const { start, end } = pts;
+    // Straight up first (past the threshold, so it reads as a drag and not a scroll), then glide.
+    const path = [
+      { x: start.x, y: start.y - 6 },
+      { x: start.x, y: start.y - 16 },
+      { x: start.x, y: start.y - 30 },
+    ];
+    const from = path[path.length - 1];
+    const steps = 10;
+    for (let i = 1; i <= steps; i++) {
+      const k = i / steps;
+      path.push({ x: from.x + (end.x - from.x) * k, y: from.y + (end.y - from.y) * k });
+    }
+    path.push({ x: end.x + 1, y: end.y }, { x: end.x, y: end.y });
+    this.dragTries += 1;
+    if (via === 'mouse') {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      for (const p of path) {
+        await page.mouse.move(p.x, p.y);
+        await page.waitForTimeout(16);
+      }
+    } else {
+      const cdp = await this.touchSession();
+      const touch = (type, p) =>
+        cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] : [] });
+      await touch('touchStart', start);
+      for (const p of path) {
+        await touch('touchMove', p);
+        await page.waitForTimeout(16);
+      }
+    }
+    const lifted = await ghost.isVisible().catch(() => false);
+    if (lifted && !this.shotOnce.has('duel-drag')) await this.shotFirst('duel-drag');
+    if (via === 'mouse') await page.mouse.up();
+    else await (await this.touchSession()).send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    if (!lifted) return 'back';
+    await this.waitUntil(
+      (u) => {
+        const d = window.__lotus.store.getState().run?.duel;
+        if (!d || d.winner) return true;
+        if (!d.players.player.hand.some((c) => c.uid === u)) return true;
+        if (document.querySelector('.duel-screen.is-targeting')) return true;
+        return !document.querySelector('[data-testid="drag-ghost"]');
+      },
+      uid,
+      10_000,
+    );
+    return this.page.evaluate((u) => {
+      const d = window.__lotus.store.getState().run?.duel;
+      if (!d || d.winner || !d.players.player.hand.some((c) => c.uid === u)) return 'played';
+      return document.querySelector('.duel-screen.is-targeting') ? 'targeting' : 'back';
+    }, uid);
+  }
+
+  /**
+   * Play a hand card: the first play of a duel and every other one after it by
+   * dragging (touch, every third drag with the mouse), the rest by tapping the
+   * card, then Play. Pick a target if asked (`target` = the one to pick, else
+   * prefer enemies). Returns false if the card can't be played (Play disabled).
    */
   async playCard(uid, target) {
+    const { page } = this;
+    if (this.duelPlays % 2 === 0 || this.duelDragPlays === 0) {
+      const via = this.dragTries % 3 === 2 ? 'mouse' : 'touch';
+      const res = await this.dragCard(uid, target, via);
+      if (res === 'played' || res === 'targeting') {
+        this.duelPlays += 1;
+        this.duelDragPlays += 1;
+        this.dragPlays += 1;
+        if (res === 'played') return true;
+        return this.chooseTarget(uid, target);
+      }
+      this.dragMisses += 1;
+      log(`  drag (${via}) of ${uid} did not play it; using tap + Play`);
+      await page.locator('[data-testid="drag-ghost"]').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+      if (await this.visible(page.locator('.overlay'))) {
+        await this.tap(this.byTestId('sheet-close')).catch(() => {});
+        await page.locator('.overlay').waitFor({ state: 'detached' }).catch(() => {});
+      }
+    }
+    const ok = await this.tapPlay(uid, target);
+    if (ok) this.duelPlays += 1;
+    return ok;
+  }
+
+  /** Tap a hand card, then Play (then choose a target if asked). */
+  async tapPlay(uid, target) {
     const { page } = this;
     const slot = page.locator(`[data-testid="hand-card"][data-uid="${uid}"]`);
     // The hand fans out to the right: the left edge of a card is never covered.
@@ -653,7 +866,12 @@ class Smoke {
       uid,
     );
     if (!(await this.visible(page.locator('.duel-screen.is-targeting')))) return true;
+    return this.chooseTarget(uid, target);
+  }
 
+  /** In targeting mode: tap `target` (or the best glowing target) and wait for the card to resolve. */
+  async chooseTarget(uid, target) {
+    const { page } = this;
     await this.shotFirst('duel-targeting');
     let options;
     if (target?.kind === 'spirit') options = [`[data-testid="spirit"][data-uid="${target.uid}"].is-target`];

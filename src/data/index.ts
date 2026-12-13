@@ -19,6 +19,8 @@ export {
   describeEffects,
   describeAbility,
   describeTarget,
+  RARITY_LABEL,
+  CARD_TYPE_LABEL,
 } from './text';
 
 const byId = <T extends { id: string }>(items: T[]): Record<string, T> =>

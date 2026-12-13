@@ -1,6 +1,6 @@
 import { tryGetCardDef } from '../engine/db';
-import { ELEMENT_INFO, KEYWORD_INFO } from '../engine/types';
-import type { Ability, CardDef, Cost, Effect, Selector, TargetSpec, TriggerKind } from '../engine/types';
+import { ELEMENT_INFO, ELEMENTS, KEYWORD_INFO } from '../engine/types';
+import type { Ability, CardDef, CardType, Cost, Effect, Element, Rarity, Selector, TargetSpec, TriggerKind } from '../engine/types';
 import { CARDS } from './cards';
 
 /*
@@ -20,6 +20,31 @@ const TRIGGER_LABEL: Record<TriggerKind, string> = {
   strike: 'On strike',
   attack: 'When attacking',
   dawn: 'At dawn',
+  riteCast: 'After each rite you cast',
+  allyArrive: 'Whenever another spirit arrives under your control',
+  allyFall: 'Whenever another spirit you control falls',
+};
+
+/** On a talisman there is no "other" spirit: it isn't one. */
+const TALISMAN_TRIGGER_LABEL: Partial<Record<TriggerKind, string>> = {
+  allyArrive: 'Whenever a spirit arrives under your control',
+  allyFall: 'Whenever a spirit you control falls',
+};
+
+/** Player-facing rarity names. */
+export const RARITY_LABEL: Record<Rarity, string> = {
+  common: 'Common',
+  uncommon: 'Uncommon',
+  rare: 'Rare',
+  mythic: 'Mythic',
+};
+
+/** Player-facing card type names (singular). */
+export const CARD_TYPE_LABEL: Record<CardType, string> = {
+  shrine: 'Shrine',
+  spirit: 'Spirit',
+  rite: 'Rite',
+  talisman: 'Talisman',
 };
 
 let localCards: Map<string, CardDef> | null = null;
@@ -65,7 +90,11 @@ interface TextContext {
   spec?: TargetSpec;
   /** Set once the chosen target has been named, so later mentions read "it". */
   targetNamed: boolean;
+  /** The text is a spirit's ability (sacrifice never takes that spirit: "other"). */
+  onSpirit: boolean;
 }
+
+const textContext = (def?: CardDef): TextContext => ({ spec: def?.target, targetNamed: false, onSpirit: def?.type === 'spirit' });
 
 /** Object form, e.g. "target enemy spirit", "each spirit you control", "your opponent". */
 function objectPhrase(sel: Selector, ctx: TextContext): string {
@@ -110,6 +139,11 @@ function summonText(tokenId: string, count: number): string {
   return `Summon ${amount} ${tok.power ?? 0}/${tok.toughness ?? 0} ${element}${tok.name} token${plural}${kws}.`;
 }
 
+/** "Ember energy" / "energy of any element". */
+function energyText(element?: Element): string {
+  return element ? `${ELEMENT_INFO[element].name} energy` : 'energy of any element';
+}
+
 function effectSentence(effect: Effect, ctx: TextContext): string {
   switch (effect.kind) {
     case 'damage':
@@ -150,12 +184,45 @@ function effectSentence(effect: Effect, ctx: TextContext): string {
       return `Put a shrine from your deck into play${effect.exhausted ? ' exhausted' : ''}.`;
     case 'recall':
       return 'Return a random spirit card from your Fallen pile to your hand.';
+    case 'addEnergy':
+      return `Gain ${effect.amount} ${energyText(effect.element)} this turn.`;
+    case 'extraTurn':
+      return 'Take an extra turn after this one.';
+    case 'wheel': {
+      const draws = effect.draw === 1 ? 'a card' : `${countWord(effect.draw)} cards`;
+      return `Each player shuffles their hand and Fallen pile into their deck, then draws ${draws}.`;
+    }
+    case 'sacrifice': {
+      const other = ctx.onSpirit ? 'other ' : '';
+      // An offering is a cost: with too few spirits a rite can't be cast and an ability does nothing more.
+      return effect.count === 1
+        ? `Offer up your weakest ${other}spirit (tokens first).`
+        : `Offer up your ${countWord(effect.count)} weakest ${other}spirits (tokens first).`;
+    }
+    case 'search':
+      return `Put a random ${CARD_TYPE_LABEL[effect.cardType].toLowerCase()} card from your deck into your hand.`;
   }
+}
+
+/** Structural equality of two effects (all fields). */
+function sameEffect(a: Effect, b: Effect): boolean {
+  if (a.kind !== b.kind) return false;
+  const ka = Object.keys(a) as Array<keyof Effect>;
+  return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
+}
+
+/** Whether the effect refers to the card's chosen target (those never merge into "twice"). */
+const mentionsTarget = (e: Effect): boolean => 'to' in e && e.to === 'target';
+
+/** "a", "a and b", "a, b and c". */
+function joinAnd(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
 /** One effect as text, e.g. "Deal 2 damage to target spirit." */
 export function describeEffect(effect: Effect, def?: CardDef): string {
-  return effectSentence(effect, { spec: def?.target, targetNamed: false });
+  return effectSentence(effect, textContext(def));
 }
 
 /**
@@ -164,11 +231,66 @@ export function describeEffect(effect: Effect, def?: CardDef): string {
  * same duration is merged ("... gets +2/+2 and gains Lifebond this turn.").
  */
 export function describeEffects(effects: Effect[], def?: CardDef): string {
-  const ctx: TextContext = { spec: def?.target, targetNamed: false };
+  const ctx = textContext(def);
   const parts: string[] = [];
   for (let i = 0; i < effects.length; i++) {
     const e = effects[i];
     const next = effects[i + 1];
+    // Identical repeats read as one sentence: "Put two shrines ...", "..., twice."
+    let repeats = 1;
+    while (i + repeats < effects.length && sameEffect(effects[i + repeats], e)) repeats++;
+    if (repeats > 1) {
+      if (e.kind === 'rampShrine') {
+        parts.push(`Put ${countWord(repeats)} shrines from your deck into play${e.exhausted ? ' exhausted' : ''}.`);
+        i += repeats - 1;
+        continue;
+      }
+      if (!mentionsTarget(e)) {
+        const times = repeats === 2 ? 'twice' : `${countWord(repeats)} times`;
+        parts.push(`${effectSentence(e, ctx).replace(/\.$/, '')}, ${times}.`);
+        i += repeats - 1;
+        continue;
+      }
+    }
+    // "Gain 1 Ember energy and 1 Bloom energy this turn."
+    if (e.kind === 'addEnergy' && next?.kind === 'addEnergy') {
+      const runs: string[] = [];
+      let j = i;
+      while (effects[j]?.kind === 'addEnergy') {
+        const a = effects[j] as Extract<Effect, { kind: 'addEnergy' }>;
+        runs.push(`${a.amount} ${energyText(a.element)}`);
+        j++;
+      }
+      parts.push(`Gain ${joinAnd(runs)} this turn.`);
+      i = j - 1;
+      continue;
+    }
+    // "Summon a 1/1 Shade Husk token and a 0/2 Stone Pebble token with Rooted."
+    if (e.kind === 'summon' && next?.kind === 'summon') {
+      const runs: string[] = [];
+      let j = i;
+      while (effects[j]?.kind === 'summon') {
+        const m = effects[j] as Extract<Effect, { kind: 'summon' }>;
+        runs.push(summonText(m.token, m.count).replace(/^Summon /, '').replace(/\.$/, ''));
+        j++;
+      }
+      parts.push(`Summon ${joinAnd(runs)}.`);
+      i = j - 1;
+      continue;
+    }
+    // "Put a random spirit card and a random rite card from your deck into your hand."
+    if (e.kind === 'search' && next?.kind === 'search') {
+      const runs: string[] = [];
+      let j = i;
+      while (effects[j]?.kind === 'search') {
+        const s = effects[j] as Extract<Effect, { kind: 'search' }>;
+        runs.push(`a random ${CARD_TYPE_LABEL[s.cardType].toLowerCase()} card`);
+        j++;
+      }
+      parts.push(`Put ${joinAnd(runs)} from your deck into your hand.`);
+      i = j - 1;
+      continue;
+    }
     if (e.kind === 'buff' && next?.kind === 'grantKeyword' && next.to === e.to && next.duration === e.duration) {
       const subject = capitalize(objectPhrase(e.to, ctx));
       const when = e.duration === 'turn' ? ' this turn' : '';
@@ -185,24 +307,38 @@ export function describeEffects(effects: Effect[], def?: CardDef): string {
   return parts.join(' ');
 }
 
-/** One ability as a line, e.g. "On arrival: Draw a card." or "Other Bloom spirits you control get +1/+1." */
+/**
+ * One ability as a line, e.g. "On arrival: Draw a card." or "Other Bloom spirits you
+ * control get +1/+1." On a talisman: "Spirits you control get +1/+1." and
+ * "Whenever a spirit you control falls: ...".
+ */
 export function describeAbility(ability: Ability, def?: CardDef): string {
+  const talisman = def?.type === 'talisman';
   if (ability.kind === 'anthem') {
     const element = ability.element ? `${ELEMENT_INFO[ability.element].name} ` : '';
-    return `Other ${element}spirits you control get ${statsText(ability.power, ability.toughness)}.`;
+    const subject = talisman ? capitalize(`${element}spirits`) : `Other ${element}spirits`;
+    return `${subject} you control get ${statsText(ability.power, ability.toughness)}.`;
   }
-  return `${TRIGGER_LABEL[ability.on]}: ${describeEffects(ability.effects, def)}`;
+  const label = (talisman && TALISMAN_TRIGGER_LABEL[ability.on]) || TRIGGER_LABEL[ability.on];
+  return `${label}: ${describeEffects(ability.effects, def)}`;
+}
+
+/** "Exhaust: gain 1 Ember energy." / "... 1 Ember or Stone energy." / "... 1 energy of any element." */
+function energyLine(elements: readonly Element[]): string {
+  if (ELEMENTS.every((e) => elements.includes(e))) return 'Exhaust: gain 1 energy of any element.';
+  const names = elements.map((e) => ELEMENT_INFO[e].name);
+  return names.length ? `Exhaust: gain 1 ${names.join(' or ')} energy.` : 'Exhaust: gain 1 energy.';
 }
 
 /** Rules-text lines for a card, generated from its keywords/abilities/effects. */
 export function describeCard(def: CardDef): string[] {
   const lines: string[] = [];
   if (def.type === 'shrine') {
-    const names = def.elements.map((e) => ELEMENT_INFO[e].name);
-    lines.push(names.length ? `Exhaust: gain 1 ${names.join(' or ')} energy.` : 'Exhaust: gain 1 energy.');
+    lines.push(energyLine(def.elements));
     if (def.entersExhausted) lines.push('Enters exhausted.');
     return lines;
   }
+  if (def.type === 'talisman' && def.produces?.length) lines.push(energyLine(def.produces));
   if (def.keywords?.length) lines.push(def.keywords.map((k) => KEYWORD_INFO[k].name).join(', '));
   for (const ability of def.abilities ?? []) lines.push(describeAbility(ability, def));
   if (def.effects?.length) lines.push(describeEffects(def.effects, def));
@@ -216,9 +352,12 @@ export function formatCost(cost: Cost): string {
   return generic + cost.pips.map((e) => ELEMENT_INFO[e].glyph).join('');
 }
 
-/** e.g. "Spirit — Ember", "Rite — Tide · Shade", "Shrine — Bloom", "Token Spirit — Bloom". */
+/**
+ * e.g. "Spirit — Ember", "Rite — Tide · Shade", "Shrine — Bloom", "Token Spirit — Bloom",
+ * "Talisman — Tide", "Talisman — Colorless".
+ */
 export function cardTypeLine(def: CardDef): string {
-  const type = def.type === 'spirit' ? (def.token ? 'Token Spirit' : 'Spirit') : def.type === 'rite' ? 'Rite' : 'Shrine';
+  const type = def.type === 'spirit' && def.token ? 'Token Spirit' : CARD_TYPE_LABEL[def.type];
   const elements = def.elements.map((e) => ELEMENT_INFO[e].name).join(' · ');
-  return elements ? `${type} — ${elements}` : type;
+  return `${type} — ${elements || 'Colorless'}`;
 }

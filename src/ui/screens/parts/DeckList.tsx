@@ -6,6 +6,8 @@ import { showCardDetail } from '../../components/CardDetailSheet';
 import { CostPips } from '../../components/CostPips';
 import { elementClasses } from '../../components/elements';
 import { useLongPress } from '../../components/useLongPress';
+import { CardArt } from '../../art/CardArt';
+import { producesLabel } from '../../duel/Talismans';
 import { defOf, groupDeck, splitByType, sumCounts } from './deckInfo';
 import type { DeckEntry } from './deckInfo';
 
@@ -26,14 +28,19 @@ export function CardRow({ def, count, onClick, trailing, disabled, class: cls, t
   const detail = () => showCardDetail(def);
   const lp = useLongPress(detail, { onClick: disabled ? undefined : (onClick ?? detail) });
   const kws = def.keywords ?? [];
+  const mythic = def.rarity === 'mythic';
   let sub: string;
   if (def.type === 'spirit') sub = 'Spirit';
   else if (def.type === 'rite') sub = 'Rite';
-  else sub = def.basic ? 'Basic shrine' : def.elements.length > 1 ? 'Dual shrine' : 'Shrine';
+  else if (def.type === 'talisman') {
+    const makes = producesLabel(def.produces);
+    sub = makes ? `Talisman · makes ${makes}` : 'Talisman';
+  } else sub = def.basic ? 'Basic shrine' : def.elements.length > 1 ? 'Dual shrine' : 'Shrine';
+  if (mythic) sub = `Mythic ${sub.charAt(0).toLowerCase()}${sub.slice(1)}`;
   return (
     <button
       type="button"
-      class={`card-row ${disabled ? 'is-disabled' : ''} ${cls ?? ''}`}
+      class={`card-row ${def.type === 'talisman' ? 'is-talisman' : ''} ${mythic ? 'is-mythic' : ''} ${disabled ? 'is-disabled' : ''} ${cls ?? ''}`}
       data-testid={testId}
       data-card-id={def.id}
       aria-label={`${def.name}${count && count > 1 ? `, ${count} copies` : ''}`}
@@ -44,7 +51,8 @@ export function CardRow({ def, count, onClick, trailing, disabled, class: cls, t
         <CostPips cost={def.cost} size="sm" />
       </span>
       <span class={`card-row-glyph ${elementClasses(def.elements)}`} aria-hidden="true">
-        {def.glyph}
+        <span class="card-row-glyph-char">{def.glyph}</span>
+        {def.type !== 'shrine' && <CardArt def={def} variant="portrait" foil={mythic} />}
       </span>
       <span class="card-row-text">
         <span class="card-row-name">{def.name}</span>
@@ -68,6 +76,11 @@ export function CardRow({ def, count, onClick, trailing, disabled, class: cls, t
           ✦
         </span>
       )}
+      {def.type === 'talisman' && (
+        <span class="card-row-rite card-row-talisman" aria-hidden="true">
+          ◈
+        </span>
+      )}
       {count !== undefined && count > 1 && <span class="card-row-count">×{count}</span>}
       {trailing}
     </button>
@@ -75,7 +88,7 @@ export function CardRow({ def, count, onClick, trailing, disabled, class: cls, t
 }
 
 export interface DeckListProps {
-  /** Drafted cards (spirits, rites, dual shrines). */
+  /** Drafted cards (spirits, rites, talismans, dual shrines). */
   deck: readonly string[];
   /** Basic shrine counts, listed with the shrines (omit to leave them out). */
   basics?: Record<Element, number>;
@@ -101,7 +114,7 @@ function Section({ title, count, children }: { title: string; count: number; chi
   );
 }
 
-/** The deck grouped into Spirits / Rites / Shrines, sorted by cost. */
+/** The deck grouped into Spirits / Rites / Talismans / Shrines, sorted by cost. */
 export function DeckList({ deck, basics, view = 'list', onPick, canPick, rowTestId }: DeckListProps) {
   const sections = splitByType(groupDeck(deck));
   const basicEntries: DeckEntry[] = basics
@@ -164,12 +177,17 @@ export function DeckList({ deck, basics, view = 'list', onPick, canPick, rowTest
           {render(sections.rites)}
         </Section>
       )}
+      {sections.talismans.length > 0 && (
+        <Section title="Talismans" count={sumCounts(sections.talismans)}>
+          {render(sections.talismans)}
+        </Section>
+      )}
       {shrineEntries.length > 0 && (
         <Section title="Shrines" count={sumCounts(shrineEntries)}>
           {render(shrineEntries)}
         </Section>
       )}
-      {sections.spirits.length + sections.rites.length + shrineEntries.length === 0 && (
+      {sections.spirits.length + sections.rites.length + sections.talismans.length + shrineEntries.length === 0 && (
         <p class="small muted text-center deck-empty">No cards yet — draft some!</p>
       )}
     </div>

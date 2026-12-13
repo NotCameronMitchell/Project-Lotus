@@ -32,20 +32,69 @@ export const ELEMENT_INFO: Record<Element, { name: string; glyph: string; colors
 export type PlayerId = 'player' | 'enemy';
 export const opponentOf = (p: PlayerId): PlayerId => (p === 'player' ? 'enemy' : 'player');
 
-export type Rarity = 'common' | 'uncommon' | 'rare';
+/** 'mythic' is the top tier: game-warping cards, very rare in offers, at most 1 copy per deck. */
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'mythic';
 
-export const KEYWORDS = ['swift', 'drift', 'canopy', 'rooted', 'overgrow', 'venom', 'lifebond', 'vigil'] as const;
+export const KEYWORDS = [
+  'swift',
+  'drift',
+  'canopy',
+  'rooted',
+  'overgrow',
+  'venom',
+  'lifebond',
+  'vigil',
+  'quickstrike',
+  'ward',
+  'twinstrike',
+  'everlasting',
+  'phantom',
+  'dread',
+  'thorns',
+  'kindle',
+  'perennial',
+] as const;
 export type Keyword = (typeof KEYWORDS)[number];
 
+/**
+ * Player-facing keyword names and rules. The ids (keys) are internal and saved in
+ * duel state; the names are what players read. Names must stay original: no
+ * keyword, mechanic or card name of another card game (see data.test.ts).
+ */
 export const KEYWORD_INFO: Record<Keyword, { name: string; glyph: string; text: string }> = {
   swift: { name: 'Swift', glyph: '⚡', text: 'Can attack the turn it arrives.' },
   drift: { name: 'Drift', glyph: '🪶', text: 'Can only be blocked by spirits with Drift or Canopy.' },
   canopy: { name: 'Canopy', glyph: '🌳', text: 'Can block spirits with Drift.' },
   rooted: { name: 'Rooted', glyph: '⚓', text: "Can't attack." },
   overgrow: { name: 'Overgrow', glyph: '🌿', text: 'Excess combat damage to its blocker hits the defending player.' },
-  venom: { name: 'Venom', glyph: '☠️', text: 'Any damage it deals to a spirit destroys that spirit.' },
+  venom: { name: 'Blightsting', glyph: '☠️', text: 'Any damage it deals to a spirit destroys that spirit.' },
   lifebond: { name: 'Lifebond', glyph: '💗', text: 'Damage it deals also heals its controller by that much.' },
   vigil: { name: 'Vigil', glyph: '👁️', text: "Attacking doesn't exhaust it." },
+  quickstrike: {
+    name: 'Quickstrike',
+    glyph: '🗡️',
+    text: 'Deals combat damage before spirits without Quickstrike.',
+  },
+  ward: { name: 'Veiled', glyph: '🛡️', text: "Can't be the target of your opponent's rites or abilities." },
+  twinstrike: {
+    name: 'Twofold',
+    glyph: '⚔️',
+    text: 'Deals combat damage twice: first with Quickstrike spirits, then again at the normal time.',
+  },
+  everlasting: {
+    name: 'Everlasting',
+    glyph: '♾️',
+    text: "Can't be destroyed by damage, Blightsting or destroy effects.",
+  },
+  phantom: { name: 'Phantom', glyph: '👻', text: "Can't be blocked." },
+  dread: { name: 'Daunting', glyph: '😱', text: "Can't be blocked by spirits with less power." },
+  thorns: {
+    name: 'Thorns',
+    glyph: '🌵',
+    text: 'Whenever a spirit deals combat damage to this, this deals 1 damage to that spirit.',
+  },
+  kindle: { name: 'Riteflare', glyph: '🕯️', text: 'After each rite you cast resolves, this gets +1/+1 this turn.' },
+  perennial: { name: 'Perennial', glyph: '🔁', text: "When this falls, return it to its owner's hand." },
 };
 
 // ---------------------------------------------------------------------------
@@ -116,20 +165,51 @@ export type Effect =
   /** Put a shrine card from your deck onto the battlefield (exhausted unless stated). */
   | { kind: 'rampShrine'; exhausted: boolean }
   /** Return a random spirit card from your Fallen pile (graveyard) to your hand. */
-  | { kind: 'recall' };
+  | { kind: 'recall' }
+  /**
+   * Add `amount` energy to your pool. It lasts until the end of the turn and is
+   * normally spent before shrines (auto-pay keeps it when that keeps another hand
+   * card castable). Omit `element` for energy of any element (pays any pip).
+   */
+  | { kind: 'addEnergy'; amount: number; element?: Element }
+  /** You take an extra turn after this one. */
+  | { kind: 'extraTurn' }
+  /** Each player shuffles their hand and Fallen pile into their deck, then draws `draw` cards. */
+  | { kind: 'wheel'; draw: number }
+  /**
+   * You sacrifice `count` of your own spirits (they fall; chosen automatically:
+   * tokens first, then the lowest power + toughness, never the spirit whose ability this is).
+   */
+  | { kind: 'sacrifice'; count: number }
+  /** Put a random card of `cardType` from your deck into your hand. */
+  | { kind: 'search'; cardType: CardType };
 
-export type TriggerKind = 'arrive' | 'fall' | 'strike' | 'attack' | 'dawn';
+/**
+ * arrive / fall / strike / attack / dawn: about this spirit (dawn: its controller's dawn).
+ * riteCast: whenever you cast a rite. allyArrive: whenever another spirit arrives under
+ * your control (tokens included). allyFall: whenever another spirit you control falls.
+ * Talismans may use dawn, arrive, riteCast, allyArrive and allyFall.
+ */
+export type TriggerKind = 'arrive' | 'fall' | 'strike' | 'attack' | 'dawn' | 'riteCast' | 'allyArrive' | 'allyFall';
 
 export type Ability =
   | { kind: 'trigger'; on: TriggerKind; effects: Effect[] }
-  /** Static: other spirits you control (optionally only of `element`) get +power/+toughness. */
+  /**
+   * Static: other spirits you control (optionally only of `element`) get +power/+toughness.
+   * On a talisman it applies to all spirits you control (there is no "other").
+   */
   | { kind: 'anthem'; element?: Element; power: number; toughness: number };
 
 // ---------------------------------------------------------------------------
 // Card definitions (static data)
 // ---------------------------------------------------------------------------
 
-export type CardType = 'shrine' | 'spirit' | 'rite';
+/**
+ * talisman: a permanent object (not a spirit). It can't attack, block or be damaged.
+ * If it has `produces`, it is an energy source like a shrine (exhaust for 1 energy)
+ * but casting it does not use your shrine drop. It may have abilities (anthems, triggers).
+ */
+export type CardType = 'shrine' | 'spirit' | 'rite' | 'talisman';
 
 /** Unlock ids. Cards/relics with an `unlock` are only in the draft pool once that unlock is owned. */
 export const UNLOCK_IDS = [
@@ -156,8 +236,11 @@ export interface CardDef {
   /**
    * Element identity. Spirits/rites: the elements of their pips (empty = colorless).
    * Shrines: the element(s) of energy they can produce (1 = basic, 2 = dual).
+   * Talismans: the elements of their pips, else of `produces` (empty = colorless).
    */
   elements: Element[];
+  /** Talismans only: exhaust for 1 energy of one of these elements (all five = any). */
+  produces?: Element[];
   /** Shrines: { generic: 0, pips: [] }. */
   cost: Cost;
   rarity: Rarity;
@@ -277,6 +360,13 @@ export interface ShrineInPlay {
   exhausted: boolean;
 }
 
+export interface TalismanInPlay {
+  uid: string;
+  defId: string;
+  owner: PlayerId;
+  exhausted: boolean;
+}
+
 export interface SpiritInPlay {
   uid: string;
   defId: string;
@@ -287,7 +377,7 @@ export interface SpiritInPlay {
   arrivedThisTurn: boolean;
   /** Damage marked this turn. */
   damage: number;
-  /** Set when damaged by a Venom source this step; destroyed at the next check. */
+  /** Set when damaged by a Blightsting source this step; destroyed at the next check. */
   venomed: boolean;
   /** Permanent stat modifiers (counters). */
   permPower: number;
@@ -309,6 +399,11 @@ export interface PlayerState {
   graveyard: CardInstance[];
   shrines: ShrineInPlay[];
   spirits: SpiritInPlay[];
+  talismans: TalismanInPlay[];
+  /** Floating energy from addEnergy effects; emptied at end of turn. 'any' pays any pip. */
+  pool: Array<Element | 'any'>;
+  /** Extra turns queued for this player (extraTurn effect). */
+  extraTurns: number;
   shrinePlayedThisTurn: boolean;
   /** Number of times this player has drawn from an empty deck (Wilting). */
   wiltCount: number;
@@ -357,6 +452,11 @@ export type GameEvent =
   | { type: 'bounced'; uid: string; defId: string; owner: PlayerId }
   | { type: 'discard'; player: PlayerId; defId: string }
   | { type: 'recall'; player: PlayerId; defId: string }
+  | { type: 'talismanArrived'; player: PlayerId; uid: string; defId: string }
+  | { type: 'energyAdded'; player: PlayerId; amount: number; element?: Element }
+  | { type: 'extraTurn'; player: PlayerId }
+  | { type: 'wheel'; draw: number }
+  | { type: 'search'; player: PlayerId; defId: string }
   | { type: 'gameOver'; winner: PlayerId };
 
 export interface LogEntry {

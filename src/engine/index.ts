@@ -6,7 +6,20 @@
  * Implementation is split across files in src/engine/ (duel, combat, resolve,
  * payment, views, clone); every export below keeps its exact name and signature.
  */
-import type { CardDef, Cost, DuelConfig, DuelState, PlayerId, SpiritInPlay, TargetRef, Action } from './types';
+import type {
+  CardDef,
+  Cost,
+  DuelConfig,
+  DuelState,
+  Element,
+  PlayerId,
+  PlayerState,
+  ShrineInPlay,
+  SpiritInPlay,
+  TalismanInPlay,
+  TargetRef,
+  Action,
+} from './types';
 import * as duel from './duel';
 import * as combat from './combat';
 import * as payment from './payment';
@@ -70,7 +83,11 @@ export function canAttack(state: DuelState, uid: string): boolean {
   return combat.canAttack(state, uid);
 }
 
-/** Can `blockerUid` legally block `attackerUid` (ignores phase / other assignments)? */
+/**
+ * Can `blockerUid` legally block `attackerUid` (ignores phase / other assignments)?
+ * Phantom attackers can't be blocked; Daunting attackers only by spirits whose current
+ * power is at least theirs; Drift attackers only by Drift or Canopy spirits.
+ */
 export function canBlock(state: DuelState, blockerUid: string, attackerUid: string): boolean {
   return combat.canBlock(state, blockerUid, attackerUid);
 }
@@ -78,19 +95,53 @@ export function canBlock(state: DuelState, blockerUid: string, attackerUid: stri
 /**
  * Extra (not in the original stub): could `blockerUid` block `attackerUid` if that
  * spirit were attacking? Same rules as canBlock (opposing sides, blocker ready,
- * Drift/Canopy) but does not require an ongoing combat. For AI attack planning.
+ * Drift/Canopy, Phantom, Daunting by current power) but does not require an ongoing
+ * combat. For AI attack planning.
  */
 export function couldBlock(state: DuelState, blockerUid: string, attackerUid: string): boolean {
   return combat.couldBlock(state, blockerUid, attackerUid);
 }
 
+/** Energy available now: ready shrines, ready energy talismans and the floating pool (see EnergySummary). */
 export function getEnergy(state: DuelState, player: PlayerId): EnergySummary {
   return payment.getEnergy(state, player);
 }
 
-/** Whether `player` can pay `cost` with ready shrines. */
+/** Whether `player` can pay `cost` (floating pool, ready shrines and energy talismans). */
 export function canPayCost(state: DuelState, player: PlayerId, cost: Cost): boolean {
   return payment.canPayCost(state, player, cost);
+}
+
+/**
+ * Extra (v0.2): how `player` would pay `cost` right now, without changing anything:
+ * the pool indexes spent and the shrines/talismans that would be exhausted. Pass the
+ * uid of the hand card being cast as `castingUid` so the rest of the hand is what
+ * the planner keeps energy for (exactly what casting it does). Null if unpayable.
+ */
+export function planCostPayment(
+  state: DuelState,
+  player: PlayerId,
+  cost: Cost,
+  castingUid?: string,
+): { pool: number[]; sources: Array<ShrineInPlay | TalismanInPlay> } | null {
+  const ps = state.players[player];
+  const hand = castingUid === undefined ? ps.hand : ps.hand.filter((c) => c.uid !== castingUid);
+  return payment.planPlayerPayment(ps, cost, hand);
+}
+
+/** Extra (v0.2): a player's energy sources (shrines, then energy talismans), ready or not. */
+export function getEnergySources(ps: PlayerState): Array<ShrineInPlay | TalismanInPlay> {
+  return payment.energySources(ps);
+}
+
+/** Extra (v0.2): elements an energy source card produces (shrine elements / talisman `produces`; empty if none). */
+export function sourceElements(def: CardDef): readonly Element[] {
+  return views.sourceElements(def);
+}
+
+/** Extra (v0.2): a talisman on the battlefield by uid. */
+export function findTalisman(state: DuelState, uid: string): TalismanInPlay | undefined {
+  return views.findTalisman(state, uid);
 }
 
 /** Hand card uids `player` could cast now (phase, cost, and for rites a legal target). Excludes shrines. */

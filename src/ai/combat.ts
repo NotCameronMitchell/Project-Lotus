@@ -36,7 +36,20 @@ export interface Unit {
   drift: boolean;
   /** Can block Drift attackers. */
   air: boolean;
-  /** Lasting value (for trade decisions). */
+  /** Deals its combat damage in the first step only. */
+  quick: boolean;
+  /** Deals combat damage in both steps. */
+  twin: boolean;
+  /** Can't be destroyed by damage or Blightsting. */
+  ever: boolean;
+  /** Pricks (1 damage) every spirit that deals it combat damage. */
+  thorns: boolean;
+  /** Damage it deals to the defending player if unblocked (Twofold: twice its power). */
+  hit: number;
+  /**
+   * What losing it costs (for trade decisions): its lasting value, less for a
+   * Perennial card (it returns to its owner's hand).
+   */
   value: number;
 }
 
@@ -46,6 +59,9 @@ export function unitOf(state: DuelState, uid: string): Unit {
   const l = lasting(v, raw);
   const counts = { friendly: state.players[v.owner].spirits.length, enemy: state.players[opponentOf(v.owner)].spirits.length };
   const kw = v.keywords;
+  const twin = kw.includes('twinstrike');
+  let value = spiritValue(v.def, l.p, l.t, l.kws, v.isToken, counts);
+  if (!v.isToken && kw.includes('perennial')) value *= 0.55;
   return {
     uid,
     p: v.power,
@@ -54,7 +70,12 @@ export function unitOf(state: DuelState, uid: string): Unit {
     overgrow: kw.includes('overgrow'),
     drift: kw.includes('drift'),
     air: kw.includes('drift') || kw.includes('canopy'),
-    value: spiritValue(v.def, l.p, l.t, l.kws, v.isToken, counts),
+    quick: kw.includes('quickstrike') && !twin,
+    twin,
+    ever: kw.includes('everlasting'),
+    thorns: kw.includes('thorns'),
+    hit: twin ? 2 * v.power : v.power,
+    value,
   };
 }
 
@@ -65,12 +86,59 @@ export interface Clash {
   excess: number;
 }
 
+/**
+ * Outcome of attacker `a` blocked by `b`, following the engine's damage steps:
+ * with Quickstrike or Twofold in the fight, first-step strikers deal damage
+ * first (a spirit that falls then deals nothing later), then the rest (and
+ * Twofold again). Thorns pricks back 1 per damaging hit (its Blightsting applies);
+ * Everlasting spirits don't fall to damage or Blightsting.
+ */
 export function clash(a: Unit, b: Unit): Clash {
-  const attackerDies = b.p > 0 && (b.venom || b.p >= a.t);
-  const blockerDies = a.p > 0 && (a.venom || a.p >= b.t);
+  const aFirst = a.quick || a.twin;
+  const bFirst = b.quick || b.twin;
+  const split = aFirst || bFirst;
+  let aDmg = 0;
+  let bDmg = 0;
+  let aVen = false;
+  let bVen = false;
+  let aAlive = true;
+  let bAlive = true;
   let excess = 0;
-  if (a.overgrow) excess = Math.max(0, a.p - (a.venom && a.p >= 1 ? 1 : Math.max(0, b.t)));
-  return { attackerDies, blockerDies, excess };
+  for (let step = split ? 1 : 0; step <= (split ? 2 : 0); step++) {
+    const aDeals = aAlive && (step === 0 || (step === 1 ? aFirst : !a.quick));
+    const bDeals = bAlive && aAlive && (step === 0 || (step === 1 ? bFirst : !b.quick));
+    if (aDeals && a.p > 0) {
+      if (bAlive) {
+        let toB = a.p;
+        if (a.overgrow) {
+          const lethal = a.venom ? 1 : Math.max(0, b.t - bDmg);
+          toB = Math.min(a.p, lethal);
+          excess += a.p - toB;
+        }
+        if (toB > 0) {
+          bDmg += toB;
+          if (a.venom) bVen = true;
+          if (b.thorns) {
+            aDmg += 1;
+            if (b.venom) aVen = true;
+          }
+        }
+      } else if (a.overgrow) {
+        excess += a.p;
+      }
+    }
+    if (bDeals && b.p > 0) {
+      aDmg += b.p;
+      if (b.venom) aVen = true;
+      if (a.thorns) {
+        bDmg += 1;
+        if (a.venom) bVen = true;
+      }
+    }
+    if (bAlive && !b.ever && (bVen || bDmg >= b.t)) bAlive = false;
+    if (aAlive && !a.ever && (aVen || aDmg >= a.t)) aAlive = false;
+  }
+  return { attackerDies: !aAlive, blockerDies: !bAlive, excess };
 }
 
 // ---------------------------------------------------------------------------
@@ -111,7 +179,7 @@ function incomingDamage(setup: BlockSetup, blocks: Record<string, string>): numb
   let dmg = 0;
   for (const a of setup.attackers) {
     const b = blockerOf.get(a.uid);
-    dmg += b ? clash(a, b).excess : a.p;
+    dmg += b ? clash(a, b).excess : a.hit;
   }
   return dmg;
 }
@@ -129,7 +197,7 @@ const RESCUE_NODES = 20000;
  * Drift attackers) are tried first, so the cap still finds sensible answers.
  */
 export function rescueBlocks(setup: BlockSetup, threshold: number): Record<string, string> {
-  const atk = setup.attackers.filter((a) => a.p > 0).slice().sort((x, y) => y.p - x.p || y.value - x.value);
+  const atk = setup.attackers.filter((a) => a.hit > 0).slice().sort((x, y) => y.hit - x.hit || y.value - x.value);
   const options = atk.map((a) => {
     const list: Array<{ b: Unit; dmg: number; val: number }> = [];
     for (const b of setup.blockers) {
@@ -170,7 +238,7 @@ export function rescueBlocks(setup: BlockSetup, threshold: number): Record<strin
       delete cur[o.b.uid];
       used.delete(o.b.uid);
     }
-    go(i + 1, dmg + a.p, val);
+    go(i + 1, dmg + a.hit, val);
   };
   go(0, 0, 0);
   return best;
@@ -194,7 +262,7 @@ export function heuristicBlocks(
     for (const b of setup.blockers) {
       if (!setup.can.get(b.uid)!.has(a.uid)) continue;
       const o = clash(a, b);
-      const prevented = a.p - o.excess;
+      const prevented = a.hit - o.excess;
       let score: number;
       if (!o.blockerDies) {
         // A free block that prevents nothing and kills nothing is pointless.
@@ -224,7 +292,7 @@ export function heuristicBlocks(
     if (!opts.chumpAll && dmg < setup.life - margin) break;
     if (dmg <= 0) break;
     const ba = blockedAttackers();
-    const open = setup.attackers.filter((a) => !ba.has(a.uid) && a.p > 0).sort((x, y) => y.p - x.p || y.value - x.value);
+    const open = setup.attackers.filter((a) => !ba.has(a.uid) && a.hit > 0).sort((x, y) => y.hit - x.hit || y.value - x.value);
     let assigned = false;
     for (const a of open) {
       let best: Unit | null = null;
@@ -336,13 +404,14 @@ export interface AttackPlan {
 function guaranteedAttackDamage(state: DuelState, me: PlayerId, attackers: readonly string[]): number {
   const atk: AttackerInfo[] = attackers.map((uid) => {
     const u = unitOf(state, uid);
-    return { p: u.p, drift: u.drift, overgrow: u.overgrow };
+    const kw = getSpiritView(state, uid).keywords;
+    return { p: u.hit, drift: u.drift, overgrow: u.overgrow, phantom: kw.includes('phantom'), dread: kw.includes('dread') ? u.p : 0 };
   });
   const blk: BlockerInfo[] = [];
   for (const s of state.players[opponentOf(me)].spirits) {
     if (s.exhausted) continue;
     const u = unitOf(state, s.uid);
-    blk.push({ air: u.air, t: u.t });
+    blk.push({ air: u.air, t: u.t, p: u.p });
   }
   return guaranteedDamage(atk, blk);
 }

@@ -8,19 +8,22 @@ import {
   ELEMENT_INFO,
   canAttack,
   canBlock,
+  canPayCost,
   findSpirit,
   getCardDef,
   getCastableCards,
   getEnergy,
+  getEnergySources,
   getPlayableShrines,
   getRelicDef,
   getSpiritView,
   getValidTargets,
   needsTarget,
+  sourceElements,
   validateAction,
   whoMustAct,
 } from '../../engine';
-import type { Action, CardDef, DuelState, Element, Phase, PlayerId, ShrineInPlay, TargetRef } from '../../engine';
+import type { Action, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, ShrineInPlay, TargetRef } from '../../engine';
 
 export const MAX_MULLIGANS = 3;
 export const OPENING_HAND = 7;
@@ -133,6 +136,11 @@ export interface PlayCheck {
   ok: boolean;
   /** Why it can't be played right now (when !ok). */
   reason?: string;
+  /**
+   * The same reason in a few words, for a card that snaps back after a drag
+   * ("Need 2 more energy", "Need 1 more Ember", "Wait for your turn").
+   */
+  short?: string;
   /** Legal targets when the card needs one (cast only). */
   targets: TargetRef[];
   /** True when the player must pick a target before casting. */
@@ -149,29 +157,95 @@ function costTotal(def: CardDef): number {
   return def.cost.generic + def.cost.pips.length;
 }
 
+export interface EnergyShortfall {
+  /** Energy missing in total (cost total minus all energy available now). */
+  total: number;
+  /** When the total is enough: element pips no ready source can pay, per element. */
+  pips: Partial<Record<Element, number>>;
+}
+
+/**
+ * What is missing to pay `cost` right now (null when it can be paid). The total
+ * comes first; when it is enough, pips are matched to the ready sources (shrines,
+ * energy talismans and the floating pool, each paying one pip of an element it
+ * makes) and the pips left over are reported per element.
+ */
+export function energyShortfall(state: DuelState, player: PlayerId, cost: Cost): EnergyShortfall | null {
+  if (canPayCost(state, player, cost)) return null;
+  const need = cost.generic + cost.pips.length;
+  const have = getEnergy(state, player).total;
+  if (have < need) return { total: need - have, pips: {} };
+  const ps = state.players[player];
+  const sources: Array<readonly Element[]> = [];
+  for (const s of getEnergySources(ps)) {
+    if (s.exhausted) continue;
+    const els = sourceElements(getCardDef(s.defId));
+    if (els.length) sources.push(els);
+  }
+  for (const p of ps.pool) sources.push(p === 'any' ? ELEMENTS : [p]);
+  // Bipartite matching pip -> source (augmenting paths; a handful of items).
+  const owner: number[] = sources.map(() => -1);
+  const tryPip = (pip: number, seen: boolean[]): boolean => {
+    for (let s = 0; s < sources.length; s++) {
+      if (seen[s] || !sources[s].includes(cost.pips[pip])) continue;
+      seen[s] = true;
+      if (owner[s] < 0 || tryPip(owner[s], seen)) {
+        owner[s] = pip;
+        return true;
+      }
+    }
+    return false;
+  };
+  const pips: Partial<Record<Element, number>> = {};
+  cost.pips.forEach((e, i) => {
+    if (!tryPip(i, sources.map(() => false))) pips[e] = (pips[e] ?? 0) + 1;
+  });
+  return { total: 0, pips };
+}
+
+/** "Need 2 more energy", "Need 1 more Ember and 1 more Tide" (null when payable). */
+export function shortfallText(s: EnergyShortfall | null): string | null {
+  if (!s) return null;
+  if (s.total > 0) return `Need ${s.total} more energy`;
+  const parts = ELEMENTS.filter((e) => (s.pips[e] ?? 0) > 0).map((e) => `${s.pips[e]} more ${ELEMENT_INFO[e].name}`);
+  if (parts.length === 0) return 'Not enough energy';
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  return `Need ${list}`;
+}
+
 /** Can the player play this hand card now, and if not, why (player-facing text)? */
 export function checkPlay(state: DuelState, uid: string, player: PlayerId = 'player'): PlayCheck {
   const card = state.players[player].hand.find((c) => c.uid === uid);
-  if (!card) return { kind: 'cast', ok: false, reason: 'That card is no longer in your hand.', targets: [], needsChoice: false };
+  if (!card) {
+    return { kind: 'cast', ok: false, reason: 'That card is no longer in your hand.', short: 'Not in your hand', targets: [], needsChoice: false };
+  }
   const def = getCardDef(card.defId);
   const kind = def.type === 'shrine' ? 'shrine' : 'cast';
-  const fail = (reason: string): PlayCheck => ({ kind, ok: false, reason, targets: [], needsChoice: false });
+  const fail = (reason: string, short?: string): PlayCheck => ({
+    kind,
+    ok: false,
+    reason,
+    short: short ?? reason.replace(/\.$/, ''),
+    targets: [],
+    needsChoice: false,
+  });
 
   if (state.phase === 'ended') return fail('The duel is over.');
   if (state.phase === 'mulligan') return fail('Keep your hand first.');
-  if (whoMustAct(state) !== player || state.active !== player) return fail("Wait for your turn.");
-  if (state.phase !== 'main1' && state.phase !== 'main2') return fail('Only during your main phase.');
+  if (whoMustAct(state) !== player || state.active !== player) return fail('Wait for your turn.');
+  if (state.phase !== 'main1' && state.phase !== 'main2') return fail('Only during your main phase.', 'Only in your main phase');
 
   if (kind === 'shrine') {
     if (getPlayableShrines(state, player).includes(uid)) return { kind, ok: true, targets: [], needsChoice: false };
-    if (state.players[player].shrinePlayedThisTurn) return fail('You already played a shrine this turn.');
+    if (state.players[player].shrinePlayedThisTurn) return fail('You already played a shrine this turn.', 'One shrine per turn');
     return fail(validateAction(state, { type: 'playShrine', player, uid }) ?? "Can't play this shrine now.");
   }
 
   if (!getCastableCards(state, player).includes(uid)) {
+    const short = shortfallText(energyShortfall(state, player, def.cost)) ?? undefined;
     const energy = getEnergy(state, player).total;
     const need = costTotal(def);
-    if (energy < need) return fail(`Needs ${need} energy, you have ${energy} ready.`);
+    if (energy < need) return fail(`Needs ${need} energy, you have ${energy} ready.`, short);
     const reason = validateAction(state, { type: 'cast', player, uid });
     if (reason === 'Not enough energy.') {
       const summary = getEnergy(state, player);
@@ -180,10 +254,10 @@ export function checkPlay(state: DuelState, uid: string, player: PlayerId = 'pla
         return need > 0 && need > summary.byElement[e];
       });
       const names = (missing.length ? missing : def.cost.pips).map((e) => ELEMENT_INFO[e].name);
-      return fail(`Needs more ${[...new Set(names)].join(' and ')} energy.`);
+      return fail(`Needs more ${[...new Set(names)].join(' and ')} energy.`, short);
     }
-    if (reason === 'There is no legal target.') return fail('No valid target right now.');
-    return fail(reason ?? "Can't cast this now.");
+    if (reason === 'There is no legal target.') return fail('No valid target right now.', 'No valid target');
+    return fail(reason ?? "Can't cast this now.", short);
   }
   const targets = needsTarget(def) ? getValidTargets(state, player, uid) : [];
   const autoTarget = targets.length === 1 && def.target && def.target.side !== 'any' ? targets[0] : undefined;
@@ -196,6 +270,106 @@ export function playAction(state: DuelState, uid: string, target?: TargetRef, pl
   const def = card ? getCardDef(card.defId) : null;
   if (def?.type === 'shrine') return { type: 'playShrine', player, uid };
   return target ? { type: 'cast', player, uid, target } : { type: 'cast', player, uid };
+}
+
+/** The effects of a card that apply to its chosen target (a rite's effects, a spirit's arrival ability). */
+function targetedEffects(def: CardDef): Effect[] {
+  const out: Effect[] = [];
+  const add = (list: readonly Effect[]) => {
+    for (const e of list) if ('to' in e && e.to === 'target') out.push(e);
+  };
+  if (def.effects) add(def.effects);
+  for (const ab of def.abilities ?? []) if (ab.kind === 'trigger' && ab.on === 'arrive') add(ab.effects);
+  return out;
+}
+
+/**
+ * Whether a targeted card hurts its target ('harmful': damage, destroy, return,
+ * exhaust, -X/-X), helps it ('helpful': heal, +X/+X, keywords), or both / neither.
+ */
+export function targetPolarity(def: CardDef): 'harmful' | 'helpful' | 'mixed' {
+  let harm = false;
+  let help = false;
+  for (const e of targetedEffects(def)) {
+    switch (e.kind) {
+      case 'damage':
+      case 'destroy':
+      case 'bounce':
+      case 'exhaust':
+        harm = true;
+        break;
+      case 'buff':
+        if (e.power < 0 || e.toughness < 0) harm = true;
+        else help = true;
+        break;
+      case 'heal':
+      case 'grantKeyword':
+        help = true;
+        break;
+      default:
+        break;
+    }
+  }
+  return harm && !help ? 'harmful' : help && !harm ? 'helpful' : 'mixed';
+}
+
+/**
+ * Targets a dragged card may be dropped on: the legal targets, except that a card
+ * that may target either side never drops on the side it would hurt by accident
+ * (a harmful one on you or your spirits, a helpful one on the enemy's). Those
+ * stay reachable by tapping after the drop (targeting mode).
+ */
+export function dragTargets(state: DuelState, uid: string, player: PlayerId = 'player', check?: PlayCheck): TargetRef[] {
+  const c = check ?? checkPlay(state, uid, player);
+  if (!c.ok || !c.needsChoice) return [];
+  const card = state.players[player].hand.find((x) => x.uid === uid);
+  const def = card ? getCardDef(card.defId) : null;
+  if (!def || def.target?.side !== 'any') return c.targets;
+  const polarity = targetPolarity(def);
+  if (polarity === 'mixed') return c.targets;
+  const mine = (t: TargetRef): boolean => (t.kind === 'player' ? t.player === player : findSpirit(state, t.uid)?.owner === player);
+  return c.targets.filter((t) => (polarity === 'harmful' ? !mine(t) : mine(t)));
+}
+
+/** Where a dragged hand card was released. */
+export type DropSpot =
+  /** Back over the hand (or below it). */
+  | { kind: 'hand' }
+  /** Anywhere above the hand that is not a valid target. */
+  | { kind: 'board' }
+  /** On a target (spirit tile or portrait). */
+  | { kind: 'target'; ref: TargetRef };
+
+export type DropDecision =
+  /** Released over the hand: the card just goes back. */
+  | { kind: 'cancel' }
+  /** It can't be played now: it snaps back and says why (short text). */
+  | { kind: 'reject'; reason: string }
+  /** Play it now with this action. */
+  | { kind: 'play'; action: Action; target?: TargetRef }
+  /** A targeted card released away from a target: enter targeting mode. */
+  | { kind: 'choose' };
+
+/**
+ * What releasing a dragged hand card does. Cards without a target (spirits,
+ * talismans, shrines, untargeted rites) play anywhere on the board; targeted
+ * cards cast at the valid drag target (see dragTargets) they are dropped on,
+ * otherwise they use their one harmless target (as the Play button does) or ask
+ * for one.
+ */
+export function decideDrop(state: DuelState, uid: string, spot: DropSpot, player: PlayerId = 'player'): DropDecision {
+  if (spot.kind === 'hand') return { kind: 'cancel' };
+  const check = checkPlay(state, uid, player);
+  if (!check.ok) return { kind: 'reject', reason: check.short ?? check.reason ?? "Can't play this now" };
+  if (check.kind === 'shrine' || !check.needsChoice) return { kind: 'play', action: playAction(state, uid, undefined, player) };
+  if (spot.kind === 'target') {
+    const key = refKey(spot.ref);
+    // Only drag targets: a damage rite let go over your own portrait asks instead of hitting you.
+    const hit = dragTargets(state, uid, player, check).find((t) => refKey(t) === key);
+    if (hit) return { kind: 'play', action: playAction(state, uid, hit, player), target: hit };
+  }
+  if (check.autoTarget) return { kind: 'play', action: playAction(state, uid, check.autoTarget, player), target: check.autoTarget };
+  return { kind: 'choose' };
 }
 
 // ---------------------------------------------------------------------------
