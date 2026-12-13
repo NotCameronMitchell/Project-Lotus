@@ -255,7 +255,8 @@ export function hapticSwitch(): HTMLInputElement | null {
     input.setAttribute('switch', '');
     label.htmlFor = SWITCH_ID;
     label.appendChild(input);
-    // Keep the label's click from bubbling into app handlers (e.g. the audio unlock or a sheet backdrop).
+    // Keep the synthetic clicks from bubbling into app handlers (e.g. a sheet backdrop). Capture-phase
+    // listeners still see them: those that swallow clicks check `isHapticSwitchEvent`.
     label.addEventListener('click', (e) => e.stopPropagation());
     input.addEventListener('click', (e) => e.stopPropagation());
     (document.body ?? document.documentElement).appendChild(label);

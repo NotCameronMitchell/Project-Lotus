@@ -79,7 +79,10 @@ const variantName = (v: ElementVariant): string => (v === 'none' ? 'colorless' :
 
 interface Play {
   id: CueId;
+  /** The element option (only `bud.ability` takes one; the families carry it in the id). */
   el?: ElementVariant;
+  /** The element variant shown on the button. */
+  variant?: ElementVariant;
   key: string;
 }
 
@@ -88,8 +91,8 @@ function playsOf(base: CueBase): Play[] {
   if (!spec.elements) return [{ id: base as CueId, key: base }];
   return ELEMENT_VARIANTS.map((v) =>
     base === 'bud.ability'
-      ? { id: 'bud.ability' as CueId, el: v, key: `${base}.${v}` }
-      : { id: `${base}.${v}` as CueId, key: `${base}.${v}` },
+      ? { id: 'bud.ability' as CueId, el: v, variant: v, key: `${base}.${v}` }
+      : { id: `${base}.${v}` as CueId, variant: v, key: `${base}.${v}` },
   );
 }
 
@@ -315,10 +318,10 @@ export function SoundBoard() {
                           class="btn btn-secondary btn-sm sfx-variant"
                           key={p.key}
                           data-testid={`cue-${p.key}`}
-                          aria-label={`${base}, ${variantName(p.el ?? (p.key.split('.').pop() as ElementVariant))}`}
+                          aria-label={`${base}, ${variantName(p.variant ?? 'none')}`}
                           onClick={() => play(p)}
                         >
-                          {variantGlyph(p.el ?? (p.key.split('.').pop() as ElementVariant))}
+                          {variantGlyph(p.variant ?? 'none')}
                         </button>
                       ))}
                     </span>
