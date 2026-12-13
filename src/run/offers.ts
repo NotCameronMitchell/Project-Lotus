@@ -1,0 +1,204 @@
+/**
+ * Card and relic offers: the draft pool, draft offers (DESIGN.md 6.1) and
+ * reward offers (6.3). All randomness comes from the caller's Rng.
+ */
+import { CARDS, RELICS } from '../data';
+import { ELEMENTS } from '../engine/types';
+import type { CardDef, Element, MetaState, OpponentTier, Rarity, RelicDef, RunState } from '../engine/types';
+import type { Rng } from '../engine/rng';
+import { cardDef, deckElements } from './deck';
+import { upgradeLevel } from './meta';
+
+export type RarityWeights = Record<Rarity, number>;
+
+/** Max copies of any one card in run.deck. */
+export const MAX_COPIES = 3;
+/** Picks in the opening draft (14: the spell count of the hand-built opponent decks). */
+export const DRAFT_PICKS = 14;
+/** Picks (0-based index) before this one are uniform across elements. */
+const OPEN_DRAFT_PICKS = 2;
+
+export const DRAFT_RARITY: RarityWeights = { common: 65, uncommon: 28, rare: 7 };
+export const REWARD_RARITY: Record<OpponentTier, RarityWeights> = {
+  normal: { common: 60, uncommon: 32, rare: 8 },
+  elite: { common: 40, uncommon: 42, rare: 18 },
+  boss: { common: 40, uncommon: 42, rare: 18 },
+};
+/** Share of offer slots drawn from the deck's top two elements. */
+export const DRAFT_BIAS = 0.7;
+export const REWARD_BIAS = 0.75;
+/** Weight multiplier for dual shrines whose two elements are the deck's top two. */
+const DUAL_SHRINE_BOOST = 2;
+
+const RARITIES: Rarity[] = ['common', 'uncommon', 'rare'];
+
+/** Number of choices per card offer (3, or 4 with Wider Petals). */
+export function offerSize(meta: MetaState): number {
+  return upgradeLevel(meta, 'wider_petals') > 0 ? 4 : 3;
+}
+
+const unlocked = (meta: MetaState, unlock: string | undefined): boolean =>
+  unlock === undefined || (meta.unlocks as readonly string[]).includes(unlock);
+
+/** Card ids currently in the draft pool for this meta (base + unlocked; no tokens/basic shrines). */
+export function draftPool(meta: MetaState): string[] {
+  return CARDS.filter((c) => !c.token && !c.basic && unlocked(meta, c.unlock)).map((c) => c.id);
+}
+
+/** Relics the player can be offered: not boss-only, unlocked. */
+export function relicPool(meta: MetaState): RelicDef[] {
+  return RELICS.filter((r) => !r.bossOnly && unlocked(meta, r.unlock));
+}
+
+/** Elements a relic only helps (its element-specific effects); empty = helps any deck. */
+export function relicElements(r: RelicDef): Element[] {
+  const out: Element[] = [];
+  for (const e of r.effects) if (e.kind === 'elementAnthem' && e.element && !out.includes(e.element)) out.push(e.element);
+  return out;
+}
+
+/**
+ * Common relics Keepsake can grant. With `top` (the deck's main elements), only
+ * relics that help the deck: element-free ones, or ones whose elements are all
+ * among `top`.
+ */
+export function keepsakePool(meta: MetaState, top?: readonly Element[]): RelicDef[] {
+  const commons = relicPool(meta).filter((r) => r.rarity === 'common');
+  if (!top) return commons;
+  return commons.filter((r) => relicElements(r).every((e) => top.includes(e)));
+}
+
+/**
+ * Draft-pool cards the run may still take (fewer than MAX_COPIES in the deck).
+ * `avoid` ids (e.g. the offer being rerolled) are left out when enough other cards remain.
+ */
+export function offerableCards(run: RunState, meta: MetaState, avoid: readonly string[] = [], size = 0): CardDef[] {
+  const copies = new Map<string, number>();
+  for (const id of run.deck) copies.set(id, (copies.get(id) ?? 0) + 1);
+  const pool = draftPool(meta)
+    .filter((id) => (copies.get(id) ?? 0) < MAX_COPIES)
+    .map((id) => cardDef(id))
+    .filter((c): c is CardDef => c !== undefined);
+  if (avoid.length === 0) return pool;
+  const fresh = pool.filter((c) => !avoid.includes(c.id));
+  return fresh.length >= size ? fresh : pool;
+}
+
+export interface OfferOptions {
+  size: number;
+  rarity: RarityWeights;
+  /** Elements to favour (the deck's top two); empty = uniform across elements. */
+  top: Element[];
+  /** Chance that each slot is drawn from `top` (the rest come from other elements). */
+  bias: number;
+}
+
+const touches = (c: CardDef, els: readonly Element[]): boolean => c.elements.some((e) => els.includes(e));
+
+/** Pick a rarity (renormalised over rarities present), then a card of it. */
+function pickByRarity(rng: Rng, cands: CardDef[], rarity: RarityWeights, top: Element[]): CardDef {
+  const present = RARITIES.filter((r) => cands.some((c) => c.rarity === r));
+  const r = rng.weighted(present, (x) => rarity[x]);
+  const group = cands.filter((c) => c.rarity === r);
+  if (top.length < 2) return rng.pick(group);
+  return rng.weighted(group, (c) =>
+    c.type === 'shrine' && c.elements.length >= 2 && c.elements.every((e) => top.includes(e)) ? DUAL_SHRINE_BOOST : 1,
+  );
+}
+
+/** Choose an element uniformly (among `elements` with candidates), then its cards. */
+function byRandomElement(rng: Rng, remaining: CardDef[], elements: readonly Element[]): CardDef[] {
+  const colorless = remaining.filter((c) => c.elements.length === 0);
+  if (colorless.length > 0 && rng.next() < colorless.length / remaining.length) return colorless;
+  let present = elements.filter((e) => remaining.some((c) => c.elements.includes(e)));
+  if (present.length === 0) present = ELEMENTS.filter((e) => remaining.some((c) => c.elements.includes(e)));
+  if (present.length === 0) return remaining;
+  const e = rng.pick(present);
+  return remaining.filter((c) => c.elements.includes(e));
+}
+
+/**
+ * Build an offer of up to `size` distinct cards from `pool`.
+ * Without `top`: each slot picks an element uniformly, then a card by rarity.
+ * With `top`: each slot is drawn from the top elements with chance `bias`,
+ * otherwise from the other elements (so pivots stay possible); at least one
+ * card always touches a top element when the pool allows it.
+ */
+export function generateOffer(rng: Rng, pool: CardDef[], opts: OfferOptions): string[] {
+  const offer: CardDef[] = [];
+  const top = opts.top;
+  const others = ELEMENTS.filter((e) => !top.includes(e));
+  for (let i = 0; i < opts.size; i++) {
+    const remaining = pool.filter((c) => !offer.includes(c));
+    if (remaining.length === 0) break;
+    let cands: CardDef[] = [];
+    if (top.length > 0 && rng.next() < opts.bias) cands = remaining.filter((c) => touches(c, top));
+    if (cands.length === 0) cands = byRandomElement(rng, remaining, top.length > 0 ? others : ELEMENTS);
+    offer.push(pickByRarity(rng, cands, opts.rarity, top));
+  }
+  if (top.length > 0 && offer.length > 0 && !offer.some((c) => touches(c, top))) {
+    const onTop = pool.filter((c) => !offer.includes(c) && touches(c, top));
+    if (onTop.length > 0) offer[rng.int(offer.length)] = pickByRarity(rng, onTop, opts.rarity, top);
+  }
+  return offer.map((c) => c.id);
+}
+
+/** Draft offer for pick `pickIndex` (0-based). */
+export function draftOffer(
+  run: RunState,
+  meta: MetaState,
+  rng: Rng,
+  pickIndex: number,
+  avoid: readonly string[] = [],
+): string[] {
+  const size = offerSize(meta);
+  const top = pickIndex < OPEN_DRAFT_PICKS ? [] : deckElements(run).slice(0, 2);
+  return generateOffer(rng, offerableCards(run, meta, avoid, size), {
+    size,
+    rarity: DRAFT_RARITY,
+    top,
+    bias: DRAFT_BIAS,
+  });
+}
+
+/** Reward card offer after beating an opponent of `tier`. */
+export function rewardCardOffer(
+  run: RunState,
+  meta: MetaState,
+  rng: Rng,
+  tier: OpponentTier,
+  avoid: readonly string[] = [],
+): string[] {
+  const size = offerSize(meta);
+  return generateOffer(rng, offerableCards(run, meta, avoid, size), {
+    size,
+    rarity: REWARD_RARITY[tier],
+    top: deckElements(run).slice(0, 2),
+    bias: REWARD_BIAS,
+  });
+}
+
+/** Relic offer rarity weights: the first elite, and the later ones (more rares). */
+export const RELIC_RARITY: RarityWeights = { common: 60, uncommon: 30, rare: 10 };
+export const LATE_RELIC_RARITY: RarityWeights = { common: 45, uncommon: 35, rare: 20 };
+/** Ladder positions from which relic offers use LATE_RELIC_RARITY. */
+const LATE_RELIC_POSITION = 5;
+
+/**
+ * Up to 3 distinct unowned, unlocked, non-boss relics. Each slot picks a
+ * rarity (weighted, renormalised over rarities still available), then a relic
+ * of that rarity uniformly, so rares stay rare however many are unlocked.
+ */
+export function relicOffer(run: RunState, meta: MetaState, rng: Rng): string[] {
+  const weights = run.position >= LATE_RELIC_POSITION ? LATE_RELIC_RARITY : RELIC_RARITY;
+  let cands = relicPool(meta).filter((r) => !run.relics.includes(r.id));
+  const out: string[] = [];
+  while (out.length < 3 && cands.length > 0) {
+    const present = RARITIES.filter((x) => cands.some((r) => r.rarity === x));
+    const rarity = rng.weighted(present, (x) => weights[x]);
+    const pick = rng.pick(cands.filter((r) => r.rarity === rarity));
+    out.push(pick.id);
+    cands = cands.filter((r) => r.id !== pick.id);
+  }
+  return out;
+}

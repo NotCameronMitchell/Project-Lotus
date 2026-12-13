@@ -108,7 +108,10 @@ shrines untapped when possible), so the player never selects shrines by hand.
       deals to a spirit is lethal. **Lifebond**: its controller gains life equal
       to the damage it deals. *On Strike* triggers when a spirit deals combat
       damage to a player.
-   4. Spirits with damage ≥ toughness (or venom-damaged) fall; *On Fall* triggers.
+   4. Spirits with damage ≥ toughness (or venom-damaged) fall. **The game-over
+      check happens here**, right after the simultaneous damage and Lifebond and
+      before any *On Strike* / *On Fall* trigger resolves; then strike triggers
+      resolve, then fall triggers (with the normal check after each effect).
 4. **Main 2** — play cards again (shrine only if not yet played this turn).
 5. **End** — damage on all spirits is removed, "this turn" buffs expire, the
    turn passes. No hand-size limit.
@@ -152,7 +155,8 @@ Each card has **at most one chosen target**, picked when it is cast (rites and
 *On Arrival* spirits). A target spec says which side (enemy / friendly / any),
 which kinds (spirit / player) and optional limits (max power, exhausted only).
 A rite with no legal target can't be cast; a spirit with no legal target can
-still be cast and its arrival effect does nothing.
+still be cast and its whole arrival ability does nothing (every effect in it,
+including untargeted ones such as "You lose 3 life" or "Draw 2 cards").
 
 ### 5.6 Relics
 Run-level passive powers held by the player (and used as boss passives).
@@ -164,7 +168,7 @@ Sprout token; the enemy starts each duel with 3 less life.
 ## 6. The run: a gauntlet of duels
 
 ```
-New run ─▶ Opening draft (12 picks) ─▶ Duel 1 ─▶ Reward ─▶ Duel 2 ─▶ … ─▶ Duel 8 (boss) ─▶ Victory
+New run ─▶ Opening draft (14 picks) ─▶ Duel 1 ─▶ Reward ─▶ Duel 2 ─▶ … ─▶ Duel 8 (boss) ─▶ Victory
                                          │ loss
                                          ▼
                            spend a Rebirth and retry, or the run ends
@@ -173,7 +177,8 @@ New run ─▶ Opening draft (12 picks) ─▶ Duel 1 ─▶ Reward ─▶ Duel 
 ### 6.1 Opening draft
 - You start with **only shrines** — the shrine base is attuned automatically
   (see 6.4) — and draft everything else.
-- **12 picks**, each "choose 1 of 3" (4 with an upgrade). Rerolls of an offer
+- **14 picks** (the spell count of the hand-built opponent decks), each
+  "choose 1 of 3" (4 with an upgrade). Rerolls of an offer
   come from upgrades.
 - **Draft guidance:** picks 1–2 are random across all elements. After that,
   offers are weighted toward your top two elements (≈ 70%), with at least one
@@ -185,12 +190,15 @@ New run ─▶ Opening draft (12 picks) ─▶ Duel 1 ─▶ Reward ─▶ Duel 
 ### 6.2 The gauntlet
 8 duels: `normal, normal, normal, ELITE, normal, normal, ELITE, BOSS`.
 Opponents are drawn from pools per tier with themed, hand-built decks; later
-slots use stronger opponents. The gauntlet ladder is shown at all times, with
+slots use stronger opponents. The first duel (slot 0) only draws the gentlest
+decks, since it is a new player's first fight. The gauntlet ladder is shown at all times, with
 the next opponent's name, elements and passive visible before you fight.
 
 ### 6.3 Rewards between duels
 - After every win: **pick 1 of 3 cards** (or skip for +5 petals).
-- After an elite: also **pick 1 of 3 relics**.
+- After an elite: also **pick 1 of 3 relics**. Each slot picks a rarity first
+  (common 60 / uncommon 30 / rare 10; 45 / 35 / 20 at the second elite), then
+  an unowned relic of that rarity.
 - After duels 2, 4 and 6: you may **prune** (remove) one card from your deck.
 - Petals: +10 per normal win, +20 per elite, +40 for the boss, multiplied by
   the difficulty bonus. Petals earned are kept even if the run is lost.
@@ -221,7 +229,7 @@ the next opponent's name, elements and passive visible before you fight.
 | Clear Water | 1 | +1 free mulligan |
 | Wandering Eye | 3 | +1 draft reroll per level (usable on any card offer) |
 | Wider Petals | 1 | card offers show 4 choices instead of 3 |
-| Keepsake | 1 | start each run with a random common relic |
+| Keepsake | 1 | when the opening draft ends, gain a random common relic that suits the deck (element-free or of its two main elements) |
 
 **Unlocks** are earned by milestones (win your first duel, beat an elite, beat
 the boss, win a run with each element, …). They add cards to the draft pool
@@ -231,10 +239,14 @@ levels; each level adds +20% petals and stacks:
 | Thorn | Adds |
 |---|---|
 | 1 | enemies +2 life per Thorn level |
-| 2 | enemies start each duel with an extra shrine in play |
+| 2 | elites and the boss get +5 more life |
 | 3 | one fewer Rebirth (min 0) |
 | 4 | enemy spirits get +1/+0 |
-| 5 | elites and the boss get +5 more life |
+| 5 | elites and the boss start each duel with an extra shrine in play |
+
+(An extra ready shrine is a full turn of tempo from turn 1: in AI-vs-AI run
+simulations it alone cut the run win rate several-fold, so it is the last step
+and only applies to elites and the boss.)
 
 Starting pool: the base set of each element is unlocked from the start, so the
 first run is already fully playable with all five elements.

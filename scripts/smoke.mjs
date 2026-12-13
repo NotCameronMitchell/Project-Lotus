@@ -1,0 +1,883 @@
+#!/usr/bin/env node
+/**
+ * Mobile smoke test (Playwright + Chromium, phone emulation 390x844, touch).
+ *
+ *   npm run build && npm run smoke
+ *
+ * Serves the built app (dist/) with `vite preview` on a free port, then plays it
+ * through real taps: Settings (fast animations) → New run → 14 draft picks →
+ * ladder → duels played by a simple tap-bot (shrine, affordable casts with
+ * targets, attack with everything, no blocks, end turn) → Continue → reward
+ * (card, relic if offered, continue) → another duel. A reload mid-duel must
+ * restore the duel screen.
+ *
+ * The simple bot loses often, so once it has lost a duel, later UI duels use an
+ * "AI-guided" tap-bot: it asks the game AI (window.__lotus.ai) for the move and
+ * performs it with taps (selective attacks, block assignments, targets). If a
+ * run ends before a reward, a new run is started through the UI.
+ *
+ * The rest of the run is fast-forwarded through the debug hook (AI on both
+ * seats), then RunEnd → Home → Lotus Tree → Codex. If no upgrade is affordable,
+ * extra runs are fast-forwarded until one is, and it is bought with a tap.
+ *
+ * Fails on any console error / page error. Screenshots go to screenshots/smoke/.
+ *
+ * Env: SMOKE_HEADFUL=1 (show the browser), SMOKE_SLOW=1 (keep normal animation
+ * speed), SMOKE_KEEP_SHOTS=1 (don't clear old screenshots), SMOKE_VIEWPORT=360x640
+ * (another phone size; default 390x844).
+ */
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DIST = path.join(ROOT, 'dist');
+const SHOTS = path.join(ROOT, 'screenshots', 'smoke');
+const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+
+const TOTAL_TIMEOUT_MS = 30 * 60_000;
+const DUEL_TIMEOUT_MS = 8 * 60_000;
+/** Duels played through the UI before fast-forwarding (plus a reward and a duel after it). */
+const UI_DUELS = 2;
+const MAX_UI_DUELS = 10;
+const MAX_RUNS = 5;
+/** Whole runs fast-forwarded (after the UI run) to afford a Lotus Tree upgrade. */
+const MAX_EXTRA_RUNS = 6;
+
+const require = createRequire(import.meta.url);
+let chromium;
+try {
+  ({ chromium } = require('playwright'));
+} catch {
+  console.error('[smoke] Playwright is not installed. Install it (npm i -D playwright && npx playwright install chromium) and retry.');
+  process.exit(2);
+}
+
+// ---------------------------------------------------------------------------
+// Small utilities
+// ---------------------------------------------------------------------------
+
+const t0 = Date.now();
+const log = (...args) => console.log(`[smoke ${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s]`, ...args);
+
+class SmokeError extends Error {}
+const fail = (msg) => {
+  throw new SmokeError(msg);
+};
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForHttp(url, ms) {
+  const end = Date.now() + ms;
+  let lastErr;
+  while (Date.now() < end) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+      lastErr = new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      lastErr = err;
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`server at ${url} did not come up: ${lastErr?.message ?? 'timeout'}`);
+}
+
+function startPreview(port) {
+  const child = spawn(process.execPath, [VITE_BIN, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'], {
+    cwd: ROOT,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: process.platform !== 'win32',
+    env: { ...process.env, FORCE_COLOR: '0' },
+  });
+  let out = '';
+  child.stdout.on('data', (d) => (out += d));
+  child.stderr.on('data', (d) => (out += d));
+  child.output = () => out;
+  return child;
+}
+
+function stopPreview(child) {
+  if (!child || child.exitCode !== null) return;
+  try {
+    if (process.platform !== 'win32') process.kill(-child.pid, 'SIGTERM');
+    else child.kill('SIGTERM');
+  } catch {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+async function main() {
+  if (!fs.existsSync(path.join(DIST, 'index.html'))) fail('dist/ not found: run "npm run build" first.');
+  if (!process.env.SMOKE_KEEP_SHOTS) fs.rmSync(SHOTS, { recursive: true, force: true });
+  fs.mkdirSync(SHOTS, { recursive: true });
+
+  const port = await freePort();
+  const server = startPreview(port);
+  const cleanup = () => stopPreview(server);
+  process.on('exit', cleanup);
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.on(sig, () => {
+      cleanup();
+      process.exit(130);
+    });
+  }
+
+  const url = `http://127.0.0.1:${port}/`;
+  let browser;
+  try {
+    await waitForHttp(url, 20_000);
+    log(`vite preview on ${url}`);
+    browser = await chromium.launch({ headless: !process.env.SMOKE_HEADFUL });
+    const [vw, vh] = (process.env.SMOKE_VIEWPORT ?? '390x844').split('x').map(Number);
+    if (!(vw > 0 && vh > 0)) fail(`bad SMOKE_VIEWPORT "${process.env.SMOKE_VIEWPORT}" (use e.g. 360x640)`);
+    log(`phone viewport ${vw}x${vh}`);
+    const context = await browser.newContext({
+      viewport: { width: vw, height: vh },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(20_000);
+    const smoke = new Smoke(page, url);
+    await Promise.race([
+      smoke.run(),
+      new Promise((_, reject) => setTimeout(() => reject(new SmokeError('smoke test timed out')), TOTAL_TIMEOUT_MS).unref()),
+    ]);
+    log(`PASS · ${smoke.shotCount} screenshots in ${path.relative(ROOT, SHOTS)}/`);
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    cleanup();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The scripted session
+// ---------------------------------------------------------------------------
+
+const MAIN_PHASES = new Set(['main1', 'main2']);
+
+class Smoke {
+  constructor(page, url) {
+    this.page = page;
+    this.url = url;
+    this.errors = [];
+    this.shotCount = 0;
+    this.uiDuels = 0;
+    this.lostDuels = 0;
+    this.rewards = 0;
+    this.duelsAfterReward = 0;
+    this.runs = 0;
+    this.reloadTested = false;
+    this.shotOnce = new Set();
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') this.errors.push(`console.error: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => this.errors.push(`pageerror: ${err.message}`));
+  }
+
+  checkErrors() {
+    if (this.errors.length) fail(`browser errors:\n  ${this.errors.join('\n  ')}`);
+  }
+
+  // ---- helpers ---------------------------------------------------------------
+
+  async shot(name, { settle = 300 } = {}) {
+    this.shotCount += 1;
+    const file = path.join(SHOTS, `${String(this.shotCount).padStart(2, '0')}-${name}.png`);
+    if (settle) await this.page.waitForTimeout(settle); // let enter animations finish
+    await this.page.screenshot({ path: file });
+    return file;
+  }
+
+  /** Screenshot only the first time `name` is seen. */
+  async shotFirst(name) {
+    if (this.shotOnce.has(name)) return;
+    this.shotOnce.add(name);
+    await this.shot(name);
+  }
+
+  byTestId(id) {
+    return this.page.getByTestId(id);
+  }
+
+  async tap(locator, opts = {}) {
+    await locator.tap({ timeout: 15_000, ...opts });
+  }
+
+  /** Tap a card near its top-middle (the art), away from the ⓘ button in its corner. */
+  async tapCard(locator) {
+    const box = await locator.boundingBox();
+    if (!box) fail('card not on screen');
+    await this.tap(locator, { position: { x: box.width / 2, y: Math.min(40, box.height / 3) } });
+  }
+
+  async visible(locator) {
+    try {
+      return await locator.first().isVisible();
+    } catch {
+      return false;
+    }
+  }
+
+  /** Small summary of the store (observation only). */
+  async info() {
+    return this.page.evaluate(() => {
+      const L = window.__lotus;
+      const s = L.store.getState();
+      const run = s.run;
+      const d = run?.duel ?? null;
+      return {
+        screen: s.screen,
+        stage: run?.stage ?? null,
+        petals: s.meta.petals,
+        upgrades: s.meta.upgrades,
+        position: run?.position ?? null,
+        picksLeft: run?.draft?.picksLeft ?? null,
+        rebirths: run?.rebirths ?? null,
+        duel: d && {
+          turn: d.turn,
+          phase: d.phase,
+          active: d.active,
+          actor: L.engine.whoMustAct(d),
+          winner: d.winner,
+          hand: d.players.player.hand.map((c) => c.uid),
+          playerLife: d.players.player.life,
+          enemyLife: d.players.enemy.life,
+          spirits: d.players.player.spirits.length + d.players.enemy.spirits.length,
+        },
+      };
+    });
+  }
+
+  async waitUntil(fn, arg, timeout = 30_000) {
+    await this.page.waitForFunction(fn, arg, { timeout, polling: 100 });
+  }
+
+  /** Wait until the player must act in the duel, the duel is over, or there is no duel. */
+  async waitForPlayer(timeout = 90_000) {
+    await this.waitUntil(
+      () => {
+        const L = window.__lotus;
+        const d = L.store.getState().run?.duel;
+        return !d || !!d.winner || L.engine.whoMustAct(d) === 'player';
+      },
+      null,
+      timeout,
+    );
+  }
+
+  /** Wait until the duel state moved on from `sig` (turn/phase/actor/hand). */
+  async waitDuelChange(prev, timeout = 15_000) {
+    await this.waitUntil(
+      (p) => {
+        const L = window.__lotus;
+        const d = L.store.getState().run?.duel;
+        if (!d || d.winner) return true;
+        const sig = `${d.turn}|${d.phase}|${L.engine.whoMustAct(d)}|${d.players.player.hand.length}`;
+        return sig !== p;
+      },
+      prev,
+      timeout,
+    );
+  }
+
+  duelSig(d) {
+    return `${d.turn}|${d.phase}|${d.actor}|${d.hand.length}`;
+  }
+
+  // ---- flow ------------------------------------------------------------------
+
+  async run() {
+    const { page } = this;
+    await page.goto(this.url, { waitUntil: 'load' });
+    await this.byTestId('home-screen').waitFor();
+    await this.page.waitForFunction(() => !!window.__lotus?.store);
+    await this.shot('home');
+    await this.checkServiceWorker();
+
+    // Settings: fast animations (keeps the run short), through the real toggle.
+    await this.tap(this.byTestId('nav-settings'));
+    await this.byTestId('settings-screen').waitFor();
+    await this.shot('settings');
+    const fast = (await this.page.evaluate(() => window.__lotus.store.getState().meta.settings.fastAnimations)) === true;
+    if (!process.env.SMOKE_SLOW && !fast) {
+      await this.tap(this.byTestId('setting-fast'));
+      await this.waitUntil(() => window.__lotus.store.getState().meta.settings.fastAnimations === true);
+    }
+    await this.tap(this.byTestId('topbar-back'));
+    await this.byTestId('home-screen').waitFor();
+
+    await this.newRunFromHome();
+
+    // Duels through the UI: at least two, a reward, and a duel after that reward.
+    while (this.uiDuels < UI_DUELS || this.rewards < 1 || this.duelsAfterReward < 1) {
+      if (this.uiDuels >= MAX_UI_DUELS) fail(`gave up after ${this.uiDuels} UI duels (${this.rewards} rewards)`);
+      const { stage } = await this.info();
+      if (stage === 'ladder') await this.ladderToDuel();
+      else if (stage === 'duel') await this.playDuelUI();
+      else if (stage === 'reward') await this.rewardUI();
+      else if (stage === 'victory' || stage === 'defeat') {
+        if (this.runs >= MAX_RUNS) fail(`runs kept ending too early (${this.runs} runs)`);
+        log(`run ended (${stage}) before the UI part was done: starting another run`);
+        await this.byTestId('run-end').waitFor();
+        await this.shotFirst('run-end-early');
+        await this.tap(this.byTestId('run-finish'));
+        await this.byTestId('home-screen').waitFor();
+        await this.newRunFromHome();
+      } else fail(`unexpected stage ${stage}`);
+      this.checkErrors();
+    }
+    if (!this.reloadTested) fail('reload-resume was never tested');
+
+    await this.fastForward();
+    await this.afterRun();
+    this.checkErrors();
+  }
+
+  async checkServiceWorker() {
+    const ok = await this.page.evaluate(async () => {
+      if (!('serviceWorker' in navigator)) return 'unsupported';
+      const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 10_000))]);
+      return reg ? 'ready' : 'timeout';
+    });
+    if (ok !== 'ready') fail(`service worker not ready (${ok})`);
+    log('service worker ready');
+  }
+
+  async newRunFromHome() {
+    this.runs += 1;
+    await this.tap(this.byTestId('new-run'));
+    // Several Thorn levels unlocked → a difficulty sheet; a saved run → a confirm.
+    for (let i = 0; i < 20; i++) {
+      if (await this.visible(this.byTestId('draft-screen'))) break;
+      if (await this.visible(this.byTestId('confirm-ok'))) await this.tap(this.byTestId('confirm-ok'));
+      else if (await this.visible(this.byTestId('difficulty-0'))) await this.tap(this.byTestId('difficulty-0'));
+      else await this.page.waitForTimeout(150);
+    }
+    await this.byTestId('draft-screen').waitFor();
+    log(`run ${this.runs}: drafting`);
+    await this.draftUI();
+  }
+
+  /** 14 picks: tap a card (efficient spirits in the deck's two main elements), then Take. */
+  async draftUI() {
+    const total = (await this.info()).picksLeft;
+    if (!(total > 0)) fail(`draft has no picks left at the start (${total})`);
+    for (let pick = 1; pick <= total; pick++) {
+      const { picksLeft, stage } = await this.info();
+      if (stage !== 'draft') fail(`draft ended early at pick ${pick} (stage ${stage})`);
+      await this.byTestId('offer-card').first().waitFor();
+      const choice = await this.page.evaluate(() => {
+        const L = window.__lotus;
+        const run = L.store.getState().run;
+        const offer = run.draft.offer;
+        const def = (id) => L.engine.getCardDef(id);
+        // The deck's two main elements by pips.
+        const pips = {};
+        for (const id of run.deck) for (const e of def(id).cost.pips) pips[e] = (pips[e] ?? 0) + 1;
+        const top = Object.keys(pips)
+          .sort((a, b) => pips[b] - pips[a])
+          .slice(0, 2);
+        const score = (id) => {
+          const d = def(id);
+          const cost = d.cost.generic + d.cost.pips.length;
+          let s = 1;
+          if (d.type === 'spirit') s = 6 + ((d.power ?? 0) + (d.toughness ?? 0)) / (cost + 1) + (d.abilities?.length ?? 0) * 0.5;
+          else if (d.type === 'rite') s = 6;
+          if (run.deck.length >= 2 && top.length === 2) {
+            const off = d.elements.filter((e) => !top.includes(e)).length;
+            s += off === 0 ? 3 : -3 * off;
+          }
+          return s;
+        };
+        let best = 0;
+        offer.forEach((id, i) => {
+          if (score(id) > score(offer[best])) best = i;
+        });
+        return { index: best, id: offer[best] };
+      });
+      if (pick === 1) await this.shot('draft-pick-1');
+      await this.tapCard(this.byTestId('offer-card').nth(choice.index));
+      await this.page.locator(`[data-testid="offer-card"][data-selected="true"]`).waitFor();
+      if (pick === 1) await this.shot('draft-selected');
+      await this.tap(this.byTestId('draft-take'));
+      await this.waitUntil(
+        (p) => {
+          const run = window.__lotus.store.getState().run;
+          return !run || run.stage !== 'draft' || run.draft.picksLeft !== p;
+        },
+        picksLeft,
+      );
+    }
+    const { stage } = await this.info();
+    if (stage !== 'ladder') fail(`expected the ladder after the draft, got ${stage}`);
+  }
+
+  async ladderToDuel() {
+    await this.byTestId('ladder-screen').waitFor();
+    await this.shotFirst('ladder');
+    await this.tap(this.byTestId('begin-duel-ladder'));
+    await this.byTestId('duel-screen').waitFor();
+  }
+
+  async rewardUI() {
+    await this.byTestId('reward-screen').waitFor();
+    await this.shot('reward');
+    if ((await this.byTestId('reward-card').count()) > 0) {
+      await this.tapCard(this.byTestId('reward-card').first());
+      await this.tap(this.byTestId('reward-take'));
+      await this.waitUntil(() => window.__lotus.store.getState().run?.reward?.cardOffer === null);
+    }
+    if ((await this.byTestId('reward-relic').count()) > 0) {
+      await this.tap(this.byTestId('reward-relic').first());
+      await this.tap(this.byTestId('reward-relic-take'));
+      await this.waitUntil(() => window.__lotus.store.getState().run?.reward?.relicOffer === null);
+    }
+    await this.shot('reward-taken');
+    const cont = this.byTestId('reward-continue');
+    if (await cont.isDisabled()) fail('reward Continue still disabled after choosing');
+    await this.tap(cont);
+    await this.waitUntil(() => window.__lotus.store.getState().run?.stage !== 'reward');
+    this.rewards += 1;
+    log('reward taken');
+  }
+
+  // ---- the duel tap-bots -----------------------------------------------------------
+
+  async playDuelUI() {
+    const n = ++this.uiDuels;
+    if (this.rewards > 0) this.duelsAfterReward += 1;
+    const mode = this.lostDuels > 0 ? 'ai' : 'simple';
+    const deadline = Date.now() + DUEL_TIMEOUT_MS;
+    await this.byTestId('duel-screen').waitFor();
+    log(`UI duel ${n}: start (${mode} tap-bot)`);
+
+    const begin = this.byTestId('begin-duel');
+    if (await begin.isVisible().catch(() => false)) {
+      await this.shotFirst('duel-intro');
+      await this.tap(begin);
+    }
+    const keep = this.byTestId('keep-hand');
+    const first = await this.info();
+    if (first.duel?.phase === 'mulligan') {
+      await keep.waitFor();
+      await this.shotFirst('duel-mulligan');
+      await this.tap(keep);
+      await this.waitUntil(() => window.__lotus.store.getState().run?.duel?.phase !== 'mulligan');
+    }
+
+    let lastLogged = 0;
+    for (;;) {
+      if (Date.now() > deadline) fail(`UI duel ${n} timed out`);
+      this.checkErrors();
+      await this.waitForPlayer();
+      const { stage, duel } = await this.info();
+      if (stage !== 'duel' || !duel) fail(`duel vanished (stage ${stage})`);
+      if (duel.winner) break;
+
+      if (!this.reloadTested && duel.turn >= 4 && duel.phase === 'main1') {
+        await this.reloadResume();
+        continue;
+      }
+      if (duel.phase === 'main1' && duel.turn >= lastLogged + 4) {
+        lastLogged = duel.turn;
+        log(`  T${duel.turn}: life ${duel.playerLife} vs ${duel.enemyLife}, ${duel.spirits} spirits on board`);
+      }
+
+      if (duel.phase === 'mulligan') {
+        await this.tap(keep);
+        await this.waitDuelChange(this.duelSig(duel));
+      } else if (mode === 'ai') await this.aiGuidedStep(duel);
+      else if (MAIN_PHASES.has(duel.phase)) await this.playMainPhase();
+      else if (duel.phase === 'declareAttackers') await this.attackWith(null);
+      else if (duel.phase === 'declareBlockers') await this.confirmBlocks({});
+      else fail(`unexpected phase ${duel.phase}`);
+    }
+
+    const end = await this.info();
+    const won = end.duel.winner === 'player';
+    if (!won) this.lostDuels += 1;
+    log(`UI duel ${n}: ${won ? 'WON' : 'lost'} on turn ${end.duel.turn} (${end.duel.playerLife} vs ${end.duel.enemyLife})`);
+    const cont = this.byTestId('duel-continue');
+    await cont.waitFor({ timeout: 20_000 });
+    await this.shot(`duel-${n}-${won ? 'won' : 'lost'}`, { settle: 600 });
+    await this.tap(cont);
+    await this.waitUntil(() => {
+      const run = window.__lotus.store.getState().run;
+      return !run || run.stage !== 'duel' || !run.duel?.winner;
+    });
+  }
+
+  /** Simple bot: play a shrine and every castable card (choosing targets), then attack or end the turn. */
+  async playMainPhase() {
+    const { page } = this;
+    const tried = new Set();
+    for (let guard = 0; guard < 40; guard++) {
+      const { duel } = await this.info();
+      if (!duel || duel.winner || duel.actor !== 'player' || !MAIN_PHASES.has(duel.phase)) return;
+
+      const playable = await page.$$eval('[data-testid="hand-card"][data-playable="true"]', (els) => els.map((e) => e.dataset.uid));
+      const candidates = playable.filter((u) => !tried.has(u));
+      if (candidates.length > 0) {
+        // Shrines first, then the most expensive card we can pay for.
+        const uid = await page.evaluate((uids) => {
+          const L = window.__lotus;
+          const hand = L.store.getState().run.duel.players.player.hand;
+          const rank = (u) => {
+            const def = L.engine.getCardDef(hand.find((c) => c.uid === u).defId);
+            return def.type === 'shrine' ? 100 : def.cost.generic + def.cost.pips.length;
+          };
+          return [...uids].sort((a, b) => rank(b) - rank(a))[0];
+        }, candidates);
+        tried.add(uid);
+        await this.playCard(uid, null);
+        continue;
+      }
+
+      if (duel.phase === 'main1' && (await this.attackButtonShown())) {
+        await this.shotFirst('duel-main');
+        await this.goToCombat(duel);
+      } else await this.endTurn(duel);
+      return;
+    }
+    fail('main phase loop did not finish');
+  }
+
+  /** AI-guided bot: ask the game AI for the player's move, then do it with taps. */
+  async aiGuidedStep(duel) {
+    const action = await this.page.evaluate(() => {
+      const L = window.__lotus;
+      return L.ai.chooseAiAction(L.store.getState().run.duel, 'player', 'midrange');
+    });
+    switch (action.type) {
+      case 'keepHand':
+        await this.tap(this.byTestId('keep-hand'));
+        await this.waitDuelChange(this.duelSig(duel));
+        return;
+      case 'playShrine':
+      case 'cast':
+        if (!(await this.playCard(action.uid, action.target ?? null))) {
+          fail(`the UI refused a legal AI move ${JSON.stringify(action)} (Play button disabled)`);
+        }
+        return;
+      case 'goToCombat':
+        if (await this.attackButtonShown()) await this.goToCombat(duel);
+        else await this.endTurn(duel);
+        return;
+      case 'endTurn':
+        await this.endTurn(duel);
+        return;
+      case 'declareAttackers':
+        await this.attackWith(action.attackers);
+        return;
+      case 'declareBlockers':
+        await this.confirmBlocks(action.blocks);
+        return;
+      default:
+        fail(`AI suggested an unexpected action ${JSON.stringify(action)}`);
+    }
+  }
+
+  async attackButtonShown() {
+    return /attack/i.test((await this.byTestId('main-action').innerText()).trim());
+  }
+
+  async goToCombat(duel) {
+    await this.tap(this.byTestId('main-action'));
+    await this.waitDuelChange(this.duelSig(duel));
+  }
+
+  async endTurn(duel) {
+    const main = this.byTestId('main-action');
+    const endBtn = (await this.visible(this.byTestId('end-turn'))) ? this.byTestId('end-turn') : main;
+    const label = (await endBtn.innerText()).trim();
+    if (!/end turn/i.test(label)) fail(`expected an End turn button, found "${label}"`);
+    await this.tap(endBtn);
+    await this.waitDuelChange(this.duelSig(duel));
+  }
+
+  /**
+   * Tap a hand card, then Play; pick a target if asked (`target` = the one to pick,
+   * else prefer enemies). Returns false if the Play button was disabled.
+   */
+  async playCard(uid, target) {
+    const { page } = this;
+    const slot = page.locator(`[data-testid="hand-card"][data-uid="${uid}"]`);
+    // The hand fans out to the right: the left edge of a card is never covered.
+    const box = await slot.boundingBox();
+    if (!box) fail(`hand card ${uid} not on screen`);
+    await this.tap(slot, { position: { x: Math.min(12, box.width / 4), y: box.height / 2 } });
+    const play = this.byTestId('play-card');
+    await play.waitFor();
+    await this.shotFirst('duel-card-sheet');
+    if (await play.isDisabled()) {
+      await this.tap(this.byTestId('sheet-close'));
+      await page.locator('.overlay').waitFor({ state: 'detached' });
+      return false;
+    }
+    await this.tap(play);
+    // Either it resolved (card left the hand) or we're choosing a target.
+    await this.waitUntil(
+      (u) => {
+        const d = window.__lotus.store.getState().run?.duel;
+        if (!d || d.winner) return true;
+        if (!d.players.player.hand.some((c) => c.uid === u)) return true;
+        return !!document.querySelector('.duel-screen.is-targeting');
+      },
+      uid,
+    );
+    if (!(await this.visible(page.locator('.duel-screen.is-targeting')))) return true;
+
+    await this.shotFirst('duel-targeting');
+    let options;
+    if (target?.kind === 'spirit') options = [`[data-testid="spirit"][data-uid="${target.uid}"].is-target`];
+    else if (target?.kind === 'player') options = [`[data-testid="${target.player}-portrait"].is-target`];
+    else {
+      options = [
+        '[data-testid="field-enemy"] [data-testid="spirit"].is-target',
+        '[data-testid="enemy-portrait"].is-target',
+        '[data-testid="spirit"].is-target',
+        '[data-testid="player-portrait"].is-target',
+      ];
+    }
+    let tapped = false;
+    for (const sel of options) {
+      if ((await page.locator(sel).count()) > 0) {
+        await this.tap(page.locator(sel).first());
+        tapped = true;
+        break;
+      }
+    }
+    if (!tapped) fail(`targeting mode without the expected glowing target (${options.join(' | ')})`);
+    await this.waitUntil(
+      (u) => {
+        const d = window.__lotus.store.getState().run?.duel;
+        return !d || !!d.winner || !d.players.player.hand.some((c) => c.uid === u);
+      },
+      uid,
+    );
+    return true;
+  }
+
+  /** Tap attackers (null = every ready spirit), then Confirm attack, or Skip with none. */
+  async attackWith(uids) {
+    const { page } = this;
+    if (uids === null) {
+      const sel = page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selectable');
+      for (let i = 0; i < 20 && (await sel.count()) > 0; i++) await this.tap(sel.first());
+    } else {
+      for (const uid of uids) await this.tap(page.locator(`[data-testid="field-player"] [data-testid="spirit"][data-uid="${uid}"]`));
+      const chosen = await page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selected').count();
+      if (chosen !== uids.length) fail(`selected ${chosen} attackers, expected ${uids.length}`);
+    }
+    const { duel } = await this.info();
+    const main = this.byTestId('main-action');
+    if (await main.isDisabled()) await this.tap(this.byTestId('skip-attack'));
+    else {
+      await this.shotFirst('duel-attack');
+      await this.tap(main);
+    }
+    await this.waitDuelChange(this.duelSig(duel));
+  }
+
+  /** Assign blocks by tapping the attacker, then the blocker; then Confirm blocks. */
+  async confirmBlocks(blocks) {
+    const { page } = this;
+    const pairs = Object.entries(blocks);
+    for (const [blocker, attacker] of pairs) {
+      await this.tap(page.locator(`[data-testid="field-enemy"] [data-testid="spirit"][data-uid="${attacker}"]`));
+      await this.tap(page.locator(`[data-testid="field-player"] [data-testid="spirit"][data-uid="${blocker}"]`));
+    }
+    if (pairs.length > 0) {
+      const shown = await page.locator('[data-testid="field-player"] .pair-badge.pair-blocker').count();
+      if (shown !== pairs.length) fail(`UI shows ${shown} blocks, expected ${pairs.length}`);
+      await this.shotFirst('duel-blocks-assigned');
+    } else await this.shotFirst('duel-blocks');
+    const { duel } = await this.info();
+    const main = this.byTestId('main-action');
+    if (!/confirm blocks/i.test(await main.innerText())) fail('expected "Confirm blocks"');
+    await this.tap(main);
+    await this.waitDuelChange(this.duelSig(duel));
+  }
+
+  /** Reload mid-duel: the same duel (same hand, life, turn) must come back on screen. */
+  async reloadResume() {
+    const before = await this.info();
+    log(`  reload mid-duel (turn ${before.duel.turn}, ${before.duel.phase})`);
+    await this.shot('duel-before-reload');
+    await this.page.reload({ waitUntil: 'load' });
+    await this.page.waitForFunction(() => !!window.__lotus?.store);
+    await this.byTestId('duel-screen').waitFor({ timeout: 15_000 });
+    const after = await this.info();
+    const same =
+      after.stage === 'duel' &&
+      after.duel.turn === before.duel.turn &&
+      after.duel.phase === before.duel.phase &&
+      after.duel.playerLife === before.duel.playerLife &&
+      after.duel.enemyLife === before.duel.enemyLife &&
+      after.duel.hand.join() === before.duel.hand.join();
+    if (!same) fail(`duel did not restore after reload:\n before ${JSON.stringify(before.duel)}\n after  ${JSON.stringify(after.duel)}`);
+    const handCount = await this.byTestId('hand-card').count();
+    if (handCount !== before.duel.hand.length) fail(`hand shows ${handCount} cards after reload, expected ${before.duel.hand.length}`);
+    await this.shot('duel-after-reload');
+    this.reloadTested = true;
+  }
+
+  // ---- fast-forward and meta screens -----------------------------------------------
+
+  /** Play the current run to its end through the store (AI on both seats). */
+  async fastForwardRun() {
+    return this.page.evaluate(() => {
+      const L = window.__lotus;
+      const A = L.store.actions;
+      const counts = { duels: 0, actions: 0 };
+      for (let i = 0; i < 100_000; i++) {
+        const run = L.store.getState().run;
+        if (!run) return { end: 'no run', ...counts };
+        switch (run.stage) {
+          case 'victory':
+          case 'defeat':
+            return { end: run.stage, won: run.duelsWon, petals: run.petalsEarned, ...counts };
+          case 'draft':
+            A.draftPick(run.draft.offer[0]);
+            break;
+          case 'ladder':
+            A.startDuel();
+            counts.duels += 1;
+            break;
+          case 'reward':
+            if (run.reward.cardOffer) A.pickRewardCard(run.reward.cardOffer[0]);
+            else if (run.reward.relicOffer) A.pickRelic(run.reward.relicOffer[0]);
+            else A.leaveReward();
+            break;
+          case 'duel': {
+            const d = run.duel;
+            if (d.winner) {
+              A.finishDuel();
+              break;
+            }
+            const who = L.engine.whoMustAct(d);
+            const style = who === 'enemy' ? L.engine.getOpponentDef(run.gauntlet[run.position].opponentId).aiStyle : 'midrange';
+            const action = L.ai.chooseAiAction(d, who, style);
+            counts.actions += 1;
+            if (!A.duelAction(action)) throw new Error(`illegal AI action ${JSON.stringify(action)}`);
+            break;
+          }
+          default:
+            throw new Error(`unknown stage ${run.stage}`);
+        }
+      }
+      throw new Error('fast-forward did not reach the end of the run');
+    });
+  }
+
+  async fastForward() {
+    log('fast-forwarding the rest of the run (AI on both seats)');
+    // Leave the run screens first so the duel screen's own AI driver can't race us.
+    await this.page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+    await this.byTestId('home-screen').waitFor();
+    const r = await this.fastForwardRun();
+    log(`run over: ${r.end} after ${r.won} duel wins (${r.duels} fast duels, ${r.actions} AI actions)`);
+    this.checkErrors();
+    await this.page.evaluate(() => window.__lotus.store.actions.continueRun());
+  }
+
+  async afterRun() {
+    const { page } = this;
+    await this.byTestId('run-end').waitFor();
+    await this.shot('run-end', { settle: 800 });
+    await this.tap(this.byTestId('run-finish'));
+    await this.byTestId('home-screen').waitFor();
+    await this.shot('home-after-run');
+
+    // Make sure an upgrade is affordable: fast-forward whole extra runs if needed.
+    let tree = await this.treeAffordable();
+    for (let extra = 1; !tree.any && extra <= MAX_EXTRA_RUNS; extra++) {
+      await page.evaluate(() => window.__lotus.store.actions.newRun(0));
+      const r = await this.fastForwardRun();
+      await page.evaluate(() => window.__lotus.store.actions.finishRun());
+      await this.byTestId('home-screen').waitFor();
+      tree = await this.treeAffordable();
+      log(`extra run ${extra}: ${r.end}, ${r.won} wins, +${r.petals} petals (bank ${tree.petals})`);
+    }
+    this.checkErrors();
+
+    // Lotus Tree: buy the first affordable upgrade with a tap.
+    await this.tap(this.byTestId('nav-tree'));
+    await this.byTestId('tree-screen').waitFor();
+    await this.shot('tree');
+    const buyable = page.locator('[data-testid^="buy-"]:not([disabled])');
+    if ((await buyable.count()) === 0) fail('no Lotus Tree upgrade affordable even after extra runs');
+    const buy = buyable.first();
+    const id = (await buy.getAttribute('data-testid')).slice(4);
+    const before = await this.info();
+    await buy.scrollIntoViewIfNeeded();
+    await this.tap(buy);
+    await this.waitUntil(([upId, lvl]) => (window.__lotus.store.getState().meta.upgrades[upId] ?? 0) > lvl, [id, before.upgrades[id] ?? 0]);
+    const after = await this.info();
+    if (after.petals >= before.petals) fail('buying an upgrade did not spend petals');
+    log(`bought upgrade ${id} (${before.petals} → ${after.petals} petals)`);
+    await this.shot('tree-bought');
+    await this.tap(this.byTestId('topbar-back'));
+    await this.byTestId('home-screen').waitFor();
+
+    // Codex: cards, then relics.
+    await this.tap(this.byTestId('nav-codex'));
+    await this.byTestId('codex-screen').waitFor();
+    await this.byTestId('codex-card').first().waitFor();
+    await this.shot('codex-cards');
+    await this.tap(this.byTestId('codex-tab-relics'));
+    await this.byTestId('codex-relic').first().waitFor();
+    await this.shot('codex-relics');
+    await this.tap(this.byTestId('topbar-back'));
+    await this.byTestId('home-screen').waitFor();
+    await this.shot('home-final');
+  }
+
+  /** Whether any Lotus Tree upgrade is affordable right now (store read). */
+  async treeAffordable() {
+    return this.page.evaluate(() => {
+      const L = window.__lotus;
+      const meta = L.store.getState().meta;
+      const any = L.run.UPGRADES.some((u) => {
+        const cost = L.run.upgradeCost(meta, u.id);
+        return cost !== null && meta.petals >= cost;
+      });
+      return { any, petals: meta.petals };
+    });
+  }
+}
+
+main().then(
+  () => process.exit(0),
+  (err) => {
+    console.error(`[smoke] FAIL: ${err instanceof SmokeError ? err.message : err?.stack ?? err}`);
+    process.exit(1);
+  },
+);

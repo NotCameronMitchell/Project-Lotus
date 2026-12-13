@@ -1,7 +1,40 @@
 import { render } from 'preact';
+import { chooseAiAction } from './ai';
 import { initGameDb } from './data';
+import { getCardDef, getLegalActions, getOpponentDef, validateAction, whoMustAct } from './engine';
+import { UPGRADES, upgradeCost } from './run';
 import { App } from './ui/App';
+import { actions, getState, subscribe } from './ui/store';
 import './ui/styles.css';
 
+/**
+ * Test/debug hook (used by the Playwright smoke test; handy in the console).
+ * Reading state is harmless; game changes still go through the store actions.
+ */
+const debugHook = {
+  store: { getState, actions, subscribe },
+  ai: { chooseAiAction },
+  engine: { whoMustAct, getLegalActions, validateAction, getCardDef, getOpponentDef },
+  run: { UPGRADES, upgradeCost },
+};
+
+declare global {
+  interface Window {
+    __lotus?: typeof debugHook;
+  }
+}
+
 initGameDb();
+
+window.__lotus = debugHook;
+
 render(<App />, document.getElementById('app')!);
+
+// Offline support: only in production builds (the dev server must not be cached).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((err) => {
+      console.warn('[lotus] service worker registration failed', err);
+    });
+  });
+}

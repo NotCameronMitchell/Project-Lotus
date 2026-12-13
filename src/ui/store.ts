@@ -1,0 +1,504 @@
+/**
+ * App store: a tiny observable store + `useStore()` hook.
+ *
+ * The UI never edits RunState/MetaState directly: every change goes through an
+ * action below, which calls the engine / run module, persists the result
+ * (saveMeta / saveRun after every change) and notifies subscribers.
+ * Errors thrown by engine/run calls are caught and shown as a toast.
+ */
+import { useLayoutEffect, useReducer, useRef } from 'preact/hooks';
+import { initGameDb } from '../data';
+import { applyAction, validateAction } from '../engine';
+import type { Action, DuelState, Element, MetaState, RunState } from '../engine';
+import * as R from '../run';
+import type { RunSummary } from '../run';
+
+export type Screen = 'home' | 'run' | 'tree' | 'codex' | 'settings' | 'deck';
+
+export interface AppState {
+  meta: MetaState;
+  /** The in-progress run (null when none). */
+  run: RunState | null;
+  screen: Screen;
+  /** Summary of the run that just ended (set by finishRun, shown on Home). */
+  summary: RunSummary | null;
+  toast: string | null;
+  /**
+   * Bumped when the run was reloaded from a save written by another tab or
+   * window, so the run screens remount from the new state.
+   */
+  syncRev: number;
+}
+
+export type Settings = MetaState['settings'];
+
+// ---------------------------------------------------------------------------
+// Core store
+// ---------------------------------------------------------------------------
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+let state: AppState | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+function initialState(): AppState {
+  try {
+    initGameDb();
+  } catch {
+    /* already registered */
+  }
+  let meta: MetaState;
+  let run: RunState | null = null;
+  try {
+    meta = R.loadMeta();
+  } catch {
+    meta = R.newMeta();
+  }
+  try {
+    run = R.loadRun();
+  } catch {
+    run = null;
+  }
+  seen = readSaved();
+  installCrossWindowSync();
+  return { meta, run, screen: restoreScreen(run), summary: null, toast: null, syncRev: 0 };
+}
+
+// ---------------------------------------------------------------------------
+// Several open copies (tabs, the installed app and a browser tab)
+// ---------------------------------------------------------------------------
+
+/**
+ * The saved texts this copy of the app last read or wrote. Anything else in
+ * storage was written by another copy: it is adopted, never overwritten.
+ */
+let seen: { meta: string | null; run: string | null } | null = null;
+let syncInstalled = false;
+
+function readSaved(): { meta: string | null; run: string | null } {
+  try {
+    return { meta: R.savedText(R.META_KEY), run: R.savedText(R.RUN_KEY) };
+  } catch {
+    return { meta: null, run: null };
+  }
+}
+
+function notify(): void {
+  for (const l of [...listeners]) {
+    try {
+      l();
+    } catch (err) {
+      console.error('[lotus] listener failed', err);
+    }
+  }
+}
+
+/**
+ * If another copy of the app saved since we last read/wrote, load its meta/run
+ * into this store (without writing anything) and return true.
+ */
+export function syncFromStorage(): boolean {
+  if (!state || !seen) return false;
+  const now = readSaved();
+  if (now.meta === seen.meta && now.run === seen.run) return false;
+  const prev = state;
+  let meta = prev.meta;
+  let run = prev.run;
+  if (now.meta !== seen.meta) {
+    try {
+      meta = R.loadMeta();
+    } catch {
+      /* keep ours */
+    }
+  }
+  const runChanged = now.run !== seen.run;
+  if (runChanged) {
+    try {
+      run = R.loadRun();
+    } catch {
+      run = null;
+    }
+  }
+  seen = now;
+  let screen = prev.screen;
+  if (!run && (screen === 'run' || screen === 'deck')) screen = 'home';
+  state = { ...prev, meta, run, screen, syncRev: prev.syncRev + (runChanged ? 1 : 0) };
+  if (screen !== prev.screen) rememberScreen(screen);
+  notify();
+  showToast('Progress updated from another open window.');
+  return true;
+}
+
+function installCrossWindowSync(): void {
+  if (syncInstalled || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  syncInstalled = true;
+  window.addEventListener('storage', (e: StorageEvent) => {
+    if (e.key === null || e.key === R.META_KEY || e.key === R.RUN_KEY) syncFromStorage();
+  });
+  const recheck = () => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') syncFromStorage();
+  };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', recheck);
+  window.addEventListener('pageshow', recheck);
+  window.addEventListener('focus', recheck);
+}
+
+/**
+ * The screen survives a reload of the same tab (sessionStorage), so reloading
+ * mid-duel — or a phone browser restoring a discarded tab — lands back on the
+ * run instead of Home. A fresh tab/app launch starts on Home.
+ */
+const SCREEN_KEY = 'lotus.screen';
+
+function restoreScreen(run: RunState | null): Screen {
+  let saved: string | null = null;
+  try {
+    saved = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(SCREEN_KEY);
+  } catch {
+    saved = null;
+  }
+  switch (saved) {
+    case 'run':
+    case 'deck':
+      return run ? 'run' : 'home';
+    case 'tree':
+    case 'codex':
+    case 'settings':
+      return saved;
+    default:
+      return 'home';
+  }
+}
+
+function rememberScreen(screen: Screen): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(SCREEN_KEY, screen);
+  } catch {
+    /* storage unavailable (private mode): reloads simply start on Home */
+  }
+}
+
+/** Current state (lazily loaded from storage on first access). */
+export function getState(): AppState {
+  if (!state) state = initialState();
+  return state;
+}
+
+/** Subscribe to every state change. Returns an unsubscribe function. */
+export function subscribe(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Merge a patch into the state, persist meta/run if they changed, notify subscribers. */
+function setState(patch: Partial<AppState>): void {
+  let prev = getState();
+  const writesMeta = 'meta' in patch && patch.meta !== prev.meta;
+  const writesRun = 'run' in patch && patch.run !== prev.run;
+  // Another copy of the app saved in the meantime: adopt its save and drop this
+  // change rather than overwrite newer progress with this copy's stale state.
+  if ((writesMeta || writesRun) && syncFromStorage()) return;
+  prev = getState();
+  const next: AppState = { ...prev, ...patch };
+  if (next.meta !== prev.meta) R.saveMeta(next.meta);
+  if (next.run !== prev.run) R.saveRun(next.run);
+  if (writesMeta || writesRun) seen = readSaved();
+  if (next.screen !== prev.screen) rememberScreen(next.screen);
+  state = next;
+  notify();
+}
+
+/**
+ * Read the store from a component and re-render when the selected value changes
+ * (compared with Object.is). Without a selector, re-renders on every change.
+ *
+ *   const run = useStore((s) => s.run);
+ *   const { meta, screen } = useStore();
+ */
+export function useStore(): AppState;
+export function useStore<T>(selector: (s: AppState) => T): T;
+export function useStore<T>(selector?: (s: AppState) => T): T | AppState {
+  const select = (selector ?? ((s: AppState) => s)) as (s: AppState) => T | AppState;
+  const [, force] = useReducer((n: number) => n + 1, 0);
+  const selectRef = useRef(select);
+  selectRef.current = select;
+  const value = select(getState());
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  useLayoutEffect(() => {
+    const check = () => {
+      let next: T | AppState;
+      try {
+        next = selectRef.current(getState());
+      } catch {
+        force(0);
+        return;
+      }
+      if (!Object.is(next, valueRef.current)) force(0);
+    };
+    const unsubscribe = subscribe(check);
+    check(); // the store may have changed between render and subscription
+    return unsubscribe;
+  }, []);
+
+  return value;
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function errorText(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'string') return err;
+  return 'Something went wrong';
+}
+
+/** Run `fn`, turning any thrown error into a toast. */
+function guard<T>(label: string, fn: () => T): T | undefined {
+  try {
+    return fn();
+  } catch (err) {
+    console.error(`[lotus] ${label} failed`, err);
+    showToast(`${label}: ${errorText(err)}`);
+    return undefined;
+  }
+}
+
+function newSeed(): number {
+  const rnd = Math.floor(Math.random() * 0x100000000);
+  return (Date.now() ^ rnd) >>> 0;
+}
+
+/** Apply a run transition; does nothing when there is no run. */
+function withRun(label: string, fn: (run: RunState, meta: MetaState) => RunState | null | undefined): void {
+  const { run, meta } = getState();
+  if (!run) return;
+  guard(label, () => {
+    const next = fn(run, meta);
+    if (next && next !== run) setState({ run: next });
+  });
+}
+
+function unlockNames(ids: readonly string[]): string {
+  return ids.map((id) => R.UNLOCKS.find((u) => u.id === id)?.name ?? id).join(', ');
+}
+
+function showToast(text: string, ms = 2800): void {
+  if (toastTimer) clearTimeout(toastTimer);
+  setState({ toast: text });
+  toastTimer = setTimeout(() => {
+    toastTimer = null;
+    if (getState().toast === text) setState({ toast: null });
+  }, ms);
+}
+
+/** Bank the current run's petals (abandon / replace). Returns the new meta. */
+function bankRun(run: RunState, meta: MetaState): MetaState {
+  return R.endRun(run, meta).meta;
+}
+
+// ---------------------------------------------------------------------------
+// Actions (screens rely on these exact names)
+// ---------------------------------------------------------------------------
+
+export const actions = {
+  /** Start a new run at a Thorn level. An existing run is abandoned (its petals are banked). */
+  newRun(difficulty = 0): void {
+    guard('New run', () => {
+      const s = getState();
+      let meta = s.meta;
+      if (s.run) meta = bankRun(s.run, meta);
+      const allowed = R.availableDifficulties(meta);
+      const d = allowed.includes(difficulty) ? difficulty : 0;
+      const res = R.startRun(meta, newSeed(), d);
+      setState({ meta: res.meta, run: res.run, screen: 'run', summary: null });
+    });
+  },
+
+  /** Go to the saved run (no-op without one). */
+  continueRun(): void {
+    if (getState().run) setState({ screen: 'run' });
+  },
+
+  /** End the current run early: petals earned are banked, no summary. */
+  abandonRun(): void {
+    const { run, meta } = getState();
+    if (!run) return;
+    guard('Abandon run', () => {
+      const banked = bankRun(run, meta);
+      setState({ meta: banked, run: null, screen: 'home', summary: null });
+      if (run.petalsEarned > 0) showToast(`Run abandoned · ${run.petalsEarned} 🪷 kept`);
+      else showToast('Run abandoned');
+    });
+  },
+
+  navigate(screen: Screen): void {
+    const s = getState();
+    if ((screen === 'run' || screen === 'deck') && !s.run) {
+      setState({ screen: 'home' });
+      return;
+    }
+    if (s.screen !== screen) setState({ screen });
+  },
+
+  /** Show the deck overlay (needs a run). */
+  openDeck(): void {
+    if (getState().run) setState({ screen: 'deck' });
+  },
+
+  /** Close the deck overlay and return to the run. */
+  closeDeck(): void {
+    setState({ screen: getState().run ? 'run' : 'home' });
+  },
+
+  draftPick(cardId: string): void {
+    withRun('Draft', (run, meta) => R.draftPick(run, meta, cardId));
+  },
+
+  /** Spend a reroll on the current draft or reward card offer. */
+  reroll(): void {
+    const { run, meta } = getState();
+    if (!run) return;
+    guard('Reroll', () => {
+      const next = R.rerollOffer(run, meta);
+      if (!next) showToast(run.rerolls > 0 ? 'Nothing to reroll' : 'No rerolls left');
+      else setState({ run: next });
+    });
+  },
+
+  /** From the ladder: create the duel for the current gauntlet slot. */
+  startDuel(): void {
+    withRun('Start duel', (run, meta) => R.startDuel(run, meta));
+  },
+
+  /**
+   * Apply one engine action to the current duel (player or AI) and save it.
+   * Never resolves the duel: call finishDuel() once duel.winner is set.
+   * Returns the new DuelState (its `events` describe what happened), or null
+   * if the action was illegal / there is no duel (a toast explains why).
+   */
+  duelAction(action: Action): DuelState | null {
+    const { run } = getState();
+    if (!run || run.stage !== 'duel' || !run.duel) return null;
+    const duel = run.duel;
+    const result = guard('Action', () => {
+      const reason = validateAction(duel, action);
+      if (reason) {
+        showToast(reason);
+        return null;
+      }
+      const nextDuel = applyAction(duel, action);
+      setState({ run: R.updateDuel(run, nextDuel) });
+      return nextDuel;
+    });
+    return result ?? null;
+  },
+
+  /**
+   * Resolve a finished duel (run.duel.winner set): reward, retry with a Rebirth,
+   * or victory/defeat (the run screen then shows RunEnd; call finishRun from there).
+   */
+  finishDuel(): void {
+    const { run, meta } = getState();
+    if (!run || run.stage !== 'duel' || !run.duel?.winner) return;
+    guard('Finish duel', () => {
+      const res = R.resolveDuel(run, meta);
+      const fresh = res.run.newUnlocks.filter((u) => !run.newUnlocks.includes(u));
+      setState({ run: res.run, meta: res.meta, screen: 'run' });
+      if (fresh.length > 0) showToast(`Unlocked: ${unlockNames(fresh)}`, 3600);
+    });
+  },
+
+  /** Take a reward card, or pass null to skip it for petals. */
+  pickRewardCard(cardId: string | null): void {
+    withRun('Reward', (run) => R.pickRewardCard(run, cardId));
+  },
+
+  pickRelic(relicId: string): void {
+    withRun('Relic', (run) => R.pickRelic(run, relicId));
+  },
+
+  pruneCard(cardId: string): void {
+    withRun('Prune', (run) => R.pruneCard(run, cardId));
+  },
+
+  /** Leave the reward screen for the ladder (next opponent). */
+  leaveReward(): void {
+    withRun('Continue', (run) => R.leaveReward(run));
+  },
+
+  /** Manual attunement: change a basic shrine count by +1/-1 (switches to manual mode). */
+  adjustShrine(element: Element, delta: number): void {
+    withRun('Attune', (run) => R.adjustShrine(run, element, delta));
+  },
+
+  setAttunementMode(mode: 'auto' | 'manual'): void {
+    withRun('Attune', (run) => R.setAttunementMode(run, mode));
+  },
+
+  /** End the run (victory/defeat screen): bank petals, clear the save, show the summary on Home. */
+  finishRun(): void {
+    const { run, meta } = getState();
+    if (!run) {
+      setState({ screen: 'home' });
+      return;
+    }
+    guard('Finish run', () => {
+      const res = R.endRun(run, meta);
+      setState({ meta: res.meta, run: null, summary: res.summary, screen: 'home' });
+    });
+  },
+
+  /** Lotus Tree purchase. */
+  buyUpgrade(id: string): void {
+    const { meta } = getState();
+    guard('Upgrade', () => {
+      const next = R.buyUpgrade(meta, id);
+      if (!next) {
+        const cost = R.upgradeCost(meta, id);
+        showToast(cost === null ? 'Already fully grown' : `Needs ${cost} 🪷`);
+        return;
+      }
+      setState({ meta: next });
+    });
+  },
+
+  setSettings(partial: Partial<Settings>): void {
+    const { meta } = getState();
+    setState({ meta: { ...meta, settings: { ...meta.settings, ...partial } } });
+  },
+
+  showToast(text: string): void {
+    showToast(text);
+  },
+
+  // --- extras (not in the original list) ------------------------------------
+
+  /** Hide the toast now. */
+  clearToast(): void {
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = null;
+    if (getState().toast !== null) setState({ toast: null });
+  },
+
+  /** Dismiss the last-run summary shown on Home. */
+  clearSummary(): void {
+    if (getState().summary) setState({ summary: null });
+  },
+
+  /** Wipe all progress (meta + saved run), keeping only the current settings. */
+  resetProgress(): void {
+    guard('Reset', () => {
+      const fresh = R.newMeta();
+      const settings = getState().meta.settings;
+      setState({ meta: { ...fresh, settings }, run: null, summary: null, screen: 'home' });
+      showToast('Progress reset');
+    });
+  },
+};
+
+export type Actions = typeof actions;

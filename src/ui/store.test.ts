@@ -1,0 +1,75 @@
+/** Store persistence across several open copies of the app (tabs / installed app). */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as R from '../run';
+
+class FakeStorage {
+  data = new Map<string, string>();
+  getItem(k: string) {
+    return this.data.has(k) ? this.data.get(k)! : null;
+  }
+  setItem(k: string, v: string) {
+    this.data.set(k, String(v));
+  }
+  removeItem(k: string) {
+    this.data.delete(k);
+  }
+  clear() {
+    this.data.clear();
+  }
+  key(i: number) {
+    return [...this.data.keys()][i] ?? null;
+  }
+  get length() {
+    return this.data.size;
+  }
+}
+
+const ls = new FakeStorage();
+let store: typeof import('./store');
+
+beforeAll(async () => {
+  vi.stubGlobal('localStorage', ls);
+  store = await import('./store');
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('several open copies of the app', () => {
+  it("a stale copy adopts another copy's newer save instead of overwriting it", () => {
+    // This copy loads an empty profile.
+    expect(store.getState().meta.petals).toBe(0);
+    // Another copy (tab / installed app) finishes runs and saves.
+    const other = { ...R.newMeta(), petals: 175, unlocks: ['thorn_1' as const] };
+    other.stats = { ...other.stats, runsStarted: 6 };
+    ls.setItem(R.META_KEY, JSON.stringify(other));
+    // The stale copy changes a setting: the newer save must survive.
+    store.actions.setSettings({ fastAnimations: true });
+    const saved = JSON.parse(ls.getItem(R.META_KEY)!);
+    expect(saved.petals).toBe(175);
+    expect(saved.unlocks).toEqual(['thorn_1']);
+    expect(saved.stats.runsStarted).toBe(6);
+    expect(store.getState().meta.petals).toBe(175);
+    expect(store.getState().toast).toMatch(/another/i);
+    // Now in sync: the next change is saved normally, on top of the adopted save.
+    store.actions.setSettings({ fastAnimations: true });
+    const after = JSON.parse(ls.getItem(R.META_KEY)!);
+    expect(after.settings.fastAnimations).toBe(true);
+    expect(after.petals).toBe(175);
+  });
+
+  it('a run started or ended in another copy is picked up (and the run screen remounts)', () => {
+    store.actions.newRun(0);
+    const mine = store.getState().run!;
+    expect(mine.stage).toBe('draft');
+    const rev = store.getState().syncRev;
+    // Another copy abandons the run.
+    ls.removeItem(R.RUN_KEY);
+    expect(store.syncFromStorage()).toBe(true);
+    expect(store.getState().run).toBeNull();
+    expect(store.getState().screen).toBe('home');
+    expect(store.getState().syncRev).toBe(rev + 1);
+    // Nothing changed since: no sync.
+    expect(store.syncFromStorage()).toBe(false);
+  });
+});

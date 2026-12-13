@@ -1,0 +1,170 @@
+/**
+ * Deck analysis and shrine attunement (DESIGN.md 6.4).
+ *
+ * run.deck holds the drafted cards (spirits, rites, dual shrines); basic
+ * shrines are not drafted but attuned: run.shrines holds a count per element.
+ */
+import { GAME_DB } from '../data';
+import { ELEMENTS } from '../engine/types';
+import type { CardDef, Element, RunState } from '../engine/types';
+
+const MIN_SHRINES = 10;
+const SHRINES_PER_SPELL = 0.75;
+
+const elementIndex = (e: Element): number => ELEMENTS.indexOf(e);
+
+export const zeroShrines = (): Record<Element, number> =>
+  Object.fromEntries(ELEMENTS.map((e) => [e, 0])) as Record<Element, number>;
+
+export function cardDef(id: string): CardDef | undefined {
+  return GAME_DB.cards[id];
+}
+
+const isShrine = (id: string): boolean => cardDef(id)?.type === 'shrine';
+
+/** Element pips of the non-shrine cards in a deck list. */
+export function pipCounts(deck: readonly string[]): Record<Element, number> {
+  const out = zeroShrines();
+  for (const id of deck) {
+    const def = cardDef(id);
+    if (!def || def.type === 'shrine') continue;
+    for (const p of def.cost.pips) out[p] += 1;
+  }
+  return out;
+}
+
+/** Number of non-shrine cards (spirits & rites) in run.deck. */
+export function spellCount(run: RunState): number {
+  return run.deck.filter((id) => cardDef(id) !== undefined && !isShrine(id)).length;
+}
+
+/** Number of drafted (dual) shrines in run.deck. */
+export function dualShrineCount(run: RunState): number {
+  return run.deck.filter(isShrine).length;
+}
+
+/**
+ * The run's main elements, most first: elements with pips on its spirits/rites,
+ * ordered by pip count. Drafted dual shrines only break ties among those
+ * elements (a dual alone never makes an element "main"); ties after that keep
+ * the wheel order of ELEMENTS. A deck with no pips at all (only dual shrines so
+ * far) falls back to the dual shrines' elements.
+ */
+export function deckElements(run: RunState): Element[] {
+  const pips = pipCounts(run.deck);
+  const duals = zeroShrines();
+  for (const id of run.deck) {
+    const def = cardDef(id);
+    if (def?.type === 'shrine' && def.elements.length >= 2) for (const e of def.elements) duals[e] += 1;
+  }
+  const hasPips = ELEMENTS.some((e) => pips[e] > 0);
+  const primary = hasPips ? pips : duals;
+  return ELEMENTS.filter((e) => primary[e] > 0).sort(
+    (a, b) => primary[b] - primary[a] || duals[b] - duals[a] || elementIndex(a) - elementIndex(b),
+  );
+}
+
+/** Target total shrine count for the current deck: max(10, round(spells × 0.75)). */
+export function shrineTarget(run: RunState): number {
+  return Math.max(MIN_SHRINES, Math.round(spellCount(run) * SHRINES_PER_SPELL));
+}
+
+/** Basic shrines auto-attunement aims for: shrineTarget minus drafted dual shrines (min 0). */
+export function basicShrineTarget(run: RunState): number {
+  return Math.max(0, shrineTarget(run) - dualShrineCount(run));
+}
+
+/**
+ * Split `total` across the elements with weight > 0, proportional to weight
+ * (largest-remainder method), giving every weighted element at least 1 when
+ * total allows. Deterministic; ties go to the heavier element, then wheel order.
+ */
+export function distribute(total: number, weights: Record<Element, number>): Record<Element, number> {
+  const out = zeroShrines();
+  const elems = ELEMENTS.filter((e) => weights[e] > 0);
+  if (total <= 0 || elems.length === 0) return out;
+  const heavierFirst = (a: Element, b: Element): number => weights[b] - weights[a] || elementIndex(a) - elementIndex(b);
+
+  if (total < elems.length) {
+    for (const e of [...elems].sort(heavierFirst).slice(0, total)) out[e] = 1;
+    return out;
+  }
+
+  const sum = elems.reduce((s, e) => s + weights[e], 0);
+  const quota = (e: Element): number => (total * weights[e]) / sum;
+  for (const e of elems) out[e] = Math.floor(quota(e));
+  let left = total - elems.reduce((s, e) => s + out[e], 0);
+  const byRemainder = [...elems].sort((a, b) => {
+    const ra = quota(a) - Math.floor(quota(a));
+    const rb = quota(b) - Math.floor(quota(b));
+    return rb - ra || heavierFirst(a, b);
+  });
+  for (let i = 0; left > 0; i++, left--) out[byRemainder[i % byRemainder.length]] += 1;
+
+  // Every weighted element gets at least one shrine: take from the largest pile.
+  for (const e of elems) {
+    if (out[e] > 0) continue;
+    const donor = elems
+      .filter((d) => out[d] > 1)
+      .sort((a, b) => out[b] - out[a] || weights[a] - weights[b] || elementIndex(a) - elementIndex(b))[0];
+    if (!donor) break;
+    out[donor] -= 1;
+    out[e] = 1;
+  }
+  return out;
+}
+
+/** Weights used by auto-attunement: pips, else 2 deck elements, else all 5 (empty deck). */
+function attunementWeights(run: RunState): Record<Element, number> {
+  const pips = pipCounts(run.deck);
+  if (ELEMENTS.some((e) => pips[e] > 0)) return pips;
+  const w = zeroShrines();
+  if (run.deck.length === 0) {
+    for (const e of ELEMENTS) w[e] = 1;
+    return w;
+  }
+  const pair = deckElements(run).slice(0, 2);
+  for (const e of ELEMENTS) if (pair.length < 2 && !pair.includes(e)) pair.push(e);
+  for (const e of pair) w[e] = 1;
+  return w;
+}
+
+/** Recompute basic shrine counts from pips (only changes counts in 'auto' mode). */
+export function attune(run: RunState): RunState {
+  if (run.attunement !== 'auto') return run;
+  const shrines = distribute(basicShrineTarget(run), attunementWeights(run));
+  if (ELEMENTS.every((e) => run.shrines?.[e] === shrines[e])) return run;
+  return { ...run, shrines };
+}
+
+/** Full duel deck: run.deck + basic shrine card ids per run.shrines. */
+export function fullDeck(run: RunState): string[] {
+  const out = [...run.deck];
+  for (const e of ELEMENTS) {
+    const n = Math.max(0, Math.floor(run.shrines?.[e] ?? 0));
+    for (let i = 0; i < n; i++) out.push(`shrine_${e}`);
+  }
+  return out;
+}
+
+export function setAttunementMode(run: RunState, mode: 'auto' | 'manual'): RunState {
+  const next: RunState = run.attunement === mode ? run : { ...run, attunement: mode };
+  return mode === 'auto' ? attune(next) : next;
+}
+
+/** Manual mode: adjust one element's basic shrine count by delta (min 0). Switches to manual. */
+export function adjustShrine(run: RunState, element: Element, delta: number): RunState {
+  if (!ELEMENTS.includes(element)) return run;
+  const step = Number.isFinite(delta) ? Math.trunc(delta) : 0;
+  const current = Math.max(0, Math.floor(run.shrines?.[element] ?? 0));
+  return {
+    ...run,
+    attunement: 'manual',
+    shrines: { ...zeroShrines(), ...run.shrines, [element]: Math.max(0, current + step) },
+  };
+}
+
+/** Basic shrines currently attuned (sum of run.shrines). */
+export function basicShrineCount(run: RunState): number {
+  return ELEMENTS.reduce((s, e) => s + Math.max(0, Math.floor(run.shrines?.[e] ?? 0)), 0);
+}

@@ -1,0 +1,87 @@
+/**
+ * AI-vs-AI duel runner (used by the AI tests and the balance simulation).
+ * Not used by the game itself.
+ */
+import { applyAction, createDuel, getOpponentDef, validateAction, whoMustAct } from '../engine';
+import type { Action, AiStyle, DuelState, PlayerId } from '../engine';
+import { chooseAiAction } from './index';
+
+export interface SelfPlayOptions {
+  seed: number;
+  /** Opponent def id played by the 'player' seat. */
+  playerOpponent: string;
+  /** Opponent def id played by the 'enemy' seat. */
+  enemyOpponent: string;
+  first: PlayerId;
+  /** Apply the opponents' relics (default true). */
+  relics?: boolean;
+  maxActions?: number;
+}
+
+export interface SelfPlayResult {
+  winner: PlayerId | null;
+  turns: number;
+  actions: number;
+  /** Decision times in ms, one per AI call. */
+  decisionMs: number[];
+  /** The first illegal action produced, if any. */
+  illegal: { action: Action; reason: string } | null;
+  endedBy: 'life' | 'wilting' | 'turnCap' | 'actionCap' | 'illegal';
+  /** Card def ids each side cast (spirits & rites; repeats kept). */
+  casts: Record<PlayerId, string[]>;
+  final: DuelState;
+}
+
+const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
+  const p = getOpponentDef(opts.playerOpponent);
+  const e = getOpponentDef(opts.enemyOpponent);
+  const useRelics = opts.relics ?? true;
+  let s = createDuel({
+    seed: opts.seed,
+    playerDeck: p.deck,
+    enemyDeck: e.deck,
+    playerLife: p.life,
+    enemyLife: e.life,
+    playerRelics: useRelics ? (p.relics ?? []) : [],
+    enemyRelics: useRelics ? (e.relics ?? []) : [],
+    first: opts.first,
+    freeMulligans: 1,
+  });
+  const styles: Record<PlayerId, AiStyle> = { player: p.aiStyle, enemy: e.aiStyle };
+  const maxActions = opts.maxActions ?? 3000;
+  const decisionMs: number[] = [];
+  let actions = 0;
+  let illegal: SelfPlayResult['illegal'] = null;
+  let endedBy: SelfPlayResult['endedBy'] = 'life';
+  let lastWilt = false;
+  const casts: Record<PlayerId, string[]> = { player: [], enemy: [] };
+  while (s.phase !== 'ended') {
+    if (actions >= maxActions) {
+      endedBy = 'actionCap';
+      break;
+    }
+    const who = whoMustAct(s)!;
+    const t0 = now();
+    const a = chooseAiAction(s, who, styles[who]);
+    decisionMs.push(now() - t0);
+    const reason = validateAction(s, a);
+    if (reason) {
+      illegal = { action: a, reason };
+      endedBy = 'illegal';
+      break;
+    }
+    s = applyAction(s, a);
+    actions++;
+    lastWilt = s.events.some((ev) => ev.type === 'wilt');
+    for (const ev of s.events) if (ev.type === 'cast') casts[ev.player].push(ev.defId);
+  }
+  if (s.phase === 'ended') {
+    const loser = s.winner === 'player' ? 'enemy' : 'player';
+    if (s.turn >= 80 && s.players[loser].life > 0) endedBy = 'turnCap';
+    else if (lastWilt) endedBy = 'wilting';
+    else endedBy = 'life';
+  }
+  return { winner: s.winner, turns: s.turn, actions, decisionMs, illegal, endedBy, casts, final: s };
+}

@@ -1,0 +1,184 @@
+import { ELEMENTS, ELEMENT_INFO } from '../../../engine';
+import type { Element, RunState } from '../../../engine';
+import { shrineTarget } from '../../../run';
+import { actions } from '../../store';
+import { ElementBadge } from '../../components/ElementBadge';
+import { showCardDetail } from '../../components/CardDetailSheet';
+import { basicShrines, draftedShrines, groupDeck, pipCounts, plural, zeroByElement } from './deckInfo';
+import { Segmented } from './Segmented';
+
+/** Stacked share bar (one segment per element, proportional to `values`). */
+function ShareBar({ values, label }: { values: Record<Element, number>; label: string }) {
+  const total = ELEMENTS.reduce((s, e) => s + values[e], 0);
+  return (
+    <div class="share-row">
+      <span class="share-label tiny faint">{label}</span>
+      <div
+        class="share-bar"
+        role="img"
+        aria-label={`${label}: ${
+          ELEMENTS.filter((e) => values[e] > 0)
+            .map((e) => `${ELEMENT_INFO[e].name} ${values[e]}`)
+            .join(', ') || 'none'
+        }`}
+      >
+        {total === 0 ? (
+          <span class="share-empty" />
+        ) : (
+          ELEMENTS.filter((e) => values[e] > 0).map((e) => (
+            <span key={e} class={`share-seg el-grad el-${e}`} style={{ flexGrow: values[e] }} />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+export interface AttunementPanelProps {
+  run: RunState;
+  /** Read-only (e.g. while a duel is in progress). */
+  locked?: boolean;
+}
+
+/**
+ * Shrine attunement (DESIGN 6.4): Auto/Manual toggle, per-element shrine counts
+ * with −/+ in manual mode, pip counts, and the target vs current total.
+ */
+export function AttunementPanel({ run, locked }: AttunementPanelProps) {
+  const manual = run.attunement === 'manual';
+  const pips = pipCounts(run.deck);
+  const shrines = { ...zeroByElement(), ...run.shrines };
+  const duals = groupDeck(draftedShrines(run));
+  const dualTotal = duals.reduce((s, d) => s + d.count, 0);
+  const total = basicShrines(run) + dualTotal;
+  const target = shrineTarget(run);
+  const diff = total - target;
+
+  // Shrine share including the elements dual shrines provide (each dual counts half for each element).
+  const shrineShare = { ...shrines };
+  for (const d of duals) for (const e of d.def.elements) shrineShare[e] += d.count / d.def.elements.length;
+
+  const shown = manual || locked ? ELEMENTS : ELEMENTS.filter((e) => pips[e] > 0 || shrines[e] > 0);
+  const rows = shown.length > 0 ? shown : ELEMENTS;
+
+  return (
+    <section class="panel attune" aria-label="Shrine attunement">
+      <div class="row between attune-head">
+        <div class="grow">
+          <h2 class="h3">Shrine attunement</h2>
+          <p class="tiny muted">
+            {locked
+              ? 'Attunement can be changed between duels.'
+              : manual
+                ? 'Set each element’s basic shrines with − and +.'
+                : 'Basic shrines follow the pips in your deck.'}
+          </p>
+        </div>
+        <Segmented
+          label="Attunement mode"
+          block={false}
+          disabled={locked}
+          value={run.attunement}
+          onChange={(m) => actions.setAttunementMode(m)}
+          options={[
+            { value: 'auto', label: 'Auto', testId: 'attune-auto' },
+            { value: 'manual', label: 'Manual', testId: 'attune-manual' },
+          ]}
+        />
+      </div>
+
+      <div class={`attune-total ${diff === 0 ? 'is-ok' : 'is-off'}`} data-testid="attune-total">
+        <div class="attune-total-num">
+          <span class="attune-big">{total}</span>
+          <span class="muted small"> / {target} shrines</span>
+        </div>
+        <div class="tiny attune-total-note">
+          {diff === 0 ? (
+            <span class="good">✓ Matches your deck size</span>
+          ) : (
+            <span class="warn">
+              ⚠ {diff > 0 ? `${plural(diff, 'shrine')} more` : `${plural(-diff, 'shrine')} fewer`} than this deck wants
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div class="attune-rows">
+        {rows.map((e) => (
+          <div class="attune-row" key={e} data-element={e}>
+            <ElementBadge element={e} size="md" />
+            <div class="grow attune-row-text">
+              <span class="attune-el-name">{ELEMENT_INFO[e].name}</span>
+              <span class="tiny faint">{plural(pips[e], 'pip')}</span>
+            </div>
+            {manual && !locked ? (
+              <div class="stepper">
+                <button
+                  type="button"
+                  class="stepper-btn"
+                  aria-label={`One fewer ${ELEMENT_INFO[e].name} shrine`}
+                  data-testid={`shrine-minus-${e}`}
+                  disabled={shrines[e] <= 0}
+                  onClick={() => actions.adjustShrine(e, -1)}
+                >
+                  −
+                </button>
+                <span class="stepper-value" aria-live="polite">
+                  {shrines[e]}
+                </span>
+                <button
+                  type="button"
+                  class="stepper-btn"
+                  aria-label={`One more ${ELEMENT_INFO[e].name} shrine`}
+                  data-testid={`shrine-plus-${e}`}
+                  onClick={() => actions.adjustShrine(e, 1)}
+                >
+                  +
+                </button>
+              </div>
+            ) : (
+              <span class="attune-count">
+                <span class="stepper-value">{shrines[e]}</span>
+                <span class="tiny faint"> shrines</span>
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {duals.length > 0 && (
+        <div class="attune-duals">
+          <span class="tiny faint">Dual shrines you drafted (count toward the total):</span>
+          <div class="row wrap gap-xs">
+            {duals.map((d) => (
+              <button type="button" key={d.id} class="chip" onClick={() => showCardDetail(d.def)}>
+                <span aria-hidden="true">{d.def.glyph}</span> {d.def.name}
+                {d.count > 1 && <b> ×{d.count}</b>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div class="share">
+        <ShareBar label="Pips" values={pips} />
+        <ShareBar label="Shrines" values={shrineShare} />
+      </div>
+      <p class="tiny faint">
+        Your deck wants max(10, ¾ × spirits &amp; rites) shrines; drafted dual shrines count toward it.
+      </p>
+    </section>
+  );
+}
+
+/** Small "⚠ shrines off" chip for other screens (null when the count matches). */
+export function ShrineWarning({ run, onClick }: { run: RunState; onClick?: () => void }) {
+  const total = basicShrines(run) + draftedShrines(run).length;
+  const target = shrineTarget(run);
+  if (total === target) return null;
+  return (
+    <button type="button" class="chip chip-warn" onClick={onClick}>
+      ⚠ {total} shrines · deck wants {target}
+    </button>
+  );
+}

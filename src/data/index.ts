@@ -8,10 +8,18 @@ import { CARDS } from './cards';
 import { RELICS } from './relics';
 import { OPPONENTS } from './opponents';
 
-export { CARDS } from './cards';
+export { CARDS, BASIC_SHRINE_IDS, DUAL_SHRINE_IDS, TOKEN_IDS } from './cards';
 export { RELICS } from './relics';
 export { OPPONENTS } from './opponents';
-export { describeCard, describeEffect, formatCost, cardTypeLine } from './text';
+export {
+  describeCard,
+  describeEffect,
+  formatCost,
+  cardTypeLine,
+  describeEffects,
+  describeAbility,
+  describeTarget,
+} from './text';
 
 const byId = <T extends { id: string }>(items: T[]): Record<string, T> =>
   Object.fromEntries(items.map((i) => [i.id, i]));
