@@ -80,7 +80,11 @@ export class Mixer {
    * Decide whether a cue may play now. Returns null when it is rate-limited or
    * its batch already played.
    */
-  admit(cue: Pick<ResolvedCue, 'key' | 'base' | 'spec'>, now: number, { batch, durMs }: { batch?: string | number; durMs: number }): Admission | null {
+  admit(
+    cue: Pick<ResolvedCue, 'key' | 'base' | 'spec'>,
+    now: number,
+    { batch, durMs }: { batch?: string | number; durMs: number },
+  ): Admission | null {
     const rateKey = cue.spec.batchOnce ? cue.base : cue.key;
     const gap = cue.spec.minGapMs ?? DEFAULT_MIN_GAP_MS;
     const last = this.lastAt.get(rateKey);
@@ -263,7 +267,8 @@ export class AudioEngine {
   }
 
   private applyGain(): void {
-    if (this.sfxBus && this.ctx) this.sfxBus.gain.setTargetAtTime(masterGain(this.volume, this.calm), this.ctx.currentTime, 0.015);
+    if (this.sfxBus && this.ctx)
+      this.sfxBus.gain.setTargetAtTime(masterGain(this.volume, this.calm), this.ctx.currentTime, 0.015);
   }
 
   // ---- unlock and lifecycle -----------------------------------------------------
@@ -321,7 +326,7 @@ export class AudioEngine {
     this.musicBus.connect(ctx.destination);
   }
 
-  /** Resume a suspended or interrupted context, and watch for the iOS hang. */
+  /** Resume a suspended or interrupted context (from a gesture), and watch for the iOS hang. */
   resume(): void {
     const ctx = this.ctx;
     if (!ctx || this.platform.hidden()) return;
@@ -465,7 +470,13 @@ export class AudioEngine {
     const ctx = this.ctx;
     if (!c || !ctx || !this.sfxBus || this.volume <= 0 || this.platform.hidden()) return this.drop();
     if (ctx.state !== 'running') {
-      this.resume();
+      // Nudge it, but leave hang checks to gestures and visibility changes, so a
+      // context the browser keeps suspended is never rebuilt over and over.
+      try {
+        void ctx.resume().catch(() => {});
+      } catch {
+        /* ignore */
+      }
       return this.drop();
     }
     const buf = this.buffers.get(c.key);

@@ -134,8 +134,7 @@ export const EASE = {
    * Spring for card landings and chip pops: one overshoot of 5% (≤ 6%), as a
    * CSS `linear()` curve.
    */
-  spring:
-    'linear(0, 0.13 6%, 0.45 15%, 0.78 25%, 0.97 34%, 1.04 42%, 1.05 48%, 1.035 56%, 1.01 66%, 0.998 78%, 1)',
+  spring: 'linear(0, 0.13 6%, 0.45 15%, 0.78 25%, 0.97 34%, 1.04 42%, 1.05 48%, 1.035 56%, 1.01 66%, 0.998 78%, 1)',
 } as const;
 
 /** The largest value reached by a `linear()` curve (to check the overshoot bound). */

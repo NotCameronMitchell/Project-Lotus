@@ -434,6 +434,7 @@ class Smoke {
       await this.tap(this.byTestId('setting-fast'));
       await this.waitUntil(() => window.__lotus.store.getState().meta.settings.fastAnimations === true);
     }
+    await this.calmMotion();
     await this.tap(this.byTestId('topbar-back'));
     await this.byTestId('home-screen').waitFor();
 
@@ -462,6 +463,31 @@ class Smoke {
     await this.fastForward();
     await this.afterRun();
     this.checkErrors();
+  }
+
+  /**
+   * Calm motion (6.8): with the setting on "System" the OS reduced-motion
+   * preference sets the root class; "On" sets it regardless and "Off" clears
+   * it. The --t-* tokens are on :root.
+   */
+  async calmMotion() {
+    const { page } = this;
+    const calmClass = () => page.evaluate(() => document.documentElement.classList.contains('calm-motion'));
+    const mode = await page.evaluate(() => window.__lotus.store.getState().meta.settings.calmMotion);
+    if (mode !== 'system') fail(`calm motion should default to "system", got "${mode}"`);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await this.waitUntil(() => document.documentElement.classList.contains('calm-motion'), null, 5_000);
+    await this.tap(this.byTestId('setting-calm-off'));
+    await this.waitUntil(() => !document.documentElement.classList.contains('calm-motion'), null, 5_000);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await this.tap(this.byTestId('setting-calm-on'));
+    await this.waitUntil(() => document.documentElement.classList.contains('calm-motion'), null, 5_000);
+    await this.tap(this.byTestId('setting-calm-system'));
+    await this.waitUntil(() => !document.documentElement.classList.contains('calm-motion'), null, 5_000);
+    if (await calmClass()) fail('calm-motion class stuck on');
+    const base = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--t-base').trim());
+    if (!/^\d+ms$/.test(base)) fail(`the --t-* motion tokens are not set on :root (--t-base: "${base}")`);
+    log(`calm motion follows the setting and the OS; --t-base ${base}`);
   }
 
   /** `?sfx`: every cue renders inside the budget and plays, each haptic fires; no console errors. */

@@ -27,17 +27,50 @@ const GROUPS: Array<{ title: string; cues: CueBase[] }> = [
   { title: 'Cards', cues: ['card.lift', 'card.flick', 'card.land', 'card.cast', 'shrine.play', 'energy.gain'] },
   {
     title: 'The Bud',
-    cues: ['bud.close', 'bud.slipin', 'bud.unfurl', 'bud.nip', 'bud.drop', 'bud.stake', 'budding.alert', 'spur.use', 'bud.ability', 'choice.open'],
+    cues: [
+      'bud.close',
+      'bud.slipin',
+      'bud.unfurl',
+      'bud.nip',
+      'bud.drop',
+      'bud.stake',
+      'budding.alert',
+      'spur.use',
+      'bud.ability',
+      'choice.open',
+    ],
   },
   {
     title: 'Combat and effects',
-    cues: ['combat.attack', 'combat.block', 'combat.thicket', 'combat.hit.spirit', 'combat.hit.player', 'spirit.fall', 'heal', 'buff', 'debuff'],
+    cues: [
+      'combat.attack',
+      'combat.block',
+      'combat.thicket',
+      'combat.hit.spirit',
+      'combat.hit.player',
+      'spirit.fall',
+      'heal',
+      'buff',
+      'debuff',
+    ],
   },
   { title: 'Turn flow', cues: ['turn.mine', 'turn.theirs', 'window.rustle', 'window.dusk'] },
   { title: 'Big moments', cues: ['duel.win', 'duel.lose', 'lethal.loop', 'extraTurn', 'wheel', 'wilt'] },
   {
     title: 'Garden screens',
-    cues: ['draft.deal', 'draft.take', 'reseed', 'reveal.rare', 'reveal.mythic', 'petals.count', 'relic.take', 'prune', 'unlock', 'tree.grow', 'thorn.pick'],
+    cues: [
+      'draft.deal',
+      'draft.take',
+      'reseed',
+      'reveal.rare',
+      'reveal.mythic',
+      'petals.count',
+      'relic.take',
+      'prune',
+      'unlock',
+      'tree.grow',
+      'thorn.pick',
+    ],
   },
 ];
 
@@ -54,7 +87,9 @@ function playsOf(base: CueBase): Play[] {
   const spec = CUE_SPECS[base] as { elements?: true };
   if (!spec.elements) return [{ id: base as CueId, key: base }];
   return ELEMENT_VARIANTS.map((v) =>
-    base === 'bud.ability' ? { id: 'bud.ability' as CueId, el: v, key: `${base}.${v}` } : { id: `${base}.${v}` as CueId, key: `${base}.${v}` },
+    base === 'bud.ability'
+      ? { id: 'bud.ability' as CueId, el: v, key: `${base}.${v}` }
+      : { id: `${base}.${v}` as CueId, key: `${base}.${v}` },
   );
 }
 
@@ -155,9 +190,18 @@ export function SoundBoard() {
           Every sound cue and haptic pattern. Sounds wake on your first tap; haptics fire on each tap of the row below.
         </p>
 
-        <section class="panel stack-sm" data-testid="sfx-stats" data-ready={String(stats.ready)} data-prerender-ms={stats.prerenderMs}
-          data-buffer-bytes={stats.bufferBytes} data-rendered={stats.rendered} data-total={stats.total} data-played={stats.played}
-          data-render-errors={stats.renderErrors} data-supported={String(stats.supported)}>
+        <section
+          class="panel stack-sm"
+          data-testid="sfx-stats"
+          data-ready={String(stats.ready)}
+          data-prerender-ms={stats.prerenderMs}
+          data-buffer-bytes={stats.bufferBytes}
+          data-rendered={stats.rendered}
+          data-total={stats.total}
+          data-played={stats.played}
+          data-render-errors={stats.renderErrors}
+          data-supported={String(stats.supported)}
+        >
           <div class="sfx-stat-row">
             <span>Sound</span>
             <strong>{!stats.supported ? 'not supported' : stats.unlocked ? stats.state : 'tap to wake'}</strong>
@@ -193,7 +237,13 @@ export function SoundBoard() {
               onInput={(e) => setVolume(Number((e.currentTarget as HTMLInputElement).value) / 100)}
             />
           </label>
-          <button type="button" class="btn btn-primary btn-md btn-block" data-testid="sfx-play-all" disabled={playingAll} onClick={() => void playAll()}>
+          <button
+            type="button"
+            class="btn btn-primary btn-md btn-block"
+            data-testid="sfx-play-all"
+            disabled={playingAll}
+            onClick={() => void playAll()}
+          >
             {playingAll ? 'Playing…' : 'Play every cue'}
           </button>
           {last && (
@@ -212,14 +262,26 @@ export function SoundBoard() {
           {note && <p class="small sfx-note">{note}</p>}
           <div class="sfx-buttons">
             {HAPTIC_PATTERN_NAMES.map((name) => (
-              <button type="button" class="btn btn-secondary btn-sm" key={name} data-testid={`haptic-${name}`} onClick={() => fire(name)}>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                key={name}
+                data-testid={`haptic-${name}`}
+                onClick={() => fire(name)}
+              >
                 {name}
               </button>
             ))}
           </div>
           {buzzed && (
-            <p class="tiny muted" data-testid="haptic-last" data-name={buzzed.name} data-played={String(buzzed.res.played)}
-              data-path={buzzed.res.path} data-checked={buzzed.checked === null ? '' : String(buzzed.checked)}>
+            <p
+              class="tiny muted"
+              data-testid="haptic-last"
+              data-name={buzzed.name}
+              data-played={String(buzzed.res.played)}
+              data-path={buzzed.res.path}
+              data-checked={buzzed.checked === null ? '' : String(buzzed.checked)}
+            >
               {buzzed.name}: {buzzed.res.played ? 'fired' : 'nothing to fire on this device'}
             </p>
           )}
@@ -233,7 +295,13 @@ export function SoundBoard() {
                 const plays = playsOf(base);
                 if (plays.length === 1)
                   return (
-                    <button type="button" class="btn btn-secondary btn-sm sfx-cue" key={base} data-testid={`cue-${base}`} onClick={() => play(plays[0])}>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm sfx-cue"
+                      key={base}
+                      data-testid={`cue-${base}`}
+                      onClick={() => play(plays[0])}
+                    >
                       {base}
                     </button>
                   );

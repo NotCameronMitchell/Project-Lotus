@@ -17,12 +17,17 @@ import { audio, playCue } from './audio';
 import type { CueHandle, PlayOptions } from './audio';
 import { haptics, markUserActivation } from './haptics';
 import { cssAnimFactor, isCalm, motionVars } from './motion';
+import { setFeelState } from './state';
+import type { FeelState } from './state';
 import type { CueId } from './sfx';
 
 export * from './audio';
 export * from './haptics';
 export * from './motion';
 export * from './sfx';
+export { feelState, onFeelChange } from './state';
+export type { FeelState } from './state';
+export { useFeel } from './useFeel';
 
 type Settings = MetaState['settings'];
 
@@ -38,11 +43,6 @@ export const TIPS_AVAILABLE = false;
 /** Play a sound cue. Dropped before the first tap, while hidden and when sound is off. */
 export function cue(id: CueId, opts?: PlayOptions): CueHandle | null {
   return playCue(id, opts);
-}
-
-export interface FeelState {
-  calm: boolean;
-  fast: boolean;
 }
 
 /**
@@ -63,6 +63,7 @@ export function applyFeelSettings(settings: Settings, prefersReduced: boolean, r
     for (const [k, v] of Object.entries(motionVars({ fast }))) el.style.setProperty(k, v);
     el.style.setProperty('--anim', String(cssAnimFactor({ fast, calm })));
   }
+  setFeelState({ calm, fast });
   return { calm, fast };
 }
 
@@ -73,7 +74,9 @@ let installed = false;
  * every `pointerup`/`click`, and the user-activation mark that lets Android
  * vibrate. Capture phase and passive, so no app handler can block them.
  */
-export function installFeelListeners(target: Window | undefined = typeof window === 'undefined' ? undefined : window): () => void {
+export function installFeelListeners(
+  target: Window | undefined = typeof window === 'undefined' ? undefined : window,
+): () => void {
   if (!target || installed) return () => {};
   installed = true;
   const onGesture = () => {

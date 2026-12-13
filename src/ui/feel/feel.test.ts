@@ -27,7 +27,7 @@ import {
   IOS_DOUBLE_TICK_MS,
 } from './haptics';
 import type { HapticEnv, HapticHost } from './haptics';
-import { applyFeelSettings } from './index';
+import { applyFeelSettings, feelState, onFeelChange } from './index';
 import {
   animSpeed,
   CALM_VOLUME,
@@ -305,7 +305,8 @@ async function readyEngine() {
   return { p, e, ctx: p.contexts[0] };
 }
 
-const sourcesOf = (ctx: FakeContext) => ctx.nodes.filter((n): n is FakeBufferSource => n instanceof FakeBufferSource && n.buffer !== null && n.buffer.length > 1);
+const sourcesOf = (ctx: FakeContext) =>
+  ctx.nodes.filter((n): n is FakeBufferSource => n instanceof FakeBufferSource && n.buffer !== null && n.buffer.length > 1);
 
 // ---------------------------------------------------------------------------
 // Motion (6.8)
@@ -396,11 +397,16 @@ describe('motion tokens', () => {
 // Haptics (6.11, SH-04, SH-06)
 // ---------------------------------------------------------------------------
 
-const IOS18 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
-const IOS17_4 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
-const IOS16 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1';
-const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
-const DESKTOP_SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+const IOS18 =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+const IOS17_4 =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
+const IOS16 =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1';
+const ANDROID =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+const DESKTOP_SAFARI =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
 
 function fakeHost(env: HapticEnv, activated = true) {
   const calls: string[] = [];
@@ -465,7 +471,9 @@ describe('haptics', () => {
     expect(hapticPath(detectHapticEnv({ userAgent: IOS16, maxTouchPoints: 5 }, false))).toBe('none');
     expect(hapticPath(detectHapticEnv({ userAgent: ANDROID, vibrate: () => true }, false))).toBe('vibrate');
     // A desktop browser with the switch control is not an iPhone: no-op.
-    expect(hapticPath(detectHapticEnv({ userAgent: DESKTOP_SAFARI, platform: 'MacIntel', maxTouchPoints: 0 }, true))).toBe('none');
+    expect(hapticPath(detectHapticEnv({ userAgent: DESKTOP_SAFARI, platform: 'MacIntel', maxTouchPoints: 0 }, true))).toBe(
+      'none',
+    );
     // iPadOS asks for the desktop site but has touch points: iOS, version from Version/.
     const ipad = detectHapticEnv({ userAgent: DESKTOP_SAFARI, platform: 'MacIntel', maxTouchPoints: 5 }, true);
     expect(ipad.ios).toBe(true);
@@ -542,13 +550,56 @@ describe('haptics', () => {
 
 /** Every id of 6.10, with `<el>` for the element families. */
 const PLAN_CUES = [
-  'ui.tap', 'ui.back', 'ui.invalid', 'ui.toggle',
-  'card.lift', 'card.flick', 'card.land.<el>', 'card.cast.<el>', 'shrine.play', 'energy.gain',
-  'bud.close', 'bud.slipin', 'bud.unfurl', 'bud.nip', 'bud.drop', 'bud.stake', 'budding.alert', 'spur.use', 'bud.ability', 'choice.open',
-  'combat.attack', 'combat.block', 'combat.thicket', 'combat.hit.spirit', 'combat.hit.player', 'spirit.fall.<el>', 'heal', 'buff', 'debuff',
-  'turn.mine', 'turn.theirs', 'window.rustle', 'window.dusk',
-  'duel.win', 'duel.lose', 'lethal.loop', 'extraTurn', 'wheel', 'wilt',
-  'draft.deal', 'draft.take', 'reseed', 'reveal.rare', 'reveal.mythic', 'petals.count', 'relic.take', 'prune', 'unlock', 'tree.grow', 'thorn.pick',
+  'ui.tap',
+  'ui.back',
+  'ui.invalid',
+  'ui.toggle',
+  'card.lift',
+  'card.flick',
+  'card.land.<el>',
+  'card.cast.<el>',
+  'shrine.play',
+  'energy.gain',
+  'bud.close',
+  'bud.slipin',
+  'bud.unfurl',
+  'bud.nip',
+  'bud.drop',
+  'bud.stake',
+  'budding.alert',
+  'spur.use',
+  'bud.ability',
+  'choice.open',
+  'combat.attack',
+  'combat.block',
+  'combat.thicket',
+  'combat.hit.spirit',
+  'combat.hit.player',
+  'spirit.fall.<el>',
+  'heal',
+  'buff',
+  'debuff',
+  'turn.mine',
+  'turn.theirs',
+  'window.rustle',
+  'window.dusk',
+  'duel.win',
+  'duel.lose',
+  'lethal.loop',
+  'extraTurn',
+  'wheel',
+  'wilt',
+  'draft.deal',
+  'draft.take',
+  'reseed',
+  'reveal.rare',
+  'reveal.mythic',
+  'petals.count',
+  'relic.take',
+  'prune',
+  'unlock',
+  'tree.grow',
+  'thorn.pick',
 ];
 
 describe('cue recipes', () => {
@@ -572,7 +623,11 @@ describe('cue recipes', () => {
     expect(keys).toContain('card.land.ember');
     expect(keys).toContain('bud.ability.tide');
     expect(keys.length).toBe(Object.keys(CUE_SPECS).length - 4 + 4 * ELEMENT_VARIANTS.length);
-    expect(allCueIds().filter((c) => c.id === 'bud.ability').map((c) => c.el)).toEqual([...ELEMENT_VARIANTS]);
+    expect(
+      allCueIds()
+        .filter((c) => c.id === 'bud.ability')
+        .map((c) => c.el),
+    ).toEqual([...ELEMENT_VARIANTS]);
   });
 
   it('resolves ids, element options and unknown ids', () => {
@@ -811,6 +866,18 @@ describe('audio engine', () => {
     expect(sourcesOf(p.contexts[1])).toHaveLength(1);
   });
 
+  it('never rebuilds a context the browser keeps suspended between gestures', async () => {
+    const { p, e, ctx } = await readyEngine();
+    ctx.suspend();
+    ctx.resume = () => Promise.resolve(); // the browser refuses to resume outside a gesture
+    for (let i = 0; i < 10; i++) {
+      expect(e.play('ui.tap')).toBeNull();
+      p.advance(HANG_CHECK_MS);
+    }
+    expect(p.contexts).toHaveLength(1);
+    expect(e.stats().rebuilds).toBe(0);
+  });
+
   it('does not rebuild a context whose clock moves', async () => {
     const { p, e, ctx } = await readyEngine();
     p.setVisibility(true);
@@ -914,5 +981,23 @@ describe('feel settings', () => {
     expect(props.get('--anim')).toBe('0.5');
     applyFeelSettings({ ...base, calmMotion: 'on' }, false, root);
     expect(classes.has('calm-motion')).toBe(true);
+  });
+
+  it('tells subscribers when calm motion or fast animations change, and only then', () => {
+    const root = { classList: { toggle: () => true }, style: { setProperty: () => {} } } as unknown as HTMLElement;
+    const base = newMeta().settings;
+    applyFeelSettings({ ...base, calmMotion: 'off', fastAnimations: false }, false, root);
+    const seen: Array<{ calm: boolean; fast: boolean }> = [];
+    const off = onFeelChange((s) => seen.push(s));
+    applyFeelSettings({ ...base, calmMotion: 'off', fastAnimations: false }, false, root);
+    applyFeelSettings({ ...base, calmMotion: 'system', fastAnimations: false }, true, root);
+    applyFeelSettings({ ...base, calmMotion: 'system', fastAnimations: true }, true, root);
+    off();
+    applyFeelSettings({ ...base, calmMotion: 'off', fastAnimations: false }, true, root);
+    expect(seen).toEqual([
+      { calm: true, fast: false },
+      { calm: true, fast: true },
+    ]);
+    expect(feelState()).toEqual({ calm: false, fast: false });
   });
 });
