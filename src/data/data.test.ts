@@ -379,7 +379,8 @@ describe('card rules', () => {
     for (const k of allKinds) expect(kinds.has(k), k).toBe(true);
     for (const s of allSelectors) expect(selectors.has(s), s).toBe(true);
     for (const t of allTriggers) expect(triggers.has(t), t).toBe(true);
-    for (const k of KEYWORDS) expect(keywords.has(k), k).toBe(true);
+    // Windsown arrives in the type contract with WP-01; WP-04 puts it on cards (plan 0b/4.8).
+    for (const k of KEYWORDS) if (k !== 'windsown') expect(keywords.has(k), k).toBe(true);
     // Talismans: at least one energy talisman and one with abilities.
     const talismans = CARDS.filter((c) => c.type === 'talisman');
     expect(talismans.some((c) => c.produces?.length), 'energy talisman').toBe(true);
@@ -436,10 +437,34 @@ describe('card rules', () => {
       expect(/\b(ward|kindle|twinstrike|venom|dread)\b/i.test(c.name), `${c.id}: ${c.name}`).toBe(false);
     }
     expect(KEYWORD_INFO.ward.name).toBe('Veiled');
-    expect(KEYWORD_INFO.twinstrike.name).toBe('Twofold');
     expect(KEYWORD_INFO.kindle.name).toBe('Riteflare');
     expect(KEYWORD_INFO.venom.name).toBe('Blightsting');
-    expect(KEYWORD_INFO.dread.name).toBe('Daunting');
+    // The six v0.3 renames (plan 0b, user decision C): ids unchanged, so saves load.
+    expect(KEYWORD_INFO.twinstrike.name).toBe('Shears');
+    expect(KEYWORD_INFO.dread.name).toBe('Looming');
+    expect(KEYWORD_INFO.quickstrike.name).toBe('Whipcrack');
+    expect(KEYWORD_INFO.vigil.name).toBe('Unbowed');
+    expect(KEYWORD_INFO.lifebond.name).toBe('Heartsap');
+    expect(KEYWORD_INFO.thorns.name).toBe('Nettle');
+    expect(KEYWORD_INFO.windsown).toEqual({
+      name: 'Windsown',
+      glyph: '🌬️',
+      text: 'You may cast this spirit whenever you could cast a Windsown rite.',
+    });
+  });
+
+  it('no retired keyword name (v0.2: Twofold, Daunting, Quickstrike, Vigil, Lifebond, Thorns) in player-facing text', () => {
+    const retired = /\b(twofold|daunting|quickstrike|vigil|lifebond|thorns)\b/i;
+    for (const k of KEYWORDS) {
+      const { name, text } = KEYWORD_INFO[k];
+      expect(retired.test(`${name} ${text}`), `${k}: ${name}: ${text}`).toBe(false);
+    }
+    for (const c of CARDS) {
+      const text = [c.name, c.flavor ?? '', ...describeCard(c)].join(' ');
+      expect(retired.test(text), `${c.id}: ${text}`).toBe(false);
+    }
+    for (const r of RELICS) expect(retired.test(`${r.name} ${r.text}`), r.id).toBe(false);
+    for (const o of OPPONENTS) expect(retired.test(`${o.name} ${o.title} ${o.taunt ?? ''}`), o.id).toBe(false);
   });
 });
 
@@ -574,7 +599,7 @@ describe('card set', () => {
     const KW: Record<Keyword, number> = {
       swift: 1, drift: 1.5, canopy: 0.5, rooted: -2, overgrow: 0.5, venom: 1.5, lifebond: 1, vigil: 0.5,
       quickstrike: 1.5, ward: 1,
-      twinstrike: 2.5, everlasting: 2, phantom: 2, dread: 1, thorns: 0.75, kindle: 1, perennial: 1.5,
+      twinstrike: 2.5, everlasting: 2, phantom: 2, dread: 1, thorns: 0.75, kindle: 1, perennial: 1.5, windsown: 0.5,
     };
     const tokenValue = (id: string): number => {
       const t = card(id);
@@ -603,6 +628,7 @@ describe('card set', () => {
         case 'wheel': return e.draw;
         case 'sacrifice': return -1.5 * e.count;
         case 'search': return 1.5;
+        case 'nip': return 0; // compile-only (WP-01): no v0.2 card nips
       }
     };
     const TRIGGER_WEIGHT: Record<TriggerKind, number> = {
@@ -615,7 +641,7 @@ describe('card set', () => {
       for (const k of c.keywords ?? []) score += KW[k];
       for (const a of c.abilities ?? []) {
         if (a.kind === 'anthem') score += (a.power + a.toughness) * 1.25;
-        else score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
+        else if (a.kind === 'trigger') score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
       }
       const budget = 2 * totalCost(c) + 1 + (c.unlock === 'elder_spirits' || c.rarity === 'mythic' ? 2 : 0);
       if (score > budget + 2.5) report.push(`${c.id}: score ${score.toFixed(1)} > budget ${budget}`);
@@ -673,7 +699,7 @@ describe('rules text', () => {
     expect(describeCard(card('wildfire_wyrm'))).toEqual(['Swift, Overgrow']);
     expect(describeCard(card('tidecrown_serpent'))).toEqual(['Drift', 'On arrival: Draw a card.']);
     expect(describeCard(card('blossom_matriarch'))).toEqual(['Other Bloom spirits you control get +1/+1.']);
-    expect(describeCard(card('templeback_elephant'))).toEqual(['Vigil', 'Other spirits you control get +1/+1.']);
+    expect(describeCard(card('templeback_elephant'))).toEqual(['Unbowed', 'Other spirits you control get +1/+1.']);
     expect(describeCard(card('hollow_reaper'))).toEqual([
       'On arrival: Destroy target enemy spirit with power 2 or less.',
     ]);
@@ -694,7 +720,7 @@ describe('rules text', () => {
     expect(describeCard(card('bramble_snare'))).toEqual(['Deal 4 damage to target exhausted enemy spirit.']);
     expect(describeCard(card('seal_of_stillness'))).toEqual(['Exhaust target enemy spirit. It gains Rooted.']);
     expect(describeCard(card('hundred_step_vow'))).toEqual([
-      'Each spirit you control gets +2/+2 and gains Lifebond this turn.',
+      'Each spirit you control gets +2/+2 and gains Heartsap this turn.',
     ]);
     expect(describeCard(card('scatter_the_cairns'))).toEqual([
       'Summon two 0/2 Stone Pebble tokens with Rooted. Gain 2 life.',
@@ -783,9 +809,9 @@ describe('rules text (v0.2 mechanics)', () => {
     );
   });
 
-  it('describes keywords, including Quickstrike and Veiled', () => {
+  it('describes keywords, including Whipcrack and Veiled', () => {
     const s = mkSpirit({ id: 'x', name: 'X', cost: mkCost(1, 'stone'), rarity: 'common', glyph: '✿', flavor: 'x', power: 2, toughness: 2, keywords: ['quickstrike', 'ward'] });
-    expect(describeCard(s)).toEqual(['Quickstrike, Veiled']);
+    expect(describeCard(s)).toEqual(['Whipcrack, Veiled']);
   });
 
   it('describes the second batch of keywords (keyword line, grants and token keywords)', () => {
@@ -795,7 +821,7 @@ describe('rules text (v0.2 mechanics)', () => {
       keywords: all, abilities: [on('riteCast', fx.draw(1))],
     });
     expect(describeCard(s)).toEqual([
-      'Twofold, Everlasting, Phantom, Daunting, Thorns, Riteflare, Perennial',
+      'Shears, Everlasting, Phantom, Looming, Nettle, Riteflare, Perennial',
       'After each rite you cast: Draw a card.',
     ]);
     const r = mkRite({
@@ -817,8 +843,18 @@ describe('rules text (v0.2 mechanics)', () => {
     for (const k of KEYWORDS) {
       const info = KEYWORD_INFO[k];
       expect(info.name, k).toMatch(/^[A-Z][a-z]+$/);
-      // Names match the internal id, except the five renamed in v0.2 (ids kept for saves).
-      const renamed: Partial<Record<string, string>> = { ward: 'veiled', twinstrike: 'twofold', kindle: 'riteflare', venom: 'blightsting', dread: 'daunting' };
+      // Names match the internal id, except the ones renamed in v0.2 and v0.3 (ids kept for saves).
+      const renamed: Partial<Record<string, string>> = {
+        ward: 'veiled',
+        kindle: 'riteflare',
+        venom: 'blightsting',
+        twinstrike: 'shears',
+        dread: 'looming',
+        quickstrike: 'whipcrack',
+        vigil: 'unbowed',
+        lifebond: 'heartsap',
+        thorns: 'nettle',
+      };
       expect(info.name.toLowerCase(), k).toBe(renamed[k] ?? k);
       expect(info.glyph.length, k).toBeGreaterThan(0);
       expect(info.text, k).toMatch(/^[A-Z].*\.$/);

@@ -103,7 +103,7 @@ describe('blocking', () => {
     s = attack(s, [bear]);
     expect(s.phase).toBe('declareBlockers');
     expect(whoMustAct(s)).toBe('enemy');
-    expect(s.combat).toEqual({ attackers: [bear], blocks: {} });
+    expect(s.combat).toEqual({ attackers: [bear], blocks: {}, blocked: [], rake: {}, second: null });
     expect(canBlock(s, pup, bear)).toBe(true);
     expect(getLegalActions(s, 'enemy')).toEqual([{ type: 'declareBlockers', player: 'enemy', blocks: {} }]);
     expect(getLegalActions(s, 'player')).toEqual([]);

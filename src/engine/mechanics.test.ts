@@ -97,7 +97,7 @@ describe('wheel', () => {
   it('each player shuffles hand + Fallen pile into the deck, then draws N', () => {
     let s = build({
       player: { hand: ['whirl', 'moss_bear', 'big_oak'], graveyard: ['flare', 'cinder_pup'], deck: ['pebble'], shrines: lots },
-      enemy: { hand: ['insight'], graveyard: ['nip', 'nip', 'nip', 'nip'], deck: ['pebble', 'pebble'] },
+      enemy: { hand: ['insight'], graveyard: ['peck', 'peck', 'peck', 'peck'], deck: ['pebble', 'pebble'] },
     });
     s = castCard(s, 'whirl');
     const p = s.players.player;
@@ -138,7 +138,7 @@ describe('wheel', () => {
   it('is deterministic for a seed', () => {
     const mk = (seed: number) =>
       castCard(
-        build({ seed, player: { hand: ['whirl', 'pebble', 'insight'], graveyard: ['flare', 'nip', 'big_oak'], deck: ['moss_bear', 'cinder_pup'], shrines: lots }, enemy: { deck: deck(8) } }),
+        build({ seed, player: { hand: ['whirl', 'pebble', 'insight'], graveyard: ['flare', 'peck', 'big_oak'], deck: ['moss_bear', 'cinder_pup'], shrines: lots }, enemy: { deck: deck(8) } }),
         'whirl',
       );
     expect(mk(5)).toEqual(mk(5));
@@ -577,7 +577,7 @@ describe('ward', () => {
   });
 
   it('a rite whose only targets have ward cannot be cast; a spirit arrives with its ability fizzling', () => {
-    const s = build({ player: { hand: ['nip', 'crown_reaper'], shrines: lots, deck: deck() }, enemy: { spirits: ['ward_owl'] } });
+    const s = build({ player: { hand: ['peck', 'crown_reaper'], shrines: lots, deck: deck() }, enemy: { spirits: ['ward_owl'] } });
     expect(getCastableCards(s, 'player')).toEqual([uidIn(s, 'player', 'hand', 'crown_reaper')]);
     const r = castCard(s, 'crown_reaper');
     expect(r.players.enemy.spirits).toHaveLength(1);

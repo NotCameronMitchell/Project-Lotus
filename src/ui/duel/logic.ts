@@ -23,7 +23,7 @@ import {
   validateAction,
   whoMustAct,
 } from '../../engine';
-import type { Action, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, ShrineInPlay, TargetRef } from '../../engine';
+import type { Action, BudItem, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, ShrineInPlay, TargetRef } from '../../engine';
 
 export const MAX_MULLIGANS = 3;
 export const OPENING_HAND = 7;
@@ -38,28 +38,49 @@ export function phaseLabel(phase: Phase): string {
       return 'Opening hand';
     case 'main1':
       return 'Main phase';
+    case 'rustle':
+      return 'Rustle';
     case 'declareAttackers':
       return 'Attack';
     case 'declareBlockers':
       return 'Blocks';
+    case 'brink':
+      return 'Brink';
     case 'main2':
       return 'Second main';
+    case 'dusk':
+      return 'Dusk';
     case 'ended':
       return 'Duel over';
   }
 }
 
-/** Short, player-facing name of a target ("you", "the enemy", "your Fernback Elk"). */
+/**
+ * Short, player-facing name of a target ("you", "the enemy", "your Fernback Elk";
+ * a budding item: "the enemy's Cinder Arrow", "your Standing Order's Spur", "the enemy's The Gleaner's ability").
+ */
 export function targetName(state: DuelState, ref: TargetRef | undefined, enemyName = 'the enemy'): string {
   if (!ref) return '';
   if (ref.kind === 'player') return ref.player === 'player' ? 'you' : enemyName;
+  const whose = (p: PlayerId) => (p === 'player' ? 'your' : enemyName === 'the enemy' ? "the enemy's" : `${enemyName}'s`);
+  if (ref.kind === 'bud') {
+    const item = state.bud.find((b) => b.id === ref.id);
+    return item ? `${whose(item.controller)} ${budItemName(item)}` : 'something budding';
+  }
   const s = findSpirit(state, ref.uid);
   if (!s) return 'a spirit';
-  const name = getCardDef(s.defId).name;
-  return s.owner === 'player' ? `your ${name}` : `${enemyName === 'the enemy' ? "the enemy's" : `${enemyName}'s`} ${name}`;
+  return `${whose(s.owner)} ${getCardDef(s.defId).name}`;
 }
 
-export const refKey = (ref: TargetRef): string => (ref.kind === 'player' ? `p:${ref.player}` : `s:${ref.uid}`);
+/** A Bud item's name: the card ("Cinder Arrow"), "Standing Order's Spur" or "The Gleaner's ability". */
+export function budItemName(item: BudItem): string {
+  const src = item.source;
+  const name = getCardDef(src.kind === 'card' ? src.card.defId : src.defId).name;
+  return src.kind === 'card' ? name : src.kind === 'spur' ? `${name}'s Spur` : `${name}'s ability`;
+}
+
+export const refKey = (ref: TargetRef): string =>
+  ref.kind === 'player' ? `p:${ref.player}` : ref.kind === 'spirit' ? `s:${ref.uid}` : `b:${ref.id}`;
 
 // ---------------------------------------------------------------------------
 // Shrines
@@ -327,7 +348,12 @@ export function dragTargets(state: DuelState, uid: string, player: PlayerId = 'p
   if (!def || def.target?.side !== 'any') return c.targets;
   const polarity = targetPolarity(def);
   if (polarity === 'mixed') return c.targets;
-  const mine = (t: TargetRef): boolean => (t.kind === 'player' ? t.player === player : findSpirit(state, t.uid)?.owner === player);
+  const mine = (t: TargetRef): boolean =>
+    t.kind === 'player'
+      ? t.player === player
+      : t.kind === 'spirit'
+        ? findSpirit(state, t.uid)?.owner === player
+        : state.bud.find((b) => b.id === t.id)?.controller === player;
   return c.targets.filter((t) => (polarity === 'harmful' ? !mine(t) : mine(t)));
 }
 

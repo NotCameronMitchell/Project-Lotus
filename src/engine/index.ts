@@ -7,6 +7,7 @@
  * payment, views, clone); every export below keeps its exact name and signature.
  */
 import type {
+  ApplyOptions,
   CardDef,
   Cost,
   DuelConfig,
@@ -41,15 +42,20 @@ export function validateAction(state: DuelState, action: Action): string | null 
   return duel.validateAction(state, action);
 }
 
-/** Apply a legal action and return the new state (throws IllegalActionError otherwise). Sets state.events. */
-export function applyAction(state: DuelState, action: Action): DuelState {
-  return duel.applyAction(state, action);
+/**
+ * Apply a legal action and return the new state (throws IllegalActionError otherwise). Sets state.events.
+ * `opts` carries the human's stop settings and the assumed passes of AI simulations (plan 2.1, R-A1, R-A5);
+ * the engine reads it from WP-03 on.
+ */
+export function applyAction(state: DuelState, action: Action, opts?: ApplyOptions): DuelState {
+  return duel.applyAction(state, action, opts);
 }
 
 /**
- * Who is expected to act now: the active player in mulligan/main/declareAttackers,
- * the defending player in declareBlockers, null when the duel has ended.
- * (In 'mulligan', the player acts; the enemy never mulligans.)
+ * Who is expected to act now (plan R-P1): the player in 'mulligan' (the enemy never
+ * mulligans); null when the duel has ended; otherwise the player of the open choice,
+ * else the player holding the say (`priority`), else the phase actor: the active player
+ * in main/declareAttackers, the defending player in declareBlockers.
  */
 export function whoMustAct(state: DuelState): PlayerId | null {
   return duel.whoMustAct(state);
@@ -85,7 +91,7 @@ export function canAttack(state: DuelState, uid: string): boolean {
 
 /**
  * Can `blockerUid` legally block `attackerUid` (ignores phase / other assignments)?
- * Phantom attackers can't be blocked; Daunting attackers only by spirits whose current
+ * Phantom attackers can't be blocked; Looming attackers only by spirits whose current
  * power is at least theirs; Drift attackers only by Drift or Canopy spirits.
  */
 export function canBlock(state: DuelState, blockerUid: string, attackerUid: string): boolean {
@@ -95,7 +101,7 @@ export function canBlock(state: DuelState, blockerUid: string, attackerUid: stri
 /**
  * Extra (not in the original stub): could `blockerUid` block `attackerUid` if that
  * spirit were attacking? Same rules as canBlock (opposing sides, blocker ready,
- * Drift/Canopy, Phantom, Daunting by current power) but does not require an ongoing
+ * Drift/Canopy, Phantom, Looming by current power) but does not require an ongoing
  * combat. For AI attack planning.
  */
 export function couldBlock(state: DuelState, blockerUid: string, attackerUid: string): boolean {

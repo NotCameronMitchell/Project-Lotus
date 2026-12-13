@@ -7,6 +7,7 @@ import { handDemand } from './payment';
 import { Rng } from './rng';
 import { ELEMENT_INFO, ELEMENTS, KEYWORD_INFO, opponentOf } from './types';
 import type {
+  BudItem,
   CardDef,
   DuelState,
   Effect,
@@ -20,7 +21,6 @@ import type {
 import { computeStats, findSpirit, hasKeyword, isOnBattlefield, relicEffects } from './views';
 
 export const LOG_CAP = 200;
-export const TURN_CAP = 80;
 /** Safety valve against runaway trigger loops in bad content. */
 const MAX_TRIGGER_STEPS = 500;
 
@@ -89,8 +89,23 @@ export const cardName = (defId: string): string => getCardDef(defId).name;
 export const spiritLabel = (s: { owner: PlayerId; defId: string }, capital = true): string =>
   `${poss(s.owner, capital)} ${cardName(s.defId)}`;
 
+/** A player or a spirit: what effects select (Bud refs are only ever a Nip's target). */
+export type BoardRef = Extract<TargetRef, { kind: 'player' | 'spirit' }>;
+
+/** "Your Cinder Arrow", "Enemy's Standing Order's Spur", "Your The Gleaner's ability" style label of a Bud item. */
+export function budItemLabel(item: BudItem, capital = true): string {
+  const src = item.source;
+  const defId = src.kind === 'card' ? src.card.defId : src.defId;
+  const name = `${poss(item.controller, capital)} ${cardName(defId)}`;
+  return src.kind === 'card' ? name : src.kind === 'spur' ? `${name}'s Spur` : `${name}'s ability`;
+}
+
 export function refLabel(state: DuelState, ref: TargetRef, capital = false): string {
   if (ref.kind === 'player') return ref.player === 'player' ? (capital ? 'You' : 'you') : 'Enemy';
+  if (ref.kind === 'bud') {
+    const item = state.bud.find((b) => b.id === ref.id);
+    return item ? budItemLabel(item, capital) : `${capital ? 'S' : 's'}omething no longer budding`;
+  }
   const s = findSpirit(state, ref.uid);
   return s ? spiritLabel(s, capital) : 'a departed spirit';
 }
@@ -374,7 +389,13 @@ export function endDuel(ctx: Ctx, winner: PlayerId, reason?: string): void {
   if (st.phase === 'ended') return;
   st.phase = 'ended';
   st.winner = winner;
+  // Budding cards and abilities vanish with the duel (plan R-B7).
   st.combat = null;
+  st.bud = [];
+  st.priority = null;
+  st.passedBy = null;
+  st.choices = [];
+  st.resume = null;
   ctx.pending.length = 0;
   ctx.emit({ type: 'gameOver', winner });
   if (reason) ctx.log(reason);
@@ -396,20 +417,24 @@ export function checkGameOver(ctx: Ctx): boolean {
 // Effects
 // ---------------------------------------------------------------------------
 
-function spiritRefs(spirits: readonly SpiritInPlay[], exclude?: string): TargetRef[] {
-  const out: TargetRef[] = [];
+function spiritRefs(spirits: readonly SpiritInPlay[], exclude?: string): BoardRef[] {
+  const out: BoardRef[] = [];
   for (const s of spirits) if (s.uid !== exclude) out.push({ kind: 'spirit', uid: s.uid });
   return out;
 }
 
-export function select(ctx: Ctx, sel: Selector, src: Source): TargetRef[] {
+/**
+ * What a selector picks at resolution time. A Bud ref as the source's target selects
+ * nothing here: only the nip effect reads it (plan 2.2).
+ */
+export function select(ctx: Ctx, sel: Selector, src: Source): BoardRef[] {
   const st = ctx.state;
   const you = src.controller;
   const opp = opponentOf(you);
   switch (sel) {
     case 'target': {
       const t = src.target;
-      if (!t) return [];
+      if (!t || t.kind === 'bud') return [];
       if (t.kind === 'spirit') return findSpirit(st, t.uid) ? [t] : [];
       return [t];
     }
@@ -435,7 +460,7 @@ export function select(ctx: Ctx, sel: Selector, src: Source): TargetRef[] {
   }
 }
 
-function spiritsOf(ctx: Ctx, refs: TargetRef[]): SpiritInPlay[] {
+function spiritsOf(ctx: Ctx, refs: BoardRef[]): SpiritInPlay[] {
   const out: SpiritInPlay[] = [];
   for (const r of refs) {
     if (r.kind !== 'spirit') continue;
@@ -451,7 +476,7 @@ export function effectDamageBonus(state: DuelState, p: PlayerId): number {
   return b;
 }
 
-function dealEffectDamage(ctx: Ctx, ref: TargetRef, amount: number, src: Source): void {
+function dealEffectDamage(ctx: Ctx, ref: BoardRef, amount: number, src: Source): void {
   if (amount <= 0) return;
   const st = ctx.state;
   const srcName = cardName(src.defId);
@@ -666,6 +691,9 @@ export function applyEffect(ctx: Ctx, eff: Effect, src: Source): void {
       ctx.log(you === 'player' ? `You find ${cardName(c.defId)} in your deck.` : `Enemy finds a ${eff.cardType} in its deck.`);
       return;
     }
+    case 'nip':
+      // Nips act on the Bud, which unfurls from WP-03 on (bud.ts nipItem); until then no card nips.
+      return;
   }
 }
 

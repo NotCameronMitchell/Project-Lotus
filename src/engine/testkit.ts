@@ -1,13 +1,20 @@
 /**
- * Test-only fixtures for engine tests: a small self-contained GameDb and a
- * builder for hand-crafted duel states. Not imported by the engine itself.
+ * Test-only fixtures for engine tests: a small self-contained GameDb, a builder
+ * for hand-crafted duel states, and helpers that play through the Bud and answer
+ * choices. Not imported by the engine itself.
  */
 import { setGameDb } from './db';
 import { applyAction } from './duel';
+import { canPayCost } from './payment';
+import { MAX_AUTO_PASSES } from './types';
 import type {
   Ability,
+  Action,
+  ApplyOptions,
+  BudItem,
   CardDef,
   CardInstance,
+  Choice,
   Cost,
   DuelState,
   Effect,
@@ -219,8 +226,8 @@ export const CARDS: CardDef[] = [
     abilities: [trig('fall', [{ kind: 'draw', amount: 1 }])],
   }),
   spirit('phantom_wisp', 'Phantom Wisp', cost(1, 'shade'), 2, 1, { keywords: ['phantom'] }),
-  spirit('dread_hound', 'Daunting Hound', cost(2, 'shade'), 3, 2, { keywords: ['dread'] }),
-  spirit('dread_kite', 'Daunting Kite', cost(2, 'shade'), 2, 2, { keywords: ['dread', 'drift'] }),
+  spirit('dread_hound', 'Looming Hound', cost(2, 'shade'), 3, 2, { keywords: ['dread'] }),
+  spirit('dread_kite', 'Looming Kite', cost(2, 'shade'), 2, 2, { keywords: ['dread', 'drift'] }),
   spirit('thorn_hedge', 'Thorn Hedge', cost(1, 'bloom'), 1, 4, { keywords: ['thorns'] }),
   spirit('venom_bramble', 'Blightsting Bramble', cost(1, 'shade'), 0, 3, { keywords: ['thorns', 'venom'] }),
   spirit('bond_bramble', 'Bond Bramble', cost(1, 'bloom'), 1, 3, { keywords: ['thorns', 'lifebond'] }),
@@ -273,7 +280,8 @@ export const CARDS: CardDef[] = [
 
   // Rites
   rite('flare', 'Flare', cost(0, 'ember'), [{ kind: 'damage', amount: 3, to: 'target' }], { side: 'any', kinds: ['spirit', 'player'] }),
-  rite('nip', 'Nip', cost(0, 'ember'), [{ kind: 'damage', amount: 2, to: 'target' }], { side: 'enemy', kinds: ['spirit'], maxPower: 2 }),
+  // A 2-damage ping (named `peck`, so `nip` stays free for the Bud's Nip effect).
+  rite('peck', 'Peck', cost(0, 'ember'), [{ kind: 'damage', amount: 2, to: 'target' }], { side: 'enemy', kinds: ['spirit'], maxPower: 2 }),
   rite('snare', 'Snare', cost(1, 'shade'), [{ kind: 'destroy', to: 'target' }], { side: 'enemy', kinds: ['spirit'], exhaustedOnly: true }),
   rite('mend', 'Mend', cost(0, 'bloom'), [{ kind: 'heal', amount: 4, to: 'target' }], { side: 'friendly', kinds: ['spirit', 'player'] }),
   rite('insight', 'Insight', cost(1, 'tide'), [{ kind: 'draw', amount: 2 }]),
@@ -341,7 +349,7 @@ export const CARDS: CardDef[] = [
   rite('bless_perennial', 'Bless Perennial', cost(0, 'bloom'), [
     { kind: 'grantKeyword', keyword: 'perennial', to: 'target', duration: 'permanent' },
   ], { side: 'friendly', kinds: ['spirit'] }),
-  rite('bless_thorns', 'Bless Thorns', cost(0, 'bloom'), [{ kind: 'grantKeyword', keyword: 'thorns', to: 'allFriendlySpirits', duration: 'turn' }]),
+  rite('bless_thorns', 'Bless Nettle', cost(0, 'bloom'), [{ kind: 'grantKeyword', keyword: 'thorns', to: 'allFriendlySpirits', duration: 'turn' }]),
   rite('bless_twin', 'Bless Twin', cost(0, 'ember'), [{ kind: 'grantKeyword', keyword: 'twinstrike', to: 'target', duration: 'turn' }], {
     side: 'friendly',
     kinds: ['spirit'],
@@ -462,7 +470,7 @@ export function build(spec: BuildSpec = {}): DuelState {
   };
   const players = { player: side('player', spec.player), enemy: side('enemy', spec.enemy) };
   return {
-    version: 1,
+    version: 2,
     players,
     turn: spec.turn ?? 3,
     active: spec.active ?? 'player',
@@ -474,6 +482,15 @@ export function build(spec: BuildSpec = {}): DuelState {
     nextUid: next,
     events: [],
     log: [],
+    bud: [],
+    priority: null,
+    passedBy: null,
+    lastAdd: null,
+    freshEnemyBud: false,
+    lastUnfurled: null,
+    choices: [],
+    resume: null,
+    turnTriggers: 0,
   };
 }
 
@@ -491,10 +508,88 @@ export function uidIn(
   return c.uid;
 }
 
-/** Cast the first `defId` card in the active player's hand. */
-export function castCard(state: DuelState, defId: string, target?: TargetRef): DuelState {
+/**
+ * Cast the first `defId` card in the active player's hand. Any choice the cast opens
+ * takes its assumed answer (`answerAll`), so no test stalls at a choice; nothing is passed.
+ */
+export function castCard(state: DuelState, defId: string, target?: TargetRef, opts?: ApplyOptions): DuelState {
   const p = state.active;
-  return applyAction(state, { type: 'cast', player: p, uid: uidIn(state, p, 'hand', defId), ...(target ? { target } : {}) });
+  const s = applyAction(state, { type: 'cast', player: p, uid: uidIn(state, p, 'hand', defId), ...(target ? { target } : {}) }, opts);
+  return answerAll(s, opts);
+}
+
+// ---------------------------------------------------------------------------
+// The Bud and choices (plan 2.2)
+// ---------------------------------------------------------------------------
+
+/** The def id a Bud item is about: the card cast, the Spur's card, or the ability's source card. */
+export function itemDefId(item: BudItem): string {
+  return item.source.kind === 'card' ? item.source.card.defId : item.source.defId;
+}
+
+/** The Bud's items, top first (the first one unfurls next). */
+export function budOf(state: DuelState): BudItem[] {
+  return state.bud.slice().reverse();
+}
+
+/** The ability items on the Bud, top first. */
+export function abilitiesOf(state: DuelState): BudItem[] {
+  return budOf(state).filter((b) => b.source.kind === 'trigger');
+}
+
+/**
+ * The assumed answer to a choice (plan R-P10): the pre-filled order, the first legal
+ * target, and for a Stake, pay iff its player can pay it. It is what an assumed player
+ * and the quiet Glimpse take.
+ * WP-03 re-points this at the engine's `assumedAnswer` (2.2); until then it is the
+ * testkit's own copy of that rule.
+ */
+export function assumedAnswerOf(state: DuelState, choice: Choice): Action {
+  switch (choice.kind) {
+    case 'order':
+      return { type: 'orderTriggers', player: choice.player, ids: choice.ids.slice() };
+    case 'aim':
+      return { type: 'aim', player: choice.player, id: choice.id, target: choice.targets[0] };
+    case 'stake':
+      return { type: 'stake', player: choice.player, pay: canPayCost(state, choice.player, { generic: choice.amount, pips: [] }) };
+  }
+}
+
+/** Answer the open (head) choice with `action`, or with its assumed answer. Throws if no choice is open. */
+export function answer(state: DuelState, action?: Action, opts?: ApplyOptions): DuelState {
+  const choice = state.choices[0];
+  if (!choice) throw new Error('answer(): no choice is open');
+  return applyAction(state, action ?? assumedAnswerOf(state, choice), opts);
+}
+
+/** Give every open choice its assumed answer, one after another, until none is open. */
+export function answerAll(state: DuelState, opts?: ApplyOptions): DuelState {
+  let s = state;
+  for (let i = 0; s.choices.length > 0 && s.phase !== 'ended'; i++) {
+    if (i >= MAX_AUTO_PASSES) throw new Error('answerAll(): choices never closed');
+    s = answer(s, undefined, opts);
+  }
+  return s;
+}
+
+/**
+ * Both players pass, and every choice takes its assumed answer, until nobody holds the
+ * say and no choice is open: the Bud is empty, `resume` is null and any window has closed.
+ */
+export function passAll(state: DuelState, opts?: ApplyOptions): DuelState {
+  let s = state;
+  for (let i = 0; s.phase !== 'ended'; i++) {
+    if (i >= MAX_AUTO_PASSES) throw new Error('passAll(): the Bud never settled');
+    if (s.choices.length > 0) s = answer(s, undefined, opts);
+    else if (s.priority !== null) s = applyAction(s, { type: 'pass', player: s.priority }, opts);
+    else break;
+  }
+  return s;
+}
+
+/** Cast the first `defId` card in the active player's hand, then let everything unfurl (`passAll`). */
+export function castAndUnfurl(state: DuelState, defId: string, target?: TargetRef, opts?: ApplyOptions): DuelState {
+  return passAll(castCard(state, defId, target, opts), opts);
 }
 
 export const spiritRef = (uid: string): TargetRef => ({ kind: 'spirit', uid });
