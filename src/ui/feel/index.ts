@@ -26,6 +26,15 @@ export * from './sfx';
 
 type Settings = MetaState['settings'];
 
+/**
+ * Whether SH-07's music module exists. Until it ships the Settings music row
+ * stays hidden and `music` stays false (5.10); WP-16 flips this with the module.
+ */
+export const MUSIC_AVAILABLE = false;
+
+/** Whether there are tips to turn off. The Tips toggle stays hidden until Drop 2 (5.10). */
+export const TIPS_AVAILABLE = false;
+
 /** Play a sound cue. Dropped before the first tap, while hidden and when sound is off. */
 export function cue(id: CueId, opts?: PlayOptions): CueHandle | null {
   return playCue(id, opts);

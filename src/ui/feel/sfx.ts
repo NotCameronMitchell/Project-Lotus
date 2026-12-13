@@ -171,9 +171,9 @@ export class Synth {
         this.note(i + 5, { at: at + 0.02, d, g: g * 0.35, a: 0.004 });
         break;
       case 'shade': // low gong and breath
-        this.note(i - 5, { at, d: d * 1.4, g, a: 0.01 });
+        this.note(i - 5, { at, d, g, a: 0.01 });
         this.tone({ f: note(i - 5) * 2.41, at, d: d * 0.6, g: g * 0.18 });
-        this.noise({ at, a: d * 0.3, d: d * 0.7, g: g * 0.25, filter: 'lowpass', f: 700 });
+        this.noise({ at, a: d * 0.3, d: d * 0.65, g: g * 0.25, filter: 'lowpass', f: 700 });
         break;
       case 'ember': // crackle and taiko: a pitched-down thump, then sparks
         this.tone({ f: f, f2: f * 0.5, glide: 0.05, at, a: 0.002, d: d * 0.5, g });
@@ -183,7 +183,7 @@ export class Synth {
         break;
       case 'stone': // singing bowl and stone clack
         this.noise({ at, d: 0.025, g: g * 0.7, f: 2300, q: 5 });
-        this.note(i, { at, d: d * 1.3, g: g * 0.8, a: 0.006 });
+        this.note(i, { at, d, g: g * 0.8, a: 0.006 });
         this.tone({ f: f * 2.71, at, d: d * 0.8, g: g * 0.2 });
         break;
       default: // neutral: a soft triangle
@@ -270,7 +270,7 @@ export const CUE_SPECS = {
     render: (s) => s.noise({ a: 0.01, d: 0.13, g: 0.5, f: 2000, f2: 650, q: 1.1 }),
   },
   'card.land': {
-    dur: 0.28,
+    dur: 0.26,
     level: 0.55,
     elements: true,
     render: (s, el) => {
@@ -279,7 +279,7 @@ export const CUE_SPECS = {
     },
   },
   'card.cast': {
-    dur: 0.45,
+    dur: 0.42,
     level: 0.55,
     elements: true,
     render: (s, el) => {
@@ -289,7 +289,7 @@ export const CUE_SPECS = {
     },
   },
   'shrine.play': {
-    dur: 0.6,
+    dur: 0.53,
     level: 0.5,
     render: (s) => {
       s.bell(-5, { d: 0.5, g: 0.35 });
@@ -307,7 +307,7 @@ export const CUE_SPECS = {
 
   // ---- The Bud ---------------------------------------------------------------
   'bud.close': {
-    dur: 0.28,
+    dur: 0.23,
     level: 0.45,
     render: (s) => {
       s.tone({ f: note(4), f2: note(0), glide: 0.15, d: 0.2, g: 0.35, type: 'triangle' });
@@ -324,7 +324,7 @@ export const CUE_SPECS = {
     },
   },
   'bud.unfurl': {
-    dur: 0.55,
+    dur: 0.48,
     level: 0.5,
     render: (s) => {
       [0, 2, 3, 5].forEach((i, k) => s.note(i, { at: k * 0.05, d: 0.3, g: 0.25, type: 'triangle' }));
@@ -332,7 +332,7 @@ export const CUE_SPECS = {
     },
   },
   'bud.nip': {
-    dur: 0.3,
+    dur: 0.26,
     level: 0.5,
     render: (s) => {
       s.noise({ d: 0.012, g: 0.6, filter: 'highpass', f: 3000 });
@@ -341,7 +341,7 @@ export const CUE_SPECS = {
     },
   },
   'bud.drop': {
-    dur: 0.5,
+    dur: 0.45,
     level: 0.45,
     render: (s) => s.tone({ f: note(4), f2: note(-3), glide: 0.35, d: 0.42, g: 0.4, lp: 1400 }),
   },
@@ -363,7 +363,7 @@ export const CUE_SPECS = {
     },
   },
   'spur.use': {
-    dur: 0.4,
+    dur: 0.37,
     level: 0.5,
     render: (s) => {
       s.tone({ f: note(4), f2: note(9), glide: 0.06, d: 0.08, g: 0.3 });
@@ -372,7 +372,7 @@ export const CUE_SPECS = {
     },
   },
   'bud.ability': {
-    dur: 0.22,
+    dur: 0.16,
     level: 0.35,
     elements: true,
     minGapMs: 250,
@@ -393,7 +393,7 @@ export const CUE_SPECS = {
 
   // ---- Combat and effects ------------------------------------------------------
   'combat.attack': {
-    dur: 0.3,
+    dur: 0.24,
     level: 0.55,
     render: (s) => {
       s.noise({ a: 0.04, d: 0.16, g: 0.4, f: 500, f2: 1500, q: 1 });
@@ -401,7 +401,7 @@ export const CUE_SPECS = {
     },
   },
   'combat.block': {
-    dur: 0.28,
+    dur: 0.15,
     level: 0.5,
     render: (s) => {
       s.tone({ f: 110, f2: 80, glide: 0.1, d: 0.12, g: 0.5 });
@@ -409,7 +409,7 @@ export const CUE_SPECS = {
     },
   },
   'combat.thicket': {
-    dur: 0.45,
+    dur: 0.38,
     level: 0.5,
     render: (s) => {
       [2000, 3200, 2500, 3500].forEach((f, k) => s.noise({ at: k * 0.06, d: 0.05, g: 0.3, f, q: 2 }));
@@ -417,7 +417,7 @@ export const CUE_SPECS = {
     },
   },
   'combat.hit.spirit': {
-    dur: 0.28,
+    dur: 0.18,
     level: 0.6,
     render: (s) => {
       s.noise({ d: 0.12, g: 0.5, filter: 'lowpass', f: 1200 });
@@ -425,7 +425,7 @@ export const CUE_SPECS = {
     },
   },
   'combat.hit.player': {
-    dur: 0.45,
+    dur: 0.33,
     level: 0.7,
     render: (s) => {
       s.noise({ d: 0.2, g: 0.55, filter: 'lowpass', f: 900 });
@@ -433,7 +433,7 @@ export const CUE_SPECS = {
     },
   },
   'spirit.fall': {
-    dur: 0.55,
+    dur: 0.51,
     level: 0.5,
     elements: true,
     render: (s, el) => {
@@ -442,7 +442,7 @@ export const CUE_SPECS = {
     },
   },
   heal: {
-    dur: 0.55,
+    dur: 0.51,
     level: 0.4,
     render: (s) => {
       [5, 7, 9].forEach((i, k) => s.note(i, { at: k * 0.08, d: 0.3, g: 0.2, a: 0.02 }));
@@ -450,12 +450,12 @@ export const CUE_SPECS = {
     },
   },
   buff: {
-    dur: 0.35,
+    dur: 0.28,
     level: 0.4,
     render: (s) => s.tone({ f: note(2), f2: note(7), glide: 0.15, d: 0.25, g: 0.3, type: 'triangle' }),
   },
   debuff: {
-    dur: 0.4,
+    dur: 0.33,
     level: 0.4,
     render: (s) => s.tone({ f: note(4), f2: note(-1), glide: 0.25, d: 0.3, g: 0.35, type: 'triangle', lp: 1200 }),
   },
@@ -467,7 +467,7 @@ export const CUE_SPECS = {
     render: (s) => [0, 2, 3, 5].forEach((i, k) => s.bell(i, { at: k * 0.04, d: 0.45, g: 0.22 })),
   },
   'turn.theirs': {
-    dur: 0.6,
+    dur: 0.55,
     level: 0.45,
     render: (s) => {
       s.note(-5, { d: 0.5, g: 0.4, a: 0.01 });
@@ -476,7 +476,7 @@ export const CUE_SPECS = {
     },
   },
   'window.rustle': {
-    dur: 0.5,
+    dur: 0.43,
     level: 0.35,
     render: (s) => {
       [3000, 4200, 2600, 3800, 3300].forEach((f, k) => s.noise({ at: k * 0.05, a: 0.02, d: 0.12, g: 0.25, f, q: 0.8 }));
@@ -484,7 +484,7 @@ export const CUE_SPECS = {
     },
   },
   'window.dusk': {
-    dur: 0.6,
+    dur: 0.55,
     level: 0.35,
     render: (s) => {
       s.note(-2, { d: 0.5, g: 0.3, a: 0.02 });
@@ -495,7 +495,7 @@ export const CUE_SPECS = {
 
   // ---- Duel end and big moments ----------------------------------------------------
   'duel.win': {
-    dur: 1.4,
+    dur: 1.38,
     level: 0.6,
     render: (s) => {
       [0, 2, 3, 5, 7, 8].forEach((i, k) => s.bell(i, { at: k * 0.09, d: 0.35, g: 0.25 }));
@@ -503,7 +503,7 @@ export const CUE_SPECS = {
     },
   },
   'duel.lose': {
-    dur: 1.4,
+    dur: 1.17,
     level: 0.55,
     render: (s) => [3, 2, 0, -2, -5].forEach((i, k) => s.note(i, { at: k * 0.16, d: 0.5, g: 0.3, type: 'triangle', lp: 1000 })),
   },
@@ -534,7 +534,7 @@ export const CUE_SPECS = {
     },
   },
   wilt: {
-    dur: 0.9,
+    dur: 0.83,
     level: 0.45,
     render: (s) => {
       s.tone({ f: note(3), f2: note(-2), glide: 0.7, d: 0.8, g: 0.3, type: 'triangle', lp: 1100 });
@@ -544,7 +544,7 @@ export const CUE_SPECS = {
 
   // ---- Meta (wired by WP-12/WP-16) ------------------------------------------------
   'draft.deal': {
-    dur: 0.15,
+    dur: 0.1,
     level: 0.3,
     render: (s) => {
       s.noise({ a: 0.01, d: 0.06, g: 0.4, f: 2000, q: 1.2 });
@@ -568,7 +568,7 @@ export const CUE_SPECS = {
     },
   },
   'reveal.rare': {
-    dur: 0.8,
+    dur: 0.62,
     level: 0.5,
     render: (s) => {
       [10, 12, 13].forEach((i, k) => s.bell(i, { at: k * 0.07, d: 0.45, g: 0.18 }));
@@ -576,7 +576,7 @@ export const CUE_SPECS = {
     },
   },
   'reveal.mythic': {
-    dur: 1.1,
+    dur: 0.93,
     level: 0.55,
     render: (s) => {
       [5, 7, 8, 10, 12, 13].forEach((i, k) => s.bell(i, { at: k * 0.06, d: 0.6, g: 0.16 }));
@@ -598,7 +598,7 @@ export const CUE_SPECS = {
     },
   },
   prune: {
-    dur: 0.28,
+    dur: 0.17,
     level: 0.4,
     render: (s) => {
       s.noise({ d: 0.03, g: 0.5, filter: 'highpass', f: 3500 });
@@ -606,7 +606,7 @@ export const CUE_SPECS = {
     },
   },
   unlock: {
-    dur: 0.9,
+    dur: 0.85,
     level: 0.55,
     render: (s) => {
       [0, 3, 5].forEach((i, k) => s.bell(i, { at: k * 0.1, d: 0.3, g: 0.25 }));
@@ -614,15 +614,15 @@ export const CUE_SPECS = {
     },
   },
   'tree.grow': {
-    dur: 0.9,
+    dur: 0.88,
     level: 0.5,
     render: (s) => {
       s.tone({ f: note(0), f2: note(5), glide: 0.5, a: 0.1, d: 0.6, g: 0.25, type: 'triangle' });
-      [5, 7, 8].forEach((i, k) => s.bell(i, { at: 0.45 + k * 0.05, d: 0.4, g: 0.18 }));
+      [5, 7, 8].forEach((i, k) => s.bell(i, { at: 0.4 + k * 0.05, d: 0.35, g: 0.18 }));
     },
   },
   'thorn.pick': {
-    dur: 0.5,
+    dur: 0.38,
     level: 0.45,
     render: (s) => {
       s.note(-2, { d: 0.35, g: 0.4, type: 'triangle', lp: 1200 });

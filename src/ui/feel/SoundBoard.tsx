@@ -13,7 +13,7 @@ import { audio, BUFFER_BUDGET_BYTES, PRERENDER_BUDGET_MS } from './audio';
 import type { AudioStats } from './audio';
 import { HAPTIC_PATTERN_NAMES, haptics, hapticSwitch } from './haptics';
 import type { BuzzResult, HapticPattern } from './haptics';
-import { CUE_SPECS, ELEMENT_VARIANTS } from './sfx';
+import { CUE_SPECS, ELEMENT_VARIANTS, resolveCue } from './sfx';
 import type { CueBase, CueId, ElementVariant } from './sfx';
 import '../screens/screens.css';
 
@@ -126,7 +126,9 @@ export function SoundBoard() {
         return;
       }
       play(p);
-      allTimer.current = setTimeout(step, 180);
+      // Leave each cue's own rate limit room (bud.ability waits 250 ms between plays).
+      const gap = resolveCue(p.id, p.el)?.spec.minGapMs ?? 0;
+      allTimer.current = setTimeout(step, Math.max(180, gap + 30));
     };
     step();
   };

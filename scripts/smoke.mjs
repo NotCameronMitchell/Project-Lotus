@@ -25,6 +25,12 @@
  * seats), then RunEnd → Home → Lotus Tree → Codex. If no upgrade is affordable,
  * extra runs are fast-forwarded until one is, and it is bought with a tap.
  *
+ * It also visits the `?sfx` sound board (plan 6.9): every cue renders inside
+ * the budget (≤ 150 ms, ≤ 3 MB), "Play every cue" plays them all, and each
+ * haptic pattern fires on tap. Where Playwright's WebKit is installed, a second
+ * short visit with an iPhone profile checks that the iOS switch path toggles
+ * inside the tap (SH-06); without WebKit that check is skipped with a note.
+ *
  * Fails on any console error / page error. Screenshots go to screenshots/smoke/.
  *
  * Env: SMOKE_HEADFUL=1 (show the browser), SMOKE_SLOW=1 (keep normal animation
@@ -54,8 +60,10 @@ const MAX_EXTRA_RUNS = 6;
 
 const require = createRequire(import.meta.url);
 let chromium;
+let playwright;
 try {
-  ({ chromium } = require('playwright'));
+  playwright = require('playwright');
+  ({ chromium } = playwright);
 } catch {
   console.error('[smoke] Playwright is not installed. Install it (npm i -D playwright && npx playwright install chromium) and retry.');
   process.exit(2);
@@ -177,10 +185,69 @@ async function main() {
       new Promise((_, reject) => setTimeout(() => reject(new SmokeError('smoke test timed out')), TOTAL_TIMEOUT_MS).unref()),
     ]);
     log(`${smoke.dragPlays} cards played by drag (${smoke.dragMisses} drags fell back to tap + Play)`);
+    await webkitHaptics(url);
     log(`PASS · ${smoke.shotCount} screenshots in ${path.relative(ROOT, SHOTS)}/`);
   } finally {
     if (browser) await browser.close().catch(() => {});
     cleanup();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The ?sfx sound board
+// ---------------------------------------------------------------------------
+
+const PRERENDER_BUDGET_MS = 150;
+const BUFFER_BUDGET_BYTES = 3 * 1024 * 1024;
+
+/**
+ * SH-06 in WebKit, where Playwright's WebKit is installed: on an iPhone profile
+ * the haptic row must take the iOS path and toggle the hidden switch inside the
+ * tap (one toggle per pattern, a second one 60 ms later for success).
+ */
+async function webkitHaptics(url) {
+  if (process.env.SMOKE_WEBKIT === '0') return;
+  let browser;
+  try {
+    browser = await playwright.webkit.launch();
+  } catch {
+    log('WebKit is not installed here: the iOS haptic check is skipped (Chromium covered the rest)');
+    return;
+  }
+  try {
+    const device = playwright.devices['iPhone 15'] ?? playwright.devices['iPhone 13'];
+    const context = await browser.newContext({ ...device });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`${url}?sfx`, { waitUntil: 'load' });
+    await page.getByTestId('sfx-board').waitFor();
+    const hasSwitch = await page.evaluate(() => 'switch' in HTMLInputElement.prototype);
+    const pathName = await page.getByTestId('sfx-haptics').getAttribute('data-path');
+    if (!hasSwitch) {
+      log(`WebKit build has no <input switch>: path "${pathName}", iOS tick check skipped`);
+    } else {
+      if (pathName !== 'ios') fail(`WebKit iPhone: expected the iOS haptic path, got "${pathName}"`);
+      // Read the switch inside the same task as the tap's click: it must already have toggled.
+      const toggled = await page.evaluate(() => {
+        const btn = document.querySelector('[data-testid="haptic-light"]');
+        const before = document.getElementById('lotus-haptic-switch')?.checked ?? false;
+        btn.click();
+        const after = document.getElementById('lotus-haptic-switch')?.checked;
+        return { before, after };
+      });
+      if (toggled.after === toggled.before) fail(`WebKit iPhone: the switch did not toggle inside the tap (${JSON.stringify(toggled)})`);
+      await page.getByTestId('haptic-success').tap();
+      const first = await page.evaluate(() => document.getElementById('lotus-haptic-switch').checked);
+      await page.waitForTimeout(150);
+      const second = await page.evaluate(() => document.getElementById('lotus-haptic-switch').checked);
+      if (first === second) fail('WebKit iPhone: success did not tick twice');
+      log('WebKit iPhone: the iOS switch path toggles inside the tap');
+    }
+    if (errors.length) fail(`WebKit browser errors:\n  ${errors.join('\n  ')}`);
+  } finally {
+    await browser.close().catch(() => {});
   }
 }
 
@@ -356,6 +423,7 @@ class Smoke {
     await this.page.waitForFunction(() => !!window.__lotus?.store);
     await this.shot('home');
     await this.checkServiceWorker();
+    await this.soundBoard();
 
     // Settings: fast animations (keeps the run short), through the real toggle.
     await this.tap(this.byTestId('nav-settings'));
@@ -394,6 +462,46 @@ class Smoke {
     await this.fastForward();
     await this.afterRun();
     this.checkErrors();
+  }
+
+  /** `?sfx`: every cue renders inside the budget and plays, each haptic fires; no console errors. */
+  async soundBoard() {
+    const { page } = this;
+    await page.goto(`${this.url}?sfx`, { waitUntil: 'load' });
+    await this.byTestId('sfx-board').waitFor();
+    // The first tap unlocks audio and starts the prerender.
+    await this.tap(this.byTestId('cue-ui.tap'));
+    await this.waitUntil(() => {
+      const d = document.querySelector('[data-testid="sfx-stats"]')?.dataset;
+      return d && (d.ready === 'true' || d.supported === 'false');
+    }, null, 20_000);
+    const st = await this.byTestId('sfx-stats').evaluate((el) => ({ ...el.dataset }));
+    if (st.supported === 'false') fail('?sfx: Web Audio is not supported in this browser');
+    if (st.renderErrors !== '0') fail(`?sfx: ${st.renderErrors} cue renders failed`);
+    if (st.rendered !== st.total) fail(`?sfx: rendered ${st.rendered} of ${st.total} cues`);
+    if (Number(st.prerenderMs) > PRERENDER_BUDGET_MS) fail(`?sfx: prerender took ${st.prerenderMs} ms (budget ${PRERENDER_BUDGET_MS})`);
+    if (Number(st.bufferBytes) > BUFFER_BUDGET_BYTES) fail(`?sfx: buffers are ${st.bufferBytes} bytes (budget ${BUFFER_BUDGET_BYTES})`);
+    log(`?sfx: ${st.total} cues rendered in ${st.prerenderMs} ms, ${(Number(st.bufferBytes) / 1024).toFixed(0)} KB of buffers`);
+    await this.shot('sfx-board');
+    await this.tap(this.byTestId('sfx-play-all'));
+    await this.waitUntil(() => !document.querySelector('[data-testid="sfx-play-all"]')?.disabled, null, 60_000);
+    const played = Number(await this.byTestId('sfx-stats').getAttribute('data-played'));
+    if (!(played >= Number(st.total) - 1)) fail(`?sfx: "Play every cue" played only ${played} of ${st.total}`);
+    for (const name of ['light', 'medium', 'heavy', 'success', 'warning', 'alert']) {
+      await this.tap(this.byTestId(`haptic-${name}`));
+      const last = await this.byTestId('haptic-last').evaluate((el) => ({ ...el.dataset }));
+      if (last.name !== name) fail(`?sfx: haptic ${name} did not fire (${JSON.stringify(last)})`);
+    }
+    const hapticPath = await this.byTestId('sfx-haptics').getAttribute('data-path');
+    // Not an iPhone: the iOS switch path is a no-op (no hidden switch is ever made).
+    if (hapticPath !== 'ios' && (await page.evaluate(() => !!document.getElementById('lotus-haptic-switch')))) {
+      fail('?sfx: the iOS haptic switch was created on a non-iOS browser');
+    }
+    log(`?sfx: played ${played} cues; haptics path "${hapticPath}"`);
+    this.checkErrors();
+    await page.goto(this.url, { waitUntil: 'load' });
+    await this.byTestId('home-screen').waitFor();
+    await this.page.waitForFunction(() => !!window.__lotus?.store);
   }
 
   async checkServiceWorker() {
