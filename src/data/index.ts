@@ -1,0 +1,28 @@
+/**
+ * Game content: cards (incl. tokens & shrines), relics, opponents, and the
+ * rules-text generator. Registers the database with the engine.
+ */
+import { setGameDb } from '../engine/db';
+import type { GameDb } from '../engine/types';
+import { CARDS } from './cards';
+import { RELICS } from './relics';
+import { OPPONENTS } from './opponents';
+
+export { CARDS } from './cards';
+export { RELICS } from './relics';
+export { OPPONENTS } from './opponents';
+export { describeCard, describeEffect, formatCost, cardTypeLine } from './text';
+
+const byId = <T extends { id: string }>(items: T[]): Record<string, T> =>
+  Object.fromEntries(items.map((i) => [i.id, i]));
+
+export const GAME_DB: GameDb = {
+  cards: byId(CARDS),
+  relics: byId(RELICS),
+  opponents: byId(OPPONENTS),
+};
+
+/** Call once at startup (and in tests that use real content). */
+export function initGameDb(): void {
+  setGameDb(GAME_DB);
+}
