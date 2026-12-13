@@ -1,0 +1,85 @@
+/**
+ * Feel: sound, haptics and motion (plan 6.8–6.11).
+ *
+ * Callers (WP-06, WP-08, WP-10, WP-12, WP-16) use:
+ *
+ *   import { cue, buzz, buzzFor } from '../feel';
+ *   cue('card.land.ember');                       // a sound cue (6.10)
+ *   cue('bud.ability', { el: 'tide', batch: 7 }); // once per batch of copies
+ *   buzz('medium');                               // a haptic pattern (6.11), inside your tap handler
+ *   buzzFor('choice.stake');                      // the pattern 6.11 maps to a moment
+ *
+ * `App.tsx` calls `applyFeelSettings` whenever the settings or the OS motion
+ * preference change, and `installFeelListeners` once.
+ */
+import type { MetaState } from '../../engine/types';
+import { audio, playCue } from './audio';
+import type { CueHandle, PlayOptions } from './audio';
+import { haptics, markUserActivation } from './haptics';
+import { cssAnimFactor, isCalm, motionVars } from './motion';
+import type { CueId } from './sfx';
+
+export * from './audio';
+export * from './haptics';
+export * from './motion';
+export * from './sfx';
+
+type Settings = MetaState['settings'];
+
+/** Play a sound cue. Dropped before the first tap, while hidden and when sound is off. */
+export function cue(id: CueId, opts?: PlayOptions): CueHandle | null {
+  return playCue(id, opts);
+}
+
+export interface FeelState {
+  calm: boolean;
+  fast: boolean;
+}
+
+/**
+ * Push the settings into the audio engine and the haptics helper, and the
+ * motion state onto the document root: the `calm-motion` and `fast-anim`
+ * classes, the `--t-*` timing tokens and the legacy `--anim` factor.
+ */
+export function applyFeelSettings(settings: Settings, prefersReduced: boolean, root?: HTMLElement | null): FeelState {
+  const calm = isCalm(settings.calmMotion, prefersReduced);
+  const fast = settings.fastAnimations;
+  audio.setVolume(settings.sfxVolume);
+  audio.setCalm(calm);
+  haptics.setEnabled(settings.haptics);
+  const el = root === undefined ? (typeof document !== 'undefined' ? document.documentElement : null) : root;
+  if (el) {
+    el.classList.toggle('calm-motion', calm);
+    el.classList.toggle('fast-anim', fast);
+    for (const [k, v] of Object.entries(motionVars({ fast }))) el.style.setProperty(k, v);
+    el.style.setProperty('--anim', String(cssAnimFactor({ fast, calm })));
+  }
+  return { calm, fast };
+}
+
+let installed = false;
+
+/**
+ * App-wide listeners: the audio unlock (and resume after an interruption) on
+ * every `pointerup`/`click`, and the user-activation mark that lets Android
+ * vibrate. Capture phase and passive, so no app handler can block them.
+ */
+export function installFeelListeners(target: Window | undefined = typeof window === 'undefined' ? undefined : window): () => void {
+  if (!target || installed) return () => {};
+  installed = true;
+  const onGesture = () => {
+    markUserActivation();
+    audio.unlock();
+  };
+  const onDown = () => markUserActivation();
+  const opts: AddEventListenerOptions = { capture: true, passive: true };
+  target.addEventListener('pointerup', onGesture, opts);
+  target.addEventListener('click', onGesture, opts);
+  target.addEventListener('keydown', onDown, opts);
+  return () => {
+    installed = false;
+    target.removeEventListener('pointerup', onGesture, opts);
+    target.removeEventListener('click', onGesture, opts);
+    target.removeEventListener('keydown', onDown, opts);
+  };
+}
