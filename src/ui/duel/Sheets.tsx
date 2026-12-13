@@ -8,7 +8,7 @@ import { ConfirmModal, Sheet } from '../components/Sheet';
 import { OpponentInfo } from './Overlays';
 
 const LOG_ICONS: Array<[RegExp, string]> = [
-  [/\(Thorns\)\.$/, '🌵'],
+  [/\(Nettle\)\.$/, '🌵'],
   [/\(Perennial\)\.$/, '🔁'],
   [/\(Riteflare\)\.$/, '🕯️'],
   [/\bfinds? (no |a |an )?.* in (your|its) deck\.$/, '🔍'],

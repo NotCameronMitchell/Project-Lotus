@@ -982,7 +982,7 @@
   animation: perennial-mark calc(860ms * var(--anim)) ease-out var(--ghost-delay, 0ms) both;
 }
 
-/* Thorns: the spirit pricks back whoever hit it. */
+/* Nettle: the spirit pricks back whoever hit it. */
 .spirit-thorns {
   position: absolute;
   inset: -6px;

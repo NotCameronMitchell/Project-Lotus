@@ -244,7 +244,7 @@ describe('thorns', () => {
       ['hedge', 1],
       ['hedge', 1],
     ]);
-    expect(logText(s)).toContain("Enemy's Thorn Hedge pricks your Cinder Pup for 1 damage (Thorns).");
+    expect(logText(s)).toContain("Enemy's Thorn Hedge pricks your Cinder Pup for 1 damage (Nettle).");
   });
 
   it('a thorns attacker pricks its blocker', () => {
@@ -292,7 +292,7 @@ describe('thorns', () => {
     // Step 1: blade 2 -> hedge, prick 1. Step 2: blade 2 -> hedge (dies), hedge 1 -> blade, prick 1: blade 3 -> falls.
     expect(s.players.player.spirits).toEqual([]);
     expect(s.players.enemy.spirits).toEqual([]);
-    expect(logText(s).filter((t) => t.includes('(Thorns)'))).toHaveLength(2);
+    expect(logText(s).filter((t) => t.includes('(Nettle)'))).toHaveLength(2);
   });
 
   it('vs quickstrike: the prick happens in the first step and can kill the attacker before the blocker strikes', () => {

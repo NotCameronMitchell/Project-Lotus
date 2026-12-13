@@ -306,10 +306,8 @@ function prick(ctx: Ctx, thorny: SpiritInPlay, td: CardDef, victim: SpiritInPlay
   victim.damage += 1;
   if (hasKeyword(thorny, td, 'venom')) victim.venomed = true;
   ctx.emit({ type: 'damage', target: { kind: 'spirit', uid: victim.uid }, amount: 1, source: thorny.uid });
-  // The "(Thorns)" tag is the old keyword name. It stays until the P1 gate applies the Nettle
-  // patch (notes/wp-01-gate-nettle.patch), which renames it here and in the frozen readers
-  // of this line: ui/duel/fx.ts (prick animation and notice) and ui/duel/Sheets.tsx (log icon).
-  ctx.log(`${spiritLabel(thorny)} pricks ${spiritLabel(victim, false)} for 1 damage (Thorns).`);
+  // ui/duel/fx.ts (prick animation and notice) and ui/duel/Sheets.tsx (log icon) read the "(Nettle)" tag.
+  ctx.log(`${spiritLabel(thorny)} pricks ${spiritLabel(victim, false)} for 1 damage (Nettle).`);
   if (hasKeyword(thorny, td, 'lifebond')) {
     let lb = lifebond.get(thorny.uid);
     if (!lb) {

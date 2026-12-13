@@ -165,7 +165,7 @@ describe('random legal-action fuzz', () => {
         for (const e of s.events) seen.add(e.type);
         // Keyword mechanics seen (from this action's log lines).
         for (const l of s.log.slice(s.log.lastIndexOf(prevLast) + 1)) {
-          for (const tag of ['(Perennial)', '(Thorns)', '(Riteflare)', 'is Everlasting']) if (l.text.includes(tag)) seen.add(tag);
+          for (const tag of ['(Perennial)', '(Nettle)', '(Riteflare)', 'is Everlasting']) if (l.text.includes(tag)) seen.add(tag);
         }
         // Twofold: the same spirit hits the player twice in one combat.
         const playerHits = new Map<string, number>();
@@ -190,6 +190,6 @@ describe('random legal-action fuzz', () => {
     expect(totalActions).toBeGreaterThan(200 * 20);
     // The new mechanics actually happened.
     for (const t of ['talismanArrived', 'energyAdded', 'extraTurn', 'wheel', 'search', 'spiritFell', 'recall']) expect(seen.has(t), t).toBe(true);
-    for (const t of ['(Perennial)', '(Thorns)', '(Riteflare)', 'is Everlasting', 'twinstrike']) expect(seen.has(t), t).toBe(true);
+    for (const t of ['(Perennial)', '(Nettle)', '(Riteflare)', 'is Everlasting', 'twinstrike']) expect(seen.has(t), t).toBe(true);
   }, 60_000);
 });

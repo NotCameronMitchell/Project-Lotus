@@ -31,7 +31,7 @@ export interface GhostFx {
   delay: number;
 }
 
-/** A temporary class on a spirit or talisman (pulse when attacking, pop when arriving, Thorns prick...). */
+/** A temporary class on a spirit or talisman (pulse when attacking, pop when arriving, Nettle prick...). */
 export interface MarkFx {
   id: number;
   uid: string;
@@ -149,7 +149,7 @@ export function newLogLines(prev: DuelState, next: DuelState): string[] {
   return i < 0 ? [] : next.log.slice(i + 1).map((l) => l.text);
 }
 
-const DAMAGE_LINE = / deals \d+ damage to |\(Thorns\)\.$/;
+const DAMAGE_LINE = / deals \d+ damage to |\(Nettle\)\.$/;
 const RECALL_LINE = / from the Fallen pile\.$|\(Perennial\)\.$/;
 const OFFER_LINE = /^(You offer|Enemy offers) up (.+)\.$/;
 
@@ -199,9 +199,9 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
     bump(t + ms(700));
   };
 
-  // Thorns pricks and Perennial returns, told apart by the engine's log lines.
+  // Nettle pricks and Perennial returns, told apart by the engine's log lines.
   const lines = newLogLines(prev, next);
-  const pricks = flaggedEvents(events, 'damage', lines, DAMAGE_LINE, /\(Thorns\)\.$/);
+  const pricks = flaggedEvents(events, 'damage', lines, DAMAGE_LINE, /\(Nettle\)\.$/);
   const perennials = flaggedEvents(events, 'recall', lines, RECALL_LINE, /\(Perennial\)\.$/);
   // Which fallen spirits come back (Perennial): the latest matching fall before each return.
   const returning = new Set<string>();
@@ -301,7 +301,7 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
       case 'damage': {
         if (e.amount <= 0) break;
         const prick = pricks.has(ei);
-        // A Thorns prick lands just after the blow that caused it.
+        // A Nettle prick lands just after the blow that caused it.
         const at = prick ? t + ms(180) : t;
         add('floats', { id: nextId(), at: refKey(e.target), text: prick ? `-${e.amount} 🌵` : `-${e.amount}`, cls: 'dmg', delay: at }, ms(1000) + (at - t));
         if (e.target.kind === 'spirit') add('marks', { id: nextId(), uid: e.target.uid, cls: 'hit', delay: at }, ms(450) + (at - t));
@@ -379,15 +379,15 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
     }
   });
 
-  // Thorns: one notice for the whole step.
+  // Nettle: one notice for the whole step.
   if (pricked.length > 0) {
     const first = pricked[0];
     const thorny = viewIn(prev, first.thorny) ?? viewIn(next, first.thorny);
     const victim = viewIn(prev, first.victim) ?? viewIn(next, first.victim);
     const text =
       pricked.length === 1 && thorny && victim
-        ? `${thorny.def.name} pricks ${victim.def.name} (Thorns)`
-        : `Thorns prick ${pricked.length === 1 ? 'an attacker' : `${pricked.length} spirits`} for 1 damage`;
+        ? `${thorny.def.name} pricks ${victim.def.name} (Nettle)`
+        : `Nettle pricks ${pricked.length === 1 ? 'an attacker' : `${pricked.length} spirits`} for 1 damage`;
     add('notices', { id: nextId(), text, icon: '🌵', delay: t }, ms(1800));
   }
   // Sacrifices: "You offer up X" (no event of its own: the engine logs it).

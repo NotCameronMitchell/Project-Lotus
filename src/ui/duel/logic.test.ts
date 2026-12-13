@@ -351,7 +351,7 @@ describe('duel fx for the new mechanics', () => {
     expect(notices(fx(p, pn)).join(' | ')).toContain('Ember Charm');
   });
 
-  it('shows Thorns pricks on the attacker and a Thorns notice', () => {
+  it('shows Nettle pricks on the attacker and a Nettle notice', () => {
     const s = enemyAttacks({ player: { spirits: ['thorn_hedge'] }, enemy: { spirits: ['cinder_pup'] } }, ['cinder_pup']);
     const hedge = uidIn(s, 'player', 'spirits', 'thorn_hedge');
     const pup = uidIn(s, 'enemy', 'spirits', 'cinder_pup');
@@ -361,7 +361,7 @@ describe('duel fx for the new mechanics', () => {
     expect(floats).toContainEqual(expect.objectContaining({ at: `s:${pup}`, text: '-1 🌵' }));
     const marks = b.entries.filter((e) => e.kind === 'marks').map((e) => e.item as { uid: string; cls: string });
     expect(marks).toContainEqual(expect.objectContaining({ uid: hedge, cls: 'thorns' }));
-    expect(notices(b).some((t) => t.includes('Thorns'))).toBe(true);
+    expect(notices(b).some((t) => t.includes('Nettle'))).toBe(true);
   });
 
   it('shows a Perennial spirit falling and returning to the hand', () => {
