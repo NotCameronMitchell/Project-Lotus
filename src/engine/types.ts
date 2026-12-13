@@ -592,8 +592,24 @@ export interface MetaState {
     /** Elements (top-2 of the final deck) of each won run. */
     winsByElement: Record<Element, number>;
   };
+  /** Player settings (plan 5.10). The v0.2 `sound` flag migrates to `sfxVolume`. */
   settings: {
     fastAnimations: boolean;
-    sound: boolean;
+    /** Sound-effect volume, 0..1 (default 0.7). */
+    sfxVolume: number;
+    /** Music on/off (default false). */
+    music: boolean;
+    /** Haptics on/off (default true). */
+    haptics: boolean;
+    /** Calm motion: follow the system's reduced-motion setting, or force it on/off (default 'system'). */
+    calmMotion: 'system' | 'on' | 'off';
+    /** Stop setting: Light sleep or Wide awake (default 'light'). */
+    wake: 'light' | 'wide';
+    /** One-time tips on/off (default true; the toggle is shown from Drop 2). */
+    tips: boolean;
+    /** End the turn on its own when nothing is left to do (default true, FC-11). */
+    autoEnd: boolean;
   };
+  /** Ids of the Almanac notes already shown. */
+  seenNotes: string[];
 }
