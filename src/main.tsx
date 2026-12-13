@@ -4,6 +4,8 @@ import { initGameDb } from './data';
 import { getCardDef, getLegalActions, getOpponentDef, validateAction, whoMustAct } from './engine';
 import { UPGRADES, upgradeCost } from './run';
 import { App } from './ui/App';
+import { applyFeelSettings, installFeelListeners, prefersReducedMotion } from './ui/feel';
+import { isSoundBoardRequested, SoundBoard } from './ui/feel/SoundBoard';
 import { actions, getState, subscribe } from './ui/store';
 import './ui/styles.css';
 
@@ -28,7 +30,15 @@ initGameDb();
 
 window.__lotus = debugHook;
 
-render(<App />, document.getElementById('app')!);
+if (isSoundBoardRequested()) {
+  // `?sfx`: the sound board (every cue and haptic pattern), with the saved settings
+  // applied and the sound unlock listener (App installs its own for the game).
+  installFeelListeners();
+  applyFeelSettings(getState().meta.settings, prefersReducedMotion());
+  render(<SoundBoard />, document.getElementById('app')!);
+} else {
+  render(<App />, document.getElementById('app')!);
+}
 
 // Offline support: only in production builds (the dev server must not be cached).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

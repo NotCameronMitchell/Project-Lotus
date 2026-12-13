@@ -14,6 +14,7 @@
  * under the finger changes, and when it is released.
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { buzz, isHapticSwitchEvent } from '../feel/haptics';
 
 export interface Rect {
   left: number;
@@ -156,6 +157,8 @@ export function hitZone(z: DragZones, x: number, y: number): DragHover {
 function swallowDragClick(source: Element, x: number, y: number): void {
   if (typeof document === 'undefined') return;
   const onClick = (ev: MouseEvent) => {
+    // The haptic switch's own synthetic click is not the drag's click.
+    if (isHapticSwitchEvent(ev)) return;
     const t = ev.target;
     const fromDrag = (t instanceof Node && source.contains(t)) || Math.hypot(ev.clientX - x, ev.clientY - y) < 8;
     if (fromDrag) {
@@ -170,14 +173,6 @@ function swallowDragClick(source: Element, x: number, y: number): void {
   };
   const timer = setTimeout(done, 250);
   document.addEventListener('click', onClick, true);
-}
-
-function vibrate(ms: number): void {
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(ms);
-  } catch {
-    /* not allowed: ignore */
-  }
 }
 
 export function useHandDrag(cfg: HandDragConfig): HandDrag {
@@ -376,7 +371,8 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
           console.error('[lotus] drop failed', err);
         }
         if (res.kind === 'played') {
-          vibrate(10);
+          // Inside the pointerup handler, so the iOS tick stays inside the gesture (6.11: land → medium).
+          buzz('medium');
           land(uid, defId, at, res.to, w, h);
         } else snapBack(uid, w, h);
       };
