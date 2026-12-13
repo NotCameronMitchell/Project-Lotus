@@ -11,11 +11,14 @@
  * v0.2: talismans are valued as permanents (energy talismans as energy sources),
  * floating energy is only cast with the follow-up it enables (look-ahead), extra
  * turns and wheels are scored by simulation plus the evaluation (turns don't always
- * alternate), and the combat model knows Quickstrike, Twofold, Thorns,
- * Everlasting, Phantom, Daunting and Perennial (Veiled and block legality come from the engine).
+ * alternate), and the combat model knows Whipcrack, Shears, Nettle,
+ * Everlasting, Phantom, Looming and Perennial (Veiled and block legality come from the engine).
+ * v0.3 (WP-01 shim): with the say (`priority`), it passes; a choice of its own falls back
+ * to the choice's "nothing new" answer (the last legal action). WP-03 and WP-07 replace this
+ * with the response policy and `decideChoice` (plan 4.1, 4.2).
  * Deterministic (no Math.random). Never throws; always returns a legal action.
  */
-import { getLegalActions, validateAction, whoMustAct } from '../engine';
+import { getLegalActions, validateAction } from '../engine';
 import type { Action, AiStyle, DuelState, PlayerId } from '../engine';
 import { chooseBlocks, hasPotentialAttacker, planAttack, planAttackFromMain } from './combat';
 import { makeCtx, type EvalCtx } from './eval';
@@ -62,6 +65,11 @@ function hiddenSeed(turn: number, nextUid: number): number {
 }
 
 function decide(state: DuelState, me: PlayerId, style: AiStyle): Action | null {
+  // A choice of mine (R-P10): answered by `decideChoice` from WP-07; until then the fallback's
+  // last legal action, which is the choice's "nothing new" answer.
+  if (state.choices[0]?.player === me) return null;
+  // The say: pass (WP-07 adds the response policy, 4.2).
+  if (state.priority === me) return { type: 'pass', player: me };
   switch (state.phase) {
     case 'mulligan':
       return { type: 'keepHand', player: me };
@@ -78,6 +86,9 @@ function decide(state: DuelState, me: PlayerId, style: AiStyle): Action | null {
       const ctx = makeCtx(state, me, style);
       return { type: 'declareBlockers', player: me, blocks: chooseBlocks(state, me, ctx, new Budget(limitsFor(state).blockBudget)) };
     }
+    case 'rustle':
+    case 'brink':
+    case 'dusk':
     case 'ended':
       return null;
   }
@@ -98,9 +109,17 @@ function decideMain(state: DuelState, me: PlayerId, ctx: EvalCtx, lim: Limits): 
   return { type: 'endTurn', player: me };
 }
 
-/** A guaranteed-legal action when the chosen one is invalid (never throws). */
-function fallback(state: DuelState, player: PlayerId): Action {
+/**
+ * A legal action when the chosen one is invalid (never throws): pass, keepHand, endTurn,
+ * the empty declarations, then the last legal action (plan 4.1). The last legal action
+ * means "do nothing new": `pass` with the say, and while a choice is open its "nothing
+ * new" answer. Legal actions are computed only for the AI's own seat, never for another
+ * actor (that would read the human's hand). With nothing legal for its seat it returns
+ * `endTurn`, which the caller's validateAction rejects harmlessly.
+ */
+export function fallback(state: DuelState, player: PlayerId): Action {
   const simple: Action[] = [
+    { type: 'pass', player },
     { type: 'keepHand', player },
     { type: 'endTurn', player },
     { type: 'declareAttackers', player, attackers: [] },
@@ -109,12 +128,7 @@ function fallback(state: DuelState, player: PlayerId): Action {
   for (const a of simple) if (validateAction(state, a) === null) return a;
   try {
     const legal = getLegalActions(state, player);
-    if (legal.length > 0) return legal[0];
-    const actor = whoMustAct(state);
-    if (actor) {
-      const other = getLegalActions(state, actor);
-      if (other.length > 0) return other[0];
-    }
+    if (legal.length > 0) return legal[legal.length - 1];
   } catch {
     // fall through
   }

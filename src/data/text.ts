@@ -201,6 +201,9 @@ function effectSentence(effect: Effect, ctx: TextContext): string {
     }
     case 'search':
       return `Put a random ${CARD_TYPE_LABEL[effect.cardType].toLowerCase()} card from your deck into your hand.`;
+    case 'nip':
+      // Compile-only (WP-01): the Nip templates of plan 3.3 are WP-04's; no card nips yet.
+      throw new Error('Nip text is not written yet');
   }
 }
 
@@ -319,6 +322,8 @@ export function describeAbility(ability: Ability, def?: CardDef): string {
     const subject = talisman ? capitalize(`${element}spirits`) : `Other ${element}spirits`;
     return `${subject} you control get ${statsText(ability.power, ability.toughness)}.`;
   }
+  // Compile-only (WP-01): the Spur template of plan R-S8 is WP-04's; no card has a Spur yet.
+  if (ability.kind !== 'trigger') throw new Error('Spur text is not written yet');
   const label = (talisman && TALISMAN_TRIGGER_LABEL[ability.on]) || TRIGGER_LABEL[ability.on];
   return `${label}: ${describeEffects(ability.effects, def)}`;
 }

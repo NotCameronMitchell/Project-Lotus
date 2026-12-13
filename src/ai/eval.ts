@@ -207,6 +207,9 @@ function effectValue(e: Effect, counts: BoardCounts, onSpirit = true): number {
       return -1.6 * Math.min(e.count, Math.max(0, counts.friendly - 1));
     case 'search':
       return 1.7;
+    case 'nip':
+      // Only on Windsown Nip rites (from v0.3's content on); their value is realised by simulation when cast.
+      return 0;
   }
 }
 
@@ -247,6 +250,8 @@ export function spiritValue(def: CardDef, p: number, t: number, kws: readonly Ke
   if (has('thorns')) v += 0.35 + 0.08 * Math.min(t, 6);
   if (has('kindle')) v += 0.6;
   if (has('perennial') && !isToken) v += 0.9 + 0.15 * (p + Math.min(t, 6));
+  // Windsown (plan 4.3): it can arrive as a surprise blocker.
+  if (has('windsown')) v += 0.4;
   if (rooted) v -= 0.9 * p;
   if (def.abilities) {
     for (const ab of def.abilities) {
@@ -254,6 +259,8 @@ export function spiritValue(def: CardDef, p: number, t: number, kws: readonly Ke
         v += 0.6 * (ab.power + ab.toughness);
         continue;
       }
+      // Spurs are valued from WP-07 on (no v0.2 card has one).
+      if (ab.kind !== 'trigger') continue;
       if ((ab.on === 'strike' && (p <= 0 || rooted)) || (ab.on === 'attack' && rooted)) continue;
       const wt = TRIGGER_WEIGHT[ab.on];
       if (wt > 0) v += wt * effectsValue(ab.effects, counts);
@@ -278,6 +285,7 @@ export function talismanValue(def: CardDef, counts: BoardCounts): number {
       v += 0.6 * (ab.power + ab.toughness) + 0.25 * (ab.power + ab.toughness) * Math.min(4, counts.friendly);
       continue;
     }
+    if (ab.kind !== 'trigger') continue;
     const wt = TRIGGER_WEIGHT[ab.on];
     if (wt > 0) v += TALISMAN_TRIGGER_BONUS * wt * effectsValue(ab.effects, counts, false);
   }
@@ -338,17 +346,17 @@ export function sourceCount(ps: PlayerState): number {
 
 // ---------------------------------------------------------------------------
 // Guaranteed damage (each blocker stops one attacker; Drift needs Drift/Canopy,
-// Phantom can't be blocked, Daunting needs a blocker with at least its power)
+// Phantom can't be blocked, Looming needs a blocker with at least its power)
 // ---------------------------------------------------------------------------
 
 export interface AttackerInfo {
-  /** Damage it deals to the defending player if unblocked (Twofold: twice its power). */
+  /** Damage it deals to the defending player if unblocked (Shears: twice its power). */
   p: number;
   drift: boolean;
   overgrow: boolean;
   /** Phantom: can't be blocked. */
   phantom?: boolean;
-  /** Daunting: the power a blocker needs (its own power); 0/undefined = no restriction. */
+  /** Looming: the power a blocker needs (its own power); 0/undefined = no restriction. */
   dread?: number;
 }
 
@@ -356,14 +364,14 @@ export interface BlockerInfo {
   /** Can block Drift attackers. */
   air: boolean;
   t: number;
-  /** Current power (for Daunting). */
+  /** Current power (for Looming). */
   p?: number;
 }
 
 /**
  * Minimum damage the attackers deal if the defender blocks optimally to
  * prevent damage (chump blocks allowed). Exact for the Drift/Canopy rule and
- * Phantom; Daunting attackers count as unblockable when no blocker is strong
+ * Phantom; Looming attackers count as unblockable when no blocker is strong
  * enough, otherwise as ordinary attackers (an approximation).
  */
 export function guaranteedDamage(attackers: readonly AttackerInfo[], blockers: readonly BlockerInfo[]): number {

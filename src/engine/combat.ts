@@ -12,8 +12,13 @@ import {
   type PendingTrigger,
 } from './resolve';
 import { opponentOf } from './types';
-import type { CardDef, DuelState, PlayerId, SpiritInPlay, TargetRef } from './types';
+import type { CardDef, CombatState, DuelState, PlayerId, SpiritInPlay, TargetRef } from './types';
 import { computeStats, currentPower, findSpirit, hasKeyword } from './views';
+
+/** A fresh combat (plan R-T3): no attackers, blocks, blocked attackers or Rake splits yet. */
+export function newCombat(attackers: string[] = []): CombatState {
+  return { attackers, blocks: {}, blocked: [], rake: {}, second: null };
+}
 
 /** Can this spirit be declared as an attacker right now (ignores phase)? */
 export function canAttack(state: DuelState, uid: string): boolean {
@@ -29,7 +34,7 @@ export function canAttack(state: DuelState, uid: string): boolean {
 /**
  * Could `blockerUid` block `attackerUid` if it were attacking (ignores phase and
  * whether the attacker is actually in combat)? Useful for AI attack planning.
- * Phantom: never. Drift: only by Drift or Canopy. Daunting: only by a spirit whose
+ * Phantom: never. Drift: only by Drift or Canopy. Looming: only by a spirit whose
  * current power is at least the attacker's current power.
  */
 export function couldBlock(state: DuelState, blockerUid: string, attackerUid: string): boolean {
@@ -80,7 +85,7 @@ export function doDeclareAttackers(ctx: Ctx, attackers: readonly string[]): void
     return;
   }
   const order = battlefieldOrder(st, attackers);
-  st.combat = { attackers: order.slice(), blocks: {} };
+  st.combat = newCombat(order.slice());
   for (const uid of order) {
     const s = findSpirit(st, uid)!;
     if (!hasKeyword(s, getCardDef(s.defId), 'vigil')) s.exhausted = true;
@@ -111,6 +116,8 @@ export function doDeclareBlockers(ctx: Ctx, blocks: Record<string, string>): voi
   const st = ctx.state;
   const c = st.combat!;
   c.blocks = { ...blocks };
+  // Attackers with a blocker at declaration (plan R-K3; nothing reads it before v0.3's Thickets).
+  c.blocked = c.attackers.filter((a) => Object.values(blocks).includes(a));
   const keys = Object.keys(blocks);
   if (keys.length > 0) {
     ctx.emit({ type: 'block', player: opponentOf(st.active), blocks: { ...blocks } });
@@ -128,17 +135,17 @@ interface Hit {
   sourceDefId: string;
   sourceOwner: PlayerId;
   venom: boolean;
-  target: TargetRef;
+  target: Extract<TargetRef, { kind: 'player' | 'spirit' }>;
   amount: number;
 }
 
 /**
- * Combat damage. Without Quickstrike or Twofold in combat this is one
- * simultaneous step. Otherwise spirits with Quickstrike or Twofold (attackers
+ * Combat damage. Without Whipcrack or Shears in combat this is one
+ * simultaneous step. Otherwise spirits with Whipcrack or Shears (attackers
  * and blockers) deal their damage in a first step; then spirits without
- * Quickstrike that are still in combat (Twofold included: again) deal theirs.
+ * Whipcrack that are still in combat (Shears included: again) deal theirs.
  * Who strikes when is fixed as damage begins. Each step: simultaneous damage,
- * Thorns, Lifebond, deaths, game-over check, then strike triggers before fall
+ * Nettle, Heartsap, deaths, game-over check, then strike triggers before fall
  * triggers (game over checked per effect). Then main 2.
  */
 export function resolveCombatDamage(ctx: Ctx): void {
@@ -196,7 +203,7 @@ function damageStep(ctx: Ctx, blocked: ReadonlySet<string>, deals: (uid: string)
       const aVenom = hasKeyword(as, ast.def, 'venom');
       const aOvergrow = hasKeyword(as, ast.def, 'overgrow');
       if (hasKeyword(as, ast.def, 'lifebond')) lifebond.set(a, { owner: as.owner, total: 0, label: spiritLabel(as) });
-      const hit = (target: TargetRef, amount: number): void => {
+      const hit = (target: Hit['target'], amount: number): void => {
         hits.push({ source: a, sourceDefId: as.defId, sourceOwner: as.owner, venom: aVenom, target, amount });
       };
       if (b) {
@@ -251,10 +258,10 @@ function damageStep(ctx: Ctx, blocked: ReadonlySet<string>, deals: (uid: string)
     if (lb) lb.total += h.amount;
   }
 
-  // 2. Thorns: each spirit with Thorns that a spirit just dealt combat damage to
-  //    deals 1 damage back to that spirit. This is not combat damage (no strike,
-  //    no Thorns in return); the Thorns spirit's Blightsting and Lifebond apply. It
-  //    happens before deaths, so a Thorns spirit dealt lethal damage still pricks.
+  // 2. Nettle (internal `thorns`): each spirit with Nettle that a spirit just dealt combat
+  //    damage to deals 1 damage back to that spirit. This is not combat damage (no strike,
+  //    no Nettle in return); the Nettle spirit's Blightsting and Heartsap apply. It
+  //    happens before deaths, so a Nettle spirit dealt lethal damage still pricks.
   for (const h of hits) {
     if (h.amount <= 0 || h.target.kind !== 'spirit') continue;
     const thorny = findSpirit(st, h.target.uid);
@@ -265,7 +272,7 @@ function damageStep(ctx: Ctx, blocked: ReadonlySet<string>, deals: (uid: string)
     if (victim) prick(ctx, thorny, td, victim, lifebond);
   }
 
-  // 3. Lifebond.
+  // 3. Heartsap (internal `lifebond`).
   for (const lb of lifebond.values()) gainLife(ctx, lb.owner, lb.total, lb.label);
 
   // 4. Deaths (fall triggers are only queued here).
@@ -294,11 +301,14 @@ function damageStep(ctx: Ctx, blocked: ReadonlySet<string>, deals: (uid: string)
 
 type LifebondTotals = Map<string, { owner: PlayerId; total: number; label: string }>;
 
-/** Thorns: `thorny` deals 1 (non-combat) damage to `victim`. Blightsting marks it; Lifebond adds to `lifebond`. */
+/** Nettle: `thorny` deals 1 (non-combat) damage to `victim`. Blightsting marks it; Heartsap adds to `lifebond`. */
 function prick(ctx: Ctx, thorny: SpiritInPlay, td: CardDef, victim: SpiritInPlay, lifebond: LifebondTotals): void {
   victim.damage += 1;
   if (hasKeyword(thorny, td, 'venom')) victim.venomed = true;
   ctx.emit({ type: 'damage', target: { kind: 'spirit', uid: victim.uid }, amount: 1, source: thorny.uid });
+  // The "(Thorns)" tag is the old keyword name. It stays until the P1 gate applies the Nettle
+  // patch (notes/wp-01-gate-nettle.patch), which renames it here and in the frozen readers
+  // of this line: ui/duel/fx.ts (prick animation and notice) and ui/duel/Sheets.tsx (log icon).
   ctx.log(`${spiritLabel(thorny)} pricks ${spiritLabel(victim, false)} for 1 damage (Thorns).`);
   if (hasKeyword(thorny, td, 'lifebond')) {
     let lb = lifebond.get(thorny.uid);

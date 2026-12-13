@@ -9,7 +9,17 @@
  * mid enemy turn (the AI driver picks up) and mid blocking.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { canAttack, getCardDef, getCastableCards, getEnergy, getOpponentDef, getPlayableShrines, getSpiritViews, whoMustAct } from '../../engine';
+import {
+  canAttack,
+  getCardDef,
+  getCastableCards,
+  getEnergy,
+  getLegalActions,
+  getOpponentDef,
+  getPlayableShrines,
+  getSpiritViews,
+  whoMustAct,
+} from '../../engine';
 import type { Action, DuelState, OpponentDef, PlayerId, RunState, SpiritView, TargetRef } from '../../engine';
 import { actions, getState, useStore } from '../store';
 import { Button } from '../components/Button';
@@ -30,6 +40,7 @@ import { useAnimSpeed, useDuelFx, useEnemyDriver, useViewport } from '../duel/ho
 import {
   EMPTY_BLOCK_PLAN,
   attackBlockedReason,
+  budItemName,
   checkPlay,
   decideDrop,
   dragTargets,
@@ -67,9 +78,11 @@ const FALLBACK_OPPONENT: OpponentDef = {
   slots: [],
 };
 
-/** 'p:enemy' / 's:<uid>' back to a target. */
+/** 'p:enemy' / 's:<uid>' / 'b:<id>' back to a target. */
 function refFromKey(key: string): TargetRef {
-  return key.startsWith('p:') ? { kind: 'player', player: key.slice(2) as PlayerId } : { kind: 'spirit', uid: key.slice(2) };
+  if (key.startsWith('p:')) return { kind: 'player', player: key.slice(2) as PlayerId };
+  if (key.startsWith('b:')) return { kind: 'bud', id: key.slice(2) };
+  return { kind: 'spirit', uid: key.slice(2) };
 }
 
 /** Viewport center of an element (null if not on screen). */
@@ -83,6 +96,8 @@ function centerOf(el: Element | null | undefined): { x: number; y: number } | nu
 /** The element showing a target (spirit tile or portrait). */
 function targetEl(board: HTMLElement | null, ref: TargetRef): HTMLElement | null {
   if (ref.kind === 'player') return document.querySelector<HTMLElement>(`[data-testid="${ref.player}-portrait"]`);
+  // Budding items get a tile with the Bud UI (WP-06); until then they have none.
+  if (ref.kind === 'bud') return null;
   return (board ?? document).querySelector<HTMLElement>(`[data-testid="spirit"][data-uid="${ref.uid}"]`);
 }
 
@@ -491,6 +506,29 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
         primary: { label: 'Keep hand', onClick: () => act({ type: 'keepHand', player: me }) },
       };
     }
+    // Minimal surfaces (WP-01) until WP-06 and WP-08 build the real ones. Both use the
+    // primary button (testid `main-action`), which the smoke bots tap: `Continue` sends a
+    // choice's "nothing new" answer (the last legal action, R-P10), `Unfurl` passes.
+    const choice = duel.choices[0];
+    if (choice?.player === me) {
+      const legal = getLegalActions(duel, me);
+      const last = legal.length > 0 ? legal[legal.length - 1] : null;
+      return {
+        title: choice.kind === 'order' ? 'Which unfurls first?' : choice.kind === 'aim' ? 'Its target is gone' : `Stake ${choice.amount}?`,
+        hint: choice.kind === 'stake' ? "Continue: don't stake" : 'Continue keeps the suggested choice',
+        tone: 'mine',
+        primary: { label: 'Continue', disabled: !last, onClick: () => last && act(last) },
+      };
+    }
+    if (!choice && duel.priority === me) {
+      const top = duel.bud[duel.bud.length - 1];
+      return {
+        title: top ? `Budding · ${budItemName(top)}` : phaseLabel(phase),
+        hint: top ? 'Unfurl to let it happen' : 'Your say',
+        tone: 'mine',
+        primary: { label: 'Unfurl', onClick: () => act({ type: 'pass', player: me }) },
+      };
+    }
     if (targetMode && targetUid) {
       const name = getCardDef(hand.find((c) => c.uid === targetUid)!.defId).name;
       return {
@@ -603,7 +641,13 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     else if (dragAim) {
       // Name what is under the finger; alert when a harmful card is aimed at your own side.
       const hot = hotKey ? refFromKey(hotKey) : null;
-      const yours = !!hot && (hot.kind === 'player' ? hot.player === me : getSpiritViews(duel, me).some((v) => v.uid === hot.uid));
+      const yours =
+        !!hot &&
+        (hot.kind === 'player'
+          ? hot.player === me
+          : hot.kind === 'spirit'
+            ? getSpiritViews(duel, me).some((v) => v.uid === hot.uid)
+            : duel.bud.some((b) => b.id === hot.id && b.controller === me));
       const alarm = yours && targetPolarity(dragDef) !== 'helpful';
       bar = {
         ...baseBar,

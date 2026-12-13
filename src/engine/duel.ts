@@ -1,6 +1,6 @@
 /** Duel setup, turn flow, action validation/application and legal-action enumeration. */
 import { cloneState } from './clone';
-import { canAttack, canBlock, doDeclareAttackers, doDeclareBlockers } from './combat';
+import { canAttack, canBlock, doDeclareAttackers, doDeclareBlockers, newCombat, resolveCombatDamage } from './combat';
 import { getCardDef, getRelicDef, tryGetCardDef } from './db';
 import { IllegalActionError } from './errors';
 import { canPayCost, planPlayerPayment } from './payment';
@@ -24,11 +24,11 @@ import {
   runStateChecks,
   settle,
   summonToken,
-  TURN_CAP,
 } from './resolve';
-import { opponentOf } from './types';
+import { opponentOf, TURN_CAP } from './types';
 import type {
   Action,
+  ApplyOptions,
   CardDef,
   CardInstance,
   DuelConfig,
@@ -47,20 +47,37 @@ const OPENING_HAND = 7;
 // Queries
 // ---------------------------------------------------------------------------
 
+/**
+ * Who acts now (plan R-P1): the player in mulligan, nobody once the duel ended;
+ * otherwise the player of the head choice while a choice is open (R-P10), else the
+ * player holding the say (`priority`), else the phase actor of a free step: the
+ * active player in main1, main2 and declareAttackers, the defender in declareBlockers.
+ */
 export function whoMustAct(state: DuelState): PlayerId | null {
+  if (state.phase === 'mulligan') return 'player';
+  if (state.phase === 'ended') return null;
+  const choice = state.choices[0];
+  if (choice) return choice.player;
+  if (state.priority !== null) return state.priority;
   switch (state.phase) {
-    case 'mulligan':
-      return 'player';
     case 'main1':
     case 'main2':
     case 'declareAttackers':
+    case 'brink':
       return state.active;
     case 'declareBlockers':
+    case 'rustle':
+    case 'dusk':
       return opponentOf(state.active);
-    case 'ended':
-      return null;
   }
 }
+
+/**
+ * Nothing holds play: no choice is open, nobody holds the say and nothing is budding.
+ * Only then can Handsown cards, shrines and step actions be used (plan R-S1, R-P7).
+ */
+const quiet = (state: DuelState): boolean =>
+  state.choices.length === 0 && state.priority === null && state.bud.length === 0;
 
 /**
  * True if casting this card requires choosing a target (a spirit or talisman may
@@ -94,8 +111,16 @@ export function targetsForSpec(state: DuelState, player: PlayerId, spec: TargetS
   return out;
 }
 
-const sameRef = (a: TargetRef, b: TargetRef): boolean =>
-  a.kind === 'player' ? b.kind === 'player' && a.player === b.player : b.kind === 'spirit' && a.uid === b.uid;
+export const sameRef = (a: TargetRef, b: TargetRef): boolean => {
+  switch (a.kind) {
+    case 'player':
+      return b.kind === 'player' && a.player === b.player;
+    case 'spirit':
+      return b.kind === 'spirit' && a.uid === b.uid;
+    case 'bud':
+      return b.kind === 'bud' && a.id === b.id;
+  }
+};
 
 function handCard(state: DuelState, player: PlayerId, uid: string): CardInstance | undefined {
   for (const c of state.players[player].hand) if (c.uid === uid) return c;
@@ -124,7 +149,7 @@ export function riteOfferCount(def: CardDef): number {
 }
 
 export function getCastableCards(state: DuelState, player: PlayerId): string[] {
-  if (!isMain(state) || state.active !== player) return [];
+  if (!isMain(state) || state.active !== player || !quiet(state)) return [];
   const out: string[] = [];
   for (const c of state.players[player].hand) {
     const def = getCardDef(c.defId);
@@ -138,7 +163,7 @@ export function getCastableCards(state: DuelState, player: PlayerId): string[] {
 }
 
 export function getPlayableShrines(state: DuelState, player: PlayerId): string[] {
-  if (!isMain(state) || state.active !== player) return [];
+  if (!isMain(state) || state.active !== player || !quiet(state)) return [];
   const ps = state.players[player];
   if (ps.shrinePlayedThisTurn) return [];
   const out: string[] = [];
@@ -148,6 +173,10 @@ export function getPlayableShrines(state: DuelState, player: PlayerId): string[]
 
 export function getLegalActions(state: DuelState, player: PlayerId): Action[] {
   if (state.phase === 'ended' || whoMustAct(state) !== player) return [];
+  // WP-01 stubs (WP-03 replaces them): no choice ever opens yet, so no answer is listed;
+  // with the say, `pass` is the only action (no Windsown card or Spur exists yet), and it is last.
+  if (state.choices.length > 0) return [];
+  if (state.priority !== null) return [{ type: 'pass', player }];
   switch (state.phase) {
     case 'mulligan': {
       const out: Action[] = [{ type: 'keepHand', player }];
@@ -173,9 +202,14 @@ export function getLegalActions(state: DuelState, player: PlayerId): Action[] {
       return out;
     }
     case 'declareAttackers':
-      return [{ type: 'declareAttackers', player, attackers: [] }];
+      return state.bud.length === 0 ? [{ type: 'declareAttackers', player, attackers: [] }] : [];
     case 'declareBlockers':
-      return [{ type: 'declareBlockers', player, blocks: {} }];
+      return state.bud.length === 0 ? [{ type: 'declareBlockers', player, blocks: {} }] : [];
+    case 'rustle':
+    case 'brink':
+    case 'dusk':
+      // A window is left only by passing, and its say is always held by someone.
+      return [];
   }
 }
 
@@ -183,12 +217,42 @@ export function getLegalActions(state: DuelState, player: PlayerId): Action[] {
 // Validation
 // ---------------------------------------------------------------------------
 
+/** Player-facing reasons shared with the UI (plan 5.9). */
+export const REASONS = {
+  chooseFirst: 'Choose first.',
+  budFirst: 'Let everything budding unfurl first.',
+  handsown: 'Handsown rites wait for your main phase, with nothing budding.',
+  mainOnly: 'This waits for your main phase, with nothing budding.',
+  nothingToUnfurl: 'Nothing is budding and no window is open.',
+  nothingToChoose: 'There is nothing to choose.',
+  notYet: 'Not available yet.',
+} as const;
+
+const ANSWERS: ReadonlySet<Action['type']> = new Set(['orderTriggers', 'aim', 'stake']);
+const ANSWER_OF: Record<'order' | 'aim' | 'stake', Action['type']> = { order: 'orderTriggers', aim: 'aim', stake: 'stake' };
+
 export function validateAction(state: DuelState, action: Action): string | null {
   if (!action || typeof action !== 'object') return 'Malformed action.';
   if (state.phase === 'ended') return 'The duel is over.';
   const actor = whoMustAct(state);
   if (action.player !== actor) return 'It is not your turn to act.';
   const p = action.player;
+  // A choice holds play: only its answer is legal (plan R-P10). WP-01 stub: no choice ever
+  // opens yet, and answers are rejected until WP-03's answerChoice exists.
+  const choice = state.choices[0];
+  if (choice) return action.type === ANSWER_OF[choice.kind] ? REASONS.notYet : REASONS.chooseFirst;
+  if (ANSWERS.has(action.type)) return REASONS.nothingToChoose;
+  if (action.type === 'pass') return state.priority === p ? null : REASONS.nothingToUnfurl;
+  if (action.type === 'spur' || action.type === 'rake') return REASONS.notYet;
+  // With the say (something budding, or a window), nothing else is possible before WP-03:
+  // no Windsown card or Spur exists yet, and step actions need a quiet Bud (R-P7).
+  if (!quiet(state) && state.phase !== 'mulligan') {
+    if (action.type === 'cast') {
+      const c = handCard(state, p, action.uid);
+      return c && getCardDef(c.defId).type === 'rite' ? REASONS.handsown : REASONS.mainOnly;
+    }
+    return REASONS.budFirst;
+  }
   switch (action.type) {
     case 'keepHand':
       return state.phase === 'mulligan' ? null : 'You can only keep your hand before the first turn.';
@@ -323,7 +387,7 @@ function openingHandBonus(state: DuelState, p: PlayerId): number {
 
 export function createDuel(config: DuelConfig): DuelState {
   const state: DuelState = {
-    version: 1,
+    version: 2,
     players: {
       player: newPlayer('player', config.playerLife, config.playerRelics, config.freeMulligans),
       enemy: newPlayer('enemy', config.enemyLife, config.enemyRelics, 0),
@@ -338,6 +402,15 @@ export function createDuel(config: DuelConfig): DuelState {
     nextUid: 1,
     events: [],
     log: [],
+    bud: [],
+    priority: null,
+    passedBy: null,
+    lastAdd: null,
+    freshEnemyBud: false,
+    lastUnfurled: null,
+    choices: [],
+    resume: null,
+    turnTriggers: 0,
   };
   const ctx = new Ctx(state);
   const sides: PlayerId[] = ['player', 'enemy'];
@@ -412,6 +485,7 @@ function beginTurn(ctx: Ctx): void {
   }
   ps.shrinePlayedThisTurn = false;
   ps.turnsTaken++;
+  st.turnTriggers = 0;
 
   // Dawn triggers: spirits (battlefield order), then talismans.
   queueWatchers(ctx, p, 'dawn', true);
@@ -552,8 +626,35 @@ function doCast(ctx: Ctx, p: PlayerId, uid: string, target: TargetRef | undefine
   processPending(ctx);
 }
 
-/** Apply a legal action and return the new state (throws IllegalActionError otherwise). Sets state.events. */
-export function applyAction(state: DuelState, action: Action): DuelState {
+/**
+ * `pass` (plan R-P4). WP-01 stub, replaced by WP-03's `doPass` and `closeWindow`
+ * (bud.ts): the engine never gives anyone the say yet, so this only runs on hand-built
+ * states. A first pass hands the say to the opponent; a second one in a row, with an
+ * empty Bud, closes a window the v0.2 way (Rustle → attackers, Brink → combat damage,
+ * Dusk → cleanup and the next turn) or ends a say in a free step.
+ */
+function doPassStub(ctx: Ctx, p: PlayerId): void {
+  const st = ctx.state;
+  st.lastAdd = null;
+  ctx.emit({ type: 'passed', player: p });
+  if (st.passedBy !== opponentOf(p)) {
+    st.passedBy = p;
+    st.priority = opponentOf(p);
+    return;
+  }
+  if (st.bud.length > 0) throw new Error('Unfurling the Bud is not implemented yet (WP-03).');
+  st.priority = null;
+  st.passedBy = null;
+  if (st.phase === 'rustle') st.phase = 'declareAttackers';
+  else if (st.phase === 'brink') resolveCombatDamage(ctx);
+  else if (st.phase === 'dusk') endTurn(ctx);
+}
+
+/**
+ * Apply a legal action and return the new state (throws IllegalActionError otherwise). Sets state.events.
+ * `opts` (stop settings, assumed passes, the options-check hook) is read from WP-03 on (plan 2.1).
+ */
+export function applyAction(state: DuelState, action: Action, _opts?: ApplyOptions): DuelState {
   const reason = validateAction(state, action);
   if (reason) throw new IllegalActionError(reason);
   const st = cloneState(state);
@@ -576,7 +677,7 @@ export function applyAction(state: DuelState, action: Action): DuelState {
       break;
     case 'goToCombat':
       st.phase = 'declareAttackers';
-      st.combat = { attackers: [], blocks: {} };
+      st.combat = newCombat();
       break;
     case 'declareAttackers':
       doDeclareAttackers(ctx, action.attackers);
@@ -587,6 +688,16 @@ export function applyAction(state: DuelState, action: Action): DuelState {
     case 'endTurn':
       endTurn(ctx);
       break;
+    case 'pass':
+      doPassStub(ctx, action.player);
+      break;
+    case 'spur':
+    case 'rake':
+    case 'orderTriggers':
+    case 'aim':
+    case 'stake':
+      // Rejected by validateAction until WP-03.
+      throw new IllegalActionError(REASONS.notYet);
   }
   if (st.phase !== 'ended') settle(ctx);
   st.rng = ctx.rng.state;

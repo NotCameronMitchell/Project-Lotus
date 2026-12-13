@@ -38,7 +38,7 @@ describe('targeting', () => {
   });
 
   it('enumerates sides and kinds relative to the caster', () => {
-    const s = setup({ player: { hand: ['flare', 'mend', 'nip'], spirits: ['moss_bear'] }, enemy: { spirits: ['cinder_pup', 'big_oak'] } });
+    const s = setup({ player: { hand: ['flare', 'mend', 'peck'], spirits: ['moss_bear'] }, enemy: { spirits: ['cinder_pup', 'big_oak'] } });
     const flare = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'flare'));
     expect(flare).toHaveLength(5); // 2 enemy spirits + enemy + own spirit + you
     expect(flare).toContainEqual(playerRef('enemy'));
@@ -46,18 +46,18 @@ describe('targeting', () => {
     const mend = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'mend'));
     expect(mend).toEqual([spiritRef(sp(s, 'player', 'moss_bear')), playerRef('player')]);
     // maxPower 2: only the 2-power pup.
-    const nip = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'nip'));
-    expect(nip).toEqual([spiritRef(sp(s, 'enemy', 'cinder_pup'))]);
+    const peck = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'peck'));
+    expect(peck).toEqual([spiritRef(sp(s, 'enemy', 'cinder_pup'))]);
     expect(getValidTargets(s, 'player', 'nope')).toEqual([]);
     // From the enemy's point of view, 'enemy' means the player's things.
-    const e = setup({ active: 'enemy', enemy: { hand: ['nip'] }, player: { spirits: ['cinder_pup', 'moss_bear'] } });
-    expect(getValidTargets(e, 'enemy', uidIn(e, 'enemy', 'hand', 'nip'))).toEqual([spiritRef(sp(e, 'player', 'cinder_pup'))]);
+    const e = setup({ active: 'enemy', enemy: { hand: ['peck'] }, player: { spirits: ['cinder_pup', 'moss_bear'] } });
+    expect(getValidTargets(e, 'enemy', uidIn(e, 'enemy', 'hand', 'peck'))).toEqual([spiritRef(sp(e, 'player', 'cinder_pup'))]);
   });
 
   it('maxPower uses current computed power', () => {
-    const s = setup({ player: { hand: ['nip'] }, enemy: { spirits: ['cinder_pup', 'flame_herald'] } });
+    const s = setup({ player: { hand: ['peck'] }, enemy: { spirits: ['cinder_pup', 'flame_herald'] } });
     // Herald pumps the Ember pup to 3 power; the herald itself is 1 power.
-    const t = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'nip'));
+    const t = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'peck'));
     expect(t).toEqual([spiritRef(sp(s, 'enemy', 'flame_herald'))]);
   });
 
@@ -73,7 +73,7 @@ describe('targeting', () => {
   });
 
   it('a rite with no legal target cannot be cast', () => {
-    const s = setup({ player: { hand: ['snare', 'nip'] }, enemy: { spirits: ['big_oak'] } });
+    const s = setup({ player: { hand: ['snare', 'peck'] }, enemy: { spirits: ['big_oak'] } });
     expect(getCastableCards(s, 'player')).toEqual([]);
     expect(validateAction(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'snare') })).toMatch(/target/i);
     expect(getLegalActions(s, 'player').filter((a) => a.type === 'cast')).toEqual([]);

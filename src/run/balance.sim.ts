@@ -171,6 +171,8 @@ function effectRating(e: Effect, isRiteTarget: boolean): number {
       return -2.5 * e.count;
     case 'search':
       return 2.4;
+    case 'nip':
+      return 0; // compile-only (WP-01): no v0.2 card nips
   }
 }
 
@@ -203,7 +205,7 @@ export function cardRating(def: CardDef): number {
     v += 0.35 * Math.min(t, 6) + (def.keywords?.includes('lifebond') ? 0.8 * p : 0) - (c <= 2 ? 0.8 : 0);
     for (const ab of def.abilities ?? []) {
       if (ab.kind === 'anthem') v += 1.2 * (ab.power + ab.toughness) * (ab.element ? 1.6 : 2);
-      else v += TRIGGER_RATE[ab.on] * ab.effects.reduce((s, e) => s + effectRating(e, false), 0);
+      else if (ab.kind === 'trigger') v += TRIGGER_RATE[ab.on] * ab.effects.reduce((s, e) => s + effectRating(e, false), 0);
     }
   } else if (def.type === 'rite') {
     v = 0.6 + (def.effects ?? []).reduce((s, e) => s + effectRating(e, true), 0);
@@ -214,7 +216,7 @@ export function cardRating(def: CardDef): number {
     v = def.produces && def.produces.length > 0 ? 3.2 + (def.produces.length > 1 ? 0.6 : 0) : 0.4;
     for (const ab of def.abilities ?? []) {
       if (ab.kind === 'anthem') v += 1.2 * (ab.power + ab.toughness) * 2.5;
-      else v += 1.5 * TRIGGER_RATE[ab.on] * ab.effects.reduce((s, e) => s + effectRating(e, false), 0);
+      else if (ab.kind === 'trigger') v += 1.5 * TRIGGER_RATE[ab.on] * ab.effects.reduce((s, e) => s + effectRating(e, false), 0);
     }
   } else {
     // Dual shrines: a basic shrine upgrade, worth a late pick only.

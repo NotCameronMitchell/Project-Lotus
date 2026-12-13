@@ -110,7 +110,7 @@ describe('checkPlay', () => {
 
   it("never auto-targets a card that can hit the player's own side", () => {
     // Ebb (bounce, any spirit) with only the player's own spirit in play: the player must choose.
-    const s = setup({ player: { hand: ['ebb', 'surge', 'nip'], spirits: ['cinder_pup'], shrines: ['shrine_tide', 'shrine_bloom', 'shrine_ember'] } });
+    const s = setup({ player: { hand: ['ebb', 'surge', 'peck'], spirits: ['cinder_pup'], shrines: ['shrine_tide', 'shrine_bloom', 'shrine_ember'] } });
     const ebb = checkPlay(s, uidIn(s, 'player', 'hand', 'ebb'));
     expect(ebb.targets).toHaveLength(1);
     expect(ebb.needsChoice).toBe(true);
@@ -119,8 +119,8 @@ describe('checkPlay', () => {
     const surge = checkPlay(s, uidIn(s, 'player', 'hand', 'surge'));
     expect(surge.autoTarget).toEqual({ kind: 'spirit', uid: uidIn(s, 'player', 'spirits', 'cinder_pup') });
     // An enemy-only rite with one target too.
-    const t = setup({ player: { hand: ['nip'], shrines: ['shrine_ember'] }, enemy: { spirits: ['cinder_pup'] } });
-    expect(checkPlay(t, uidIn(t, 'player', 'hand', 'nip')).autoTarget).toEqual({ kind: 'spirit', uid: uidIn(t, 'enemy', 'spirits', 'cinder_pup') });
+    const t = setup({ player: { hand: ['peck'], shrines: ['shrine_ember'] }, enemy: { spirits: ['cinder_pup'] } });
+    expect(checkPlay(t, uidIn(t, 'player', 'hand', 'peck')).autoTarget).toEqual({ kind: 'spirit', uid: uidIn(t, 'enemy', 'spirits', 'cinder_pup') });
   });
 });
 
@@ -257,7 +257,7 @@ describe('energy shortfall (drag snap-back reasons)', () => {
 describe('decideDrop', () => {
   const spec: BuildSpec = {
     player: {
-      hand: ['cinder_pup', 'shrine_ember', 'insight', 'flare', 'nip', 'big_oak', 'ember_charm'],
+      hand: ['cinder_pup', 'shrine_ember', 'insight', 'flare', 'peck', 'big_oak', 'ember_charm'],
       shrines: ['shrine_ember', 'shrine_ember', 'shrine_tide'],
     },
     enemy: { spirits: ['moss_bear', 'spark_hare'] },
@@ -296,13 +296,13 @@ describe('decideDrop', () => {
     const s = setup(spec);
     const flare = uidIn(s, 'player', 'hand', 'flare');
     expect(decideDrop(s, flare, { kind: 'board' })).toEqual({ kind: 'choose' });
-    // Nip only hits spirits with power 2 or less: the 3/3 bear is not a valid target.
-    const nip = uidIn(s, 'player', 'hand', 'nip');
+    // Peck only hits spirits with power 2 or less: the 3/3 bear is not a valid target.
+    const peck = uidIn(s, 'player', 'hand', 'peck');
     const bear = { kind: 'spirit' as const, uid: uidIn(s, 'enemy', 'spirits', 'moss_bear') };
     const hare = { kind: 'spirit' as const, uid: uidIn(s, 'enemy', 'spirits', 'spark_hare') };
     // ...and the hare is its only legal target, so a stray drop uses it (as the Play button would).
-    expect(decideDrop(s, nip, { kind: 'target', ref: bear })).toMatchObject({ kind: 'play', target: hare });
-    expect(decideDrop(s, nip, { kind: 'board' })).toMatchObject({ kind: 'play', target: hare });
+    expect(decideDrop(s, peck, { kind: 'target', ref: bear })).toMatchObject({ kind: 'play', target: hare });
+    expect(decideDrop(s, peck, { kind: 'board' })).toMatchObject({ kind: 'play', target: hare });
   });
 
   it('never casts a harmful any-side card at your own portrait or spirits on a drop (asks instead)', () => {
@@ -314,7 +314,7 @@ describe('decideDrop', () => {
     expect(checkPlay(s, flare).targets).toContainEqual(me);
     expect(checkPlay(s, flare).targets).toContainEqual(mine);
     // ...but not drag targets: dropped there, the player is asked to tap a target.
-    const keys = dragTargets(s, flare).map((t) => (t.kind === 'player' ? `p:${t.player}` : t.uid));
+    const keys = dragTargets(s, flare).map((t) => (t.kind === 'player' ? `p:${t.player}` : t.kind === 'spirit' ? t.uid : t.id));
     expect(keys).not.toContain('p:player');
     expect(keys).not.toContain(mine.uid);
     expect(keys).toContain('p:enemy');
@@ -327,8 +327,8 @@ describe('decideDrop', () => {
   it('rejects unplayable cards with a short reason', () => {
     const s = setup(spec);
     expect(decideDrop(s, uidIn(s, 'player', 'hand', 'big_oak'), { kind: 'board' })).toEqual({ kind: 'reject', reason: 'Need 2 more energy' });
-    const noTarget = setup({ player: { hand: ['nip'], shrines: ['shrine_ember'] } });
-    expect(decideDrop(noTarget, uidIn(noTarget, 'player', 'hand', 'nip'), { kind: 'board' })).toEqual({ kind: 'reject', reason: 'No valid target' });
+    const noTarget = setup({ player: { hand: ['peck'], shrines: ['shrine_ember'] } });
+    expect(decideDrop(noTarget, uidIn(noTarget, 'player', 'hand', 'peck'), { kind: 'board' })).toEqual({ kind: 'reject', reason: 'No valid target' });
   });
 });
 

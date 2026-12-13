@@ -147,7 +147,7 @@ function combatRelevant(def: CardDef, riteBoost: boolean): boolean {
     if (def.keywords?.includes('swift')) return true;
     for (const ab of def.abilities ?? []) {
       if (ab.kind === 'anthem') return true;
-      if (ab.on === 'arrive' && ab.effects.some(effectIsCombat)) return true;
+      if (ab.kind === 'trigger' && ab.on === 'arrive' && ab.effects.some(effectIsCombat)) return true;
     }
     return false;
   }
@@ -205,6 +205,7 @@ function targetRank(state: DuelState, me: PlayerId, def: CardDef, t: TargetRef |
   const effs = targetEffects(def);
   const harmful = effs.some(isHarmful);
   if (t.kind === 'player') return (t.player === me) === harmful ? -1000 : 1000;
+  if (t.kind === 'bud') return 0;
   const v = getSpiritView(state, t.uid);
   const own = v.owner === me;
   let k = v.power + v.toughness + 0.5 * v.keywords.length;
