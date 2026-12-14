@@ -577,6 +577,15 @@ export interface ApplyOptions {
   assumePass?: PlayerId | 'both';
   /** Test hook: called whenever the engine evaluates hasOptions or blockStepWakes inside applyAction (2.2). */
   onOptionsCheck?: (player: PlayerId) => void;
+  /**
+   * UI hook (5.3, K4): called at every say inside `applyAction` where a player who is not
+   * assumed holds the say, before the engine decides whether to stop there (R-A1).
+   * `state.priority` is that player and `state.events.length` is the index the `passed`
+   * event takes if the engine passes for them. The state is the engine's working copy:
+   * read it synchronously, never change it, and clone what you keep. It decides nothing:
+   * outcomes and stops are the same with or without it (2.3).
+   */
+  onSay?: (state: Readonly<DuelState>) => void;
 }
 
 /** Events emitted by applyAction, for UI animation & the log. Cleared at the start of each applyAction. */

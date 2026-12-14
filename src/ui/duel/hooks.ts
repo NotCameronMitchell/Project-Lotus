@@ -8,7 +8,7 @@ import { animSpeed, cue, useFeel } from '../feel';
 import { actions, getState } from '../store';
 import { buildFx, EMPTY_FX } from './fx';
 import type { FxEntry, FxKind, FxState } from './fx';
-import { driverTiming, enemyMoment } from './pacing';
+import { driverTiming, enemyMoment, saysOf } from './pacing';
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -152,7 +152,7 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
     if (!duel.events?.length) return;
     let batch;
     try {
-      batch = buildFx(p, duel, { speed, enemyName, nextId: () => ids.current++, quietOwnCast, driverBeat });
+      batch = buildFx(p, duel, { speed, enemyName, nextId: () => ids.current++, quietOwnCast, driverBeat, says: saysOf(duel) });
     } catch (err) {
       console.error('[lotus] duel fx failed', err);
       return;

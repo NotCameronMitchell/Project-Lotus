@@ -1087,7 +1087,10 @@ export function autoAdvance(ctx: Ctx): void {
     }
     const h = st.priority;
     if (h === null) return;
-    if (!isAssumed(ctx, h) && wakes(ctx, h)) return;
+    if (!isAssumed(ctx, h)) {
+      ctx.opts.onSay?.(st);
+      if (wakes(ctx, h)) return;
+    }
     if (++ctx.passes > MAX_AUTO_PASSES) throw new EngineError(`autoAdvance: over ${MAX_AUTO_PASSES} passes in one action.`);
     doPass(ctx, h);
   }

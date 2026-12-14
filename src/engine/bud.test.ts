@@ -1140,6 +1140,35 @@ describe('1.9 auto-pass and stops', () => {
     cast(t, 'player', 'zap', playerRef('enemy'), { onOptionsCheck: (p) => checked.push(p) });
     expect(checked).toEqual(['enemy']);
   });
+
+  it('onSay (P3 fix, 5.3): called at every say of a player not assumed, before the engine decides; changes nothing', () => {
+    const seen: Array<{ who: PlayerId | null; at: number }> = [];
+    const start = duel({ player: { hand: ['pebble'], spirits: ['moss_bear'] }, enemy: { hand: ['pebble'], spirits: ['pebble'] } });
+    const action = { type: 'endTurn', player: 'player' } as const;
+    const s = applyAction(start, action, { stops: LIGHT, onSay: (st) => seen.push({ who: st.priority, at: st.events.length }) });
+    // Your Dusk opens with the enemy's say (your End turn is your pass); it holds no option.
+    expect(seen.map((x) => x.who)).toEqual(['enemy']);
+    // Same outcome without the hook (2.3).
+    expect(JSON.stringify(s)).toBe(JSON.stringify(applyAction(start, action, { stops: LIGHT })));
+    // Each say the engine passed for leads to the `passed` event at the index it was noted at.
+    expect(seen.length).toBeGreaterThan(0);
+    for (const x of seen) expect(s.events[x.at]).toEqual({ type: 'passed', player: x.who });
+    expect(s.events.filter((e) => e.type === 'passed').length).toBe(seen.length);
+    // A say the engine stops at is noted too: the hook runs before the decision.
+    const woke: PlayerId[] = [];
+    const held = duel({ player: { hand: ['zap'] }, enemy: { hand: ['zap'] } });
+    const stopped = cast(held, 'player', 'zap', playerRef('enemy'), { stops: LIGHT, onSay: (st) => woke.push(st.priority!) });
+    expect([stopped.priority, woke]).toEqual(['enemy', ['enemy']]);
+    // Assumed players are never asked, so never noted (R-A5).
+    const quiet: PlayerId[] = [];
+    applyAction(start, action, { stops: LIGHT, assumePass: 'both', onSay: (st) => quiet.push(st.priority!) });
+    expect(quiet).toEqual([]);
+    const half: PlayerId[] = [];
+    applyAction(start, action, { stops: LIGHT, assumePass: 'enemy', onSay: (st) => half.push(st.priority!) });
+    expect(half).toEqual([]);
+    applyAction(start, action, { stops: LIGHT, assumePass: 'player', onSay: (st) => half.push(st.priority!) });
+    expect(half).toEqual(['enemy']);
+  });
 });
 
 // ---------------------------------------------------------------------------

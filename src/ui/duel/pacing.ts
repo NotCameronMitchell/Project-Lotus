@@ -65,11 +65,58 @@ export function passesAtOnce(s: DuelState, top: BudItem | undefined): boolean {
 
 /**
  * Whether a say of the enemy is a decision point (5.3), from public facts only: the top
- * item and whether it could act at all. `s` is the state at the say (or the best public
- * stand-in for it, see `buildFx`).
+ * item and whether it could act at all. `s` is the state at the say: `recordSays` takes it
+ * from the engine at each say; without a record, `buildFx` passes its best public stand-in.
  */
 export function isDecisionPoint(s: DuelState, top: BudItem | undefined = s.bud[s.bud.length - 1]): boolean {
   return !passesAtOnce(s, top) && couldAct(s, 'enemy');
+}
+
+// ---------------------------------------------------------------------------
+// The enemy's says inside an action, as the engine saw them (5.3, K4)
+// ---------------------------------------------------------------------------
+
+/**
+ * One enemy say inside an action, noted at the say itself through the engine's `onSay` hook,
+ * before the engine decided whether to stop there for the AI.
+ */
+export interface SayMark {
+  /** Index in the action's events of the enemy's `passed` event, if the engine passed for it. */
+  at: number;
+  /** `isDecisionPoint` on the board at the say (public facts only). */
+  decision: boolean;
+  /** The board at the say (a copy), for staging a beat played there. */
+  state: DuelState;
+}
+
+/**
+ * A recorder for `applyAction`'s `onSay` option: it notes every say the enemy holds, judged on
+ * the board at that say. Judging a say on the board before or after the action instead lets a
+ * board change inside the action (a spirit arriving or falling, energy gained) turn a say the
+ * engine could have stopped at into one without a beat, so the beat count would tell whether
+ * the AI held an option (the P3 review's leak). Pass `marks` to `buildFx` as `says`.
+ */
+export function recordSays(): { marks: SayMark[]; onSay: (s: Readonly<DuelState>) => void } {
+  const marks: SayMark[] = [];
+  const onSay = (s: Readonly<DuelState>) => {
+    if (s.priority !== 'enemy') return;
+    const state = structuredClone({ ...s, events: [] }) as DuelState;
+    marks.push({ at: s.events.length, decision: isDecisionPoint(state), state });
+  };
+  return { marks, onSay };
+}
+
+/** The say marks of each state the store made (`noteSays`), read by the effects hook. */
+const SAYS = new WeakMap<DuelState, readonly SayMark[]>();
+
+/** Keep the enemy's say marks of the action that made `next` (store.duelAction). */
+export function noteSays(next: DuelState, marks: readonly SayMark[]): void {
+  SAYS.set(next, marks);
+}
+
+/** The enemy's say marks of the action that made `next`; undefined if none were recorded. */
+export function saysOf(next: DuelState): readonly SayMark[] | undefined {
+  return SAYS.get(next);
 }
 
 /**
@@ -144,8 +191,9 @@ const other = (p: PlayerId): PlayerId => (p === 'player' ? 'enemy' : 'player');
  * the window open. Null when an event before it can't be replayed (an unfurl, a draw...):
  * the screen then shows the final state.
  *
- * The engine keeps intermediate states to itself; an `ApplyOptions.onSay(state)` snapshot
- * hook would make this exact (asked for in the WP-06 hand-off).
+ * Only a fallback: at an enemy say the effects use the exact board `recordSays` copied there
+ * (the engine's `onSay` hook), and this replay serves the block beat and states the store
+ * didn't make.
  */
 export function stageAt(prev: DuelState, events: readonly GameEvent[], k: number): DuelState | null {
   const s = structuredClone(prev) as DuelState;

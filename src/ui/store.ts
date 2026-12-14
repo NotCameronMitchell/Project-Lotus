@@ -12,6 +12,7 @@ import { applyAction, hasSay, validateAction } from '../engine';
 import type { Action, DuelState, Element, MetaState, RunState, StopPolicy } from '../engine';
 import * as R from '../run';
 import type { RunSummary } from '../run';
+import { noteSays, recordSays } from './duel/pacing';
 
 export type Screen = 'home' | 'run' | 'tree' | 'codex' | 'settings' | 'deck';
 
@@ -443,7 +444,10 @@ export const actions = {
         return null;
       }
       const s = getState();
-      const nextDuel = applyAction(duel, action, { stops: stopPolicy(s) });
+      // The enemy's says inside the action, judged at each say, pace its decision beats (5.3, K4).
+      const says = recordSays();
+      const nextDuel = applyAction(duel, action, { stops: stopPolicy(s), onSay: says.onSay });
+      noteSays(nextDuel, says.marks);
       const stops = stopsAfter(s.stops, duel, nextDuel);
       setState(stops === s.stops ? { run: R.updateDuel(run, nextDuel) } : { run: R.updateDuel(run, nextDuel), stops });
       return nextDuel;

@@ -11,7 +11,7 @@ import type { CueId } from '../feel';
 import { BANNER, slipsIn } from './copy';
 import { refKey, targetName } from './logic';
 import { BANNER_MS, BLOCK_BEAT_MS, DECISION_BEAT_MS, isDecisionPoint, stageAt } from './pacing';
-import type { Beat } from './pacing';
+import type { Beat, SayMark } from './pacing';
 
 const TYPE_NAME: Record<string, string> = { spirit: 'spirit', rite: 'rite', shrine: 'shrine', talisman: 'talisman' };
 
@@ -196,6 +196,14 @@ export interface FxOptions {
    * beat there: the batch's leading `passed` (the AI's own pass) plays no second beat.
    */
   driverBeat?: boolean;
+  /**
+   * The enemy's says inside this action, judged on the board at each say (`recordSays`, the
+   * engine's `onSay` hook; the store keeps them per state, `saysOf`). Each enemy `passed` event
+   * the engine made plays a decision beat exactly when its say was a decision point, so the
+   * beats never depend on whether the AI held an option (5.3, K4). Without them (a state the
+   * store didn't make) the say is judged on `prev`, or on `next` after a turn change.
+   */
+  says?: readonly SayMark[];
 }
 
 function spiritIndex(state: DuelState, uid: string): { owner: PlayerId; index: number } | null {
@@ -303,12 +311,12 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
   const cues: Array<{ id: CueId; at: number }> = [];
   let stage: FxBatch['stage'] = null;
   let calloutEnd = 0;
-  const playBeat = (kind: Beat['kind'], len: number, before: number) => {
+  const playBeat = (kind: Beat['kind'], len: number, before: number, at?: DuelState) => {
     t = Math.max(t, total);
     beats.push({ kind, start: t, end: t + len, before });
     add('beats', { id: nextId(), kind, delay: t, duration: len }, len);
     if (beats.length === 1) {
-      const st = stageAt(prev, events, before);
+      const st = at ?? stageAt(prev, events, before);
       if (st) stage = { state: st, until: t + len };
     }
     t += len;
@@ -333,9 +341,10 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
     // The beats that play before this event.
     if (e.type === 'passed' && e.player === 'enemy') {
       const driverPlayed = ei === 0 && !!opts.driverBeat;
-      const top = bud[bud.length - 1];
-      if (!driverPlayed && (considersPending || isDecisionPoint(turnSeen ? next : prev, top))) {
-        playBeat(considersPending ? 'considers' : 'decision', DECISION_BEAT_MS, ei);
+      const mark = opts.says?.find((m) => m.at === ei);
+      const decision = mark ? mark.decision : isDecisionPoint(turnSeen ? next : prev, bud[bud.length - 1]);
+      if (!driverPlayed && (considersPending || decision)) {
+        playBeat(considersPending ? 'considers' : 'decision', DECISION_BEAT_MS, ei, mark?.state);
       }
       considersPending = false;
     }

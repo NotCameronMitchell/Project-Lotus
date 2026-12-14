@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { applyAction, getCardDef as getDef, whoMustAct } from '../../engine';
+import { applyAction, getCardDef as getDef, validateAction, whoMustAct } from '../../engine';
 import type { Action, BudItem, DuelState, GameEvent } from '../../engine';
 import { build, uidIn, useTestDb } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
@@ -22,8 +22,8 @@ import {
 } from './logic';
 import { buildFx } from './fx';
 import type { FxBatch } from './fx';
-import { driverTiming, enemyMoment, isDecisionPoint, stepPauseMs } from './pacing';
-import type { Beat } from './pacing';
+import { driverTiming, enemyMoment, isDecisionPoint, recordSays, stepPauseMs } from './pacing';
+import type { Beat, SayMark } from './pacing';
 
 beforeAll(useTestDb);
 
@@ -416,21 +416,32 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
 
   /**
    * Plays the human's `script` (each step applied as soon as the human may act and the board
-   * is idle) against an AI stub: it passes at every say and declares no blocks, and plays
-   * `enemySteps` in its own free steps. `computeMs` is how long the stub "thinks". The
-   * enemy driver's timing (`driverTiming`) and the effects timeline (`buildFx`) are the
-   * screen's own.
+   * is idle) against an AI stub: it passes at every say (or plays the next of `answers` there
+   * when legal) and declares no blocks, and plays `enemySteps` in its own free steps.
+   * `computeMs` is how long the stub "thinks". The enemy driver's timing (`driverTiming`), the
+   * store's say marks (`recordSays`) and the effects timeline (`buildFx`) are the screen's own.
    */
-  function simulate(start: DuelState, script: Step[], enemySteps: Step[], opts: { computeMs: number; fast?: boolean; speed?: number }): Run {
+  function simulate(
+    start: DuelState,
+    script: Step[],
+    enemySteps: Step[],
+    opts: { computeMs: number; fast?: boolean; speed?: number; answers?: Step[] },
+  ): Run {
     let s = start;
     let t = 0;
     let busyEnd = 0;
     let id = 1;
     const human = script.slice();
     const enemy = enemySteps.slice();
+    const answers = (opts.answers ?? []).slice();
     const out: Run = { events: [], schedule: [], beats: [] };
-    const record = (prev: DuelState, next: DuelState, at: number, driverBeat: boolean) => {
-      const batch = buildFx(prev, next, { speed: opts.speed ?? 1, enemyName: 'Old Ruo', nextId: () => id++, driverBeat });
+    // As store.duelAction does: the enemy's says inside each action, judged at each say.
+    const apply = (prev: DuelState, action: Action): { next: DuelState; says: SayMark[] } => {
+      const rec = recordSays();
+      return { next: applyAction(prev, action, { stops: STOPS, onSay: rec.onSay }), says: rec.marks };
+    };
+    const record = (prev: DuelState, next: DuelState, at: number, driverBeat: boolean, says: SayMark[]) => {
+      const batch = buildFx(prev, next, { speed: opts.speed ?? 1, enemyName: 'Old Ruo', nextId: () => id++, driverBeat, says });
       next.events.forEach((e, i) => {
         out.events.push(e);
         out.schedule.push(`${e.type}@${at + batch.times[i]}`);
@@ -445,8 +456,16 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
       if (s.winner) break;
       const moment = enemyMoment(s);
       if (moment) {
+        const answer = moment === 'say' && answers.length > 0 ? answers[0](s) : null;
+        if (answer && !validateAction(s, answer)) answers.shift();
         const action: Action =
-          moment === 'say' ? { type: 'pass', player: 'enemy' } : moment === 'blocks' ? { type: 'declareBlockers', player: 'enemy', blocks: {} } : enemy.shift()!(s);
+          moment === 'say'
+            ? answer && !validateAction(s, answer)
+              ? answer
+              : { type: 'pass', player: 'enemy' }
+            : moment === 'blocks'
+              ? { type: 'declareBlockers', player: 'enemy', blocks: {} }
+              : enemy.shift()!(s);
         // The stub "thinks" `computeMs` per decision (a say, a choice, its blocks); its own
         // free steps fit inside their step pause, as the AI's budgets keep them (4.2, FC-04).
         const computeMs = moment === 'step' ? 0 : opts.computeMs;
@@ -459,8 +478,8 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
           out.schedule.push(`beat@${start}-${start + len}`);
         }
         t += timing.applyAt;
-        const next = applyAction(s, action, { stops: STOPS });
-        record(s, next, t, moment === 'say' || moment === 'choice');
+        const { next, says } = apply(s, action);
+        record(s, next, t, moment === 'say' || moment === 'choice', says);
         s = next;
         continue;
       }
@@ -469,8 +488,8 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
       const step: Step | undefined = s.priority === 'player' ? () => ({ type: 'pass', player: 'player' }) : human.shift();
       if (!step) break;
       t = Math.max(t, busyEnd);
-      const next = applyAction(s, step(s), { stops: STOPS });
-      record(s, next, t, false);
+      const { next, says } = apply(s, step(s));
+      record(s, next, t, false, says);
       s = next;
     }
     // One timeline, in time order (beats and events interleaved).
@@ -618,5 +637,96 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
     expect(staged.players.player.shrines.map((x) => x.exhausted)).toEqual(stopped.players.player.shrines.map((x) => x.exhausted));
     expect(staged.players.enemy.life).toBe(20);
     expect(batch.stage!.until).toBe(batch.beats[0].end);
+  });
+
+  // P3 review (P3-RULES-01): a say is judged on the board at the say, not before or after the
+  // action. Here the board changes inside one action, so the two disagree.
+  describe('a board that changes inside the action (P3-RULES-01)', () => {
+    const decisionBeats = (r: Run) => r.beats.filter((b) => b.kind === 'decision').length;
+    const runBoth = (start: (holds: boolean) => DuelState, human: Step[], enemy: Step[]) =>
+      [true, false].flatMap((holds) => [250, 0].map((computeMs) => ({ holds, computeMs, run: simulate(start(holds), human, enemy, { computeMs }) })));
+    const expectUniform = (runs: ReturnType<typeof runBoth>) => {
+      const base = runs.find((r) => !r.holds)!.run;
+      for (const r of runs) {
+        expect(JSON.stringify(r.run.events), `events (holds ${r.holds}, ${r.computeMs} ms)`).toBe(JSON.stringify(base.events));
+        expect(r.run.schedule, `schedule (holds ${r.holds}, ${r.computeMs} ms)`).toEqual(base.schedule);
+      }
+      return base;
+    };
+
+    it("the enemy's spirit arrives, then your fall ability buds: one beat with or without the AI's option", () => {
+      // The enemy's turn; it has no spirit yet. It casts Crown Reaper, whose arrival destroys your
+      // Dusk Rat; the Rat's fall ability (1 damage to every spirit) then buds while the Reaper
+      // stands. Before the action the enemy had no spirit to harm, so judging the say on that
+      // board played no beat when the engine passed for an AI without options (a Pebble in hand),
+      // while the engine stopped for an AI holding the Windsown Zap (the driver's beat).
+      const start = (holds: boolean) =>
+        build({
+          active: 'enemy',
+          player: { spirits: ['dusk_rat'], deck: longDeck },
+          enemy: { hand: ['crown_reaper', holds ? 'zap' : 'pebble'], shrines: lots, deck: longDeck },
+        });
+      const castReaper: Step = (s) => ({
+        type: 'cast',
+        player: 'enemy',
+        uid: uidIn(s, 'enemy', 'hand', 'crown_reaper'),
+        target: { kind: 'spirit', uid: uidIn(s, 'player', 'spirits', 'dusk_rat') },
+      });
+      // The engine really stops for the AI at the Rat's ability only when it holds the Zap.
+      const held = applyAction(start(true), castReaper(start(true)), { stops: STOPS });
+      expect([enemyMoment(held), held.bud.at(-1)?.source.kind, held.bud.at(-1)?.controller]).toEqual(['say', 'trigger', 'player']);
+      expect(enemyMoment(applyAction(start(false), castReaper(start(false)), { stops: STOPS }))).toBe('step');
+      const base = expectUniform(runBoth(start, [], [castReaper, endTurn('enemy')]));
+      expect(base.events.some((e) => e.type === 'spiritFell')).toBe(true);
+      expect(decisionBeats(base)).toBeGreaterThan(0);
+    });
+
+    it('your harmful ability hits a spirit the enemy cast in answer: the same beats either way', () => {
+      // Your Dusk Rat falls to your own Flare while the enemy's Windsown Ambusher, cast in answer,
+      // is budding below it: the Rat's fall ability then harms the Ambusher once it stands.
+      const start = (holds: boolean) =>
+        build({
+          player: { hand: ['flare', 'flare'], spirits: ['dusk_rat'], shrines: lots, deck: longDeck },
+          enemy: { hand: ['ambusher', holds ? 'zap' : 'pebble'], shrines: lots, deck: longDeck },
+        });
+      const flareRat: Step = (s) => ({ type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'flare'), target: { kind: 'spirit', uid: uidIn(s, 'player', 'spirits', 'dusk_rat') } });
+      const ambush: Step = (s) => ({ type: 'cast', player: 'enemy', uid: uidIn(s, 'enemy', 'hand', 'ambusher') });
+      // The AI answers your Flare with the Ambusher (scripted through the driver), then passes.
+      const runs = [true, false].flatMap((holds) =>
+        [250, 0].map((computeMs) => ({
+          holds,
+          computeMs,
+          run: simulate(start(holds), [flareRat, endTurn('player')], [endTurn('enemy')], { computeMs, answers: [ambush] }),
+        })),
+      );
+      const base = expectUniform(runs);
+      expect(base.events.some((e) => e.type === 'spiritArrived' && e.player === 'enemy')).toBe(true);
+      expect(decisionBeats(base)).toBeGreaterThan(0);
+    });
+
+    it('the store notes each enemy say through the engine hook, judged on the board there', () => {
+      const s0 = build({
+        active: 'enemy',
+        player: { spirits: ['dusk_rat'], deck: longDeck },
+        enemy: { hand: ['crown_reaper', 'pebble'], shrines: lots, deck: longDeck },
+      });
+      const says = recordSays();
+      const action: Action = { type: 'cast', player: 'enemy', uid: uidIn(s0, 'enemy', 'hand', 'crown_reaper'), target: { kind: 'spirit', uid: uidIn(s0, 'player', 'spirits', 'dusk_rat') } };
+      const next = applyAction(s0, action, { stops: STOPS, onSay: says.onSay });
+      // Same outcome with or without the hook (2.3).
+      expect(JSON.stringify(next)).toBe(JSON.stringify(applyAction(s0, action, { stops: STOPS })));
+      // Every enemy `passed` the engine made has its mark, at its own index.
+      const passes = next.events.flatMap((e, i) => (e.type === 'passed' && e.player === 'enemy' ? [i] : []));
+      expect(says.marks.map((m) => m.at)).toEqual(passes);
+      // The say on the Rat's ability is a decision point on the board there (the Reaper stands),
+      // though not on the board before the action.
+      const onRat = says.marks.find((m) => m.state.bud.at(-1)?.source.kind === 'trigger' && m.state.bud.at(-1)?.controller === 'player')!;
+      expect(onRat.decision).toBe(true);
+      expect(isDecisionPoint(s0, onRat.state.bud.at(-1))).toBe(false);
+      // buildFx plays its beat and stages the board of that say.
+      const batch = buildFx(s0, next, { speed: 1, enemyName: 'Old Ruo', nextId: (() => { let i = 1; return () => i++; })(), says: says.marks });
+      expect(batch.beats.map((b) => [b.kind, b.before])).toContainEqual(['decision', onRat.at]);
+      expect(batch.stage?.state.players.enemy.spirits.map((x) => x.defId)).toEqual(['crown_reaper']);
+    });
   });
 });
