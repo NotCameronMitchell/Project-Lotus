@@ -4029,7 +4029,8 @@ html.is-card-dragging * {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  transform: translateX(-50%);
+  /* Centred under its tile; Field.tsx slides it back inside the screen at a row's end (P4-PROD-03). */
+  transform: translateX(calc(-50% + var(--thicket-dx, 0px)));
   pointer-events: none;
   white-space: nowrap;
 }
@@ -4271,6 +4272,40 @@ html.is-card-dragging * {
 
 .bud-row-sep {
   color: var(--text-dim);
+}
+
+/* An ability row's "Card · Label → target" (5.4a, P4-PROD-06): the name and the label line flow
+   on one line when they fit and wrap to two when not. Each part opens with its "·" in a 14 px
+   slot; the flow is pulled 14 px left into a clipped margin, so the "·" of whichever part starts
+   a line (the name always, the label line when it wraps) is clipped, and only the "·" between
+   the two on one line shows. */
+.bud-row-head {
+  display: block;
+  overflow: hidden;
+}
+
+.bud-row-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-left: -14px;
+}
+
+/* The "·" hangs in the part's left padding, so a part's own wrapped lines start in view. */
+.bud-row-flow > .bud-row-name,
+.bud-row-flow > .bud-row-line {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding-left: 14px;
+}
+
+.bud-row-flow .bud-row-sep {
+  display: inline-block;
+  width: 14px;
+  margin-left: -14px;
+  text-align: center;
+  font-weight: 400;
 }
 
 .bud-ribbon {

@@ -60,19 +60,29 @@ function RowButton({ r, row, first, copies, isTarget, onTarget, onExpand }: {
       <span class="bud-row-main">
         {r.ability ? (
           <>
-            <span class="bud-row-name">
-              {def.name}
-              {copies > 1 && <span class="bud-row-copies"> {CHOICE.copies(copies)}</span>}
-            </span>
-            <span class="bud-row-line">
-              <span class="bud-row-sep" aria-hidden="true">
-                {'· '}
+            {/* "Card · Label → target" on one line when it fits, else the name, then "Label →
+                target" with no "·" left over (5.4a, P4-PROD-06): each part starts with its
+                separator, which slips into the clipped margin when the part starts a line. */}
+            <span class="bud-row-head" data-testid="bud-row-head">
+              <span class="bud-row-flow">
+                <span class="bud-row-name">
+                  <span class="bud-row-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  {def.name}
+                  {copies > 1 && <span class="bud-row-copies"> {CHOICE.copies(copies)}</span>}
+                </span>
+                <span class="bud-row-line">
+                  <span class="bud-row-sep" data-testid="bud-row-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  {/* The ribbon carries the short trigger label (5.4a; LR-01: at least 12 px). */}
+                  <span class="bud-ribbon" data-testid="bud-ribbon">
+                    {r.label}
+                  </span>
+                  {r.target ? ` → ${r.target}` : ''}
+                </span>
               </span>
-              {/* The ribbon carries the short trigger label (5.4a; LR-01: at least 12 px). */}
-              <span class="bud-ribbon" data-testid="bud-ribbon">
-                {r.label}
-              </span>
-              {r.target ? ` → ${r.target}` : ''}
             </span>
             <span class="bud-row-sub small muted">
               {whose}

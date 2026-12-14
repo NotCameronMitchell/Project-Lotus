@@ -360,6 +360,38 @@ export function fitTiles(n: number, width: number, height: number): TileFit {
   return { w: COMPACT_W, rows: 1, perRow: n, compact: true, scrolls: width > 0 };
 }
 
+/** Room kept between a Thicket chip and the field's (or the screen's) edge. */
+const EDGE_ROOM = 4;
+
+/**
+ * P4-PROD-03: how far to slide a box spanning `left`–`right` so that it stays inside `lo`–`hi`
+ * (0 when it already does). A Thicket's fan and chip are wider than a tile; centred under a
+ * tile at the end of a row they would run past the screen's edge and make the duel scroll
+ * sideways. A box wider than the room keeps its left edge in.
+ */
+export function edgeShift(left: number, right: number, lo: number, hi: number): number {
+  if (right - left > hi - lo) return lo - left;
+  if (left < lo) return lo - left;
+  if (right > hi) return hi - right;
+  return 0;
+}
+
+/** Slide each Thicket (fan and chip) of a field back inside the field and the screen. */
+function keepThicketsIn(root: HTMLElement): void {
+  const els = root.querySelectorAll<HTMLElement>('.thicket');
+  if (els.length === 0) return;
+  const fr = root.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  const lo = Math.max(fr.left, 0) + EDGE_ROOM;
+  const hi = Math.min(fr.right, vw) - EDGE_ROOM;
+  for (const el of els) {
+    el.style.removeProperty('--thicket-dx');
+    const r = el.getBoundingClientRect();
+    const dx = Math.round(edgeShift(r.left, r.right, lo, hi));
+    if (dx !== 0) el.style.setProperty('--thicket-dx', `${dx}px`);
+  }
+}
+
 /** A battlefield (LR-03): tiles shrink to fit, wrap to two rows, go compact, and only then scroll. */
 export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, emptyText, class: cls, drop, onGem, focus }: FieldProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -389,6 +421,10 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
     setHidden((h) => (h.left === left && h.right === right ? h : { left, right }));
   };
   useLayoutEffect(measure, [scrolls, items.length, size.width, w]);
+  // Every render: a Thicket may have appeared, or the tiles moved (P4-PROD-03).
+  useLayoutEffect(() => {
+    if (ref.current) keepThicketsIn(ref.current);
+  });
   // Block mode: bring the attackers into view (LR-03).
   const focusKey = (focus ?? []).join(',');
   useEffect(() => {

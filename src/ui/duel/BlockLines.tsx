@@ -1,4 +1,7 @@
-/** SVG connectors between paired attackers and blockers, drawn over the board. */
+/**
+ * SVG connectors between paired attackers and blockers, drawn over the board (above the tiles).
+ * Each end is a dot on its own tile, just inside the edge facing the other side (P4-PROD-04).
+ */
 import { useLayoutEffect, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
 
@@ -17,10 +20,28 @@ interface Line {
   color: string;
 }
 
-/** Just outside the tile edge, past its pairing badge (which sits on that edge). */
+/** How far inside a tile's edge a line ends (its dot sits on the tile). */
+export const LINE_END_INSET = 6;
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Where a line ends on a tile (P4-PROD-04): on the tile itself, just inside the edge that faces
+ * the other side, in board coordinates. The pair badges sit inside the tiles (LR-10), and two-row
+ * fields wrap, so a point past the edge would land on a neighbouring row's tile instead.
+ */
+export function lineEnd(board: Pick<Box, 'left' | 'top'>, r: Box, edge: 'top' | 'bottom'): { x: number; y: number } {
+  const inset = Math.min(LINE_END_INSET, (r.bottom - r.top) / 2);
+  return { x: (r.left + r.right) / 2 - board.left, y: (edge === 'top' ? r.top + inset : r.bottom - inset) - board.top };
+}
+
 function center(board: DOMRect, el: Element, edge: 'top' | 'bottom'): { x: number; y: number } {
-  const r = el.getBoundingClientRect();
-  return { x: r.left + r.width / 2 - board.left, y: (edge === 'top' ? r.top - 17 : r.bottom + 17) - board.top };
+  return lineEnd(board, el.getBoundingClientRect(), edge);
 }
 
 export function BlockLines({ boardRef, pairs, attackerSide }: {
