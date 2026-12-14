@@ -47,6 +47,7 @@ import {
   startDuel,
   startingLives,
   startRun,
+  THORN_RULES,
   UNLOCKS,
   updateDuel,
   upgradeCost,
@@ -187,6 +188,18 @@ describe('meta & upgrades', () => {
       const n = CARDS.filter((c) => c.unlock === `${e}_seeds`).length;
       expect(UNLOCKS.find((u) => u.id === `${e}_seeds`)!.reward).toContain(`Adds ${n} `);
     }
+  });
+
+  it('Lotus Tree text uses the 0b set B meta labels, never the retired ones (FC-28)', () => {
+    // Draft -> Sowing, Reroll -> Reseed, Mulligan -> Replant, Codex -> Herbarium, The Gauntlet -> The Moonpath.
+    const retired = /\b(draft\w*|reroll\w*|mulligan\w*|gauntlet|codex)\b/i;
+    const texts = [
+      ...UPGRADES.flatMap((u) => [u.name, u.text]),
+      ...UNLOCKS.flatMap((u) => [u.name, u.condition, u.reward]),
+      ...THORN_RULES,
+    ];
+    for (const t of texts) expect(retired.test(t), t).toBe(false);
+    expect(UNLOCKS.find((u) => u.id === 'bloom_seeds')!.reward).toMatch(/^Adds \d+ Bloom cards? to your Sowing and Harvest offers\.$/);
   });
 
   it('buys upgrades level by level, charging the listed costs, up to the cap', () => {

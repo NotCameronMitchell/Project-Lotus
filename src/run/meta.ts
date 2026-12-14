@@ -92,7 +92,7 @@ function seedsUnlock(e: Element): UnlockDef {
     name: `${info.name} Seeds`,
     glyph: info.glyph,
     condition: `Win 2 duels in one run with ${info.name} as one of your deck's two main elements.`,
-    reward: `Adds ${plural(cardsWithUnlock(`${e}_seeds` as UnlockId), `${info.name} card`)} to the draft pool.`,
+    reward: `Adds ${plural(cardsWithUnlock(`${e}_seeds` as UnlockId), `${info.name} card`)} to your Sowing and Harvest offers.`,
   };
 }
 
@@ -113,7 +113,7 @@ export const UNLOCKS: UnlockDef[] = [
     name: 'Elder Spirits',
     glyph: '🐉',
     condition: 'Beat an elite opponent.',
-    reward: `Adds ${plural(cardsWithUnlock('elder_spirits'), 'elder spirit')} to the draft pool.`,
+    reward: `Adds ${plural(cardsWithUnlock('elder_spirits'), 'elder spirit')} to your Sowing and Harvest offers.`,
   },
   {
     id: 'ancient_relics',
