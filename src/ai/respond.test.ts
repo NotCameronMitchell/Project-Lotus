@@ -10,6 +10,7 @@ import type { Action, AiStyle, ApplyOptions, BudItem, Choice, DuelState, PlayerI
 import { build, passAll, playerRef, spiritRef, uidIn, type BuildSpec } from '../engine/testkit';
 import { evaluate, makeCtx } from './eval';
 import { chooseAiActionTraced, planningView, type AiTrace } from './index';
+import { predictAttackers } from './respond';
 import { ORDER_BUDGET } from './limits';
 import { sim } from './sim';
 
@@ -176,6 +177,24 @@ describe('answers with the say (plan 4.5)', () => {
     }
     // Every style refuses the losing Nettle Thicket.
     expect(ask(attackInto('ec_bl_needlecrown_saguaro', ['mistveil_swan', 'mistveil_swan'], 8), 'aggro').action).toMatchObject({ blocks: {} });
+  });
+
+  it("predicts the human's Rustle greedily: every spirit no single blocker of the AI's would kill (4.2)", () => {
+    // Rhino 4/4 survives the Goat and the Newt; Ripple Mote (Drift) can't be blocked by either;
+    // Dewmoss Sprite 1/2 dies to the Newt, so it stays home; an exhausted Colossus can't attack.
+    const s = duel({
+      active: 'player',
+      player: {
+        spirits: ['bl_burlhide_rhino', 'ripple_mote', 'dewmoss_sprite', { defId: 'peakwarden_colossus', exhausted: true }],
+      },
+      enemy: { spirits: ['st_ledgehorn_goat', 'kindle_newt'] },
+    });
+    expect(predictAttackers(s, 'player', 'enemy')).toEqual([sp(s, 'player', 'bl_burlhide_rhino'), sp(s, 'player', 'ripple_mote')]);
+    // The prediction reads only the open board: a different hidden hand and deck give the same answer.
+    const hidden = structuredClone(s) as DuelState;
+    hidden.players.player.hand = [{ uid: 'h1', defId: 'cinder_arrow', owner: 'player' }];
+    hidden.players.player.deck = [];
+    expect(predictAttackers(hidden, 'player', 'enemy')).toEqual(predictAttackers(s, 'player', 'enemy'));
   });
 });
 
