@@ -1,8 +1,8 @@
 /**
- * WP-01: the v0.3 contract before the Bud works (plan 8.3 WP-01). These pin the
- * stubs WP-03 replaces: `pass` is legal only for the player holding the say, which
- * no v0.2 flow sets yet; the new actions are rejected; no choice ever opens; and
- * the testkit helpers answer any choice with the assumed answer.
+ * The v0.3 contract (plan 8.3 WP-01), with WP-03's Bud in place of the WP-01 stubs:
+ * `pass` is legal only for the player holding the say; Rake waits for WP-05; a choice
+ * holds play until answered; and the testkit helpers answer any choice with the
+ * engine's assumed answer.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { cloneState } from './clone';
@@ -91,8 +91,8 @@ describe('whoMustAct with the say and choices (R-P1)', () => {
   });
 });
 
-describe('WP-01 stubs', () => {
-  it('v0.2 flows never set the say, so pass is never legal and no choice opens', () => {
+describe('the say in v0.2-style flows (WP-03 replaces the WP-01 stubs)', () => {
+  it('with no options anywhere, a cast buds and unfurls in one action; pass is never legal in a quiet main', () => {
     let s = build({
       player: { hand: ['flare', 'moss_bear'], shrines: ['shrine_ember', 'shrine_bloom', 'shrine_bloom', 'shrine_bloom'] },
       enemy: { spirits: ['cinder_pup'] },
@@ -106,16 +106,16 @@ describe('WP-01 stubs', () => {
     expect(s.passedBy).toBeNull();
     expect(s.choices).toEqual([]);
     expect(s.resume).toBeNull();
-    expect(s.players.enemy.spirits).toHaveLength(0); // v0.2 behaviour: the rite resolved at once
+    expect(s.players.enemy.spirits).toHaveLength(0);
     expect(s.players.player.spirits.map((x) => x.defId)).toEqual(['moss_bear']);
   });
 
-  it('with the say, pass is the only legal action; everything else waits', () => {
+  it('with the say and no Windsown card or Spur, pass is the only legal action; everything else waits', () => {
     const s = budding([card('b1', 'flare', 'enemy')], 'player');
     expect(getLegalActions(s, 'player')).toEqual([{ type: 'pass', player: 'player' }]);
     expect(getLegalActions(s, 'enemy')).toEqual([]);
     expect(validateAction(s, { type: 'pass', player: 'player' })).toBeNull();
-    expect(validateAction(s, { type: 'pass', player: 'enemy' })).toBe('It is not your turn to act.');
+    expect(validateAction(s, { type: 'pass', player: 'enemy' })).toBe(REASONS.notYourSay);
     expectIllegal(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'flare'), target: playerRef('enemy') }, REASONS.handsown);
     expectIllegal(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'moss_bear') }, REASONS.mainOnly);
     expectIllegal(s, { type: 'playShrine', player: 'player', uid: uidIn(s, 'player', 'hand', 'shrine_bloom') }, REASONS.budFirst);
@@ -123,25 +123,30 @@ describe('WP-01 stubs', () => {
     expectIllegal(s, { type: 'goToCombat', player: 'player' }, REASONS.budFirst);
   });
 
-  it('rejects the new actions', () => {
+  it('rejects Rake until WP-05, a Spur on a card without one, and answers with no choice open', () => {
     const s = build({ player: { spirits: ['moss_bear'] } });
-    expectIllegal(s, { type: 'spur', player: 'player', uid: uidIn(s, 'player', 'spirits', 'moss_bear'), index: 0 }, REASONS.notYet);
+    expectIllegal(s, { type: 'spur', player: 'player', uid: uidIn(s, 'player', 'spirits', 'moss_bear'), index: 0 }, 'It has no Spur.');
     expectIllegal(s, { type: 'rake', player: 'player', attacker: 'x', blockers: {}, toPlayer: 0 }, REASONS.notYet);
     expectIllegal(s, { type: 'orderTriggers', player: 'player', ids: [] }, REASONS.nothingToChoose);
     expectIllegal(s, { type: 'aim', player: 'player', id: 'b1', target: playerRef('enemy') }, REASONS.nothingToChoose);
     expectIllegal(s, { type: 'stake', player: 'player', pay: true }, REASONS.nothingToChoose);
   });
 
-  it('while a choice is open only its answer is considered ("Choose first."), and answers wait for WP-03', () => {
+  it('while a choice is open only its answer is legal ("Choose first."), and the answer applies', () => {
     const s: DuelState = {
       ...budding([ability('b1', 'b1', 'moss_bear'), ability('b2', 'b1', 'moss_bear')], 'player'),
       choices: [{ kind: 'order', player: 'player', ids: ['b2', 'b1'] }],
     };
-    expect(getLegalActions(s, 'player')).toEqual([]);
+    expect(getLegalActions(s, 'player')).toEqual([{ type: 'orderTriggers', player: 'player', ids: ['b2', 'b1'] }]);
     expectIllegal(s, { type: 'pass', player: 'player' }, REASONS.chooseFirst);
     expectIllegal(s, { type: 'endTurn', player: 'player' }, REASONS.chooseFirst);
     expectIllegal(s, { type: 'stake', player: 'player', pay: false }, REASONS.chooseFirst);
-    expectIllegal(s, { type: 'orderTriggers', player: 'player', ids: ['b2', 'b1'] }, REASONS.notYet);
+    expectIllegal(s, { type: 'orderTriggers', player: 'player', ids: ['b2', 'b2'] }, REASONS.chooseFirst);
+    expect(validateAction(s, { type: 'orderTriggers', player: 'player', ids: ['b1', 'b2'] })).toBeNull();
+    // The answer reorders the run (b1 now unfurls first, so it is on top) and play goes on.
+    const t = applyAction(s, { type: 'orderTriggers', player: 'player', ids: ['b1', 'b2'] }, { assumePass: 'enemy' });
+    expect(t.events).toContainEqual({ type: 'reordered', player: 'player', ids: ['b1', 'b2'] });
+    expect(t.choices).toEqual([]);
   });
 
   it('an empty window closes after two passes in a row', () => {
@@ -154,11 +159,14 @@ describe('WP-01 stubs', () => {
     expect([s.phase, s.priority, s.passedBy, s.lastAdd]).toEqual(['declareAttackers', null, null, null]);
     expect(s.combat).not.toBeNull();
 
-    // Brink: the attacker first; closing it deals combat damage and goes to main2.
+    // Brink: the attacker first, then (auto-passing, with no options) the defender; closing it
+    // deals combat damage and goes to main2.
     s = windowState('brink', 'player', null);
     s = applyAction(s, { type: 'pass', player: 'player' });
-    expect([s.priority, s.passedBy]).toEqual(['enemy', 'player']);
-    s = applyAction(s, { type: 'pass', player: 'enemy' });
+    expect(s.events.filter((e) => e.type === 'passed')).toEqual([
+      { type: 'passed', player: 'player' },
+      { type: 'passed', player: 'enemy' },
+    ]);
     expect([s.phase, s.priority, s.combat]).toEqual(['main2', null, null]);
 
     // Dusk: closing it ends the turn.
@@ -169,9 +177,13 @@ describe('WP-01 stubs', () => {
     expect(s.priority).toBeNull();
   });
 
-  it('unfurling a non-empty Bud is not implemented yet', () => {
+  it('two passes with a non-empty Bud unfurl its top item', () => {
     const s = budding([card('b1', 'flare', 'enemy')], 'player');
-    expect(() => applyAction(s, { type: 'pass', player: 'player' })).toThrow(/WP-03/);
+    const t = applyAction({ ...s, bud: [{ ...s.bud[0], target: playerRef('player') }] }, { type: 'pass', player: 'player' });
+    expect(t.events.map((e) => e.type)).toEqual(['passed', 'unfurled', 'damage']);
+    expect(t.players.player.life).toBe(17);
+    expect(t.players.enemy.graveyard.map((c) => c.uid)).toEqual(['h-b1']);
+    expect([t.bud, t.priority, t.passedBy]).toEqual([[], null, null]);
   });
 });
 

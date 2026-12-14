@@ -55,7 +55,8 @@ describe('end of turn', () => {
     expect(s.turn).toBe(4);
     expect(s.active).toBe('enemy');
     expect(s.phase).toBe('main1');
-    expect(s.events[0]).toEqual({ type: 'turnStart', player: 'enemy', turn: 4 });
+    // WP-03 pin rewrite: endTurn now opens Dusk first (windowOpened, passed), so the turn start is found by type.
+    expect(s.events.find((e) => e.type === 'turnStart')).toEqual({ type: 'turnStart', player: 'enemy', turn: 4 });
   });
 
   it('dawn refreshes only the active player spirits and clears arrivedThisTurn', () => {
@@ -220,9 +221,12 @@ describe('events', () => {
   it('are reset on every action', () => {
     let s = build({ player: { hand: ['cinder_pup'], shrines: ['shrine_ember', 'shrine_ember'] } });
     s = castCard(s, 'cinder_pup');
-    expect(s.events.map((e) => e.type)).toEqual(['cast', 'spiritArrived']);
+    // WP-03 pin rewrite: the cast buds, both pass and it unfurls in the same action (2.3 order).
+    expect(s.events.map((e) => e.type)).toEqual(['cast', 'budAdded', 'passed', 'unfurled', 'spiritArrived']);
     s = applyAction(s, { type: 'goToCombat', player: 'player' });
-    expect(s.events).toEqual([]);
+    // Only Rustle's own events: it opens with the attacker counted as passed, so the defender's
+    // single pass closes it (plan 1.2); nothing from the cast is left.
+    expect(s.events.map((e) => e.type)).toEqual(['windowOpened', 'passed']);
   });
 
   it('a spirit entering with toughness 0 falls, but its arrival trigger still resolves', () => {
@@ -230,7 +234,11 @@ describe('events', () => {
     const husk = uidIn(s, 'player', 'hand', 'hollow_husk');
     s = castCard(s, 'hollow_husk');
     expect(s.players.player.spirits).toHaveLength(0);
-    expect(s.players.player.graveyard.map((c) => c.uid)).toEqual([husk]);
+    // WP-03 pin rewrite: the spirit arrived with a fresh uid (R-B4), mapped from the hand uid by spiritArrived.fromUid.
+    const arrived = s.events.find((e) => e.type === 'spiritArrived');
+    expect(arrived).toMatchObject({ fromUid: husk, defId: 'hollow_husk' });
+    expect(s.players.player.graveyard.map((c) => c.uid)).toEqual([(arrived as { uid: string }).uid]);
+    expect(s.players.player.graveyard.map((c) => c.defId)).toEqual(['hollow_husk']);
     expect(s.players.player.hand.map((c) => c.defId)).toEqual(['pebble']);
   });
 });

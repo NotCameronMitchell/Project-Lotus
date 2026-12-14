@@ -61,7 +61,8 @@ export function canBlock(state: DuelState, blockerUid: string, attackerUid: stri
   return couldBlock(state, blockerUid, attackerUid);
 }
 
-function anyBlockPossible(state: DuelState): boolean {
+/** Some defending spirit could legally block some attacker now (plan R-T5). */
+export function anyBlockPossible(state: DuelState): boolean {
   const c = state.combat;
   if (!c) return false;
   for (const b of state.players[opponentOf(state.active)].spirits) {
@@ -70,13 +71,18 @@ function anyBlockPossible(state: DuelState): boolean {
   return false;
 }
 
-function enterMain2(ctx: Ctx): void {
+/** Combat is over: main2, with no combat state (plan R-T3). */
+export function enterMain2(ctx: Ctx): void {
   if (ctx.state.phase === 'ended') return;
   ctx.state.phase = 'main2';
   ctx.state.combat = null;
 }
 
-/** Handle a (validated) declareAttackers action. */
+/**
+ * Handle a (validated) declareAttackers action: an empty list goes to main2; otherwise the
+ * attackers exhaust (unless Unbowed) and their attack abilities resolve (v0.2 timing until
+ * WP-05 makes them bud, R-T4). The caller then applies R-T5 (`afterAttacks` in bud.ts).
+ */
 export function doDeclareAttackers(ctx: Ctx, attackers: readonly string[]): void {
   const st = ctx.state;
   const active = st.active;
@@ -98,25 +104,17 @@ export function doDeclareAttackers(ctx: Ctx, attackers: readonly string[]): void
       ctx.pending.push({ kind: 'attack', sourceUid: uid, defId: s.defId, controller: s.owner, requirePresent: true });
     }
   }
+  ctx.steps = 0;
   processPending(ctx);
-  if (checkGameOver(ctx)) return;
-  if (!st.combat || st.combat.attackers.length === 0) {
-    enterMain2(ctx);
-    return;
-  }
-  if (anyBlockPossible(st)) {
-    st.phase = 'declareBlockers';
-    return;
-  }
-  resolveCombatDamage(ctx);
+  checkGameOver(ctx);
 }
 
-/** Handle a (validated) declareBlockers action. */
+/** Handle a (validated) declareBlockers action: record the blocks and `blocked` (R-T6); the caller opens Brink. */
 export function doDeclareBlockers(ctx: Ctx, blocks: Record<string, string>): void {
   const st = ctx.state;
   const c = st.combat!;
   c.blocks = { ...blocks };
-  // Attackers with a blocker at declaration (plan R-K3; nothing reads it before v0.3's Thickets).
+  // Attackers with a blocker at declaration (plan R-K3): they stay blocked even if the blocker leaves.
   c.blocked = c.attackers.filter((a) => Object.values(blocks).includes(a));
   const keys = Object.keys(blocks);
   if (keys.length > 0) {
@@ -127,7 +125,6 @@ export function doDeclareBlockers(ctx: Ctx, blocks: Record<string, string>): voi
       ctx.log(`${spiritLabel(bs)} blocks ${spiritLabel(as, false)}.`);
     }
   }
-  resolveCombatDamage(ctx);
 }
 
 interface Hit {
@@ -146,7 +143,7 @@ interface Hit {
  * Whipcrack that are still in combat (Shears included: again) deal theirs.
  * Who strikes when is fixed as damage begins. Each step: simultaneous damage,
  * Nettle, Heartsap, deaths, game-over check, then strike triggers before fall
- * triggers (game over checked per effect). Then main 2.
+ * triggers (game over checked per effect). Then main 2. Runs when Brink closes (R-P6).
  */
 export function resolveCombatDamage(ctx: Ctx): void {
   const st = ctx.state;
@@ -155,10 +152,7 @@ export function resolveCombatDamage(ctx: Ctx): void {
     enterMain2(ctx);
     return;
   }
-  // Attackers that are blocked as damage begins: if their blocker leaves before
-  // they deal damage, they deal none (overgrow: all of it goes to the player).
-  const blocked = new Set<string>();
-  for (const [b, a] of Object.entries(c.blocks)) if (findSpirit(st, b) && findSpirit(st, a)) blocked.add(a);
+  const blocked = blockedSet(st, c);
 
   // quick: deals damage in the first step only; twin: in both steps.
   const quick = new Set<string>();
@@ -172,12 +166,37 @@ export function resolveCombatDamage(ctx: Ctx): void {
     else if (hasKeyword(s, def, 'quickstrike')) quick.add(uid);
   }
   if (quick.size > 0 || twin.size > 0) {
+    // Who strikes in step 2 is fixed as damage begins (R-K5).
+    c.second = inCombat.filter((uid) => !quick.has(uid));
     if (damageStep(ctx, blocked, (uid) => quick.has(uid) || twin.has(uid))) return;
-    if (!st.combat) return;
-    if (damageStep(ctx, blocked, (uid) => !quick.has(uid))) return;
-  } else if (damageStep(ctx, blocked, () => true)) {
+    finishCombatDamage(ctx);
     return;
   }
+  if (damageStep(ctx, blocked, () => true)) return;
+  enterMain2(ctx);
+}
+
+/**
+ * Attackers that count as blocked (plan R-K3): those with a blocker at declaration
+ * (`combat.blocked`) or now. If their blocker leaves before they deal damage, they deal
+ * none (Overgrow: all of it goes to the player).
+ */
+function blockedSet(st: DuelState, c: CombatState): Set<string> {
+  const blocked = new Set<string>(c.blocked);
+  for (const [b, a] of Object.entries(c.blocks)) if (findSpirit(st, b) && findSpirit(st, a)) blocked.add(a);
+  return blocked;
+}
+
+/** Damage step 2 of two-step damage (the spirits in `combat.second`), then main2. */
+export function finishCombatDamage(ctx: Ctx): void {
+  const st = ctx.state;
+  const c = st.combat;
+  if (!c) {
+    enterMain2(ctx);
+    return;
+  }
+  const second = new Set(c.second ?? []);
+  if (damageStep(ctx, blockedSet(st, c), (uid) => second.has(uid))) return;
   enterMain2(ctx);
 }
 

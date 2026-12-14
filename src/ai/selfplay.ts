@@ -27,7 +27,10 @@ export interface SelfPlayOptions {
 export interface SelfPlayResult {
   winner: PlayerId | null;
   turns: number;
+  /** Every engine action either seat sent (plan 2.5): `pass` and choice answers included. */
   actions: number;
+  /** How often each action type was sent (`pass`, `stake`, `spur`, `cast`, ...). */
+  actionCounts: Record<string, number>;
   /** Decision times in ms, one per AI call. */
   decisionMs: number[];
   /** The first illegal action produced, if any. */
@@ -59,7 +62,8 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
   });
   const styles: Record<PlayerId, AiStyle> = { player: opts.playerStyle ?? p.aiStyle, enemy: opts.enemyStyle ?? e.aiStyle };
   const eventCounts: Record<string, number> = {};
-  const maxActions = opts.maxActions ?? 3000;
+  const actionCounts: Record<string, number> = {};
+  const maxActions = opts.maxActions ?? 6000;
   const decisionMs: number[] = [];
   let actions = 0;
   let illegal: SelfPlayResult['illegal'] = null;
@@ -83,6 +87,7 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
     }
     s = applyAction(s, a);
     actions++;
+    actionCounts[a.type] = (actionCounts[a.type] ?? 0) + 1;
     lastWilt = s.events.some((ev) => ev.type === 'wilt');
     for (const ev of s.events) {
       eventCounts[ev.type] = (eventCounts[ev.type] ?? 0) + 1;
@@ -95,5 +100,5 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
     else if (lastWilt) endedBy = 'wilting';
     else endedBy = 'life';
   }
-  return { winner: s.winner, turns: s.turn, actions, decisionMs, illegal, endedBy, casts, eventCounts, final: s };
+  return { winner: s.winner, turns: s.turn, actions, actionCounts, decisionMs, illegal, endedBy, casts, eventCounts, final: s };
 }

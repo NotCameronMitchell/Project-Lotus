@@ -102,12 +102,15 @@ describe('targeting', () => {
       { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'bloom_mender', 1) },
     ]);
     s = castCard(s, 'bloom_mender');
-    expect(getSpiritView(s, m).power).toBe(1); // arrival did nothing
+    // WP-03 pin rewrite: the spirit arrives with a fresh uid (R-B4); read it from the battlefield.
+    const m1 = sp(s, 'player', 'bloom_mender');
+    expect(m1).not.toBe(m);
+    expect(getSpiritView(s, m1).power).toBe(1); // arrival did nothing
     // Now a friendly spirit exists: the second mender must target it.
     const m2 = uidIn(s, 'player', 'hand', 'bloom_mender');
     expect(validateAction(s, { type: 'cast', player: 'player', uid: m2 })).toMatch(/target/i);
-    s = castCard(s, 'bloom_mender', spiritRef(m));
-    expect(getSpiritView(s, m)).toMatchObject({ power: 2, toughness: 3 });
+    s = castCard(s, 'bloom_mender', spiritRef(m1));
+    expect(getSpiritView(s, m1)).toMatchObject({ power: 2, toughness: 3 });
   });
 
   it('a targeted arrival with no legal target does nothing at all (not even its untargeted effects)', () => {
@@ -148,7 +151,8 @@ describe('effects', () => {
     expect(s.log.some((l) => l.text === 'You cast Flare targeting Enemy.')).toBe(true);
     s = castCard(s, 'flare', spiritRef(sp(s, 'enemy', 'moss_bear')));
     expect(s.players.enemy.spirits).toHaveLength(0);
-    expect(s.events.map((e) => e.type)).toEqual(['cast', 'damage', 'spiritFell']);
+    // WP-03 pin rewrite: the cast buds and unfurls in one action; the effect events keep their order (2.3).
+    expect(s.events.map((e) => e.type)).toEqual(['cast', 'budAdded', 'passed', 'unfurled', 'damage', 'spiritFell']);
   });
 
   it('heal: players gain life uncapped; spirits lose damage', () => {
@@ -248,7 +252,10 @@ describe('effects', () => {
     expect(s.players.player.hand.find((c) => c.uid === bear)).toEqual({ uid: bear, defId: 'moss_bear', owner: 'player' });
     expect(s.events).toContainEqual({ type: 'bounced', uid: bear, defId: 'moss_bear', owner: 'player' });
     s = castCard(s, 'moss_bear');
-    expect(getSpiritView(s, bear)).toMatchObject({ power: 3, toughness: 3, damage: 0, keywords: [], arrivedThisTurn: true });
+    // WP-03 pin rewrite: re-cast, it is a new object with a fresh uid (R-B4).
+    const again = sp(s, 'player', 'moss_bear');
+    expect(again).not.toBe(bear);
+    expect(getSpiritView(s, again)).toMatchObject({ power: 3, toughness: 3, damage: 0, keywords: [], arrivedThisTurn: true });
     // Tokens vanish.
     const tok = s.players.enemy.spirits[0].uid;
     s = castCard(s, 'ebb', spiritRef(tok));
