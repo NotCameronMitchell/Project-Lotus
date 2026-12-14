@@ -336,12 +336,14 @@ describe('allyArrive', () => {
     expect(getSpiritView(s, sp(s, 'player', 'pack_wolf')).power).toBe(4);
   });
 
-  it('a watcher that leaves before its trigger resolves does not trigger', () => {
-    // Ripple Imp's arrival (1 damage to each spirit) kills the Arrival Scout before its allyArrive resolves.
+  it('a watcher that leaves before its ability unfurls still has it unfurl (R-G10: no source needed)', () => {
+    // Ripple Imp's arrival (1 damage to each spirit) kills the Arrival Scout before its allyArrive
+    // unfurls; the budding ability no longer needs its source, so the Scout's draw still happens.
     let s = build({ player: { hand: ['ripple_imp'], spirits: ['arrival_scout'], shrines: lots, deck: deck() } });
     s = castCard(s, 'ripple_imp');
     expect(defIds(s.players.player.spirits)).toEqual(['ripple_imp']);
-    expect(s.players.player.hand).toEqual([]);
+    expect(defIds(s.players.player.graveyard)).toEqual(['arrival_scout']);
+    expect(s.players.player.hand).toHaveLength(1);
     // ...while a surviving one draws.
     s = build({ player: { hand: ['cinder_pup'], spirits: ['arrival_scout'], shrines: lots, deck: deck() } });
     s = castCard(s, 'cinder_pup');

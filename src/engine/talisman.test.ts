@@ -100,7 +100,10 @@ describe('talismans: casting', () => {
     expect(w.players.player.talismans.map((t) => t.defId)).toEqual(['snare_charm']);
     expect(w.players.enemy.spirits).toHaveLength(1);
     expect(w.players.player.hand).toEqual([]); // the draw didn't happen either
-    expect(w.log.map((l) => l.text)).toContain('Snare Charm has no target: its arrival ability does nothing.');
+    // Round 2 (R-G9): its ability finds no target when it would bud, so it never buds.
+    expect(w.events).toContainEqual({ type: 'noTarget', player: 'player', defId: 'snare_charm' });
+    expect(w.log.map((l) => l.text)).toContain("Snare Charm's ability finds no target.");
+    expect(w.events.filter((e) => e.type === 'budAdded' && e.item.source.kind === 'trigger')).toEqual([]);
   });
 
   it('cannot attack, block, be damaged or be selected by spirit effects', () => {

@@ -23,7 +23,7 @@ import {
   validateAnswer,
 } from './bud';
 import { cloneState } from './clone';
-import { canAttack, canBlock, doDeclareAttackers, doDeclareBlockers, newCombat } from './combat';
+import { blockReason, canAttack, doDeclareAttackers, doDeclareBlockers, newCombat, openSay } from './combat';
 import { getCardDef, getRelicDef, tryGetCardDef } from './db';
 import { IllegalActionError } from './errors';
 import { canPayCost } from './payment';
@@ -36,11 +36,10 @@ import {
   gainLife,
   mostNeededElement,
   moveTop,
-  processPending,
-  queueWatchers,
   settle,
   summonToken,
 } from './resolve';
+import { queueWatchers } from './triggers';
 import { opponentOf, TURN_CAP } from './types';
 import type { Action, ApplyOptions, CardDef, CardInstance, DuelConfig, DuelState, PlayerId, PlayerState, TargetRef } from './types';
 import { findSpirit, findTalisman, relicEffects } from './views';
@@ -256,8 +255,7 @@ export function validateAction(state: DuelState, action: Action): string | null 
     case 'pass':
       return state.priority === p ? null : REASONS.nothingToUnfurl;
     case 'rake':
-      // Manual Rake splits arrive with Thickets (WP-05).
-      return REASONS.notYet;
+      return validateRake(state, p, action);
     case 'spur':
       return validateSpur(state, p, action);
     case 'cast':
@@ -295,11 +293,13 @@ export function validateAction(state: DuelState, action: Action): string | null 
       const r = stepReason(state, 'Not the time to declare blockers.', state.phase === 'declareBlockers');
       if (r) return r;
       if (!action.blocks || typeof action.blocks !== 'object') return 'Malformed blocks.';
-      const blocked = new Set<string>();
+      // Thickets (R-K1, R-K2): any number of blockers per attacker, each checked on its own.
+      const defender = opponentOf(state.active);
       for (const [b, a] of Object.entries(action.blocks)) {
-        if (!canBlock(state, b, a)) return 'That spirit cannot block that attacker.';
-        if (blocked.has(a)) return 'An attacker can only be blocked by one spirit.';
-        blocked.add(a);
+        if (typeof a !== 'string' || !state.combat?.attackers.includes(a)) return 'That spirit is not attacking.';
+        if (findSpirit(state, b)?.owner !== defender) return 'That spirit cannot block that attacker.';
+        const why = blockReason(state, b, a);
+        if (why) return why;
       }
       return null;
     }
@@ -308,6 +308,24 @@ export function validateAction(state: DuelState, action: Action): string | null 
     default:
       return 'Unknown action.';
   }
+}
+
+const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+
+/**
+ * A manual Rake (plan R-K8): a free action at Brink, not between or after blows, for the
+ * attacker's controller while they hold the say. Only its shape is checked here; the split is
+ * checked against the current blockers, power and Overgrow when damage is dealt, and the
+ * default Rake applies if it no longer fits (R-K8, `validRake`).
+ */
+function validateRake(state: DuelState, p: PlayerId, action: Extract<Action, { type: 'rake' }>): string | null {
+  const c = state.combat;
+  if (state.phase !== 'brink' || state.resume !== null || !c) return REASONS.rakeAtBrink;
+  if (state.priority !== p || state.active !== p) return REASONS.notYourSay;
+  if (typeof action.attacker !== 'string' || !c.attackers.includes(action.attacker)) return 'That spirit is not attacking.';
+  if (!action.blockers || typeof action.blockers !== 'object' || !isCount(action.toPlayer)) return 'Malformed split.';
+  for (const n of Object.values(action.blockers)) if (!isCount(n)) return 'Malformed split.';
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -465,7 +483,7 @@ function beginTurn(ctx: Ctx): void {
   st.priority = null;
   st.passedBy = null;
   st.lastAdd = null;
-  ctx.steps = 0;
+  st.resume = null;
   ctx.emit({ type: 'turnStart', player: p, turn: st.turn });
   ctx.log(`Turn ${st.turn}: ${p === 'player' ? 'your' : "Enemy's"} turn.`);
   for (const s of ps.shrines) s.exhausted = false;
@@ -478,10 +496,13 @@ function beginTurn(ctx: Ctx): void {
   ps.turnsTaken++;
   st.turnTriggers = 0;
 
-  // Dawn triggers: spirits (battlefield order), then talismans. They resolve at once
-  // (v0.2 timing) until WP-05 makes them bud with `resume = 'draw'` (R-T1, R-P11).
-  queueWatchers(ctx, p, 'dawn', true);
-  processPending(ctx);
+  // Dawn abilities: spirits (battlefield order), then talismans (R-T1 step 2). If any bud, a
+  // trigger-only say opens, AP first, and the draw waits for the empty Bud (R-P11).
+  queueWatchers(ctx, p, 'dawn');
+  if (settle(ctx) > 0) {
+    openSay(ctx, 'draw');
+    return;
+  }
   if (checkGameOver(ctx)) return;
   dawnDraw(ctx);
 }
@@ -502,12 +523,13 @@ export function dawnDraw(ctx: Ctx): void {
 
 /**
  * Cleanup (plan R-T2), once Dusk closes: damage, "this turn" effects and both pools are
- * cleared, then the turn cap, then the next turn: an extra turn of the active player if one
- * is queued, else the opponent's.
+ * cleared, then a settle. If abilities budded, a trigger-only say opens with
+ * `resume = 'cleanup'`, and cleanup runs again from the start once the Bud is empty, until one
+ * buds nothing. Then the turn cap, then the next turn: an extra turn of the active player if
+ * one is queued, else the opponent's.
  */
 export function cleanup(ctx: Ctx): void {
   const st = ctx.state;
-  ctx.steps = 0;
   st.combat = null;
   for (const p of ['player', 'enemy'] as const) {
     const ps = st.players[p];
@@ -520,7 +542,10 @@ export function cleanup(ctx: Ctx): void {
     }
     if (ps.pool.length) ps.pool = [];
   }
-  settle(ctx);
+  if (settle(ctx) > 0) {
+    openSay(ctx, 'cleanup');
+    return;
+  }
   if (st.phase === 'ended') return;
   if (st.turn >= TURN_CAP) {
     endDuel(ctx, 'enemy', `Turn ${TURN_CAP} is reached: the garden withers.`);
@@ -602,7 +627,8 @@ export function applyAction(state: DuelState, action: Action, opts?: ApplyOption
       break;
     case 'declareAttackers':
       doDeclareAttackers(ctx, action.attackers);
-      if (st.phase === 'declareAttackers') afterAttacks(ctx);
+      // With attack abilities budding, R-T5 waits for the empty Bud (resume 'blocks', R-T4).
+      if (st.phase === 'declareAttackers' && st.resume === null) afterAttacks(ctx);
       break;
     case 'declareBlockers':
       doDeclareBlockers(ctx, action.blocks);
@@ -620,9 +646,12 @@ export function applyAction(state: DuelState, action: Action, opts?: ApplyOption
     case 'stake':
       answerChoice(ctx, action);
       break;
-    case 'rake':
-      // Rejected by validateAction until WP-05.
-      throw new IllegalActionError(REASONS.notYet);
+    case 'rake': {
+      // A free action (R-K8): stored for damage time; the say doesn't move.
+      const c = st.combat!;
+      c.rake = { ...c.rake, [action.attacker]: { blockers: { ...action.blockers }, toPlayer: action.toPlayer } };
+      break;
+    }
   }
   autoAdvance(ctx);
   st.rng = ctx.rng.state;

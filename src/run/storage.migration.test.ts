@@ -67,6 +67,13 @@ function asV1(duel: DuelState): Record<string, unknown> {
   return clone({ ...rest, version: 1, combat });
 }
 
+/**
+ * The live duel as a v1 save loads: v1 had no per-turn ability count and no Wide-awake copy key,
+ * so they load as 0 and null (round 2, WP-05). Neither changes an outcome: the valve is never
+ * reached with real cards, and the copy key only moves where the human's stops fall.
+ */
+const asLoaded = (duel: DuelState): DuelState => ({ ...duel, turnTriggers: 0, lastUnfurled: null });
+
 /** The same duel as v0.1 wrote it: version 1, and players without talismans, pool and extraTurns. */
 function asV01(duel: DuelState): Record<string, unknown> {
   const strip = (p: DuelState['players']['player']) => {
@@ -156,9 +163,9 @@ describe('save migration (v0.2 duels, version 1 -> 2)', () => {
       const loaded = normalizeRun(clone({ ...run, duel: v1 }))!;
       expect(loaded.stage, phase).toBe('duel');
       expect(loaded.duel!.version).toBe(2);
-      expect(loaded.duel, phase).toEqual(duel);
+      expect(loaded.duel, phase).toEqual(asLoaded(duel));
       // And it continues: the loaded duel plays on exactly like the unsaved one.
-      expect(playOut(loaded.duel!), phase).toEqual(playOut(duel));
+      expect(asLoaded(playOut(loaded.duel!)), phase).toEqual(asLoaded(playOut(duel)));
     }
   });
 
@@ -166,7 +173,7 @@ describe('save migration (v0.2 duels, version 1 -> 2)', () => {
     const duel = statesByPhase(duelRun(4242).duel!).get('declareBlockers')!;
     const m = migrateDuel(asV01(duel));
     expect(validDuel(m)).toBe(true);
-    expect(m).toEqual(duel);
+    expect(m).toEqual(asLoaded(duel));
   });
 
   it('fills the v2 fields and derives combat.blocked from the blocks', () => {

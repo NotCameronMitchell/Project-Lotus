@@ -2,12 +2,12 @@
  * The Bud (plan 1.3–1.6, 1.9, 1.10, 1.12): timing, adding cards and Spurs, passing and
  * unfurling, windows, drops, Nips and the Stake, choices, auto-pass and the option queries.
  *
- * WP-03 scope: abilities keep their v0.2 timing here (they resolve inside the action that
- * caused them, first in first out, through `settle` → `processPending`), so no ability ever
- * buds and no `order` or `aim` choice ever opens from play. WP-05 moves abilities onto the
- * Bud (triggers.ts) and replaces the inline paths marked "WP-05" below.
+ * Round 2 (WP-05): abilities bud too. They are collected by the code in triggers.ts and put on
+ * the Bud by the flush at the end of every settle; an ability item unfurls through
+ * `resolveTriggerItem` (R-G10). Turn-based steps that cause abilities open a trigger-only say
+ * (`resume`, R-P11), continued by `resumeStep` once the Bud is empty.
  */
-import { anyBlockPossible, enterMain2, finishCombatDamage, resolveCombatDamage } from './combat';
+import { anyBlockPossible, enterMain2, finishCombatDamage, startDamage } from './combat';
 import { getCardDef } from './db';
 import { cleanup, dawnDraw, whoMustAct } from './duel';
 import { EngineError, IllegalActionError } from './errors';
@@ -19,19 +19,16 @@ import {
   cardName,
   Ctx,
   does,
-  hasTrigger,
   killSpirits,
   loseLife,
   newSpirit,
-  queueAllyArrive,
-  queueRiteCast,
   refLabel,
   resolveEffects,
-  resolveTrigger,
   settle,
-  spiritLabel,
   type Source,
 } from './resolve';
+import { rakeMatters } from './rake';
+import { aimSpec, aiPassesAtOnce, copyKey, harmsSide, queueAllyArrive, queueArrive, queueRiteCast, resolveTriggerItem } from './triggers';
 import { MAX_AUTO_PASSES, MAX_BUD, opponentOf, WINDOW_PHASES } from './types';
 import type {
   Ability,
@@ -71,6 +68,7 @@ export const REASONS = {
   nothingToUnfurl: 'Nothing is budding and no window is open.',
   nothingToChoose: 'There is nothing to choose.',
   notYet: 'Not available yet.',
+  rakeAtBrink: 'You can split damage only at Brink.',
   energy: 'Not enough energy.',
 } as const;
 
@@ -429,14 +427,54 @@ function heldPlays(s: DuelState, p: PlayerId): Array<{ kind: 'spirit' | 'rite' |
 }
 
 /**
+ * Wide awake's copy rule (plan R-A3): the top item is an ability whose copy key equals
+ * `lastUnfurled`, so the identical copy just below it has unfurled with nothing added or budded
+ * since and the human already had their say on this run.
+ */
+function sameRunAsLast(s: DuelState): boolean {
+  const top = s.bud[s.bud.length - 1];
+  if (!top || top.source.kind !== 'trigger' || s.lastUnfurled === null) return false;
+  return copyKey(top) === s.lastUnfurled;
+}
+
+/**
+ * The enemy abilities of the flush that set `freshEnemyBud` (R-A3): nothing has unfurled since
+ * it, so its items are the top run of the Bud and share the top ability's batch id.
+ */
+function freshEnemyItems(s: DuelState): BudItem[] {
+  let batch: string | null = null;
+  for (let i = s.bud.length - 1; i >= 0; i--) {
+    if (s.bud[i].source.kind === 'trigger') {
+      batch = s.bud[i].batch;
+      break;
+    }
+  }
+  if (batch === null) return [];
+  return s.bud.filter((b) => b.batch === batch && b.source.kind === 'trigger' && b.controller === 'enemy');
+}
+
+/**
  * The human's stop filter (plan R-A3), evaluated only when the human holds the say and has
- * options. Wide awake wakes; Slip in wakes on the enemy's turn; Light sleep follows the table
- * top to bottom. WP-05 adds the two ability rows and Wide awake's copy rule.
+ * options. Wide awake wakes, except on the second and later copies of one run of identical
+ * abilities; Slip in wakes on the enemy's turn; Light sleep follows the table top to bottom:
+ * the enemy's addition, the two ability rows (`freshEnemyBud`), then sleep for any other
+ * non-empty Bud or trigger-only say, then the window rows.
  */
 export function shouldWake(s: DuelState, stops: StopPolicy): boolean {
-  if (stops.wake === 'wide') return true;
+  if (stops.wake === 'wide') return !sameRunAsLast(s);
   if (stops.slipIn && s.active === 'enemy') return true;
   if (s.lastAdd === 'enemy') return true;
+  if (s.freshEnemyBud) {
+    const plays = heldPlays(s, 'player');
+    // An ability Nip: a play that can target an ability item.
+    if (plays.some((pl) => pl.aims.some((t) => t?.kind === 'bud' && s.bud.find((b) => b.id === t.id)?.source.kind === 'trigger'))) {
+      return true;
+    }
+    const harmed = freshEnemyItems(s).some((it) => harmsSide(s, it, 'player'));
+    if (harmed && plays.some((pl) => pl.aims.some((t) => t?.kind === 'spirit' && findSpirit(s, t.uid)?.owner === 'player'))) {
+      return true;
+    }
+  }
   // Any other moment with a non-empty Bud, and every trigger-only say, sleeps.
   if (s.bud.length > 0 || s.resume !== null) return false;
   const theirTurn = s.active === 'enemy';
@@ -461,11 +499,14 @@ export function shouldWake(s: DuelState, stops: StopPolicy): boolean {
 }
 
 /**
- * The Rake stop (plan R-A4): owned by WP-05 (Thickets and Rake). Until then no attacker can
- * have more than one blocker, so no Rake ever matters.
+ * The Rake stop (plan R-A4): wakes the human even without options at Brink on their own turn
+ * (they hold the say, nothing is budding, not between or after blows) while one of their
+ * attackers has `rakeMatters` (R-K6), so the Rake choice is never auto-passed away.
  */
-export function rakeStop(_s: DuelState): boolean {
-  return false;
+export function rakeStop(s: DuelState): boolean {
+  if (s.phase !== 'brink' || s.active !== 'player' || s.priority !== 'player') return false;
+  if (s.bud.length > 0 || s.resume !== null || s.choices.length > 0 || !s.combat) return false;
+  return s.combat.attackers.some((a) => rakeMatters(s, a));
 }
 
 /**
@@ -482,16 +523,6 @@ export function blockStepWakes(s: DuelState, p: PlayerId, stops?: StopPolicy): b
   return s.players[p].hand.some((c) => getCardDef(c.defId).type === 'spirit' && windsownCastable(s, p, c));
 }
 
-/**
- * Whether the AI passes at once without being asked (plan R-A1): the top item is an ability
- * the enemy controls. WP-05 replaces this with the full rule in triggers.ts (harmless human
- * abilities too). No ability buds before WP-05, so it is false in play.
- */
-function aiPassesAtOnce(s: DuelState): boolean {
-  const top = s.bud[s.bud.length - 1];
-  return !!top && top.source.kind === 'trigger' && top.controller === 'enemy';
-}
-
 // ---------------------------------------------------------------------------
 // Assumed players, choices
 // ---------------------------------------------------------------------------
@@ -504,7 +535,7 @@ export function isAssumed(ctx: Ctx, p: PlayerId): boolean {
 
 /** The ability item's target spec: its source card's `target` (only arrival abilities aim, R-G9). */
 function abilitySpec(item: BudItem): TargetSpec | undefined {
-  return item.source.kind === 'trigger' ? getCardDef(item.source.defId).target : undefined;
+  return item.source.kind === 'trigger' ? aimSpec(item.source) : undefined;
 }
 
 /**
@@ -629,8 +660,9 @@ export function pushItem(ctx: Ctx, item: BudItem): void {
 }
 
 /**
- * R-P3 steps 3–4 after `p` added a card or Spur: settle (the offering's fall abilities resolve
- * inline until WP-05), then the opponent gets the say; the adder never keeps it.
+ * R-P3 steps 3–4 after `p` added a card or Spur: settle (the offering's fall, allyFall and
+ * Perennial abilities bud above the item), then the opponent gets the say; the adder never
+ * keeps it. An addition clears `freshEnemyBud` and `lastUnfurled` (R-A3) before the flush.
  */
 function afterAdd(ctx: Ctx, p: PlayerId): void {
   const st = ctx.state;
@@ -734,13 +766,12 @@ export function closeWindow(ctx: Ctx): void {
   st.priority = null;
   st.passedBy = null;
   st.lastAdd = null;
-  ctx.steps = 0;
   switch (st.phase) {
     case 'rustle':
       st.phase = 'declareAttackers';
       return;
     case 'brink':
-      resolveCombatDamage(ctx);
+      startDamage(ctx);
       return;
     case 'dusk':
       cleanup(ctx);
@@ -786,13 +817,22 @@ function stakeOf(effects: readonly Effect[] | undefined): number {
 
 /** Unfurl the top item (plan R-B4), then settle and R-P5, unless a Stake choice paused it (R-N3). */
 export function resolveTop(ctx: Ctx): void {
+  if (unfurlTop(ctx)) afterUnfurl(ctx);
+}
+
+/**
+ * R-B4 steps 1–4: pop the top item, unfurl it and settle (the abilities it caused bud). Every
+ * unfurl clears `lastAdd` and `freshEnemyBud` (R-P4, R-A3); an ability sets `lastUnfurled`.
+ * Returns false if a Stake choice paused the unfurl (R-N3), true once it settled. R-P5 is the
+ * caller's (the Glimpse unfurls the whole Bud without it).
+ */
+export function unfurlTop(ctx: Ctx): boolean {
   const st = ctx.state;
   const item = st.bud.pop();
   if (!item) throw new EngineError('Nothing is budding.');
   st.lastAdd = null;
   st.freshEnemyBud = false;
   st.lastUnfurled = null;
-  ctx.steps = 0;
   ctx.stakeOpened = false;
   switch (item.source.kind) {
     case 'card':
@@ -802,12 +842,12 @@ export function resolveTop(ctx: Ctx): void {
       unfurlSpur(ctx, item, item.source);
       break;
     case 'trigger':
-      unfurlAbility(ctx, item, item.source);
+      resolveTriggerItem(ctx, item);
       break;
   }
-  if (ctx.stakeOpened) return;
+  if (ctx.stakeOpened) return false;
   settle(ctx);
-  afterUnfurl(ctx);
+  return true;
 }
 
 function unfurlCard(ctx: Ctx, item: BudItem, card: CardInstance): void {
@@ -835,7 +875,7 @@ function unfurlCard(ctx: Ctx, item: BudItem, card: CardInstance): void {
     if (def.effects) resolveEffects(ctx, def.effects, src);
     if (ctx.stakeOpened) return;
     if (!staking) toFallen();
-    // "After each rite you cast unfurls": Riteflare and riteCast (R-G2; inline until WP-05).
+    // "After each rite you cast unfurls": Riteflare and riteCast are collected now (R-G2).
     if (st.phase !== 'ended') queueRiteCast(ctx, p);
     return;
   }
@@ -858,35 +898,14 @@ function unfurlCard(ctx: Ctx, item: BudItem, card: CardInstance): void {
     ps.hasCastSpirit = true;
     ps.spirits.push(sp);
     ctx.emit({ type: 'spiritArrived', player: p, uid, defId: card.defId, fromUid: card.uid });
+    // Its arrival ability (with the cast-time aim, R-G4), then allyArrive: they bud together (R-B4, R-G3).
+    queueArrive(ctx, p, uid, card.defId, item.target);
     queueAllyArrive(ctx, p, [uid]);
   } else {
     // Talismans arrive ready; they are not spirits (no firstSpiritBuff, no allyArrive).
     ps.talismans.push({ uid, defId: card.defId, owner: p, exhausted: false });
     ctx.emit({ type: 'talismanArrived', player: p, uid, defId: card.defId, fromUid: card.uid });
-  }
-  arrivalAbility(ctx, item, def, uid);
-}
-
-/**
- * The arrival ability of a spirit or talisman that just arrived. WP-03 keeps v0.2's timing: it
- * resolves at once, inside the unfurl (WP-05 makes it bud, R-G9). All or nothing: cast with no
- * legal target, or with a cast-time aim that is no longer legal (R-D1), none of it happens.
- */
-function arrivalAbility(ctx: Ctx, item: BudItem, def: CardDef, uid: string): void {
-  const st = ctx.state;
-  if (!def.abilities || !hasTrigger(def, 'arrive')) return;
-  if (def.target !== undefined && item.target === undefined) {
-    ctx.log(`${def.name} has no target: its arrival ability does nothing.`);
-    return;
-  }
-  if (def.target && item.target && !targetLegal(st, item.controller, def.target, item.target)) {
-    ctx.log(`${def.name}'s ability drops: its target is gone.`);
-    return;
-  }
-  const src: Source = { controller: item.controller, uid, defId: def.id, selfUid: uid, target: item.target };
-  for (const ab of def.abilities) {
-    if (st.phase === 'ended') return;
-    if (ab.kind === 'trigger' && ab.on === 'arrive') resolveEffects(ctx, ab.effects, src);
+    queueArrive(ctx, p, uid, card.defId, item.target);
   }
 }
 
@@ -904,43 +923,6 @@ function unfurlSpur(ctx: Ctx, item: BudItem, src: Extract<BudItem['source'], { k
   ctx.log(`${def.name}'s Spur unfurls.`);
   // The effect happens even if the card has left play; `self` then selects nothing (R-S11).
   resolveEffects(ctx, ab.effects, { controller: item.controller, uid: src.uid, defId: src.defId, selfUid: src.uid, target: item.target });
-}
-
-/**
- * An ability item. None buds before WP-05 (abilities resolve inline); this minimal unfurl
- * serves hand-built states only and is replaced by WP-05's `resolveTriggerItem` (R-G10).
- */
-function unfurlAbility(ctx: Ctx, item: BudItem, src: Extract<BudItem['source'], { kind: 'trigger' }>): void {
-  const st = ctx.state;
-  const name = budItemName(item);
-  const spec = abilitySpec(item);
-  if (item.target && (!spec || !targetLegal(st, item.controller, spec, item.target))) {
-    ctx.emit({ type: 'dropped', id: item.id, player: item.controller, defId: src.defId });
-    ctx.log(`${name} drops: its target is gone.`);
-    return;
-  }
-  ctx.emit({ type: 'unfurled', id: item.id, player: item.controller, defId: src.defId });
-  ctx.log(`${name} unfurls.`);
-  if (src.builtin === 'thorns') {
-    const victim = src.prick && findSpirit(st, src.prick.hit);
-    if (!victim) return;
-    victim.damage += 1;
-    if (src.prick!.venom) victim.venomed = true;
-    ctx.emit({ type: 'prick', uid: victim.uid, amount: 1 });
-    ctx.emit({ type: 'damage', target: { kind: 'spirit', uid: victim.uid }, amount: 1, source: src.uid });
-    ctx.log(`${cardName(src.defId)} pricks ${spiritLabel(victim, false)} for 1 damage (Nettle).`);
-    return;
-  }
-  if (src.on === 'prick') return;
-  resolveTrigger(ctx, {
-    kind: src.on,
-    sourceUid: src.uid,
-    defId: src.defId,
-    controller: item.controller,
-    target: item.target,
-    requirePresent: false,
-    builtin: src.builtin === 'kindle' || src.builtin === 'perennial' ? src.builtin : undefined,
-  });
 }
 
 /**
@@ -969,8 +951,9 @@ export function afterUnfurl(ctx: Ctx): void {
 }
 
 /**
- * Continue the step a trigger-only say interrupted (plan R-P11). Nothing sets `resume` before
- * WP-05 (abilities resolve inline), so in WP-03 this runs only for hand-built states.
+ * Continue the step a trigger-only say interrupted (plan R-P11), once the Bud is empty:
+ * 'draw' → dawn heal and draw; 'blocks' → R-T5; 'damage2' → damage step 2; 'main2' → main2;
+ * 'cleanup' → cleanup again (which may open another say).
  */
 export function resumeStep(ctx: Ctx, step: ResumeStep): void {
   switch (step) {
@@ -1063,7 +1046,6 @@ export function nipEffect(ctx: Ctx, eff: Extract<Effect, { kind: 'nip' }>, src: 
 export function finishNipUnfurl(ctx: Ctx, by: PlayerId): void {
   const st = ctx.state;
   ctx.stakeOpened = false;
-  ctx.steps = 0;
   if (st.phase !== 'ended') queueRiteCast(ctx, by);
   settle(ctx);
   afterUnfurl(ctx);
