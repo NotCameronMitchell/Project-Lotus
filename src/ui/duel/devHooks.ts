@@ -90,6 +90,120 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     player: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'mistveil_swan'] },
     enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'mistveil_swan'] },
   }),
+
+  // ---- WP-08 (5.6 combat, 5.12 round 2) ------------------------------------------------
+
+  /**
+   * Thicket block (5.6): his turn; he attacks with Scorchhorn Bison (5/3, Overgrow) and Mistveil
+   * Swan (2/1, Drift). You join Needlecrown Saguaro (1/3, Nettle) and Too Tall to Argue With
+   * (3/3) in a Thicket on the Bison ("Thicket ×2 · 5 vs 6"); Pillar Sage can't block the Swan
+   * ("Needs Drift or Canopy to block it."). The Glimpse marks the outcome as you plan.
+   */
+  thicket: () => ({
+    active: 'enemy',
+    player: {
+      hand: [],
+      shrines: shrines('shrine_bloom', 2),
+      deck: deckOf('shrine_bloom'),
+      spirits: ['ec_bl_needlecrown_saguaro', 'ec_sh_hollowhorn_stalker', 'pillar_sage'],
+    },
+    enemy: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['em_scorchhorn_bison', 'mistveil_swan'] },
+  }),
+  /**
+   * Rake (5.6, FC-05): your main phase. You plan Wildfire Wyrm (6/5, Overgrow) as an attacker,
+   * tap `Attack ×1`; he blocks it with five spirits (two with Nettle). At your Brink the `Rake`
+   * chip shows (6 < their lethal total), and the sheet scrolls inside at 360×640.
+   */
+  rake: () => ({
+    player: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['wildfire_wyrm'] },
+    enemy: {
+      hand: [],
+      shrines: shrines('shrine_bloom', 2),
+      deck: deckOf('shrine_bloom'),
+      spirits: ['ec_bl_needlecrown_saguaro', 'ec_bl_mossback_silverback', 'ec_sh_hollowhorn_stalker', 'pillar_sage', 'mistveil_swan'],
+    },
+  }),
+  /** LR-03: an 8v8 board; he attacks with all eight and every attacker shows while you block. */
+  eightByEight: () => ({
+    active: 'enemy',
+    player: {
+      life: 40,
+      hand: [],
+      shrines: shrines('shrine_bloom', 2),
+      deck: deckOf('shrine_bloom'),
+      spirits: ['pillar_sage', 'ec_sh_hollowhorn_stalker', 'ec_bl_needlecrown_saguaro', 'mistveil_swan', 'pillar_sage', 'ec_sh_hollowhorn_stalker', 'ec_bl_needlecrown_saguaro', 'mistveil_swan'],
+    },
+    enemy: {
+      hand: [],
+      shrines: shrines('shrine_ember', 2),
+      deck: deckOf('shrine_ember'),
+      spirits: ['em_scorchhorn_bison', 'mistveil_swan', 'ec_sh_hollowhorn_stalker', 'pillar_sage', 'em_scorchhorn_bison', 'mistveil_swan', 'ec_sh_hollowhorn_stalker', 'pillar_sage'],
+    },
+  }),
+  /**
+   * Order sheet (5.4b, 5.12): his turn; he casts Cinder Arrow at your Ninelife Gravecat
+   * (Perennial) beside Barrowlight Necromancer (a spirit falls: recall). Perennial and the recall
+   * bud together and need an order: "Which unfurls first?", pre-filled Perennial first.
+   */
+  order: () => ({
+    active: 'enemy',
+    player: { hand: [], shrines: shrines('shrine_shade', 2), deck: deckOf('shrine_shade'), spirits: ['ec_sh_ninelife_gravecat', 'ec_sh_barrowlight_necromancer'] },
+    enemy: { hand: ['cinder_arrow'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+  }),
+  /**
+   * Stake prompt (5.4d, 5.12): your main phase; you cast Cinder Arrow at Old Ruo (the card
+   * anchors above the phase bar), or at his Pillar Sage (it moves off the target); he answers
+   * with What the Heron Asks (Stake 2) through enemyAction; you tap Unfurl and the prompt asks.
+   */
+  stake: () => ({
+    player: {
+      hand: ['cinder_arrow', 'sap_surge'],
+      shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_bloom', 1), ...shrines('shrine_tide', 2)],
+      deck: deckOf('shrine_ember'),
+      spirits: ['pillar_sage'],
+    },
+    enemy: {
+      hand: ['bd_what_the_heron_asks', 'bd_what_the_heron_asks'],
+      shrines: shrines('shrine_tide', 4),
+      deck: deckOf('shrine_tide'),
+      spirits: ['pillar_sage'],
+    },
+  }),
+  /**
+   * Re-aim (5.4c, 5.12): your main phase; you cast The Gleaner (on arrival: destroy target
+   * enemy spirit, power 2 or less) at his Mistveil Swan; he returns the Swan to his hand with
+   * Receding Wave (enemyAction). Two targets are left: "Its target is gone: choose another".
+   */
+  reaim: () => ({
+    player: { hand: ['hollow_reaper'], shrines: shrines('shrine_shade', 4), deck: deckOf('shrine_shade') },
+    enemy: { hand: ['receding_wave'], shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'pillar_sage', 'ec_bl_needlecrown_saguaro'] },
+  }),
+  /**
+   * Trigger-only say (R-P11, 5.12): his turn ends; at your Dawn Pillar Sage's ability buds before
+   * the draw, and you hold Sap Surge under Wide awake: "Dawn · before the draw", `Unfurl`.
+   */
+  dawnSay: () => ({
+    active: 'enemy',
+    phase: 'main2',
+    player: { hand: ['sap_surge'], shrines: shrines('shrine_bloom', 2), deck: deckOf('shrine_bloom'), spirits: ['pillar_sage'] },
+    enemy: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+  }),
+  /**
+   * Ability rows (5.4a, 5.12): his turn. He casts Someone Brought Matches at you (its row wraps to
+   * two lines at 360×640), then Elder Solcinder, whose arrival fells your three Sprouts: Barrowlight
+   * Necromancer's three recalls bud as one "×3" row, with no order sheet. You hold Sap Surge under
+   * Wide awake, so you see each moment.
+   */
+  abilityRows: () => ({
+    active: 'enemy',
+    player: {
+      hand: ['sap_surge'],
+      shrines: shrines('shrine_bloom', 2),
+      deck: deckOf('shrine_bloom'),
+      spirits: ['ec_sh_barrowlight_necromancer', 'token_sprout', 'token_sprout', 'token_sprout'],
+    },
+    enemy: { hand: ['sparkcaller_imp', 'elder_solcinder'], shrines: shrines('shrine_ember', 8), deck: deckOf('shrine_ember') },
+  }),
 };
 
 function beatSpec(enemyHand: string[]): BuildSpec {

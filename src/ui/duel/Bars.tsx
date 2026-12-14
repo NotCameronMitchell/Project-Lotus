@@ -8,7 +8,7 @@ import { elementClasses } from '../components/elements';
 import { RelicChip, RelicInfo } from '../components/RelicChip';
 import { Modal } from '../components/Sheet';
 import { useLongPress } from '../components/useLongPress';
-import { BUTTON, STATIC } from './copy';
+import { BUTTON, GLIMPSE, STATIC } from './copy';
 import type { FlashFx, FloatFx } from './fx';
 import { groupShrines } from './logic';
 import type { ShrineGroup } from './logic';
@@ -41,8 +41,10 @@ export interface PortraitProps {
   target?: boolean;
   /** A dragged card is held over it. */
   hot?: boolean;
-  /** Preview of incoming combat damage (blocking). */
-  incoming?: number;
+  /** The Glimpse's life delta (5.6): `−4`, `+2` or `?`. */
+  glimpse?: string;
+  /** The Glimpse's loss reaches your life: the red "Lethal!" chip (LR-22). */
+  lethal?: boolean;
   floats: FloatFx[];
   flashes: FlashFx[];
   onClick?: () => void;
@@ -50,7 +52,7 @@ export interface PortraitProps {
 }
 
 /** Round glyph portrait with a life pill; also the player's target button. */
-export function Portrait({ player, glyph, life, maxLife, elements, target, hot, incoming, floats, flashes, onClick, label }: PortraitProps) {
+export function Portrait({ player, glyph, life, maxLife, elements, target, hot, glimpse, lethal, floats, flashes, onClick, label }: PortraitProps) {
   const flash = flashes.find((f) => f.player === player);
   const low = life <= Math.max(5, Math.round(maxLife * 0.25));
   return (
@@ -75,9 +77,14 @@ export function Portrait({ player, glyph, life, maxLife, elements, target, hot, 
         </span>
         {life}
       </span>
-      {incoming !== undefined && incoming > 0 && (
-        <span class={`portrait-incoming ${incoming >= life ? 'is-lethal' : ''}`} aria-label={`${incoming} incoming damage`}>
-          -{incoming}
+      {glimpse && (
+        <span class={`portrait-glimpse ${lethal ? 'is-lethal' : ''}`} data-testid="glimpse-life" aria-label={GLIMPSE.markLabel(label, glimpse)}>
+          {glimpse}
+        </span>
+      )}
+      {lethal && (
+        <span class="portrait-lethal" data-testid="lethal-chip">
+          {GLIMPSE.lethal}
         </span>
       )}
       <Floats floats={floats} at={`p:${player}`} />
@@ -218,9 +225,11 @@ export interface EnemyBarProps {
   onFallen: () => void;
   /** Till dawn (5.8): shown on the enemy's turn. */
   tillDawn?: { on: boolean; onTap: () => void } | null;
+  /** The Glimpse's life delta of the enemy (5.6). */
+  glimpse?: string;
 }
 
-export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onFallen, tillDawn }: EnemyBarProps) {
+export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onFallen, tillDawn, glimpse }: EnemyBarProps) {
   const ps = duel.players.enemy;
   return (
     <header class="duel-bar enemy-bar">
@@ -232,6 +241,7 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
         elements={opponent.elements}
         target={target}
         hot={hot}
+        glimpse={glimpse}
         floats={floats}
         flashes={flashes}
         onClick={onPortrait}
@@ -277,7 +287,8 @@ export interface PlayerBarProps {
   duel: DuelState;
   target: boolean;
   hot?: boolean;
-  incoming?: number;
+  glimpse?: string;
+  lethal?: boolean;
   floats: FloatFx[];
   flashes: FlashFx[];
   onPortrait: () => void;
@@ -286,7 +297,7 @@ export interface PlayerBarProps {
   onMenu: () => void;
 }
 
-export function PlayerBar({ duel, target, hot, incoming, floats, flashes, onPortrait, onFallen, onLog, onMenu }: PlayerBarProps) {
+export function PlayerBar({ duel, target, hot, glimpse, lethal, floats, flashes, onPortrait, onFallen, onLog, onMenu }: PlayerBarProps) {
   const ps = duel.players.player;
   return (
     <div class="duel-bar player-bar">
@@ -298,7 +309,8 @@ export function PlayerBar({ duel, target, hot, incoming, floats, flashes, onPort
         elements={[]}
         target={target}
         hot={hot}
-        incoming={incoming}
+        glimpse={glimpse}
+        lethal={lethal}
         floats={floats}
         flashes={flashes}
         onClick={onPortrait}
@@ -353,13 +365,14 @@ function RelicsButton({ relics }: { relics: readonly string[] }) {
   );
 }
 
-function ShrineChip({ group, flash }: { group: ShrineGroup; flash: boolean }) {
+function ShrineChip({ group, flash, paying }: { group: ShrineGroup; flash: boolean; paying?: boolean }) {
   const def = getCardDef(group.defId);
   const lp = useLongPress(() => showCardDetail(def));
   const spent = group.ready === 0;
   return (
     <span
-      class={`shrine-chip ${spent ? 'is-spent' : ''} ${flash ? 'is-new' : ''}`}
+      class={`shrine-chip ${spent ? 'is-spent' : ''} ${flash ? 'is-new' : ''} ${paying ? 'is-paying' : ''}`}
+      data-paying={paying ? 'true' : undefined}
       aria-label={`${def.name}: ${group.ready} of ${group.total} ready`}
       title={`${def.name}: ${group.ready}/${group.total} ready`}
       {...lp}
@@ -381,7 +394,20 @@ function ShrineChip({ group, flash }: { group: ShrineGroup; flash: boolean }) {
  * Your energy bar: total energy ready (shrines, energy talismans and floating
  * energy), the floating pool as chips, then your shrines grouped by element.
  */
-export function ShrineRow({ duel, newShrines, floats = [], drop }: { duel: DuelState; newShrines: Set<string>; floats?: FloatFx[]; drop?: boolean }) {
+export function ShrineRow({
+  duel,
+  newShrines,
+  floats = [],
+  drop,
+  paying,
+}: {
+  duel: DuelState;
+  newShrines: Set<string>;
+  floats?: FloatFx[];
+  drop?: boolean;
+  /** The sources a payment preview would exhaust (the stake prompt, 5.4d): outlined. */
+  paying?: ReadonlySet<string>;
+}) {
   const ps = duel.players.player;
   const groups = groupShrines(ps.shrines);
   const energy = getEnergy(duel, 'player').total;
@@ -403,7 +429,7 @@ export function ShrineRow({ duel, newShrines, floats = [], drop }: { duel: DuelS
       <div class={`shrine-chips ${overflowing ? 'is-overflowing' : ''}`}>
         {groups.length === 0 && <span class="faint tiny">No shrines yet: play one from your hand</span>}
         {groups.map((g) => (
-          <ShrineChip key={g.key} group={g} flash={g.uids.some((u) => newShrines.has(u))} />
+          <ShrineChip key={g.key} group={g} flash={g.uids.some((u) => newShrines.has(u))} paying={!!paying && g.uids.some((u) => paying.has(u))} />
         ))}
       </div>
     </div>

@@ -49,6 +49,9 @@ export const BUTTON = {
   split: 'Split',
   play: 'Play',
   close: 'Close',
+  /** The Rake sheet (5.6): restore `defaultRake`, and send the split. */
+  auto: 'Auto',
+  confirm: 'Confirm',
 } as const;
 
 /** `Attack ×N` (5.2): N planned attackers. */
@@ -120,13 +123,16 @@ export const HINT = {
   tillDawnSet: 'No pauses until your Dawn',
   tapReady: 'Tap ready spirits',
   noAttacker: 'No spirit can attack',
-  blockHow: 'Tap a blocker, then an attacker.',
+  /** The block hint (5.2, LR-22): two lines where needed, never cut. */
+  blockHow: 'Tap a blocker, then an attacker. Tap again to add a Thicket.',
   blockNow: 'Now tap an attacker to block',
   blockPick: 'Now tap your spirit to block it',
   allBlocked: 'All damage blocked',
   keepOrReplant: 'Keep it or replant',
   duelLost: 'The duel is lost',
   dropOnTarget: 'Drop it on a glowing target',
+  /** Re-aim (5.4c): under the title while the banner says why. */
+  reaimHow: 'Tap a glowing target',
   releaseThenTap: 'Release, then tap a target',
   dragUp: 'Drag it up onto the board',
   tapTarget: 'Tap a glowing target',
@@ -134,7 +140,14 @@ export const HINT = {
   autoEnd: 'Ending the turn… tap to stay',
   /** End turn armed (FC-09). */
   endTurnArmed: 'Tap again to end your turn',
+  /** Attack pre-selection (FC-05): in main1 with attackers planned. */
+  attackPlanned: 'Attack, or tap more spirits',
+  /** Your ability budding (5.2 round 2): whose it is. */
+  yourAbility: 'Your ability',
 } as const;
+
+/** "Old Ruo's ability" (5.2 round 2: an enemy ability budding, you woken). */
+export const theirAbility = (enemy: string): string => `${enemy}'s ability`;
 
 /** "Old Ruo considers…" (the decision beat, 5.3). */
 export const considers = (enemy: string): string => `${enemy} considers…`;
@@ -303,14 +316,73 @@ export const SHORT = {
   notNow: 'Not now',
   budFull: 'The Bud is full',
   chooseFirst: 'Choose first',
+  cantBlock: "It can't block that attacker.",
+  notAttacking: 'That spirit is not attacking.',
+  /** Re-aim (5.4c): a tap away from the glowing targets. */
+  pickGlowing: 'Tap a glowing target.',
 } as const;
 
-/** WP-01's minimal choice surface (the shim), until WP-08's order sheet, re-aim and stake prompt. */
-export const SHIM = {
-  targetGone: 'Its target is gone',
-  stakeQ: (n: number): string => `Stake ${n}?`,
-  keepsSuggested: 'Continue keeps the suggested choice',
-  continueNoStake: "Continue: don't stake",
+// ---------------------------------------------------------------------------
+// Combat (5.6): Thickets, the Glimpse and the Rake sheet
+// ---------------------------------------------------------------------------
+
+export const GLIMPSE = {
+  /** The Thicket chip: `Thicket ×2 · 5 vs 4` (attacker power vs total blocker toughness). */
+  thicket: (n: number, power: number, toughness: number): string => `Thicket ×${n} · ${power} vs ${toughness}`,
+  /** "Elk in the Bracken falls 🥀" in the Brink hint. */
+  falls: (name: string): string => `${name} falls 🥀`,
+  manyFall: (n: number): string => `${n} spirits fall 🥀`,
+  /** One faller whose name is too long for the hint (its tile shows 🥀). */
+  oneFalls: 'A spirit falls 🥀',
+  you: 'You',
+  nothing: 'No one is hurt',
+  fallMark: '🥀',
+  /** A random pick decides it (2.2 `uncertain`). */
+  unsure: '?',
+  /** "Elk falls 🥀 · Old Ruo −4 · if nothing changes" (5.6: if nobody adds anything more). */
+  hint: (summary: string): string => `${summary} · if nothing changes`,
+  ifNothingChanges: 'if nothing changes',
+  /** The red chip on your life badge (LR-22). */
+  lethal: 'Lethal!',
+  /** The "+2 ›" chip of a crowded row (LR-03). */
+  more: (n: number): string => `+${n} ›`,
+  /** Accessible name of a Glimpse marker. */
+  markLabel: (name: string, what: string): string => `${name}: ${what} if nothing changes`,
+  /** What a marker says, read aloud: 🥀 and `?`. */
+  fallsSpoken: 'falls',
+  unsureSpoken: 'a random pick decides',
+} as const;
+
+export const RAKE = {
+  title: 'Rake',
+  /** "How Elk in the Bracken's damage is split". */
+  how: 'Tap a row to add 1 damage; press and hold to clear it.',
+  /** "Moss Bear · needs 3". */
+  needs: (n: number): string => `needs ${n}`,
+  /** The Nettle warning on a blocker's row. */
+  nettle: '🌵 Nettle: it pricks back',
+  /** The Overgrow row: `→ Old Ruo`. */
+  toPlayer: (enemy: string): string => `→ ${enemy}`,
+  /** Under the Overgrow row until it is enabled. */
+  playerLocked: 'Every blocker needs lethal first',
+  /** "2 left to split" / "All split". */
+  left: (n: number): string => (n > 0 ? `${n} left to split` : n === 0 ? 'All split' : `${-n} too many`),
+  /** The attacker line: "Fernback Elk · 5 damage". */
+  power: (name: string, n: number): string => `${name} · ${n} damage`,
+} as const;
+
+/** The order sheet (5.4b) and the stake prompt (5.4d), beyond ROUND2's strings. */
+export const CHOICE = {
+  /** The sheet's handle collapses it to a peek of the board, and back. */
+  peek: 'Peek at the board',
+  restore: 'Show the order',
+  /** The payment preview's label in the stake prompt. */
+  pays: 'You pay',
+  /** Bracket labels of a batch in the Bud sheet (5.4a). */
+  bracketYours: 'Yours',
+  bracketTheirs: (enemy: string): string => `${enemy}'s`,
+  /** A collapsed row of copies: "×3", expanded on tap. */
+  copies: (n: number): string => `×${n}`,
 } as const;
 
 /** The duel menu sheet and the log (the turn number moved here from the phase bar, 5.2). */
@@ -425,10 +497,33 @@ export function allCopy(): string[] {
     ...Object.values(REASON_GLYPH),
     ...Object.values(REASON_LABEL),
     ...Object.values(SHORT),
-    SHIM.targetGone,
-    SHIM.stakeQ(2),
-    SHIM.keepsSuggested,
-    SHIM.continueNoStake,
+    theirAbility(enemy),
+    GLIMPSE.thicket(2, 5, 4),
+    GLIMPSE.falls(target),
+    GLIMPSE.manyFall(3),
+    GLIMPSE.oneFalls,
+    GLIMPSE.you,
+    GLIMPSE.nothing,
+    GLIMPSE.hint(`${GLIMPSE.falls(card)} · ${enemy} −4`),
+    GLIMPSE.lethal,
+    GLIMPSE.more(2),
+    GLIMPSE.markLabel(card, '−2'),
+    RAKE.title,
+    RAKE.how,
+    RAKE.needs(3),
+    RAKE.nettle,
+    RAKE.toPlayer(enemy),
+    RAKE.playerLocked,
+    RAKE.left(2),
+    RAKE.left(0),
+    RAKE.left(-1),
+    RAKE.power(card, 5),
+    CHOICE.peek,
+    CHOICE.restore,
+    CHOICE.pays,
+    CHOICE.bracketYours,
+    CHOICE.bracketTheirs(enemy),
+    CHOICE.copies(3),
     MENU.turn(12),
     MENU.settings,
     MENU.feel,

@@ -6,11 +6,12 @@
 import {
   ELEMENTS,
   ELEMENT_INFO,
+  MAX_BUD,
   REASONS,
   budView,
   canAttack,
-  canBlock,
   canPayCost,
+  choiceView,
   findSpirit,
   findTalisman,
   hasOptions,
@@ -31,14 +32,15 @@ import {
   validateAction,
   whoMustAct,
 } from '../../engine';
-import type { Action, BudItem, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, ShrineInPlay, SpurOption, TargetRef } from '../../engine';
+import type { Action, BudItem, BudRow, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, ShrineInPlay, SpurOption, TargetRef, TriggerKind } from '../../engine';
 import {
   BUTTON,
   HINT,
   RESUME_HINT,
-  SHIM,
+  ROUND2,
   SHORT,
   TITLE,
+  TRIGGER_LABEL,
   aimLine,
   attackN,
   buddingTitle,
@@ -48,6 +50,8 @@ import {
   playableHint,
   readyHint,
   slipsIn,
+  stakeN,
+  theirAbility,
   theirTurn,
 } from './copy';
 import type { ReasonGlyph, SleptRecap } from './copy';
@@ -105,6 +109,29 @@ export function budItemName(item: BudItem): string {
   const src = item.source;
   const name = getCardDef(src.kind === 'card' ? src.card.defId : src.defId).name;
   return src.kind === 'card' ? name : src.kind === 'spur' ? `${name}'s Spur` : `${name}'s ability`;
+}
+
+/**
+ * The engine's target labels in the UI's words (0b, 5.9): "Enemy's Cinder Arrow" reads "their
+ * Cinder Arrow" and "Enemy" the opponent's name; "your Elk in the Bracken" and "you" stay.
+ */
+export function uiLabel(label: string | undefined, enemyName: string): string | undefined {
+  if (!label) return label;
+  if (label === 'Enemy') return enemyName;
+  return label.replace(/^Enemy's /, 'their ');
+}
+
+/** The short trigger label of an ability (5.4a): "On arrival", "Riteflare", "Nettle"… */
+export function triggerLabel(on: TriggerKind | 'prick' | undefined, builtin?: 'kindle' | 'perennial' | 'thorns'): string {
+  if (builtin === 'kindle') return TRIGGER_LABEL.kindle;
+  if (builtin === 'perennial') return TRIGGER_LABEL.perennial;
+  if (builtin === 'thorns' || on === 'prick') return TRIGGER_LABEL.prick;
+  return on ? TRIGGER_LABEL[on] : '';
+}
+
+/** An ability row's text (5.4a): "Someone Brought Matches · On arrival → your Elk in the Bracken". */
+export function abilityRowText(row: BudRow, enemyName: string): string {
+  return ROUND2.abilityRow(getCardDef(row.defId).name, triggerLabel(row.on, row.builtin), uiLabel(row.targetLabel, enemyName));
 }
 
 export const refKey = (ref: TargetRef): string =>
@@ -462,128 +489,8 @@ export function attackBlockedReason(state: DuelState, uid: string): string | nul
   return `${v.def.name} can't attack.`;
 }
 
-/** Spirits of the defending player that could block at least one current attacker. */
-export function possibleBlockers(state: DuelState): string[] {
-  const c = state.combat;
-  if (!c || state.phase !== 'declareBlockers') return [];
-  const defender: PlayerId = state.active === 'player' ? 'enemy' : 'player';
-  return state.players[defender].spirits
-    .filter((s) => c.attackers.some((a) => canBlock(state, s.uid, a)))
-    .map((s) => s.uid);
-}
-
-export interface BlockPlan {
-  /** blocker uid -> attacker uid */
-  blocks: Record<string, string>;
-  /** A blocker tapped first, waiting for an attacker. */
-  pendingBlocker: string | null;
-  /** An attacker tapped first, waiting for a blocker. */
-  pendingAttacker: string | null;
-}
-
-export const EMPTY_BLOCK_PLAN: BlockPlan = { blocks: {}, pendingBlocker: null, pendingAttacker: null };
-
-function assign(plan: BlockPlan, blocker: string, attacker: string): BlockPlan {
-  const blocks: Record<string, string> = {};
-  // One blocker per attacker, one attacker per blocker.
-  for (const [b, a] of Object.entries(plan.blocks)) if (b !== blocker && a !== attacker) blocks[b] = a;
-  blocks[blocker] = attacker;
-  return { blocks, pendingBlocker: null, pendingAttacker: null };
-}
-
-function blockError(state: DuelState, blocker: string, attacker: string): string {
-  const b = getSpiritView(state, blocker);
-  const a = getSpiritView(state, attacker);
-  if (b.exhausted) return `${b.def.name} is exhausted and can't block.`;
-  if (a.keywords.includes('drift')) return `${a.def.name} has Drift: only Drift or Canopy spirits can block it.`;
-  return `${b.def.name} can't block ${a.def.name}.`;
-}
-
-/**
- * The defending player tapped a spirit while assigning blocks.
- * `mine` = one of the defender's spirits, otherwise an attacker (enemy side).
- * Tap a blocker then an attacker (or the other way round) to pair them; tap a
- * paired blocker again to unassign it.
- */
-export function tapForBlock(state: DuelState, plan: BlockPlan, uid: string, mine: boolean): { plan: BlockPlan; error?: string } {
-  const c = state.combat;
-  if (!c) return { plan };
-  if (mine) {
-    // An attacker was tapped first: pair (moving this blocker if it was already assigned).
-    if (plan.pendingAttacker && plan.blocks[uid] !== plan.pendingAttacker) {
-      if (canBlock(state, uid, plan.pendingAttacker)) return { plan: assign(plan, uid, plan.pendingAttacker) };
-      return { plan, error: blockError(state, uid, plan.pendingAttacker) };
-    }
-    if (plan.blocks[uid] !== undefined) {
-      const blocks = { ...plan.blocks };
-      delete blocks[uid];
-      return { plan: { blocks, pendingBlocker: null, pendingAttacker: null } };
-    }
-    if (plan.pendingBlocker === uid) return { plan: { ...plan, pendingBlocker: null } };
-    if (!c.attackers.some((a) => canBlock(state, uid, a))) {
-      const v = getSpiritView(state, uid);
-      return { plan, error: v.exhausted ? `${v.def.name} is exhausted and can't block.` : `${v.def.name} can't block any attacker.` };
-    }
-    // A single attacker? Pair right away.
-    if (c.attackers.length === 1) return { plan: assign(plan, uid, c.attackers[0]) };
-    return { plan: { ...plan, pendingBlocker: uid, pendingAttacker: null } };
-  }
-  // Tapped an enemy spirit.
-  if (!c.attackers.includes(uid)) return { plan, error: 'That spirit is not attacking.' };
-  if (plan.pendingBlocker) {
-    if (canBlock(state, plan.pendingBlocker, uid)) return { plan: assign(plan, plan.pendingBlocker, uid) };
-    return { plan, error: blockError(state, plan.pendingBlocker, uid) };
-  }
-  if (plan.pendingAttacker === uid) return { plan: { ...plan, pendingAttacker: null } };
-  return { plan: { ...plan, pendingAttacker: uid, pendingBlocker: null } };
-}
-
-/** Drop assignments that are no longer legal (e.g. after a reload or a state change). */
-export function sanitizeBlocks(state: DuelState, blocks: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
-  const used = new Set<string>();
-  for (const [b, a] of Object.entries(blocks)) {
-    if (used.has(a) || !canBlock(state, b, a)) continue;
-    used.add(a);
-    out[b] = a;
-  }
-  return out;
-}
-
-export interface IncomingDamage {
-  /** Damage the defending player would take with these blocks (combat damage only). */
-  total: number;
-  /** Per attacker uid: damage it would deal to the defending player. */
-  byAttacker: Record<string, number>;
-  unblocked: number;
-}
-
-/** Preview of combat damage to the defending player for a block assignment. */
-export function incomingDamage(state: DuelState, blocks: Record<string, string>): IncomingDamage {
-  const out: IncomingDamage = { total: 0, byAttacker: {}, unblocked: 0 };
-  const c = state.combat;
-  if (!c) return out;
-  const blockerOf = new Map<string, string>();
-  for (const [b, a] of Object.entries(blocks)) blockerOf.set(a, b);
-  for (const a of c.attackers) {
-    if (!findSpirit(state, a)) continue;
-    const av = getSpiritView(state, a);
-    const power = Math.max(0, av.power);
-    const b = blockerOf.get(a);
-    let dmg = 0;
-    if (!b || !findSpirit(state, b)) {
-      dmg = power;
-      out.unblocked++;
-    } else if (av.keywords.includes('overgrow')) {
-      const bv = getSpiritView(state, b);
-      const lethal = av.keywords.includes('venom') && power >= 1 ? 1 : Math.max(0, bv.toughness - bv.damage);
-      dmg = Math.max(0, power - lethal);
-    }
-    out.byAttacker[a] = dmg;
-    out.total += dmg;
-  }
-  return out;
-}
+export { EMPTY_BLOCK_PLAN, incomingDamage, possibleBlockers, sanitizeBlocks, tapForBlock } from './thicket';
+export type { BlockPlan, IncomingDamage } from './thicket';
 
 /** Distinct colors for attacker/blocker pair badges (index = attacker order). */
 export const PAIR_COLORS = ['#ff8fb8', '#7fe3d6', '#ffd479', '#b9a0ff', '#8fd4ff', '#ffb27a', '#a6f08f', '#f59cff'];
@@ -595,8 +502,8 @@ export const pairColor = (i: number): string => PAIR_COLORS[((i % PAIR_COLORS.le
 
 const isMainPhase = (p: Phase): boolean => p === 'main1' || p === 'main2';
 
-/** The Bud holds 6 cards and Spurs (R-P9); mirrors the engine's cap for the reason glyph. */
-export const MAX_BUD_ITEMS = 6;
+/** The Bud holds 12 cards and Spurs (R-P9; abilities don't count): the engine's cap, for the reason glyph. */
+export const MAX_BUD_ITEMS = MAX_BUD;
 const budFull = (s: DuelState): boolean => s.bud.filter((b) => b.source.kind !== 'trigger').length >= MAX_BUD_ITEMS;
 
 /** How a hand card shows (5.5, FC-06). */
@@ -758,7 +665,13 @@ export type BarAction =
   | 'slipIn'
   | 'wait'
   | 'keepHand'
-  | 'choice'
+  /** The order sheet's `Let them bud` (5.4b): sends `orderTriggers` with the sheet's order. */
+  | 'order'
+  /** Re-aim (5.4c): disabled until a target is tapped (the tap sends `aim`). */
+  | 'aim'
+  /** The stake prompt (5.4d): `Stake 2` and `Don't stake`. */
+  | 'stake'
+  | 'noStake'
   | 'finish';
 
 export interface BarButton {
@@ -781,6 +694,8 @@ export interface BarModel {
   thinking?: boolean;
   /** The current dot of the day track (FC-13): 0 Dawn, 1 main, 2 Rustle, 3 Brink, 4 main, 5 Dusk. */
   dayDot: number;
+  /** The title is hidden (the stake prompt card holds the question, 5.4d). */
+  titleHidden?: boolean;
 }
 
 export interface BarInput {
@@ -788,6 +703,10 @@ export interface BarInput {
   enemyName: string;
   /** Slip in is set (5.8). */
   slipIn: boolean;
+  /** Attackers pre-selected in main1 (FC-05): the primary reads `Attack ×N`. */
+  planned?: number;
+  /** The Brink hint: the Glimpse summary (5.2), from the screen. */
+  glimpse?: string | null;
 }
 
 /** The day-track dot of a phase (FC-13); trigger-only says light the nearest dot. */
@@ -830,7 +749,7 @@ export function passLabel(s: DuelState): string {
 function momentTitle(s: DuelState, enemyName: string): string | null {
   const rows = budView(s);
   const top = rows[0];
-  if (top) return buddingTitle(top.name, top.targetLabel);
+  if (top) return buddingTitle(top.name, uiLabel(top.targetLabel, enemyName));
   const theirs = s.active === 'enemy';
   switch (s.phase) {
     case 'rustle':
@@ -849,7 +768,7 @@ function momentTitle(s: DuelState, enemyName: string): string | null {
  * your say, the enemy acting (its turn, a decision beat, its blocks) and your quiet main.
  * Attack and block modes and the drag overlays are added by the screen.
  */
-export function barModel({ state: s, enemyName, slipIn }: BarInput): BarModel {
+export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = null }: BarInput): BarModel {
   const dot = dayDot(s);
   const wait = (label: string = BUTTON.wait): BarButton => ({ action: 'wait', label, disabled: true });
   if (s.winner || s.phase === 'ended') {
@@ -868,12 +787,25 @@ export function barModel({ state: s, enemyName, slipIn }: BarInput): BarModel {
   const choice = s.choices[0];
   const actor = whoMustAct(s);
   if (choice && choice.player === 'player') {
-    // WP-01's shim until WP-08's surfaces: Continue sends the "nothing new" answer.
+    const view = choiceView(s);
+    // The order sheet (5.4b): `Let them bud` at the primary's position.
+    if (choice.kind === 'order') {
+      return { title: TITLE.whichFirst, hint: ROUND2.orderInstruction, tone: 'mine', primary: { action: 'order', label: BUTTON.letThemBud }, dayDot: dot };
+    }
+    // Re-aim (5.4c): "Budding · The Gleaner's ability", primary disabled until a target is tapped.
+    if (choice.kind === 'aim') {
+      const name = view?.kind === 'aim' ? view.item.name : TITLE.chooseTarget;
+      // The banner says why ("Its target is gone: choose another"); the hint, what to do.
+      return { title: buddingTitle(name), hint: HINT.reaimHow, tone: 'target', primary: { action: 'aim', label: BUTTON.unfurl, disabled: true }, dayDot: dot };
+    }
+    // The stake prompt (5.4d): the title is hidden (the card asks); `Stake 2` and `Don't stake`.
     return {
-      title: choice.kind === 'order' ? TITLE.whichFirst : choice.kind === 'aim' ? SHIM.targetGone : SHIM.stakeQ(choice.amount),
-      hint: choice.kind === 'stake' ? SHIM.continueNoStake : SHIM.keepsSuggested,
-      tone: 'mine',
-      primary: { action: 'choice', label: BUTTON.continue },
+      title: '',
+      hint: '',
+      tone: 'alert',
+      titleHidden: true,
+      primary: { action: 'stake', label: stakeN(choice.amount) },
+      secondary: { action: 'noStake', label: BUTTON.dontStake },
       dayDot: dot,
     };
   }
@@ -882,19 +814,30 @@ export function barModel({ state: s, enemyName, slipIn }: BarInput): BarModel {
     const top = rows[0];
     const primary: BarButton = { action: 'pass', label: passLabel(s) };
     if (top && top.controller === 'enemy' && rows[1]?.controller === 'player' && top.kind !== 'trigger') {
-      return { title: slipsIn(enemyName), hint: aimLine(top.name, top.targetLabel), tone: 'alert', primary, dayDot: dot };
+      return { title: slipsIn(enemyName), hint: aimLine(top.name, uiLabel(top.targetLabel, enemyName)), tone: 'alert', primary, dayDot: dot };
     }
     if (top) {
+      // Round 2 (5.2): an ability says whose it is; a trigger-only say names the moment instead.
+      const hint = s.resume ? RESUME_HINT[s.resume] : top.kind === 'trigger' ? (top.controller === 'enemy' ? theirAbility(enemyName) : HINT.yourAbility) : HINT.budding;
       return {
-        title: buddingTitle(top.name, top.targetLabel),
-        hint: s.resume ? RESUME_HINT[s.resume] : HINT.budding,
+        title: buddingTitle(top.name, uiLabel(top.targetLabel, enemyName)),
+        hint,
         tone: top.controller === 'enemy' ? 'alert' : 'mine',
         primary,
         dayDot: dot,
       };
     }
     const theirs = s.active === 'enemy';
-    const hint = s.phase === 'rustle' ? HINT.rustle : s.phase === 'brink' ? HINT.brink : s.phase === 'dusk' ? (theirs ? HINT.duskTheirs : HINT.dusk) : '';
+    const hint =
+      s.phase === 'rustle'
+        ? HINT.rustle
+        : s.phase === 'brink'
+          ? (glimpse ?? HINT.brink)
+          : s.phase === 'dusk'
+            ? theirs
+              ? HINT.duskTheirs
+              : HINT.dusk
+            : '';
     return { title: momentTitle(s, enemyName) ?? TITLE.yourTurn, hint, tone: theirs ? 'alert' : 'mine', primary, dayDot: dot };
   }
   if (actor === 'enemy') {
@@ -935,11 +878,12 @@ export function barModel({ state: s, enemyName, slipIn }: BarInput): BarModel {
   const n = castable.length + shrines.length;
   const endTurn: BarButton = { action: 'endTurn', label: BUTTON.endTurn };
   if (s.phase === 'main1' && ready.length > 0) {
+    // FC-05: `Attack ×N` with attackers pre-selected (it sends goToCombat; the declaration follows).
     return {
       title: TITLE.yourTurn,
-      hint: n > 0 ? playableHint(n) : HINT.attackOrEnd,
+      hint: planned > 0 ? HINT.attackPlanned : n > 0 ? playableHint(n) : HINT.attackOrEnd,
       tone: 'mine',
-      primary: { action: 'goToCombat', label: BUTTON.attack },
+      primary: { action: 'goToCombat', label: attackLabel(planned) },
       secondary: endTurn,
       dayDot: dot,
     };

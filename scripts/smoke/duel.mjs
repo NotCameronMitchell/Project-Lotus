@@ -1,35 +1,77 @@
 /**
  * The duel bots of the smoke test: they play duels through the real controls, the
  * way a person would (plan 5.12). The pinned primary (`main-action`) reads `Unfurl`,
- * `To arms`, `To blows` or `To dawn` with the say, `Continue` for a choice (WP-01's
- * shim until WP-08), `Attack`, `End turn` (which arms first, "End turn?", when a play
- * is left), and `Slip in` on the enemy's turn. Attack mode has `confirm-attack`
- * ("Attack ×N") and `skip-attack`; block mode `confirm-blocks` and `no-blocks`.
+ * `To arms`, `To blows` or `To dawn` with the say, `Attack`, `End turn` (which arms
+ * first, "End turn?", when a play is left), and `Slip in` on the enemy's turn. Attack
+ * mode has `confirm-attack` ("Attack ×N") and `skip-attack`; block mode `confirm-blocks`
+ * and `no-blocks`. Choices (WP-08, 5.4b–5.4d): the order sheet's `Let them bud`
+ * (`order-confirm`), a glowing target to re-aim an ability, and the stake prompt's
+ * `Stake 2` (`stake-pay`) or `Don't stake` (`stake-decline`) in the phase bar.
  * Every relabel ignores taps for 350 ms and the board can be staged for a decision
  * beat, so taps on these controls go through `tapControl`, which waits for a settled
  * label and taps again if the first tap was ignored.
  */
 import { DUEL_TIMEOUT_MS, MAIN_PHASES, fail, log } from './common.mjs';
 
+/** A chosen attacker in the attack step: lifted with a sword ribbon (LR-10), class `is-attacking`. */
+const CHOSEN_ATTACKER = '[data-testid="field-player"] [data-testid="spirit"].is-attacking';
+
 /** The duel bots as a mixin over `SmokeBase` (the meta session and the scenes both use them). */
 export const DuelBots = (Base) =>
   class extends Base {
 
     /**
-     * With the say or a choice open: tap the pinned primary (`main-action`), which reads
-     * `Unfurl`, `To arms`, `To blows` or `To dawn` (pass, 5.2) or `Continue` (the
-     * choice's suggested answer, WP-01's shim until WP-08).
+     * With the say open: tap the pinned primary (`main-action`), which reads `Unfurl`,
+     * `To arms`, `To blows` or `To dawn` (pass, 5.2). With a choice of yours open: answer it
+     * through its own surface (`answerChoice`), with the AI's answer when one is given.
      */
-    async unfurlOrContinue(duel) {
+    async unfurlOrContinue(duel, answer = null) {
+      if (duel.choice?.player === 'player') {
+        await this.answerChoice(duel, answer);
+        return;
+      }
       const main = this.byTestId('main-action');
       await this.controlReady(main);
       const label = (await main.getAttribute('data-label')) ?? (await main.innerText()).trim();
-      const what = duel.choice ? `a ${duel.choice.kind} choice` : `the say (Bud ${duel.bud})`;
-      if (!/^(Unfurl|To arms|To blows|To dawn|Continue)$/.test(label)) fail(`expected Unfurl, To arms, To blows, To dawn or Continue with ${what} open, found "${label}"`);
+      const what = `the say (Bud ${duel.bud})`;
+      if (!/^(Unfurl|To arms|To blows|To dawn)$/.test(label)) fail(`expected Unfurl, To arms, To blows or To dawn with ${what} open, found "${label}"`);
       if (await main.isDisabled()) fail(`"${label}" is disabled with ${what} open`);
       if (duel.active === 'enemy' && duel.priority === 'player') this.duelWakes += 1;
-      await this.shotFirst(duel.choice ? 'duel-choice' : `duel-say-${label.replace(/\s+/g, '-').toLowerCase()}`);
+      await this.shotFirst(`duel-say-${label.replace(/\s+/g, '-').toLowerCase()}`);
       await this.tapControl(main, duel, label);
+    }
+
+    /**
+     * A choice of yours (5.4b–5.4d): `Let them bud` on the order sheet (its pre-filled order,
+     * R-G7), a glowing target for a re-aim (the AI's, else the first), or `Stake 2` /
+     * `Don't stake` (the AI's answer, else stake when the prompt offers it).
+     */
+    async answerChoice(duel, answer = null) {
+      const kind = duel.choice.kind;
+      await this.shotFirst(`duel-choice-${kind}`);
+      if (kind === 'order') {
+        const confirm = this.byTestId('order-confirm');
+        await confirm.waitFor();
+        await this.tapControl(confirm, duel, 'Let them bud');
+      } else if (kind === 'aim') {
+        await this.byTestId('aim-banner').waitFor();
+        const t = answer?.target ?? null;
+        const sel =
+          t?.kind === 'spirit'
+            ? `[data-testid="spirit"][data-uid="${t.uid}"]`
+            : t?.kind === 'player'
+              ? `[data-testid="${t.player}-portrait"]`
+              : '[data-testid="spirit"].is-target, .portrait.is-target';
+        const target = this.page.locator(sel).first();
+        await this.unstaged();
+        const sig = this.duelSig(duel);
+        await this.tap(target);
+        await this.waitDuelChange(sig);
+      } else if (kind === 'stake') {
+        await this.byTestId('stake-prompt').waitFor();
+        const pay = answer ? answer.pay !== false : true;
+        await this.tapControl(this.byTestId(pay ? 'stake-pay' : 'stake-decline'), duel, pay ? 'Stake' : "Don't stake");
+      } else fail(`an unknown choice "${kind}" is open for you`);
     }
 
     // ---- the duel tap-bots -----------------------------------------------------------
@@ -190,13 +232,13 @@ export const DuelBots = (Base) =>
         case 'declareBlockers':
           await this.confirmBlocks(action.blocks);
           return;
-        // The say and choices (v0.3): passing is `Unfurl`; a choice's answer is `Continue`.
+        // The say and choices (v0.3): passing is `Unfurl`; a choice is answered on its surface.
         case 'pass':
         case 'orderTriggers':
         case 'aim':
         case 'stake':
           if (!this.sayOrChoice(duel)) fail(`AI answered ${action.type} with no say or choice open`);
-          await this.unfurlOrContinue(duel);
+          await this.unfurlOrContinue(duel, action);
           return;
         default:
           fail(`AI suggested an unexpected action ${JSON.stringify(action)}`);
@@ -501,13 +543,13 @@ export const DuelBots = (Base) =>
         for (let i = 0; i < 20 && (await sel.count()) > 0; i++) await this.tap(sel.first());
       } else {
         for (const uid of uids) await this.tap(page.locator(`[data-testid="field-player"] [data-testid="spirit"][data-uid="${uid}"]`));
-        const chosen = await page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selected').count();
+        const chosen = await page.locator(CHOSEN_ATTACKER).count();
         if (chosen !== uids.length) fail(`selected ${chosen} attackers, expected ${uids.length}`);
       }
       const { duel } = await this.info();
       const confirm = this.byTestId('confirm-attack');
       await confirm.waitFor();
-      const n = await page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selected').count();
+      const n = await page.locator(CHOSEN_ATTACKER).count();
       if (n === 0) await this.tapControl(this.byTestId('skip-attack'), duel, 'Skip');
       else {
         const label = await confirm.getAttribute('data-label');

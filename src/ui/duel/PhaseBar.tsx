@@ -54,11 +54,15 @@ export interface PhaseBarProps {
   beat?: string | null;
   /** The visual wake pulse (5.1: the iPhone gets this instead of a haptic). */
   wake?: boolean;
+  /** The title is hidden (the stake prompt card asks the question, 5.4d). */
+  titleHidden?: boolean;
 }
 
 /** Ignores taps for RELABEL_DEBOUNCE_MS after the label changes (5.2). */
 function useDebounced(label: string, onClick: (() => void) | undefined): { click: (() => void) | undefined; at: number } {
-  const last = useRef({ label, at: 0 });
+  // A button that just appeared counts as relabelled: the stake prompt's `Don't stake` is new
+  // (5.4d: both answers ignore taps for 350 ms after the prompt appears).
+  const last = useRef({ label, at: Date.now() });
   if (last.current.label !== label) last.current = { label, at: Date.now() };
   const at = last.current.at;
   if (!onClick) return { click: undefined, at };
@@ -71,7 +75,8 @@ function useDebounced(label: string, onClick: (() => void) | undefined): { click
   };
 }
 
-function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
+/** A phase-bar button (exported for the order sheet's `Let them bud`, 5.4b: same look, same debounce). */
+export function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
   // `data-relabel-at` (when the label last changed) lets the smoke bots wait out the debounce.
   const { click, at: relabelAt } = useDebounced(b.label, b.onClick);
   const hold = b.onHold;
@@ -146,19 +151,41 @@ function fitTitle(el: HTMLElement): void {
 }
 
 /**
+ * One line of text wider than its box. `scrollWidth` and `clientWidth` are rounded to whole
+ * pixels, so a text 0.5 px too wide ("Attack or end tu…" at 360) reads as fitting; the text's
+ * own box is measured too.
+ */
+function overflowsLine(el: HTMLElement): boolean {
+  if (el.scrollWidth > el.clientWidth + 1) return true;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const cs = getComputedStyle(el);
+  const inner = el.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  return range.getBoundingClientRect().width > inner + 0.25;
+}
+
+/**
  * A hint too long for one line (the slip-in's "Lost Among the Reeds → your Cinder Arrow", the
  * block how-to at 360) takes two lines while the title takes one, so its end (the target, the
  * instruction) stays readable; under a two-line title it keeps one line and its ellipsis.
+ * LR-22: the block how-to ("Tap a blocker, then an attacker. Tap again to add a Thicket.")
+ * beside two buttons may need a third line; it gets one, with the day track folded away so
+ * the bar barely grows.
  */
 function fitHint(hint: HTMLElement, title: HTMLElement): void {
-  hint.classList.remove('is-two-line');
-  if (hint.scrollWidth <= hint.clientWidth + 1) return;
+  const bar = hint.closest('.phase-bar');
+  hint.classList.remove('is-two-line', 'is-three-line');
+  bar?.classList.remove('has-three-line-hint');
+  if (!overflowsLine(hint)) return;
   const line = parseFloat(getComputedStyle(title).lineHeight) || 18;
   if (title.getBoundingClientRect().height > line * 1.5) return;
   hint.classList.add('is-two-line');
+  if (hint.scrollHeight <= hint.clientHeight + 1) return;
+  hint.classList.add('is-three-line');
+  bar?.classList.add('has-three-line-hint');
 }
 
-export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake }: PhaseBarProps) {
+export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake, titleHidden }: PhaseBarProps) {
   const titleRef = useRef<HTMLSpanElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
   const arrow = title.indexOf(' → ');
@@ -169,7 +196,11 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
     if (hintRef.current && titleRef.current) fitHint(hintRef.current, titleRef.current);
   }, [title, hint, thinking, wide, badge?.text, primary.label, primary.sub, secondary?.label]);
   return (
-    <div class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''}`} data-testid="phase-bar" data-beat={beat ?? undefined}>
+    <div
+      class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''} ${titleHidden ? 'is-title-hidden' : ''}`}
+      data-testid="phase-bar"
+      data-beat={beat ?? undefined}
+    >
       <div class="phase-bud-slot">{budChip}</div>
       <div class="phase-info">
         {dayDot !== null && (
@@ -179,7 +210,7 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
             ))}
           </div>
         )}
-        <div class="phase-title">
+        <div class="phase-title" hidden={titleHidden}>
           <span class="phase-title-text" data-testid="phase-title" ref={titleRef}>
             {titleName}
             {titleTarget && <span class="phase-title-target">{titleTarget}</span>}
@@ -197,7 +228,7 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
             </span>
           )}
         </div>
-        <div class="phase-hint" aria-live="polite" data-testid="phase-hint" ref={hintRef}>
+        <div class="phase-hint" aria-live="polite" data-testid="phase-hint" ref={hintRef} hidden={titleHidden && !hint}>
           {hint}
         </div>
       </div>

@@ -5,13 +5,13 @@
  * notices. Pure: `buildFx` only reads the previous and next states; the hook in
  * hooks.ts (useDuelFx) schedules/removes items.
  */
-import { ELEMENT_INFO, getCardDef, getSpiritViews, isWindsown } from '../../engine';
+import { copyKey, ELEMENT_INFO, getCardDef, getSpiritViews, isWindsown } from '../../engine';
 import type { BudItem, DuelState, GameEvent, Phase, PlayerId, SpiritView, TargetRef } from '../../engine';
 import type { CueId } from '../feel';
 import { BANNER, slipsIn } from './copy';
-import { refKey, targetName } from './logic';
-import { BANNER_MS, BLOCK_BEAT_MS, DECISION_BEAT_MS, isDecisionPoint, stageAt } from './pacing';
-import type { Beat, SayMark } from './pacing';
+import { refKey, targetName, triggerLabel } from './logic';
+import { BANNER_MS, BLOCK_BEAT_MS, budBeatMs, BUD_ROW_MS, DECISION_BEAT_MS, isDecisionPoint, STAKE_BEAT_MS, stageAt } from './pacing';
+import type { Beat, HostBeat, SayMark } from './pacing';
 
 const TYPE_NAME: Record<string, string> = { spirit: 'spirit', rite: 'rite', shrine: 'shrine', talisman: 'talisman' };
 
@@ -39,7 +39,8 @@ export interface GhostFx {
 export interface MarkFx {
   id: number;
   uid: string;
-  cls: 'attack' | 'block' | 'arrive' | 'hit' | 'buff' | 'thorns';
+  /** `fizzle`: an ability found no target (5.4a): a short puff on its source tile. */
+  cls: 'attack' | 'block' | 'arrive' | 'hit' | 'buff' | 'thorns' | 'fizzle';
   delay: number;
 }
 
@@ -69,14 +70,24 @@ export interface SpotFx {
   target?: string;
 }
 
-/** A Bud animation (5.4): peel (unfurl), pinch (nip), sink (drop), spark (a Spur use, from its source). */
+/**
+ * A Bud animation (5.4): peel (unfurl), pinch (nip), sink (drop), spark (a Spur use, from its
+ * source), pulse (the enemy added) and, round 2, `ability`: an ability's spark docking in the
+ * Bud chip (5.3's bud beat), with its trigger ribbon and "×N" for copies.
+ */
 export interface BudFx {
   id: number;
-  kind: 'peel' | 'pinch' | 'sink' | 'spark' | 'pulse';
+  kind: 'peel' | 'pinch' | 'sink' | 'spark' | 'pulse' | 'ability';
   defId: string;
   owner: PlayerId;
-  /** spark: the source permanent's uid. */
+  /** spark: the source permanent's uid; ability: the source uid, or `fallen` for fall and Perennial abilities. */
   from?: string;
+  /** ability: the short trigger label on the ribbon. */
+  label?: string;
+  /** ability: identical copies docking as one ("×N"). */
+  copies?: number;
+  /** ability: the enemy's (rise, hold, dock) or your own (dock only). */
+  hold?: number;
   delay: number;
   duration: number;
 }
@@ -177,6 +188,11 @@ export interface FxBatch {
    * point inside the action, as if the engine had stopped there; null to show `next`.
    */
   stage: { state: DuelState; until: number } | null;
+  /**
+   * The bud or Stake beat the timeline ends with (nothing played after it), if any: an enemy
+   * decision at the state this batch made runs inside it (5.3; `driverTiming`'s `host`).
+   */
+  host: HostBeat | null;
   /** Sound cues to play, ms after the batch starts. */
   cues: Array<{ id: CueId; at: number }>;
 }
@@ -253,6 +269,12 @@ function flaggedEvents(events: readonly GameEvent[], type: GameEvent['type'], li
   return out;
 }
 
+/** The short trigger label of an ability item (5.4a), for its ribbon. */
+export function triggerLabelOf(item: BudItem): string {
+  const src = item.source;
+  return src.kind === 'trigger' ? triggerLabel(src.on, src.builtin) : '';
+}
+
 /** Build the effects for one engine action (prev → next). */
 export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBatch {
   const { speed, nextId } = opts;
@@ -315,19 +337,48 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
     t = Math.max(t, total);
     beats.push({ kind, start: t, end: t + len, before });
     add('beats', { id: nextId(), kind, delay: t, duration: len }, len);
-    if (beats.length === 1) {
+    if (!stage && kind !== 'bud' && kind !== 'stake') {
       const st = at ?? stageAt(prev, events, before);
       if (st) stage = { state: st, until: t + len };
     }
     t += len;
     bump(t);
   };
+  /** The bud or Stake beat the timeline ends with, while nothing has played after it. */
+  const openHost = (): Beat | null => {
+    const last = beats[beats.length - 1];
+    return last && (last.kind === 'bud' || last.kind === 'stake') && t === last.end ? last : null;
+  };
+  /**
+   * A decision point right at the end of a bud or Stake beat: that beat is held to at least
+   * the decision beat instead of adding a second one (5.3). The driver does the same when the
+   * engine stopped there (`host`), so both cases end at the same moment.
+   */
+  const holdHost = (host: Beat, at?: DuelState) => {
+    const end = Math.max(total, host.start + DECISION_BEAT_MS);
+    if (end > host.end) {
+      const entry = entries.find((x) => x.kind === 'beats' && (x.item as BeatFx).delay === host.start);
+      if (entry) {
+        (entry.item as BeatFx).duration = end - host.start;
+        entry.end = end;
+      }
+      host.end = Math.max(host.end, host.start + DECISION_BEAT_MS);
+    }
+    host.hosts = (host.hosts ?? 0) + 1;
+    if (!stage && at) stage = { state: at, until: end };
+    t = end;
+    bump(t);
+  };
+  let stakeChoiceSeen = false;
+  /** Ability items already played in their run's bud beat. */
+  const inRun = new Set<string>();
   const callout = (text: string, tone: CalloutFx['tone'], sub?: string) => {
     const at = Math.max(t, calloutEnd);
     calloutEnd = at + BANNER_MS;
     add('callouts', { id: nextId(), text, tone, ...(sub ? { sub } : {}), delay: at }, BANNER_MS);
     bump(at + BANNER_MS);
   };
+  const budItemDefId = (item: BudItem) => (item.source.kind === 'card' ? item.source.card.defId : item.source.defId);
   const budName = (defId: string, kind: BudItem['source']['kind']) => {
     const n = getCardDef(defId).name;
     return kind === 'spur' ? `${n}'s Spur` : kind === 'trigger' ? `${n}'s ability` : n;
@@ -343,10 +394,19 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
       const driverPlayed = ei === 0 && !!opts.driverBeat;
       const mark = opts.says?.find((m) => m.at === ei);
       const decision = mark ? mark.decision : isDecisionPoint(turnSeen ? next : prev, bud[bud.length - 1]);
+      const host = openHost();
       if (!driverPlayed && (considersPending || decision)) {
-        playBeat(considersPending ? 'considers' : 'decision', DECISION_BEAT_MS, ei, mark?.state);
+        if (host && !considersPending) holdHost(host, mark?.state);
+        else playBeat(considersPending ? 'considers' : 'decision', DECISION_BEAT_MS, ei, mark?.state);
       }
       considersPending = false;
+    }
+    // The Stake beat (5.3, R-N3): a Stake Nip unfurled against an enemy item, and the engine
+    // settled it at once (the enemy couldn't pay). When the enemy could pay, the beat played at
+    // the choice and hosted its decision; the driver's answer plays no second one.
+    if ((e.type === 'staked' || e.type === 'stakeDeclined') && e.player === 'enemy') {
+      const driverPlayed = ei === 0 && !!opts.driverBeat;
+      if (!driverPlayed && !stakeChoiceSeen) playBeat('stake', STAKE_BEAT_MS, ei);
     }
     if (blockBeatPending && (e.type === 'windowOpened' || e.type === 'turnStart')) {
       blockBeatPending = false;
@@ -360,7 +420,60 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         const defId = kind === 'card' ? item.source.card.defId : item.source.defId;
         const top = bud[bud.length - 1];
         bud.push(item);
-        if (item.controller === 'player' && kind !== 'trigger') considersPending = true;
+        if (kind === 'trigger') {
+          // The bud beat (5.3): once for the run of abilities budding together (the same batch),
+          // copies once as "×N", one row per 150 ms; no banner (the beat and the log say it).
+          // (An automatic re-aim's `aimed` event sits between the items of a run.)
+          if (inRun.has(item.id)) break;
+          const run: BudItem[] = [];
+          for (let j = ei; j < events.length; j++) {
+            const x = events[j];
+            if (x.type === 'aimed') continue;
+            if (x.type !== 'budAdded' || x.item.source.kind !== 'trigger' || x.item.batch !== item.batch) break;
+            run.push(x.item);
+            inRun.add(x.item.id);
+          }
+          const rows: Array<{ item: BudItem; copies: number }> = [];
+          const byKey = new Map<string, { item: BudItem; copies: number }>();
+          for (const it of run) {
+            const key = copyKey(it) ?? it.id;
+            const row = byKey.get(key);
+            if (row) row.copies++;
+            else {
+              const r = { item: it, copies: 1 };
+              byKey.set(key, r);
+              rows.push(r);
+            }
+          }
+          const enemy = run.some((it) => it.controller === 'enemy');
+          const len = budBeatMs(rows.length, enemy, speed);
+          playBeat('bud', len, ei);
+          const start = t - len;
+          rows.forEach((r, k) => {
+            const src = r.item.source;
+            if (src.kind !== 'trigger') return;
+            const fromFallen = src.on === 'fall' || src.builtin === 'perennial';
+            add(
+              'buds',
+              {
+                id: nextId(),
+                kind: 'ability',
+                defId: src.defId,
+                owner: r.item.controller,
+                from: fromFallen ? 'fallen' : src.uid,
+                label: triggerLabelOf(r.item),
+                ...(r.copies > 1 ? { copies: r.copies } : {}),
+                ...(r.item.controller === 'enemy' ? { hold: len - ms(BUD_ROW_MS) * (rows.length - 1) } : {}),
+                delay: start + ms(BUD_ROW_MS) * k,
+                duration: len - ms(BUD_ROW_MS) * k,
+              },
+              len - ms(BUD_ROW_MS) * k,
+            );
+          });
+          cues.push({ id: 'bud.ability', at: start });
+          break;
+        }
+        if (item.controller === 'player') considersPending = true;
         if (kind === 'spur') {
           add('buds', { id: nextId(), kind: 'spark', defId, owner: item.controller, from: item.source.uid, delay: t, duration: ms(450) }, ms(450));
           cues.push({ id: 'spur.use', at: t });
@@ -370,7 +483,7 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         if (item.controller === 'enemy') {
           add('buds', { id: nextId(), kind: 'pulse', defId, owner: 'enemy', delay: t, duration: ms(600) }, ms(600));
           // The enemy answers your item: "Old Ruo slips in!" (5.3).
-          if (top && top.controller === 'player' && kind !== 'trigger') {
+          if (top && top.controller === 'player') {
             callout(slipsIn(opts.enemyName), 'theirs');
             cues.push({ id: 'bud.slipin', at: t });
           }
@@ -392,6 +505,32 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         cues.push({ id: 'bud.nip', at: t });
         bump(t + ms(300));
         t += ms(300);
+        break;
+      }
+      case 'choice':
+        // An enemy Stake choice opened: the Stake beat plays after the Nip's peel and hosts the
+        // AI's answer (5.3). Your own choices play `choice.open` (5.4b, 5.4d).
+        if (e.choice.player === 'enemy' && e.choice.kind === 'stake') {
+          stakeChoiceSeen = true;
+          playBeat('stake', STAKE_BEAT_MS, ei);
+        } else if (e.choice.player === 'player') {
+          cues.push({ id: 'choice.open', at: t });
+        }
+        break;
+      case 'staked':
+        // "Old Ruo stakes 2!" with "Cinder Arrow keeps budding." (5.3). Yours: no banner.
+        if (e.player === 'enemy') {
+          const item = bud.find((b) => b.id === e.id);
+          callout(BANNER.stakes(opts.enemyName, e.amount), 'theirs', item ? BANNER.keepsBudding(budName(budItemDefId(item), item.source.kind)) : undefined);
+          cues.push({ id: 'bud.stake', at: t });
+        }
+        break;
+      case 'noTarget': {
+        // "…finds no target": a fizzle puff on the source tile (5.3, 5.4a), and the log line.
+        const src = [...next.players.player.spirits, ...next.players.enemy.spirits, ...prev.players.player.spirits, ...prev.players.enemy.spirits].find(
+          (x) => x.defId === e.defId && x.owner === e.player,
+        );
+        if (src) add('marks', { id: nextId(), uid: src.uid, cls: 'fizzle', delay: t }, ms(600));
         break;
       }
       case 'dropped': {
@@ -615,7 +754,9 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
     add('notices', { id: nextId(), text: `${who} ${m[2]}`, icon: '🩸', delay: t }, ms(1800));
     bump(t + ms(700));
   }
-  return { entries, total, gameOverAt, beats, times, stage, cues };
+  const last = beats[beats.length - 1];
+  const host = last && (last.kind === 'bud' || last.kind === 'stake') && t === last.end ? { start: last.start, end: last.end } : null;
+  return { entries, total, gameOverAt, beats, times, stage, cues, host };
 }
 
 /** Insert fading ghosts back into a row of current spirit views (by their old index). */

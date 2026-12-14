@@ -19,16 +19,34 @@
  *   is applied when it ends, never earlier; a decision that overruns extends it (a perf
  *   bug that is logged and counted, never a pacing rule).
  *
- * WP-08 extends this with the bud beat of ability items and the Stake beat: new `Beat`
- * kinds of fixed length that `buildFx` (fx.ts, its `playBeat`) inserts into an action's
- * timeline and `beatMs`/`driverTiming` give the driver, each at least `DECISION_BEAT_MS`
- * where a decision point falls inside it.
+ * - **The bud beat** (round 2): every ability item plays a fixed beat when it buds, for either
+ *   side, whether or not the engine then stops for anyone. An enemy ability rises (250), holds
+ *   (500, never shortened) and docks (250); your own docks in 250 with no hold. A batch docks
+ *   one row per 150 ms, identical copies once as "×N" (`budBeatMs`).
+ * - **The Stake beat** (round 2): 300 ms of "Old Ruo considers…" after the peel of a Stake Nip
+ *   that unfurls against an enemy item, whether the AI pays, declines or can't pay.
+ * - **Hosts.** When a decision point falls right at the end of a bud or Stake beat, that beat
+ *   is held to at least 300 ms instead of adding a second one: `buildFx` extends it when the
+ *   engine passed for the enemy inside the action, and the driver (given the batch's `host`)
+ *   computes from the host's start and applies at the same moment when the engine stopped.
  */
 import { aiPassesAtOnce, couldAct, getCardDef, planCostPayment, planSpurPayment, whoMustAct } from '../../engine';
 import type { Action, BudItem, DuelState, GameEvent, PlayerId } from '../../engine';
 
 /** The decision beat (5.3): never shortened. */
 export const DECISION_BEAT_MS = 300;
+/** The Stake beat (5.3, R-N3): "Old Ruo considers…" after a Stake Nip's peel; never shortened. */
+export const STAKE_BEAT_MS = 300;
+/** The bud beat of an enemy ability (5.3): rise, hold (never shortened), dock. */
+export const BUD_RISE_MS = 250;
+export const BUD_HOLD_MS = 500;
+export const BUD_DOCK_MS = 250;
+/** Each further row of a batch docks this much later (5.3); copies dock once as "×N". */
+export const BUD_ROW_MS = 150;
+/** Copies unfurl with one peel; their effects animate this far apart (5.4a)... */
+export const COPY_STEP_MS = 120;
+/** ...at most this long in all (halved with Fast animations). */
+export const COPY_MAX_MS = 2000;
 /** "Old Ruo considers blocks…" (5.3): never shortened. */
 export const BLOCK_BEAT_MS = 450;
 /** Queued banners ("Old Ruo slips in!", "Blown in!", "X drops"): one at a time. */
@@ -170,12 +188,41 @@ export function beatMs(moment: EnemyMoment): number {
 export function driverTiming(
   moment: EnemyMoment,
   action: Action,
-  opts: { busyMs: number; computeMs: number; fast: boolean; fastForward?: boolean },
+  opts: { busyMs: number; computeMs: number; fast: boolean; fastForward?: boolean; host?: HostBeat | null },
 ): { computeAt: number; applyAt: number; overrun: boolean } {
   const start = Math.max(0, opts.busyMs);
+  const host = opts.host && (moment === 'say' || moment === 'choice') ? opts.host : null;
+  if (host) {
+    // The decision runs inside the bud or Stake beat that hosts it (5.3): from its start, and
+    // applied when it has lasted at least the decision beat and the effects have played.
+    const from = Math.max(0, host.start);
+    const overrun = opts.computeMs > Math.max(DECISION_BEAT_MS, host.end - host.start);
+    const applyAt = Math.max(start, host.start + DECISION_BEAT_MS, from + opts.computeMs);
+    return { computeAt: from, applyAt, overrun };
+  }
   const hold = moment === 'step' ? stepPauseMs(action, opts) : beatMs(moment);
   const overrun = moment !== 'step' && opts.computeMs > hold;
   return { computeAt: start, applyAt: start + Math.max(hold, opts.computeMs), overrun };
+}
+
+/**
+ * A bud or Stake beat that ends an action's timeline (ms from now, or from the start of the
+ * action's effects in `FxBatch.host`): a decision of the enemy at that moment runs inside it.
+ */
+export interface HostBeat {
+  start: number;
+  end: number;
+}
+
+/**
+ * The bud beat (5.3) of a run of ability items budding together: `rows` distinct rows (copies
+ * count once), enemy-style (rise, hold, dock) when any of them is the enemy's, else a dock.
+ * Rise and dock scale with the animation speed; the hold never does.
+ */
+export function budBeatMs(rows: number, enemy: boolean, speed: number): number {
+  const ms = (n: number) => Math.round(n * speed);
+  const extra = ms(BUD_ROW_MS) * Math.max(0, rows - 1);
+  return (enemy ? ms(BUD_RISE_MS) + BUD_HOLD_MS + ms(BUD_DOCK_MS) : ms(BUD_DOCK_MS)) + extra;
 }
 
 // ---------------------------------------------------------------------------
@@ -273,9 +320,12 @@ export function stageAt(prev: DuelState, events: readonly GameEvent[], k: number
 
 /** A beat in an action's timeline (ms from the start of the action's effects). */
 export interface Beat {
-  kind: 'considers' | 'decision' | 'blocks';
+  /** `bud` and `stake` are round 2's; a decision hosted by one of them extends it (no second beat). */
+  kind: 'considers' | 'decision' | 'blocks' | 'bud' | 'stake';
   start: number;
   end: number;
   /** Index (in the action's events) of the event the beat plays before. */
   before: number;
+  /** A bud or Stake beat: how many enemy decisions it hosted (each holds it to 300 ms). */
+  hosts?: number;
 }

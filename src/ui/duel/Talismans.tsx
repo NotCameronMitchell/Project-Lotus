@@ -30,7 +30,7 @@ interface ChipProps {
   onOpen?: (uid: string) => void;
 }
 
-function TalismanChip({ t, mark, compact, gem, onGem, onOpen }: ChipProps) {
+function TalismanChip({ t, mark, compact, gem, onGem, onOpen, paying }: ChipProps & { paying?: boolean }) {
   const def = getCardDef(t.defId);
   const open = () => (onOpen ? onOpen(t.uid) : showCardDetail(def));
   const lp = useLongPress(open, { onClick: open });
@@ -40,7 +40,8 @@ function TalismanChip({ t, mark, compact, gem, onGem, onOpen }: ChipProps) {
     <span class="talisman-slot">
     <button
       type="button"
-      class={`talisman-chip rarity-${def.rarity} ${t.exhausted ? 'is-exhausted' : ''} ${mark ? 'is-new' : ''} ${compact ? 'is-compact' : ''} ${gem ? 'has-gem' : ''}`}
+      class={`talisman-chip rarity-${def.rarity} ${t.exhausted ? 'is-exhausted' : ''} ${mark ? 'is-new' : ''} ${compact ? 'is-compact' : ''} ${gem ? 'has-gem' : ''} ${paying ? 'is-paying' : ''}`}
+      data-paying={paying ? 'true' : undefined}
       style={mark ? ({ '--fx-delay': `${mark.delay}ms` } as JSX.CSSProperties) : undefined}
       data-testid="talisman"
       data-uid={t.uid}
@@ -74,7 +75,7 @@ export interface TalismanRowProps {
   onOpen?: (uid: string) => void;
 }
 
-export function TalismanRow({ owner, talismans, marks, gems, onGem, onOpen }: TalismanRowProps) {
+export function TalismanRow({ owner, talismans, marks, gems, onGem, onOpen, paying }: TalismanRowProps & { paying?: ReadonlySet<string> }) {
   if (talismans.length === 0) return null;
   const compact = talismans.length >= 3;
   return (
@@ -92,6 +93,7 @@ export function TalismanRow({ owner, talismans, marks, gems, onGem, onOpen }: Ta
             gem={gems?.get(t.uid)?.state}
             onGem={onGem}
             onOpen={onOpen}
+            paying={!!paying?.has(t.uid)}
           />
         ))}
       </div>
