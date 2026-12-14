@@ -21,7 +21,14 @@ export {
   describeTarget,
   RARITY_LABEL,
   CARD_TYPE_LABEL,
+  SPEED_LABEL,
+  budNoun,
+  spurLabel,
+  cardTypeLabel,
+  orderedKeywords,
+  speedOf,
 } from './text';
+export { riteSpeed, effectsSpeed, isWindsownCard } from './speed';
 
 const byId = <T extends { id: string }>(items: T[]): Record<string, T> =>
   Object.fromEntries(items.map((i) => [i.id, i]));

@@ -143,7 +143,7 @@ export const ECHOES_BLOOM: CardDef[] = [
     rarity: 'uncommon',
     power: 2,
     toughness: 5,
-    keywords: ['canopy', 'thorns'],
+    keywords: ['windsown', 'canopy', 'thorns'],
     glyph: '🦥',
     flavor: 'Moss grew on it, then brambles, then a family of wrens. It has not noticed any of them.',
   }),

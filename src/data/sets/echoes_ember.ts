@@ -1,5 +1,5 @@
 import type { CardDef } from '../../engine/types';
-import { EM, cost, fx, on, tgt, spirit, rite } from '../builders';
+import { EM, cost, fx, on, spur, tgt, spirit, rite } from '../builders';
 
 /*
  * Echoes set: Ember 🔥 (v0.2).
@@ -64,7 +64,10 @@ export const ECHOES_EMBER: CardDef[] = [
     rarity: 'common',
     power: 2,
     toughness: 3,
-    abilities: [on('riteCast', fx.damage(1, 'randomEnemySpirit'))],
+    abilities: [
+      on('riteCast', fx.damage(1, 'randomEnemySpirit')),
+      spur({ cost: cost(2, EM), target: tgt.enemySpirit() }, fx.damage(1, 'target')),
+    ],
     glyph: '🤹',
     flavor: 'Seven torches in the air, and one of them always lands somewhere it should not.',
   }),
@@ -75,7 +78,7 @@ export const ECHOES_EMBER: CardDef[] = [
     rarity: 'common',
     power: 3,
     toughness: 2,
-    keywords: ['quickstrike'],
+    keywords: ['windsown', 'quickstrike'],
     glyph: '🐝',
     flavor: 'By the time you hear the buzz, the sting has already landed.',
   }),

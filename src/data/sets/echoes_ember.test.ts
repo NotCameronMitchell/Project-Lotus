@@ -281,6 +281,11 @@ describe(`Echoes ${ELEMENT} set`, () => {
           expect(TRIGGERS, c.id).toContain(a.on);
           expect(a.effects.length, c.id).toBeGreaterThan(0);
           expect(Object.keys(a).sort(), c.id).toEqual(['effects', 'kind', 'on']);
+        } else if (a.kind === 'spur') {
+          // A Spur (plan R-S5): one per card, energy and/or life cost, effects checked like any other.
+          expect(a.effects.length, c.id).toBeGreaterThan(0);
+          expect(a.cost.generic >= 0 && a.cost.pips.every((p) => ELEMENTS.includes(p)), c.id).toBe(true);
+          for (const e of a.effects) expect(effectProblem(e), `${c.id}: ${JSON.stringify(e)}`).toBeNull();
         } else {
           expect(a.kind, c.id).toBe('anthem');
           if (a.kind === 'anthem') {
@@ -369,10 +374,12 @@ describe(`Echoes ${ELEMENT} set`, () => {
     expect(count((c) => !c.unlock)).toBeGreaterThanOrEqual(11);
   });
 
-  it('commons stay simple: at most one keyword (besides Canopy) and one trigger', () => {
+  it('commons stay simple: at most one keyword (besides Canopy and Windsown) and one trigger', () => {
     for (const c of SET.filter((x) => x.rarity === 'common')) {
-      expect((c.keywords ?? []).filter((k) => k !== 'canopy').length, c.id).toBeLessThanOrEqual(1);
-      expect((c.abilities ?? []).length, c.id).toBeLessThanOrEqual(1);
+      // Windsown (plan R-W4: Sting Before the Buzz) only changes when the spirit can be cast.
+      expect((c.keywords ?? []).filter((k) => k !== 'canopy' && k !== 'windsown').length, c.id).toBeLessThanOrEqual(1);
+      // A Spur (plan R-S13 retrofit on Lanternfair Juggler) is not a trigger.
+      expect((c.abilities ?? []).filter((a) => a.kind !== 'spur').length, c.id).toBeLessThanOrEqual(1);
       expect((c.effects ?? []).length, c.id).toBeLessThanOrEqual(2);
     }
   });

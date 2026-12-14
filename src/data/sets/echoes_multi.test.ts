@@ -323,6 +323,11 @@ describe('Echoes multi set (two-element and colorless)', () => {
           expect(TRIGGERS, c.id).toContain(a.on);
           expect(a.effects.length, c.id).toBeGreaterThan(0);
           expect(Object.keys(a).sort(), c.id).toEqual(['effects', 'kind', 'on']);
+        } else if (a.kind === 'spur') {
+          // A Spur (plan R-S5): one per card, energy and/or life cost, effects checked like any other.
+          expect(a.effects.length, c.id).toBeGreaterThan(0);
+          expect(a.cost.generic >= 0 && a.cost.pips.every((p) => ELEMENTS.includes(p)), c.id).toBe(true);
+          for (const e of a.effects) expect(effectProblem(e), `${c.id}: ${JSON.stringify(e)}`).toBeNull();
         } else {
           expect(a.kind, c.id).toBe('anthem');
           if (a.kind === 'anthem') {
@@ -492,7 +497,7 @@ describe('Echoes multi cards in the engine', () => {
     expect(cast('ec_mu_lilycoil_water_snake').players.player.hand).toHaveLength(1);
     const owl = cast('ec_mu_gloomfeather_owlet');
     expect(owl.players.player.hand).toHaveLength(1);
-    expect(getSpiritView(owl, sp(owl, 'player', 'ec_mu_gloomfeather_owlet')).keywords).toEqual(['drift', 'venom']);
+    expect(getSpiritView(owl, sp(owl, 'player', 'ec_mu_gloomfeather_owlet')).keywords).toEqual(['windsown', 'drift', 'venom']);
   });
 
   it('Heartsear Whisper burns the opponent and empties a card from their hand', () => {

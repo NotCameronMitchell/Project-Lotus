@@ -285,6 +285,11 @@ describe(`${ELEMENT} expansion set`, () => {
           expect(TRIGGERS, c.id).toContain(a.on);
           expect(a.effects.length, c.id).toBeGreaterThan(0);
           expect(Object.keys(a).sort(), c.id).toEqual(['effects', 'kind', 'on']);
+        } else if (a.kind === 'spur') {
+          // A Spur (plan R-S5): one per card, energy and/or life cost, effects checked like any other.
+          expect(a.effects.length, c.id).toBeGreaterThan(0);
+          expect(a.cost.generic >= 0 && a.cost.pips.every((p) => ELEMENTS.includes(p)), c.id).toBe(true);
+          for (const e of a.effects) expect(effectProblem(e), `${c.id}: ${JSON.stringify(e)}`).toBeNull();
         } else {
           expect(a.kind, c.id).toBe('anthem');
           if (a.kind === 'anthem') {
@@ -437,7 +442,8 @@ describe('Shade identity', () => {
       if (effect.kind === 'grantKeyword') expect(effect.keyword, card.id).toBe('venom');
     }
     for (const c of spirits) {
-      for (const k of c.keywords ?? []) expect(['venom'], c.id).toContain(k);
+      // Windsown (plan R-W4) is timing, not evasion.
+      for (const k of c.keywords ?? []) expect(['venom', 'windsown'], c.id).toContain(k);
       // Modest bodies: nothing bigger than the stat budget, and the big ones cost life.
       if (c.power! + c.toughness! === 2 * totalCost(c) + 1 && totalCost(c) >= 3) {
         expect(effectsOf(c).some(({ effect }) => effect.kind === 'loseLife'), c.id).toBe(true);

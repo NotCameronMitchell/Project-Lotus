@@ -114,7 +114,7 @@ export const ECHOES_MULTI: CardDef[] = [
     rarity: 'uncommon',
     power: 1,
     toughness: 1,
-    keywords: ['drift', 'venom'],
+    keywords: ['windsown', 'drift', 'venom'],
     abilities: [on('arrive', fx.draw(1))],
     glyph: '🦉',
     flavor: 'It brings you a whisper from the moonlit side of the garden, and a bite for anyone who follows it home.',

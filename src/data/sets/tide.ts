@@ -1,5 +1,5 @@
 import type { CardDef } from '../../engine/types';
-import { TI, cost, fx, on, tgt, spirit, rite, talisman } from '../builders';
+import { TI, cost, fx, on, spur, tgt, spirit, rite, talisman } from '../builders';
 
 /*
  * Expansion cards: Tide 🌊 (v0.2).
@@ -46,6 +46,7 @@ export const TIDE_SET: CardDef[] = [
     power: 1,
     toughness: 3,
     keywords: ['ward'],
+    abilities: [spur({ cost: cost(1, TI), target: tgt.friendlySpirit() }, fx.grant('ward', 'target', 'turn'))],
     glyph: '🦀',
     flavor: 'Charms slide off its shell like rain off a lotus leaf.',
   }),
