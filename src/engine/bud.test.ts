@@ -319,6 +319,18 @@ describe('1.2 turn structure', () => {
     expect(t.players.enemy.life).toBe(15);
   });
 
+  it('R-T7: extra turns come only from Handsown rites, in your own main phase; they follow Dusk', () => {
+    let s = duel({ player: { hand: ['time_skip', 'time_skip'] }, enemy: { hand: ['zap'] } });
+    const answering = budding(s, [cardItem('enemy', 'zap', playerRef('player'))], 'player');
+    expect(validateAction(answering, { type: 'cast', player: 'player', uid: hand(s, 'player', 'time_skip') })).toBe(REASONS.handsown);
+    s = applyAction(s, { type: 'cast', player: 'player', uid: hand(s, 'player', 'time_skip') });
+    s = passAll(s);
+    expect(s.players.player.extraTurns).toBe(1);
+    s = applyAction(s, { type: 'endTurn', player: 'player' });
+    s = passAll(s);
+    expect([s.active, s.turn, s.phase]).toEqual(['player', 4, 'main1']);
+  });
+
   it('R-T8: floating energy persists through every step and window of the turn', () => {
     let s = duel({ player: { spirits: ['moss_bear'], pool: ['ember'], shrines: [] }, enemy: { hand: ['zap'] } });
     s = applyAction(s, { type: 'goToCombat', player: 'player' });
