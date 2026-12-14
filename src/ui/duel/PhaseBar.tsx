@@ -8,7 +8,7 @@
  * - The enemy-turn button offers hold-to-fast-forward (FC-04) via `onHold`.
  * - A button may carry the auto-end ring (FC-11) or the armed "End turn?" state (FC-09).
  */
-import { useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { ComponentChildren, JSX } from 'preact';
 import { Button } from '../components/Button';
 import { DAY_TRACK } from './copy';
@@ -118,7 +118,41 @@ function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
   );
 }
 
+/** How far the title's font may step down (px below its CSS size) so a card name fits (5.2). */
+const TITLE_SHRINK_STEPS = [1, 2, 3];
+
+/**
+ * Plan 5.2: a long "Budding · <name> → <target>" title wraps to two lines and the card name is
+ * never cut. Once laid out, while the two-line title still overflows, its font steps down a
+ * pixel at a time (at most 3); if it still overflows, the "→ target" part is dropped (the Bud
+ * sheet and the target line show it) and the name alone is fitted the same way.
+ */
+function fitTitle(el: HTMLElement): void {
+  const target = el.querySelector<HTMLElement>('.phase-title-target');
+  el.style.fontSize = '';
+  if (target) target.hidden = false;
+  const over = () => el.scrollHeight > el.clientHeight + 1;
+  if (!over()) return;
+  const base = parseFloat(getComputedStyle(el).fontSize) || 15;
+  for (const withTarget of target ? [true, false] : [false]) {
+    if (target) target.hidden = !withTarget;
+    el.style.fontSize = '';
+    if (!over()) return;
+    for (const step of TITLE_SHRINK_STEPS) {
+      el.style.fontSize = `${base - step}px`;
+      if (!over()) return;
+    }
+  }
+}
+
 export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake }: PhaseBarProps) {
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const arrow = title.indexOf(' → ');
+  const titleName = arrow >= 0 ? title.slice(0, arrow) : title;
+  const titleTarget = arrow >= 0 ? title.slice(arrow) : '';
+  useLayoutEffect(() => {
+    if (titleRef.current) fitTitle(titleRef.current);
+  }, [title, thinking, wide, badge?.text, primary.label, secondary?.label]);
   return (
     <div class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''}`} data-testid="phase-bar" data-beat={beat ?? undefined}>
       <div class="phase-bud-slot">{budChip}</div>
@@ -131,8 +165,9 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
           </div>
         )}
         <div class="phase-title">
-          <span class="phase-title-text" data-testid="phase-title">
-            {title}
+          <span class="phase-title-text" data-testid="phase-title" ref={titleRef}>
+            {titleName}
+            {titleTarget && <span class="phase-title-target">{titleTarget}</span>}
           </span>
           {badge && (
             <span class="extra-turn-chip" title={badge.label} aria-label={badge.label} data-testid="extra-turn-chip">

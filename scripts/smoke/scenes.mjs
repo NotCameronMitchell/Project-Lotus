@@ -19,6 +19,10 @@
  *   Windsown trick he passes on and once holding none; both show "Old Ruo
  *   considers…" at Dusk and reach his Dawn within 50 ms of each other.
  *
+ * - Long title (5.2, the P3 gate): the longest card names budding, while he considers
+ *   and while you hold the say: "Budding · <name> → <target>" fits its two lines with
+ *   the card name whole (the font steps down, then the target is dropped).
+ *
  * The Thicket block of 5.12 needs WP-05's gang blocks: not part of these scenes.
  */
 import { SmokeBase, fail, log } from './common.mjs';
@@ -50,6 +54,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.autoEndScene();
     await this.endTurnArmScene();
     await this.decisionBeatScene();
+    await this.longTitleScene();
     const pacing = await page.evaluate(() => ({ ...window.__lotusDev.pacing }));
     log(`  ${this.tag}: ${pacing.decisions} AI decisions, ${pacing.overruns} overran their beat (max compute ${pacing.maxComputeMs} ms)`);
     if (pacing.overruns > 0) log(`  note: ${pacing.overruns} AI decisions overran a beat (a perf bug to look at, not a pacing failure)`);
@@ -428,5 +433,81 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (Math.abs(a.dawn - b.dawn) > SAME_SCHEDULE_MS) {
       fail(`${this.tag}: the decision beat leaks his hand: Dawn at +${a.dawn} ms vs +${b.dawn} ms (more than ${SAME_SCHEDULE_MS} ms apart)`);
     }
+  }
+
+  /** Plan 5.2 (P2-PROD-4's checklist, the P3 gate): a long Budding title never cuts the card name. */
+  async longTitleScene() {
+    const { page } = this;
+    const cases = [
+      ['ec_sh_umbravore_the_lantern_eater', 'player'],
+      ['ec_st_ten_thousand_year_tortoise', 'enemy'],
+      ['duskwing_bat', 'player'],
+      ['bd_the_bell_that_says_wait', 'enemy'],
+    ];
+    const sizes = [];
+    for (const [defId, side] of cases) {
+      const name = await page.evaluate(
+        ([id, who]) => {
+          const dev = window.__lotusDev;
+          const s = structuredClone(dev.loadFixture('tillDawn', { hold: true }));
+          const victim = who === 'player' ? 'enemy' : 'player';
+          s.active = who;
+          s.phase = 'main1';
+          const tmpl = s.players.player.spirits[0];
+          s.players[victim].spirits.push({ ...structuredClone(tmpl), uid: 'u9001', defId: 'ec_sh_countess_of_the_unlit_hall', owner: victim });
+          s.bud = [{ id: 'b9002', batch: 'b9002', controller: who, source: { kind: 'card', card: { uid: 'u9003', defId: id, owner: who } }, target: { kind: 'spirit', uid: 'u9001' } }];
+          s.priority = who === 'player' ? 'enemy' : 'player';
+          s.passedBy = null;
+          s.lastAdd = who;
+          dev.loadFixture(s, { hold: true });
+          return window.__lotus.engine?.getCardDef ? window.__lotus.engine.getCardDef(id).name : null;
+        },
+        [defId, side],
+      );
+      await this.waitDuel(
+        () => (document.querySelector('[data-testid="phase-title"]')?.textContent ?? '').startsWith('Budding · ') && !!document.querySelector('[data-testid="bud-chip"]'),
+        null,
+        5_000,
+        `the Budding title for ${defId}`,
+      );
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const r = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="phase-title"]');
+        const full = el.textContent ?? '';
+        const arrow = full.indexOf(' → ');
+        const end = arrow >= 0 ? arrow : full.length;
+        // The text node holding the name's last character.
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let node = null;
+        let at = 0;
+        for (let n = walker.nextNode(), off = 0; n; off += n.textContent.length, n = walker.nextNode()) {
+          if (end - 1 < off + n.textContent.length) {
+            node = n;
+            at = end - 1 - off;
+            break;
+          }
+        }
+        const box = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const last = range.getBoundingClientRect();
+        const target = el.querySelector('.phase-title-target');
+        return {
+          title: full,
+          name: full.slice(0, end),
+          clamped: el.scrollHeight > el.clientHeight + 1,
+          nameWhole: last.bottom <= box.bottom + 0.5 && last.right <= box.right + 0.5,
+          targetShown: !!target && !target.hidden,
+          px: parseFloat(getComputedStyle(el).fontSize),
+        };
+      });
+      if (name && !r.name.endsWith(name)) fail(`${this.tag}: the Budding title "${r.title}" does not carry ${name}`);
+      if (r.clamped || !r.nameWhole) fail(`${this.tag}: the Budding title cuts the card name: "${r.title}" (${r.px} px, target ${r.targetShown ? 'shown' : 'dropped'})`);
+      sizes.push(`${r.px}px${r.targetShown ? '' : ' (no target)'}`);
+    }
+    await this.shot('long-title');
+    await this.checkDuelBars(`long title at ${this.tag}`);
+    log(`  ${this.tag} long titles: card names whole (${sizes.join(', ')})`);
   }
 }
