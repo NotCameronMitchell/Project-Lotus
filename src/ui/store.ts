@@ -8,8 +8,8 @@
  */
 import { useLayoutEffect, useReducer, useRef } from 'preact/hooks';
 import { initGameDb } from '../data';
-import { applyAction, validateAction } from '../engine';
-import type { Action, DuelState, Element, MetaState, RunState } from '../engine';
+import { applyAction, hasSay, validateAction } from '../engine';
+import type { Action, DuelState, Element, MetaState, RunState, StopPolicy } from '../engine';
 import * as R from '../run';
 import type { RunSummary } from '../run';
 
@@ -28,6 +28,41 @@ export interface AppState {
    * window, so the run screens remount from the new state.
    */
   syncRev: number;
+  /**
+   * The duel's one-shot stop controls (plan 5.8, R-A6): Slip in and Till dawn. Session
+   * state, never saved: with `meta.settings.wake` they make the `stops` passed with every
+   * `applyAction`.
+   */
+  stops: DuelStops;
+}
+
+/** Slip in and Till dawn (plan 5.8). */
+export interface DuelStops {
+  slipIn: boolean;
+  tillDawn: boolean;
+}
+
+export const NO_STOPS: DuelStops = { slipIn: false, tillDawn: false };
+
+/** The human's stop settings for `applyAction` (plan R-A6): the wake setting plus Slip in and Till dawn. */
+export function stopPolicy(s: Pick<AppState, 'meta' | 'stops'> = getState()): StopPolicy {
+  const wake = s.meta.settings.wake === 'wide' ? 'wide' : 'light';
+  return { wake, slipIn: s.stops.slipIn, tillDawn: s.stops.tillDawn };
+}
+
+/**
+ * The stop controls after an action (plan 5.8): Slip in lasts until the human is woken (holds
+ * the say on the enemy's turn) or their turn begins; Till dawn until their turn begins.
+ */
+export function stopsAfter(stops: DuelStops, prev: DuelState, next: DuelState): DuelStops {
+  if (!stops.slipIn && !stops.tillDawn) return stops;
+  const myTurnBegan =
+    next.phase === 'ended' ||
+    (next.active === 'player' && (prev.active !== 'player' || next.events.some((e) => e.type === 'turnStart' && e.player === 'player')));
+  const woken = next.active === 'enemy' && hasSay(next, 'player') && next.priority === 'player';
+  const slipIn = stops.slipIn && !myTurnBegan && !woken;
+  const tillDawn = stops.tillDawn && !myTurnBegan;
+  return slipIn === stops.slipIn && tillDawn === stops.tillDawn ? stops : { slipIn, tillDawn };
 }
 
 export type Settings = MetaState['settings'];
@@ -61,7 +96,7 @@ function initialState(): AppState {
   }
   seen = readSaved();
   installCrossWindowSync();
-  return { meta, run, screen: restoreScreen(run), summary: null, toast: null, syncRev: 0 };
+  return { meta, run, screen: restoreScreen(run), summary: null, toast: null, syncRev: 0, stops: NO_STOPS };
 }
 
 // ---------------------------------------------------------------------------
@@ -208,6 +243,21 @@ function setState(patch: Partial<AppState>): void {
   if (next.screen !== prev.screen) rememberScreen(next.screen);
   state = next;
   notify();
+}
+
+/**
+ * Smoke builds only (the dev hooks of plan 5.12, `loadFixture` in duel/devHooks.ts): put a hand-built
+ * duel into the current run (which must be at its duel stage), optionally against another
+ * opponent, clear the stop controls and remount the duel screen. Never called by the game.
+ */
+export function devLoadDuel(duel: DuelState, opponentId?: string): void {
+  const s = getState();
+  const run = s.run;
+  if (!run || run.stage !== 'duel') throw new Error('devLoadDuel: no run at its duel stage');
+  const gauntlet = opponentId
+    ? run.gauntlet.map((g, i) => (i === run.position ? { ...g, opponentId } : g))
+    : run.gauntlet;
+  setState({ run: { ...run, gauntlet, duel }, screen: 'run', stops: NO_STOPS, toast: null, syncRev: s.syncRev + 1 });
 }
 
 /**
@@ -372,6 +422,7 @@ export const actions = {
 
   /** From the ladder: create the duel for the current gauntlet slot. */
   startDuel(): void {
+    if (getState().stops !== NO_STOPS) setState({ stops: NO_STOPS });
     withRun('Start duel', (run, meta) => R.startDuel(run, meta));
   },
 
@@ -391,11 +442,47 @@ export const actions = {
         showToast(reason);
         return null;
       }
-      const nextDuel = applyAction(duel, action);
-      setState({ run: R.updateDuel(run, nextDuel) });
+      const s = getState();
+      const nextDuel = applyAction(duel, action, { stops: stopPolicy(s) });
+      const stops = stopsAfter(s.stops, duel, nextDuel);
+      setState(stops === s.stops ? { run: R.updateDuel(run, nextDuel) } : { run: R.updateDuel(run, nextDuel), stops });
       return nextDuel;
     });
     return result ?? null;
+  },
+
+  /**
+   * Slip in (plan 5.8): on the enemy's turn, stop at the next say where the human holds an
+   * option. Only on the enemy's turn (the engine ignores it on the human's, R-A3).
+   */
+  slipIn(on = true): void {
+    const s = getState();
+    const duel = s.run?.duel;
+    if (on && (!duel || duel.active !== 'enemy' || duel.winner)) return;
+    if (s.stops.slipIn === on) return;
+    setState({ stops: { ...s.stops, slipIn: on } });
+  },
+
+  /**
+   * Till dawn (plan 5.8, R-P8): no pauses until the human's next Dawn. Enemy turn only;
+   * tapping it again cancels it. With the say (never during a choice) it also passes.
+   */
+  tillDawn(): void {
+    const s = getState();
+    const duel = s.run?.duel;
+    if (s.stops.tillDawn) {
+      setState({ stops: { ...s.stops, tillDawn: false } });
+      return;
+    }
+    if (!duel || duel.active !== 'enemy' || duel.winner) return;
+    setState({ stops: { slipIn: false, tillDawn: true } });
+    if (hasSay(duel, 'player') && duel.priority === 'player') actions.duelAction({ type: 'pass', player: 'player' });
+  },
+
+  /** Clear Slip in and Till dawn (a new duel, or leaving one). */
+  resetStops(): void {
+    const s = getState();
+    if (s.stops.slipIn || s.stops.tillDawn) setState({ stops: NO_STOPS });
   },
 
   /**

@@ -8,6 +8,7 @@ import { elementClasses } from '../components/elements';
 import { RelicChip, RelicInfo } from '../components/RelicChip';
 import { Modal } from '../components/Sheet';
 import { useLongPress } from '../components/useLongPress';
+import { BUTTON, STATIC } from './copy';
 import type { FlashFx, FloatFx } from './fx';
 import { groupShrines } from './logic';
 import type { ShrineGroup } from './logic';
@@ -115,43 +116,6 @@ function Counter({ icon, value, label, onClick, children }: {
   );
 }
 
-function ShrinePips({ groups }: { groups: ShrineGroup[] }) {
-  if (groups.length === 0) return <span class="shrine-pips faint tiny">no shrines</span>;
-  if (groups.length > 3) {
-    // Many kinds: one dot per kind + the total, so it always fits.
-    const ready = groups.reduce((n, g) => n + g.ready, 0);
-    const total = groups.reduce((n, g) => n + g.total, 0);
-    return (
-      <span class="shrine-pips" aria-label={`Shrines: ${ready} of ${total} ready`}>
-        <span class="shrine-pip">
-          <span class="shrine-dots" aria-hidden="true">
-            {groups.map((g) => (
-              <span key={g.key} class={`shrine-dot ${elementClasses(g.elements)} ${g.ready === 0 ? 'is-spent' : ''}`} />
-            ))}
-          </span>
-          <span class="shrine-pip-num">
-            {ready}
-            <span class="faint">/{total}</span>
-          </span>
-        </span>
-      </span>
-    );
-  }
-  return (
-    <span class="shrine-pips" aria-label={`Shrines: ${groups.map((g) => `${g.ready} of ${g.total} ${g.elements.map((e) => ELEMENT_INFO[e].name).join('/')}`).join(', ')}`}>
-      {groups.map((g) => (
-        <span key={g.key} class="shrine-pip">
-          <span class={`shrine-dot ${elementClasses(g.elements)}`} aria-hidden="true" />
-          <span class="shrine-pip-num">
-            {g.ready}
-            <span class="faint">/{g.total}</span>
-          </span>
-        </span>
-      ))}
-    </span>
-  );
-}
-
 /** Floating energy (pool) grouped: 'any' first, then elements in wheel order. */
 export function poolGroups(pool: ReadonlyArray<Element | 'any'>): Array<{ key: Element | 'any'; n: number; glyph: string; name: string }> {
   const out: Array<{ key: Element | 'any'; n: number; glyph: string; name: string }> = [];
@@ -187,6 +151,62 @@ function PoolChips({ pool, small }: { pool: ReadonlyArray<Element | 'any'>; smal
   );
 }
 
+/**
+ * LR-05: the enemy's energy as element pips of at least 14 px by its portrait (on its name
+ * row), one per source (filled = ready); past 4 sources, one pip and "ready/total". They glow
+ * on your turn while the enemy holds cards and ready energy: a Windsown threat (public facts
+ * only).
+ */
+export function EnemyEnergyPips({ duel }: { duel: DuelState }) {
+  const ps = duel.players.enemy;
+  const groups = groupShrines(ps.shrines);
+  const talismans = ps.talismans.filter((t) => (getCardDef(t.defId).produces ?? []).length > 0);
+  const ready = groups.reduce((n, g) => n + g.ready, 0) + talismans.filter((t) => !t.exhausted).length + ps.pool.length;
+  const total = groups.reduce((n, g) => n + g.total, 0) + talismans.length;
+  const threat = duel.active === 'player' && ps.hand.length > 0 && ready > 0 && duel.phase !== 'mulligan' && duel.phase !== 'ended';
+  const label = `Energy ready: ${ready} of ${total}`;
+  if (total === 0 && ps.pool.length === 0) return <span class="enemy-pips faint tiny">no shrines</span>;
+  const pips: Array<{ key: string; cls: string; on: boolean }> = [];
+  for (const g of groups) {
+    for (let i = 0; i < g.total; i++) pips.push({ key: `${g.key}-${i}`, cls: elementClasses(g.elements), on: i < g.ready });
+  }
+  for (const t of talismans) pips.push({ key: t.uid, cls: `${elementClasses(getCardDef(t.defId).produces ?? [])} is-talisman`, on: !t.exhausted });
+  const many = pips.length > 4;
+  return (
+    <span class={`enemy-pips ${threat ? 'is-threat' : ''} ${many ? 'is-many' : ''}`} aria-label={label} title={label} data-testid="enemy-energy" data-ready={ready}>
+      {many ? (
+        <>
+          <span class={`enemy-pip ${pips[0]?.cls ?? ''} ${ready > 0 ? 'is-on' : ''}`} aria-hidden="true" />
+          <span class="enemy-pips-num">
+            {ready}
+            <span class="faint">/{total}</span>
+          </span>
+        </>
+      ) : (
+        pips.map((p) => <span key={p.key} class={`enemy-pip ${p.cls} ${p.on ? 'is-on' : ''}`} aria-hidden="true" />)
+      )}
+    </span>
+  );
+}
+
+/** Till dawn (5.8): the 🌙 pill at the right edge of the enemy bar, enemy turn only (icon-only at 360). */
+export function TillDawnPill({ on, onTap }: { on: boolean; onTap: () => void }) {
+  return (
+    <button
+      type="button"
+      class={`till-dawn-pill ${on ? 'is-on' : ''}`}
+      aria-pressed={on ? 'true' : 'false'}
+      aria-label={BUTTON.tillDawn}
+      title={STATIC.tillDawnReminder}
+      data-testid="till-dawn"
+      onClick={onTap}
+    >
+      <span aria-hidden="true">🌙</span>
+      <span class="till-dawn-label">{BUTTON.tillDawn}</span>
+    </button>
+  );
+}
+
 export interface EnemyBarProps {
   duel: DuelState;
   opponent: OpponentDef;
@@ -196,11 +216,12 @@ export interface EnemyBarProps {
   flashes: FlashFx[];
   onPortrait: () => void;
   onFallen: () => void;
+  /** Till dawn (5.8): shown on the enemy's turn. */
+  tillDawn?: { on: boolean; onTap: () => void } | null;
 }
 
-export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onFallen }: EnemyBarProps) {
+export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onFallen, tillDawn }: EnemyBarProps) {
   const ps = duel.players.enemy;
-  const groups = groupShrines(ps.shrines);
   return (
     <header class="duel-bar enemy-bar">
       <Portrait
@@ -227,6 +248,7 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
               ))}
             </span>
           )}
+          <EnemyEnergyPips duel={duel} />
         </div>
         <div class="bar-stats">
           <span class="counter-wrap">
@@ -235,7 +257,6 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
           </span>
           <Counter icon="deck" value={ps.deck.length} label="Cards in deck" />
           <Counter icon="fallen" value={ps.graveyard.length} label="Fallen pile" onClick={onFallen} />
-          <ShrinePips groups={groups} />
           <span class="counter-wrap">
             <PoolChips pool={ps.pool} small />
             <Floats floats={floats} at="e:enemy" />
@@ -247,6 +268,7 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
           )}
         </div>
       </div>
+      {tillDawn && <TillDawnPill on={tillDawn.on} onTap={tillDawn.onTap} />}
     </header>
   );
 }

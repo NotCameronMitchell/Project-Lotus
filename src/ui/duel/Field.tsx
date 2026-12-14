@@ -29,6 +29,35 @@ export interface SpiritUi {
   sleepy?: boolean;
   /** A dragged card is held over this valid target (bright glow). */
   hot?: boolean;
+  /** The Spur gem (5.7): ready (usable now) or sick (greyed, 💤). */
+  gem?: 'ready' | 'sick';
+}
+
+/**
+ * The ✴️ Spur gem (5.7) on a spirit's bottom edge or a talisman chip: a 44 px hit area,
+ * greyed with 💤 while the card is sick. Its taps never reach the tile underneath.
+ */
+export function SpurGemButton({ state, name, onTap }: { state: 'ready' | 'sick'; name: string; onTap?: (el: HTMLElement) => void }) {
+  const stop = (e: Event) => e.stopPropagation();
+  return (
+    <button
+      type="button"
+      class={`spur-gem is-${state}`}
+      data-testid="spur-gem"
+      data-state={state}
+      aria-label={state === 'ready' ? `Spur ${name}` : `${name}: just arrived, Spur after your next Dawn`}
+      onPointerDown={stop}
+      onPointerUp={stop}
+      onClick={(e) => {
+        e.stopPropagation();
+        onTap?.(e.currentTarget as HTMLElement);
+      }}
+    >
+      <span class="spur-gem-face" aria-hidden="true">
+        ✴️{state === 'sick' && <span class="spur-gem-sick">💤</span>}
+      </span>
+    </button>
+  );
 }
 
 export interface SpiritTileProps {
@@ -39,6 +68,7 @@ export interface SpiritTileProps {
   marks?: MarkFx[];
   floats?: FloatFx[];
   onTap?: (uid: string) => void;
+  onGem?: (uid: string, el: HTMLElement) => void;
 }
 
 function statClass(current: number, printed: number): string {
@@ -65,7 +95,7 @@ export function tileKeywords(kws: readonly Keyword[], w: number): { shown: Keywo
 }
 
 /** One spirit on the battlefield. Tap = act (per mode); long-press = details. */
-export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }: SpiritTileProps) {
+export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, onGem }: SpiritTileProps) {
   const def = view.def;
   const shownT = view.toughness - view.damage;
   const lp = useLongPress(
@@ -180,6 +210,7 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }
           {ui.pair.n}
         </span>
       )}
+      {ui.gem && !ghost && <SpurGemButton state={ui.gem} name={def.name} onTap={(el) => onGem?.(view.uid, el)} />}
       {ghost?.kind === 'perennial' && (
         <span class="spirit-perennial" style={{ '--ghost-delay': `${ghost.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
           🔁
@@ -212,6 +243,8 @@ export interface FieldProps {
   class?: string;
   /** Drop zone for a dragged card: shown while one is held ('hot': over it now). */
   drop?: { label: string; hot: boolean } | null;
+  /** A Spur gem was tapped (5.7). */
+  onGem?: (uid: string, el: HTMLElement) => void;
 }
 
 const GAP = 6;
@@ -247,7 +280,7 @@ function fitTiles(n: number, width: number, height: number): TileFit {
 }
 
 /** A battlefield. Tiles shrink to fit, wrap to two rows when tall enough, else scroll sideways. */
-export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, emptyText, class: cls, drop }: FieldProps) {
+export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, emptyText, class: cls, drop, onGem }: FieldProps) {
   const ref = useRef<HTMLDivElement>(null);
   const size = useElementSize(ref);
   const items = withGhosts(views, ghosts, owner);
@@ -288,6 +321,7 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
             marks={marksBy.get(view.uid)}
             floats={floatsBy.get(view.uid)}
             onTap={(uid) => onTap(uid, owner)}
+            onGem={onGem}
           />
         ))}
       </div>

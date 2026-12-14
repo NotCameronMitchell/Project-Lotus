@@ -1,4 +1,5 @@
 /** Full-board overlays: opponent intro, opening hand (mulligan), game over, and the effects layer. */
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import { getCardDef, getGameDb } from '../../engine';
 import type { CardInstance, DuelState, OpponentDef, RelicDef } from '../../engine';
@@ -9,7 +10,7 @@ import { ElementBadge } from '../components/ElementBadge';
 import { elementClasses } from '../components/elements';
 import { LotusEmblem } from '../components/LotusEmblem';
 import { RelicInfo } from '../components/RelicChip';
-import type { FxState } from './fx';
+import type { BudFx, CalloutFx, FxState, SpotFx } from './fx';
 import { mulliganDrawCount, mulligansLeft } from './logic';
 
 const TIER_LABEL: Record<OpponentDef['tier'], string> = { normal: 'Duel', elite: 'Elite duel', boss: 'Boss duel' };
@@ -204,14 +205,142 @@ export function TurnBanners({ fx }: { fx: FxState }) {
           {b.sub && <span class="turn-banner-sub">{b.sub}</span>}
         </div>
       ))}
+      <Callouts callouts={fx.callouts} />
     </>
   );
 }
 
-/** Cast spotlight, the wheel's vortex and notices. Purely visual (never blocks taps). */
-export function FxLayer({ fx }: { fx: FxState }) {
+/** The queued banners of 5.3 ("Old Ruo slips in!", "Blown in!", "X drops"): 900 ms each, one at a time. */
+export function Callouts({ callouts }: { callouts: readonly CalloutFx[] }) {
   return (
-    <div class="fx-layer" aria-hidden="true">
+    <>
+      {callouts.map((c) => (
+        <div
+          key={c.id}
+          class={`callout is-${c.tone}`}
+          data-testid="callout"
+          role="status"
+          style={{ '--fx-delay': `${c.delay}ms` } as JSX.CSSProperties}
+        >
+          <span class="callout-text">{c.text}</span>
+          {c.sub && <span class="callout-sub">{c.sub}</span>}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** The Bud animations over the Bud chip (5.4): peel, pinch, sink, pulse. */
+export function BudFxLayer({ buds }: { buds: readonly BudFx[] }) {
+  return (
+    <span class="bud-fx-layer" aria-hidden="true">
+      {buds
+        .filter((b) => b.kind !== 'spark')
+        .map((b) => (
+          <span
+            key={b.id}
+            class={`bud-fx bud-fx-${b.kind} is-${b.owner === 'player' ? 'yours' : 'theirs'}`}
+            data-testid={`bud-fx-${b.kind}`}
+            style={{ '--fx-delay': `${b.delay}ms`, '--fx-dur': `${b.duration}ms` } as JSX.CSSProperties}
+          >
+            <CardFace card={b.defId} size="sm" width={34} onLongPress={false} />
+          </span>
+        ))}
+    </span>
+  );
+}
+
+function centerOfSel(sel: string): { x: number; y: number } | null {
+  const el = document.querySelector(sel);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0) return null;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+/** The dashed line from an enemy cast to its target (AF-03): drawn once the card has risen, under it. */
+function TargetLine({ spot }: { spot: SpotFx }) {
+  const [pts, setPts] = useState<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(null);
+  useLayoutEffect(() => {
+    if (!spot.target) return undefined;
+    const key = spot.target;
+    const sel = key.startsWith('p:')
+      ? `[data-testid="${key.slice(2)}-portrait"]`
+      : key.startsWith('s:')
+        ? `[data-testid="spirit"][data-uid="${key.slice(2)}"]`
+        : '[data-testid="bud-chip"]';
+    // Measure where the card rests (after its rise), not where it starts.
+    const tm = setTimeout(() => {
+      const a = centerOfSel(`[data-spot-id="${spot.id}"] .card-face`) ?? centerOfSel(`[data-spot-id="${spot.id}"]`);
+      const b = centerOfSel(sel);
+      if (a && b) setPts({ a, b });
+    }, Math.max(0, spot.delay) + (spot.rise ?? 0) + 30);
+    return () => clearTimeout(tm);
+  }, [spot.id, spot.target]);
+  if (!pts) return null;
+  return (
+    <svg
+      class="target-line"
+      style={{ '--fx-delay': '0ms', '--spot-dur': `${Math.max(200, spot.duration - (spot.rise ?? 0) - 30)}ms` } as JSX.CSSProperties}
+      data-testid="target-line"
+    >
+      <line x1={pts.a.x} y1={pts.a.y} x2={pts.b.x} y2={pts.b.y} />
+      <circle cx={pts.b.x} cy={pts.b.y} r="9" />
+    </svg>
+  );
+}
+
+/** The enemy half of the board, between the enemy bar and the phase bar (in fx-layer pixels). */
+interface EnemyBand {
+  top: number;
+  height: number;
+  /** From the band's centre to the Bud chip's centre (the dock). */
+  dockX: number;
+  dockY: number;
+}
+
+function measureBand(layer: HTMLElement | null): EnemyBand | null {
+  if (!layer) return null;
+  const lr = layer.getBoundingClientRect();
+  const enemyBar = document.querySelector('.enemy-bar')?.getBoundingClientRect();
+  const phaseBar = document.querySelector('[data-testid="phase-bar"]')?.getBoundingClientRect();
+  if (!enemyBar || !phaseBar) return null;
+  const top = enemyBar.bottom - lr.top + 6;
+  const height = phaseBar.top - enemyBar.bottom - 12;
+  if (height < 60) return null;
+  const chip = document.querySelector('[data-testid="bud-chip"]')?.getBoundingClientRect() ?? phaseBar;
+  const cx = lr.width / 2;
+  const cy = top + height / 2;
+  return {
+    top,
+    height,
+    dockX: chip.left + chip.width / 2 - lr.left - cx,
+    dockY: chip.top + chip.height / 2 - lr.top - cy,
+  };
+}
+
+/** Card width for an enemy cast: as large as fits the enemy half (5:7 cards), at most 150 px. */
+const enemyCardWidth = (band: EnemyBand | null): number => (band ? Math.max(72, Math.min(150, Math.floor(((band.height - 4) * 5) / 7))) : 120);
+
+/**
+ * Cast spotlight, the wheel's vortex and notices. Purely visual, except that an enemy cast
+ * can be pressed to hold it (AF-03: the hold is extended while you press it). An enemy cast
+ * stays in the enemy half, card beside its caption, so it never covers the phase bar while
+ * you hold the say (5.12); then it docks in the Bud chip.
+ */
+export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | null; onHold?: (spot: SpotFx | null) => void }) {
+  const spots = held && !fx.spots.some((s) => s.id === held.id) ? [...fx.spots, held] : fx.spots;
+  const layer = useRef<HTMLDivElement>(null);
+  const [band, setBand] = useState<EnemyBand | null>(null);
+  const enemyKey = spots
+    .filter((s) => s.owner === 'enemy' && s.hold !== undefined)
+    .map((s) => s.id)
+    .join(',');
+  useLayoutEffect(() => {
+    if (enemyKey) setBand(measureBand(layer.current));
+  }, [enemyKey]);
+  return (
+    <div class="fx-layer" aria-hidden="true" ref={layer}>
       {fx.vortex.map((v) => (
         <div
           key={v.id}
@@ -224,17 +353,61 @@ export function FxLayer({ fx }: { fx: FxState }) {
           <span class="vortex-core">🌀</span>
         </div>
       ))}
-      {fx.spots.map((s) => (
-        <div
-          key={s.id}
-          class={`spot spot-${s.owner}`}
-          style={{ '--fx-delay': `${s.delay}ms`, '--spot-dur': `${s.duration}ms` } as JSX.CSSProperties}
-        >
-          <div class="spot-caption">{s.caption}</div>
-          <CardFace card={s.defId} size="md" width={s.owner === 'enemy' ? 168 : 132} onLongPress={false} />
-          {s.detail && <div class="spot-detail">{s.detail}</div>}
-        </div>
+      {spots.filter((s) => s.target).map((s) => (
+        <TargetLine key={`line-${s.id}`} spot={s} />
       ))}
+      {spots.map((s) => {
+        const enemy = s.owner === 'enemy' && s.hold !== undefined;
+        const isHeld = held?.id === s.id;
+        const style = {
+          '--fx-delay': `${s.delay}ms`,
+          '--spot-dur': `${s.duration}ms`,
+          ...(enemy
+            ? {
+                '--rise': `${s.rise}ms`,
+                '--hold': `${s.hold}ms`,
+                '--dock': `${s.dock}ms`,
+                ...(band
+                  ? {
+                      '--band-top': `${band.top}px`,
+                      '--band-h': `${band.height}px`,
+                      '--dock-x': `${Math.round(band.dockX)}px`,
+                      '--dock-y': `${Math.round(band.dockY)}px`,
+                    }
+                  : {}),
+              }
+            : {}),
+        } as JSX.CSSProperties;
+        return (
+          <div
+            key={s.id}
+            class={`spot spot-${s.owner} ${enemy ? 'is-budding' : ''} ${enemy && band ? 'has-band' : ''} ${isHeld ? 'is-held' : ''}`}
+            data-spot-id={s.id}
+            data-testid={enemy ? 'enemy-cast' : 'own-cast'}
+            style={style}
+            onPointerDown={enemy && onHold ? () => onHold(s) : undefined}
+            onPointerUp={enemy && onHold ? () => onHold(null) : undefined}
+            onPointerCancel={enemy && onHold ? () => onHold(null) : undefined}
+            onPointerLeave={enemy && onHold ? () => onHold(null) : undefined}
+          >
+            {enemy ? (
+              <>
+                <CardFace card={s.defId} size="md" width={enemyCardWidth(band)} onLongPress={false} />
+                <div class="spot-side">
+                  <div class="spot-caption">{s.caption}</div>
+                  {s.detail && <div class="spot-detail">{s.detail}</div>}
+                </div>
+              </>
+            ) : (
+              <>
+                <div class="spot-caption">{s.caption}</div>
+                <CardFace card={s.defId} size="md" width={132} onLongPress={false} />
+                {s.detail && <div class="spot-detail">{s.detail}</div>}
+              </>
+            )}
+          </div>
+        );
+      })}
       {fx.notices.length > 0 && (
         <div class="notices">
           {fx.notices.map((n) => (

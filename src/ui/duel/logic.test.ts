@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { applyAction, getCardDef as getDef, whoMustAct } from '../../engine';
-import type { DuelState } from '../../engine';
+import type { Action, DuelState, GameEvent } from '../../engine';
 import { build, uidIn, useTestDb } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
 import {
@@ -22,6 +22,8 @@ import {
 } from './logic';
 import { buildFx } from './fx';
 import type { FxBatch } from './fx';
+import { driverTiming, enemyMoment, isDecisionPoint, stepPauseMs } from './pacing';
+import type { Beat } from './pacing';
 
 beforeAll(useTestDb);
 
@@ -93,7 +95,8 @@ describe('checkPlay', () => {
     const mull = setup({ phase: 'mulligan', player: { hand: ['shrine_bloom'] } });
     expect(checkPlay(mull, uidIn(mull, 'player', 'hand', 'shrine_bloom')).reason).toBe('Keep your hand first.');
     const theirs = setup({ active: 'enemy', player: { hand: ['shrine_bloom'] } });
-    expect(checkPlay(theirs, uidIn(theirs, 'player', 'hand', 'shrine_bloom')).reason).toBe('Wait for your turn.');
+    // 5.9: a shrine waits for your own main phase.
+    expect(checkPlay(theirs, uidIn(theirs, 'player', 'hand', 'shrine_bloom')).reason).toBe('This waits for your main phase, with nothing budding.');
   });
 
   it('lists targets for targeted cards', () => {
@@ -250,7 +253,7 @@ describe('energy shortfall (drag snap-back reasons)', () => {
     expect(checkPlay(s, uidIn(s, 'player', 'hand', 'shrine_bloom')).short).toBe('One shrine per turn');
     expect(checkPlay(s, 'nope').short).toBe('Not in your hand');
     const theirs = setup({ active: 'enemy', player: { hand: ['shrine_bloom'] } });
-    expect(checkPlay(theirs, uidIn(theirs, 'player', 'hand', 'shrine_bloom')).short).toBe('Wait for your turn');
+    expect(checkPlay(theirs, uidIn(theirs, 'player', 'hand', 'shrine_bloom')).short).toBe('Only in your main phase');
   });
 });
 
@@ -390,5 +393,213 @@ describe('duel fx for the new mechanics', () => {
     expect(after.active).toBe('player');
     const banners = fx(before, after).entries.filter((e) => e.kind === 'banners').map((e) => e.item as { text: string; extra?: boolean });
     expect(banners.some((x) => x.extra)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Uniform pacing (plan 5.3, K4): the schedule never tells whether the AI held an option
+// ---------------------------------------------------------------------------
+
+describe('uniform pacing (5.3): identical schedules with and without AI options', () => {
+  const STOPS = { wake: 'light', slipIn: false, tillDawn: false } as const;
+  const lots = ['shrine_ember', 'shrine_ember', 'shrine_bloom', 'shrine_tide', 'shrine_stone', 'shrine_shade'];
+  const longDeck = Array.from({ length: 12 }, () => 'pebble');
+
+  type Step = (s: DuelState) => Action;
+  interface Run {
+    /** UI-facing events, concatenated over every action. */
+    events: GameEvent[];
+    /** `type@ms` for every event, plus each beat as `beat:<kind>@start-end`. */
+    schedule: string[];
+    beats: Beat[];
+  }
+
+  /**
+   * Plays the human's `script` (each step applied as soon as the human may act and the board
+   * is idle) against an AI stub: it passes at every say and declares no blocks, and plays
+   * `enemySteps` in its own free steps. `computeMs` is how long the stub "thinks". The
+   * enemy driver's timing (`driverTiming`) and the effects timeline (`buildFx`) are the
+   * screen's own.
+   */
+  function simulate(start: DuelState, script: Step[], enemySteps: Step[], opts: { computeMs: number; fast?: boolean; speed?: number }): Run {
+    let s = start;
+    let t = 0;
+    let busyEnd = 0;
+    let id = 1;
+    const human = script.slice();
+    const enemy = enemySteps.slice();
+    const out: Run = { events: [], schedule: [], beats: [] };
+    const record = (prev: DuelState, next: DuelState, at: number, driverBeat: boolean) => {
+      const batch = buildFx(prev, next, { speed: opts.speed ?? 1, enemyName: 'Old Ruo', nextId: () => id++, driverBeat });
+      next.events.forEach((e, i) => {
+        out.events.push(e);
+        out.schedule.push(`${e.type}@${at + batch.times[i]}`);
+      });
+      for (const b of batch.beats) {
+        out.beats.push({ ...b, start: at + b.start, end: at + b.end });
+        out.schedule.push(`beat@${at + b.start}-${at + b.end}`);
+      }
+      busyEnd = Math.max(busyEnd, at + batch.total);
+    };
+    for (let guard = 0; guard < 80; guard++) {
+      if (s.winner) break;
+      const moment = enemyMoment(s);
+      if (moment) {
+        const action: Action =
+          moment === 'say' ? { type: 'pass', player: 'enemy' } : moment === 'blocks' ? { type: 'declareBlockers', player: 'enemy', blocks: {} } : enemy.shift()!(s);
+        // The stub "thinks" `computeMs` per decision (a say, a choice, its blocks); its own
+        // free steps fit inside their step pause, as the AI's budgets keep them (4.2, FC-04).
+        const computeMs = moment === 'step' ? 0 : opts.computeMs;
+        const timing = driverTiming(moment, action, { busyMs: busyEnd - t, computeMs, fast: !!opts.fast });
+        if (moment !== 'step') {
+          // The driver's beat: the same "Old Ruo considers…" moment the timeline plays in case A.
+          const start = t + timing.computeAt;
+          const len = moment === 'blocks' ? 450 : 300;
+          out.beats.push({ kind: moment === 'blocks' ? 'blocks' : 'decision', start, end: start + len, before: -1 });
+          out.schedule.push(`beat@${start}-${start + len}`);
+        }
+        t += timing.applyAt;
+        const next = applyAction(s, action, { stops: STOPS });
+        record(s, next, t, moment === 'say' || moment === 'choice');
+        s = next;
+        continue;
+      }
+      if (whoMustAct(s) !== 'player') break;
+      // Woken with the say: the human lets it be (Unfurl / To arms / To blows / To dawn).
+      const step: Step | undefined = s.priority === 'player' ? () => ({ type: 'pass', player: 'player' }) : human.shift();
+      if (!step) break;
+      t = Math.max(t, busyEnd);
+      const next = applyAction(s, step(s), { stops: STOPS });
+      record(s, next, t, false);
+      s = next;
+    }
+    // One timeline, in time order (beats and events interleaved).
+    const at = (x: string) => Number(x.split('@')[1].split('-')[0]);
+    out.schedule = out.schedule.map((x, i) => ({ x, i })).sort((a, b) => at(a.x) - at(b.x) || a.i - b.i).map((e) => e.x);
+    return out;
+  }
+
+  /** The human's turn with the enemy holding (`holds`) or not holding a castable Windsown Zap. */
+  const fixture = (holds: boolean, extra: BuildSpec = {}): DuelState =>
+    build({
+      ...extra,
+      player: { hand: ['zap'], shrines: lots, deck: longDeck, ...extra.player },
+      enemy: { hand: [holds ? 'zap' : 'pebble'], shrines: lots, deck: longDeck, ...extra.enemy },
+    });
+  const castZap: Step = (s) => ({ type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'zap'), target: { kind: 'player', player: 'enemy' } });
+  const endTurn = (p: 'player' | 'enemy'): Step => () => ({ type: 'endTurn', player: p });
+  const goToCombat = (p: 'player' | 'enemy'): Step => () => ({ type: 'goToCombat', player: p });
+  const attackAll = (p: 'player' | 'enemy'): Step => (s) => ({ type: 'declareAttackers', player: p, attackers: s.players[p].spirits.map((x) => x.uid) });
+
+  const scenarios: Array<{ name: string; extra?: BuildSpec; human: Step[]; enemy: Step[] }> = [
+    // A human cast (the considers beat), then Dusk on your turn and on theirs.
+    { name: 'a cast, then Dusk on both turns', human: [castZap, endTurn('player')], enemy: [endTurn('enemy')] },
+    // Rustle and Brink on your turn (you attack: the 450 ms block beat), then the enemy attacks:
+    // Rustle and Brink on its turn.
+    {
+      name: 'Rustle and Brink on both turns',
+      extra: { player: { spirits: ['moss_bear'] }, enemy: { spirits: ['moss_bear'] } },
+      // (Your bear attacked, so it is still exhausted on their turn: no block, the step is skipped.)
+      human: [goToCombat('player'), attackAll('player'), endTurn('player')],
+      enemy: [goToCombat('enemy'), attackAll('enemy'), endTurn('enemy')],
+    },
+    // Your attack where the enemy has no legal block: its block step happens only if it
+    // holds an option (R-T5), and "considers blocks…" plays 450 ms either way.
+    {
+      name: 'your attack, the enemy block step skipped or not',
+      extra: { player: { spirits: ['moss_bear'] } },
+      human: [goToCombat('player'), attackAll('player'), endTurn('player')],
+      enemy: [endTurn('enemy')],
+    },
+    // A Spur with a target (the considers beat after a Spur).
+    {
+      name: 'a Spur with a target',
+      extra: { player: { spirits: ['pinger'] }, enemy: { spirits: ['moss_bear'] } },
+      human: [(s) => ({ type: 'spur', player: 'player', uid: uidIn(s, 'player', 'spirits', 'pinger'), index: 0, target: { kind: 'spirit', uid: uidIn(s, 'enemy', 'spirits', 'moss_bear') } }), endTurn('player')],
+      enemy: [endTurn('enemy')],
+    },
+  ];
+
+  for (const sc of scenarios) {
+    it(`${sc.name}: same events, same schedule, slow and fast AI`, () => {
+      const runs = [true, false].flatMap((holds) =>
+        [250, 0].map((computeMs) => ({ holds, computeMs, run: simulate(fixture(holds, sc.extra), sc.human, sc.enemy, { computeMs }) })),
+      );
+      // The engine really did stop for the AI when it held the Zap (case B), and never otherwise.
+      const base = runs.find((r) => !r.holds)!.run;
+      for (const r of runs) {
+        expect(JSON.stringify(r.run.events), `events (holds ${r.holds}, ${r.computeMs} ms)`).toBe(JSON.stringify(base.events));
+        expect(r.run.schedule, `schedule (holds ${r.holds}, ${r.computeMs} ms)`).toEqual(base.schedule);
+      }
+      // Decision beats played (and they are 300 ms; the block beat 450).
+      expect(base.beats.length).toBeGreaterThan(0);
+      if (sc.name.startsWith('your attack')) expect(base.beats.some((b) => b.kind === 'blocks')).toBe(true);
+      if (sc.name.startsWith('Rustle')) {
+        const opened = base.events.filter((e) => e.type === 'windowOpened').map((e) => (e.type === 'windowOpened' ? `${e.phase}` : ''));
+        expect(opened.filter((p) => p === 'rustle').length).toBe(2);
+        expect(opened.filter((p) => p === 'brink').length).toBe(2);
+      }
+      for (const b of base.beats) expect(b.end - b.start).toBe(b.kind === 'blocks' ? 450 : 300);
+    });
+  }
+
+  it('the AI held options: the engine stopped for it at its says (the case the beat hides)', () => {
+    const holds = applyAction(fixture(true), castZap(fixture(true)), { stops: STOPS });
+    expect(enemyMoment(holds)).toBe('say');
+    const not = applyAction(fixture(false), castZap(fixture(false)), { stops: STOPS });
+    expect(enemyMoment(not)).toBeNull();
+    expect(not.events.some((e) => e.type === 'passed' && e.player === 'enemy')).toBe(true);
+  });
+
+  it('decision beats stay 300 ms with Fast animations and under fast-forward; steps speed up', () => {
+    const pass: Action = { type: 'pass', player: 'enemy' };
+    for (const fast of [false, true])
+      for (const fastForward of [false, true]) {
+        expect(driverTiming('say', pass, { busyMs: 0, computeMs: 0, fast, fastForward }).applyAt).toBe(300);
+        expect(driverTiming('choice', pass, { busyMs: 0, computeMs: 120, fast, fastForward }).applyAt).toBe(300);
+        expect(driverTiming('blocks', { type: 'declareBlockers', player: 'enemy', blocks: {} }, { busyMs: 0, computeMs: 0, fast, fastForward }).applyAt).toBe(450);
+      }
+    const cast: Action = { type: 'cast', player: 'enemy', uid: 'x' };
+    expect(stepPauseMs(cast, { fast: false })).toBe(700);
+    expect(stepPauseMs(cast, { fast: true })).toBe(350);
+    expect(stepPauseMs(cast, { fast: false, fastForward: true })).toBe(233);
+    expect(stepPauseMs({ type: 'goToCombat', player: 'enemy' }, { fast: false })).toBe(150);
+    expect(stepPauseMs(pass, { fast: false })).toBe(0);
+    // Inside the effects timeline too: Fast animations (speed 0.5) shorten effects, never beats.
+    const run = simulate(fixture(false), [castZap, endTurn('player')], [endTurn('enemy')], { computeMs: 0, fast: true, speed: 0.5 });
+    expect(run.beats.length).toBeGreaterThan(0);
+    for (const b of run.beats) expect(b.end - b.start).toBe(300);
+    // An overrunning decision extends the beat (a perf bug that is counted), never shortens it.
+    expect(driverTiming('say', pass, { busyMs: 100, computeMs: 400, fast: false })).toEqual({ computeAt: 100, applyAt: 500, overrun: true });
+  });
+
+  it('a decision point is public: no beat when the enemy cannot act or passes an own ability at once', () => {
+    const broke = build({ player: { hand: ['zap'], shrines: lots, deck: longDeck }, enemy: { hand: ['zap'], deck: longDeck } });
+    expect(isDecisionPoint(broke)).toBe(false);
+    expect(isDecisionPoint(fixture(false))).toBe(true);
+    // Ending the turn with an enemy that can't act: no decision beat at its Dusk say.
+    const next = applyAction(broke, { type: 'endTurn', player: 'player' }, { stops: STOPS });
+    const batch = buildFx(broke, next, { speed: 1, enemyName: 'Old Ruo', nextId: (() => { let i = 1; return () => i++; })() });
+    expect(batch.beats.filter((b) => b.kind === 'decision')).toEqual([]);
+    // ...but a human cast always gets the considers beat, even then.
+    const cast = applyAction(broke, castZap(broke), { stops: STOPS });
+    const b2 = buildFx(broke, cast, { speed: 1, enemyName: 'Old Ruo', nextId: (() => { let i = 1; return () => i++; })() });
+    expect(b2.beats.map((b) => b.kind)).toEqual(['considers']);
+  });
+
+  it('stages the budding moment while the considers beat plays (the board the AI-stop case shows)', () => {
+    const s0 = fixture(false);
+    const next = applyAction(s0, castZap(s0), { stops: STOPS });
+    const batch = buildFx(s0, next, { speed: 1, enemyName: 'Old Ruo', nextId: (() => { let i = 1; return () => i++; })() });
+    expect(batch.stage).not.toBeNull();
+    const staged = batch.stage!.state;
+    // Exactly what the engine shows when it stops for an AI that holds an option.
+    const stopped = applyAction(fixture(true), castZap(fixture(true)), { stops: STOPS });
+    expect(staged.bud.map((b) => b.source.kind)).toEqual(['card']);
+    expect([staged.priority, staged.phase, whoMustAct(staged)]).toEqual([stopped.priority, stopped.phase, 'enemy']);
+    expect(staged.players.player.hand.length).toBe(stopped.players.player.hand.length);
+    expect(staged.players.player.shrines.map((x) => x.exhausted)).toEqual(stopped.players.player.shrines.map((x) => x.exhausted));
+    expect(staged.players.enemy.life).toBe(20);
+    expect(batch.stage!.until).toBe(batch.beats[0].end);
   });
 });

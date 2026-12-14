@@ -1,0 +1,97 @@
+/**
+ * The copy test (plan 5.9): every string of the duel copy module passes 0b's banned list
+ * (as 3.5 adapts it for UI copy: bare "tap" is allowed as the touch gesture, "tapped" and
+ * "untap" are not) and the length limits of 0b.5 (labels: three words and 12 characters,
+ * two allow-listed; reminder lines: 120 characters).
+ */
+import { describe, expect, it } from 'vitest';
+import { REASONS } from '../../engine/bud';
+import {
+  ALLOWED_LONG_LABELS,
+  BUTTON,
+  REASON_TEXT,
+  RESUME_HINT,
+  STATIC,
+  TRIGGER_LABEL,
+  allCopy,
+  allLabels,
+  allReminders,
+  buddingTitle,
+  whileYouSlept,
+} from './copy';
+
+/** 0b.2 with round 2's additions; the same list as content.test.ts minus bare "tap"/"taps". */
+const BANNED_UI_TEXT = new RegExp(
+  '\\b(' +
+    [
+      'instant', 'instants', 'sorcery', 'sorceries', 'flash', 'mana', 'tapped', 'untap\\w*', 'graveyard',
+      'the stack', 'priority', 'counter', 'countered', 'counterspell', 'respond\\w*', 'response', 'in response',
+      'resolve', 'resolves', 'resolved', 'trample', 'first strike', 'haste', 'vigilance', 'lifelink', 'deathtouch',
+      'fizzle\\w*', 'activat\\w*', 'split second', 'channel', 'burst', 'trigger\\w*', 'triggered ability', 'turn player',
+      'apnap', 'fast rite', 'slow rite', 'focus',
+    ].join('|') +
+    ')\\b',
+  'i',
+);
+/** 0b.2: "Exhaust —" or "Exhaust:" as an ability label. */
+const EXHAUST_LABEL = /\bExhaust\s*[:—]/;
+/** Sleep words describe the player only (0b): never a spirit sleeping. */
+const SPIRIT_SLEEPS = /\b(spirit|it|she|he|they) (sleeps?|slept)\b/i;
+
+describe('the duel copy module (plan 5.9)', () => {
+  it('has no banned term in any string', () => {
+    const all = allCopy();
+    expect(all.length).toBeGreaterThan(150);
+    for (const s of all) {
+      expect(BANNED_UI_TEXT.test(s), s).toBe(false);
+      expect(EXHAUST_LABEL.test(s), s).toBe(false);
+      expect(SPIRIT_SLEEPS.test(s), s).toBe(false);
+    }
+  });
+
+  it('the banned list catches what it must and lets the touch gesture through', () => {
+    for (const s of ['Counter it', 'It resolves', 'tapped out', 'untaps', 'triggers', 'Respond now', 'priority', 'the stack', 'Burst'])
+      expect(BANNED_UI_TEXT.test(s), s).toBe(true);
+    for (const s of ['Tap a blocker, then an attacker.', 'tap to stay', 'Unfurl', 'The pod bursts open']) expect(BANNED_UI_TEXT.test(s), s).toBe(false);
+  });
+
+  it('labels are at most three words and 12 characters (two allow-listed)', () => {
+    for (const l of allLabels()) {
+      if (ALLOWED_LONG_LABELS.includes(l)) continue;
+      expect([...l].length, l).toBeLessThanOrEqual(12);
+      expect(l.split(/\s+/).length, l).toBeLessThanOrEqual(3);
+    }
+    // The allow-list is exactly 0b.5's two.
+    expect([...ALLOWED_LONG_LABELS].sort()).toEqual(['Confirm blocks', 'When attacking']);
+    expect(BUTTON.confirmBlocks).toBe('Confirm blocks');
+    expect(TRIGGER_LABEL.attack).toBe('When attacking');
+  });
+
+  it('reminder lines are at most 120 characters', () => {
+    for (const r of allReminders()) expect([...r].length, r).toBeLessThanOrEqual(120);
+  });
+
+  it('holds 5.9 and 0b wording exactly', () => {
+    expect(STATIC.budReminder).toBe('Cast cards, Spurs and abilities wait in the Bud. When both players let it be, the newest unfurls first.');
+    expect(STATIC.apnapTip).toBe("Both sides' abilities at once? Those of the player whose turn it isn't unfurl first.");
+    expect(STATIC.offeringDetail).toBe('Offered as you cast: a nipped rite still costs them.');
+    expect(RESUME_HINT).toEqual({ draw: 'Dawn · before the draw', blocks: 'Before blocks', damage2: 'Between blows', main2: 'After blows', cleanup: 'After Dusk' });
+    expect(buddingTitle('Cinder Arrow', 'their Elk in the Bracken')).toBe('Budding · Cinder Arrow → their Elk in the Bracken');
+    expect(whileYouSlept('Old Ruo', { casts: ['Receding Wave'], attackers: 2, lifeLost: 3 })).toBe(
+      'While you slept: Old Ruo cast Receding Wave, attacked with 2, you lost 3.',
+    );
+    expect(whileYouSlept('Old Ruo', { casts: [], attackers: 0, lifeLost: 0 })).toBeNull();
+  });
+
+  it("repeats the engine's validateAction reasons word for word (5.9's table)", () => {
+    const engine: Record<string, string> = REASONS;
+    for (const key of ['handsown', 'mainOnly', 'sick', 'exhausted', 'budFull', 'budFirst', 'notYourSay', 'life', 'chooseFirst'] as const) {
+      expect(REASON_TEXT[key], key).toBe(engine[key]);
+    }
+  });
+
+  it('a 24-character card name fits the Budding title without being cut (it wraps, CSS)', () => {
+    const name = 'Two Claws, No Patience!!'.slice(0, 24);
+    expect(buddingTitle(name)).toBe(`Budding · ${name}`);
+  });
+});

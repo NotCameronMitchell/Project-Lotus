@@ -1,5 +1,18 @@
-/** The phase bar between the two battlefields: turn, phase, whose turn, and the big contextual button. */
+/**
+ * The phase bar between the two battlefields (plan 5.2): the Bud chip in its left slot,
+ * the day track (FC-13), a title and hint, and the one big "go on" button at the thumb,
+ * with End turn on the far side from it (FC-09).
+ *
+ * - Every relabel of a button ignores taps for 350 ms, so a double tap on `End turn`
+ *   never also fires `To dawn` (5.2).
+ * - The enemy-turn button offers hold-to-fast-forward (FC-04) via `onHold`.
+ * - A button may carry the auto-end ring (FC-11) or the armed "End turn?" state (FC-09).
+ */
+import { useRef } from 'preact/hooks';
+import type { ComponentChildren, JSX } from 'preact';
 import { Button } from '../components/Button';
+import { DAY_TRACK } from './copy';
+import { AUTO_END_MS, RELABEL_DEBOUNCE_MS } from './pacing';
 
 export interface PhaseButton {
   label: string;
@@ -9,67 +22,139 @@ export interface PhaseButton {
   disabled?: boolean;
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   testId?: string;
+  /** Slip in is set (5.8): a pressed state. */
+  pressed?: boolean;
+  /** FC-09: "End turn?" is armed. */
+  armed?: boolean;
+  /** FC-11: the auto-end ring runs on this button. */
+  ring?: boolean;
+  /** FC-04: hold-to-fast-forward (the button stays pressable for the hold even when disabled). */
+  onHold?: (on: boolean) => void;
 }
 
 export interface PhaseBarProps {
-  turn: number;
-  /** Headline: "Your turn", "Sprig's turn", "Choose a target"... */
+  /** The Bud chip (left slot); replaces v0.2's `T{turn}` chip (5.2). */
+  budChip?: ComponentChildren;
+  /** The lit dot of the day track (FC-13); null hides the track. */
+  dayDot: number | null;
+  /** Headline: "Your turn", "Old Ruo's turn", "Budding · Cinder Arrow → …". */
   title: string;
-  /** Second line: phase name or a hint. */
+  /** Second line: what to do, or what the enemy is doing. */
   hint: string;
   tone: 'mine' | 'theirs' | 'alert' | 'target';
   primary: PhaseButton;
   secondary?: PhaseButton | null;
-  /** Small pulsing dot while the enemy is thinking. */
+  /** Small pulsing dots while the enemy is thinking. */
   thinking?: boolean;
   /** Two buttons with long labels: tighten the main button. */
   wide?: boolean;
   /** Small gold chip after the title (e.g. "⏳+1" for a queued extra turn). */
   badge?: { text: string; label: string } | null;
+  /** A decision beat is playing (smoke reads `data-beat`). */
+  beat?: string | null;
+  /** The visual wake pulse (5.1: the iPhone gets this instead of a haptic). */
+  wake?: boolean;
 }
 
-export function PhaseBar({ turn, title, hint, tone, primary, secondary, thinking, wide, badge }: PhaseBarProps) {
+/** Ignores taps for RELABEL_DEBOUNCE_MS after the label changes (5.2). */
+function useDebounced(label: string, onClick: (() => void) | undefined): { click: (() => void) | undefined; at: number } {
+  const last = useRef({ label, at: 0 });
+  if (last.current.label !== label) last.current = { label, at: Date.now() };
+  const at = last.current.at;
+  if (!onClick) return { click: undefined, at };
+  return {
+    click: () => {
+      if (Date.now() - last.current.at < RELABEL_DEBOUNCE_MS) return;
+      onClick();
+    },
+    at,
+  };
+}
+
+function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
+  // `data-relabel-at` (when the label last changed) lets the smoke bots wait out the debounce.
+  const { click, at: relabelAt } = useDebounced(b.label, b.onClick);
+  const hold = b.onHold;
+  const holdProps: Record<string, unknown> = hold
+    ? {
+        onPointerDown: () => hold(true),
+        onPointerUp: () => hold(false),
+        onPointerCancel: () => hold(false),
+        onPointerLeave: () => hold(false),
+        onContextMenu: (e: Event) => e.preventDefault(),
+      }
+    : {};
+  const cls = [
+    main ? 'phase-btn-main' : 'phase-btn-secondary',
+    b.pressed ? 'is-pressed' : '',
+    b.armed ? 'is-armed' : '',
+    b.ring ? 'has-ring' : '',
+    hold ? 'can-hold' : '',
+    b.disabled ? 'is-disabled' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <div class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''}`} data-testid="phase-bar">
+    <Button
+      variant={b.variant ?? (main ? 'primary' : 'ghost')}
+      size={main ? undefined : 'sm'}
+      // A fast-forward button stays enabled for the hold; a tap on it does nothing.
+      disabled={b.disabled && !hold}
+      aria-disabled={b.disabled ? 'true' : undefined}
+      aria-pressed={b.pressed ? 'true' : undefined}
+      onClick={b.disabled ? undefined : click}
+      sub={b.sub}
+      icon={b.icon}
+      data-testid={b.testId ?? (main ? 'main-action' : 'secondary-action')}
+      data-label={b.label}
+      data-relabel-at={relabelAt}
+      class={cls}
+      style={b.ring ? ({ '--ring-ms': `${AUTO_END_MS}ms` } as JSX.CSSProperties) : undefined}
+      {...holdProps}
+    >
+      {b.label}
+      {b.ring && <span class="auto-end-ring" aria-hidden="true" />}
+    </Button>
+  );
+}
+
+export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake }: PhaseBarProps) {
+  return (
+    <div class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''}`} data-testid="phase-bar" data-beat={beat ?? undefined}>
+      <div class="phase-bud-slot">{budChip}</div>
       <div class="phase-info">
+        {dayDot !== null && (
+          <div class="day-track" aria-label={DAY_TRACK[dayDot]} title={DAY_TRACK[dayDot]} data-testid="day-track" data-dot={dayDot}>
+            {DAY_TRACK.map((name, i) => (
+              <i key={i} class={i === dayDot ? 'is-lit' : ''} data-name={name} />
+            ))}
+          </div>
+        )}
         <div class="phase-title">
-          {turn > 0 && <span class="phase-turn">T{turn}</span>}
-          <span class="phase-title-text">{title}</span>
+          <span class="phase-title-text" data-testid="phase-title">
+            {title}
+          </span>
           {badge && (
             <span class="extra-turn-chip" title={badge.label} aria-label={badge.label} data-testid="extra-turn-chip">
               {badge.text}
             </span>
           )}
-          {thinking && <span class="thinking-dots" aria-hidden="true"><i /><i /><i /></span>}
+          {thinking && (
+            <span class="thinking-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+          )}
         </div>
-        <div class="phase-hint" aria-live="polite">
+        <div class="phase-hint" aria-live="polite" data-testid="phase-hint">
           {hint}
         </div>
       </div>
       <div class="phase-actions">
-        {secondary && (
-          <Button
-            variant={secondary.variant ?? 'ghost'}
-            size="sm"
-            disabled={secondary.disabled}
-            onClick={secondary.onClick}
-            data-testid={secondary.testId ?? 'secondary-action'}
-            class="phase-btn-secondary"
-          >
-            {secondary.label}
-          </Button>
-        )}
-        <Button
-          variant={primary.variant ?? 'primary'}
-          disabled={primary.disabled}
-          onClick={primary.onClick}
-          sub={primary.sub}
-          icon={primary.icon}
-          data-testid={primary.testId ?? 'main-action'}
-          class="phase-btn-main"
-        >
-          {primary.label}
-        </Button>
+        {/* FC-09: End turn sits on the far side from the primary. */}
+        {secondary && <ActionButton b={secondary} main={false} />}
+        <ActionButton b={primary} main />
       </div>
     </div>
   );

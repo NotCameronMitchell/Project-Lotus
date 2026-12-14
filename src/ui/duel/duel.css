@@ -2984,3 +2984,832 @@ html.is-card-dragging * {
     transform: rotate(-90deg);
   }
 }
+
+/* =====================================================================
+   WP-06 (v0.3): the Bud, stops, Spurs, the phase bar (plan 5.2–5.8, 5.12)
+   ===================================================================== */
+
+/* ---------- phase bar: Bud slot, day track, wrap, buttons ---------- */
+.phase-bud-slot {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.phase-bud-slot:empty {
+  display: none;
+}
+
+/* A long "Budding · <name>" title wraps to two lines; card names are never cut. */
+.phase-title {
+  white-space: normal;
+}
+
+.phase-title-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.day-track {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 3px;
+}
+
+.day-track i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.day-track i.is-lit {
+  background: var(--gold);
+  box-shadow: 0 0 6px rgba(246, 213, 142, 0.8);
+}
+
+.phase-actions .btn {
+  min-height: 44px;
+}
+
+.phase-btn-main.is-pressed {
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.45),
+    0 0 0 2px rgba(246, 213, 142, 0.7);
+  transform: translateY(1px);
+}
+
+.phase-btn-main.is-disabled.can-hold {
+  opacity: 0.72;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.duel-screen.is-fast-forward .phase-btn-main.can-hold {
+  opacity: 1;
+  box-shadow: 0 0 0 2px rgba(111, 224, 214, 0.7);
+}
+
+.phase-btn-main.is-armed,
+.phase-btn-secondary.is-armed {
+  background: linear-gradient(135deg, #ff8f6b, #e2556f);
+  color: #fff;
+  border-color: rgba(255, 200, 190, 0.9);
+}
+
+.has-ring {
+  position: relative;
+  overflow: hidden;
+}
+
+.auto-end-ring {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--gold);
+  transform-origin: left center;
+  animation: auto-end-ring var(--ring-ms, 1000ms) linear both;
+}
+
+@keyframes auto-end-ring {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.phase-bar.is-wake {
+  animation: wake-pulse 900ms ease-out both;
+}
+
+@keyframes wake-pulse {
+  0%,
+  100% {
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  }
+  30% {
+    box-shadow:
+      0 0 0 4px rgba(255, 107, 125, 0.75),
+      0 0 30px rgba(255, 107, 125, 0.6);
+  }
+}
+
+/* ---------- the Bud chip, fan and animations (5.4) ---------- */
+.bud-icon {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.bud-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 14px;
+  border: 2px solid var(--gold);
+  background: rgba(22, 13, 44, 0.9);
+  color: #ffe9b8;
+  font-weight: 900;
+  font-size: 13px;
+  touch-action: manipulation;
+}
+
+.bud-chip.is-theirs {
+  border-color: #b48cff;
+  color: #e3d2ff;
+  box-shadow: 0 0 10px rgba(180, 140, 255, 0.45);
+}
+
+.bud-chip.is-pulsing {
+  animation: bud-pulse 600ms ease-out var(--fx-delay, 0ms) 2;
+}
+
+.bud-chip.is-target {
+  box-shadow: 0 0 0 3px rgba(246, 213, 142, 0.7);
+}
+
+@keyframes bud-pulse {
+  50% {
+    transform: scale(1.14);
+    box-shadow: 0 0 18px rgba(180, 140, 255, 0.85);
+  }
+}
+
+.bud-fan {
+  position: relative;
+  z-index: 8;
+  height: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 0 14px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.bud-fan.is-open {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.bud-fan-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 58px;
+  min-height: 78px;
+  margin-bottom: 6px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 2px solid #b48cff;
+  background: rgba(30, 18, 58, 0.96);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.bud-fan-item.is-yours {
+  border-color: var(--gold);
+}
+
+.bud-fan-item.is-dim {
+  opacity: 0.45;
+}
+
+.bud-fan-item.is-target {
+  box-shadow: 0 0 14px rgba(246, 213, 142, 0.75);
+}
+
+.bud-fan-item.is-drop-hover {
+  transform: translateY(-4px) scale(1.06);
+  box-shadow: 0 0 20px rgba(246, 213, 142, 1);
+}
+
+.bud-fan-art {
+  display: block;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.bud-fan-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bud-fan-name {
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.bud-fan-more {
+  align-self: center;
+  margin-bottom: 30px;
+  font-weight: 900;
+  color: var(--text-dim);
+}
+
+.bud-fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bud-fx {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  animation-duration: var(--fx-dur, 250ms);
+  animation-delay: var(--fx-delay, 0ms);
+  animation-fill-mode: both;
+}
+
+.bud-fx-peel {
+  animation-name: bud-peel;
+}
+
+.bud-fx-pinch {
+  animation-name: bud-pinch;
+}
+
+.bud-fx-sink {
+  animation-name: bud-sink;
+}
+
+.bud-fx-pulse {
+  display: none;
+}
+
+@keyframes bud-peel {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -90%) scale(1.25) rotate(-8deg);
+  }
+}
+
+@keyframes bud-pinch {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+    filter: none;
+  }
+  60% {
+    transform: translate(-50%, -50%) scale(0.7, 0.4);
+    filter: saturate(0.2) brightness(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.2, 0.1);
+  }
+}
+
+@keyframes bud-sink {
+  from {
+    opacity: 1;
+    filter: grayscale(0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, 0%);
+    filter: grayscale(1);
+  }
+}
+
+/* ---------- the Bud sheet ---------- */
+.bud-reminder {
+  margin: 0 0 10px;
+  color: var(--text-dim);
+}
+
+.bud-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bud-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1px solid #b48cff;
+  background: rgba(40, 24, 72, 0.8);
+  color: var(--text);
+  text-align: left;
+}
+
+.bud-row.is-yours {
+  border-color: rgba(246, 213, 142, 0.7);
+}
+
+.bud-row.is-target {
+  box-shadow: 0 0 14px rgba(246, 213, 142, 0.8);
+}
+
+.bud-row-art {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.bud-row-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bud-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bud-row-name {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.bud-row-cost {
+  flex: 0 0 auto;
+}
+
+/* ---------- the hand: Windsown glyph, reason glyphs (5.5, FC-06) ---------- */
+.hand-slot {
+  position: relative;
+}
+
+.hand-windsown {
+  position: absolute;
+  top: -4px;
+  right: -3px;
+  z-index: 2;
+  font-size: 13px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+  pointer-events: none;
+}
+
+.hand-slot.is-reason-dim .card {
+  opacity: 0.8;
+  filter: saturate(0.75);
+}
+
+.hand-reason {
+  position: absolute;
+  left: 2px;
+  bottom: 4px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 3px;
+  border-radius: 10px;
+  background: rgba(14, 8, 30, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #ffe9b8;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* ---------- Spur gems (5.7): a 44 px hit area ---------- */
+.spur-gem {
+  position: absolute;
+  left: 50%;
+  bottom: -20px;
+  z-index: 5;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+
+.spur-gem-face {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 220, 150, 0.95), rgba(220, 120, 40, 0.9));
+  box-shadow:
+    0 0 10px rgba(255, 200, 120, 0.9),
+    0 2px 4px rgba(0, 0, 0, 0.6);
+  font-size: 14px;
+  animation: gem-glow 1600ms ease-in-out infinite;
+}
+
+.spur-gem.is-sick .spur-gem-face {
+  background: rgba(120, 110, 140, 0.85);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+  filter: grayscale(1);
+  animation: none;
+}
+
+.spur-gem-sick {
+  position: absolute;
+  right: -8px;
+  top: -8px;
+  font-size: 11px;
+  filter: none;
+}
+
+@keyframes gem-glow {
+  50% {
+    box-shadow:
+      0 0 18px rgba(255, 210, 130, 1),
+      0 2px 4px rgba(0, 0, 0, 0.6);
+  }
+}
+
+.talisman-slot {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.talisman-row-player .talisman-chip {
+  height: 44px;
+}
+
+.talisman-chip.has-gem {
+  padding-right: 30px;
+}
+
+.talisman-slot .spur-gem {
+  left: auto;
+  right: -6px;
+  top: 0;
+  bottom: auto;
+  margin-left: 0;
+}
+
+.spur-popover {
+  position: fixed;
+  z-index: 70;
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(58, 40, 104, 0.98), rgba(30, 20, 58, 0.98));
+  border: 1px solid var(--gold);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spur-popover-name {
+  font-weight: 900;
+}
+
+.spur-popover-text {
+  font-size: 14px;
+}
+
+.spur-popover .btn {
+  min-height: 44px;
+}
+
+.detail-spur {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---------- enemy bar: LR-05 pips, the Till dawn pill (5.8) ---------- */
+.enemy-pips {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.enemy-pip {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid var(--el-a, rgba(255, 255, 255, 0.6));
+  background: rgba(0, 0, 0, 0.25);
+  box-sizing: border-box;
+}
+
+.enemy-pip.is-on {
+  background: radial-gradient(circle at 35% 30%, var(--el-a, #fff), var(--el-b, rgba(255, 255, 255, 0.7)));
+}
+
+.enemy-pip.is-talisman {
+  border-radius: 4px;
+}
+
+.enemy-pips-num {
+  font-weight: 900;
+  font-size: 13px;
+}
+
+.enemy-pips.is-threat .enemy-pip.is-on {
+  box-shadow: 0 0 8px rgba(180, 140, 255, 0.95);
+  animation: pip-threat 1800ms ease-in-out infinite;
+}
+
+@keyframes pip-threat {
+  50% {
+    box-shadow: 0 0 14px rgba(200, 160, 255, 1);
+  }
+}
+
+.enemy-bar {
+  position: relative;
+}
+
+.till-dawn-pill {
+  flex: 0 0 auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  min-width: 44px;
+  margin-left: auto;
+  padding: 0 12px;
+  border-radius: 22px;
+  border: 1px solid rgba(180, 160, 255, 0.6);
+  background: rgba(30, 20, 60, 0.85);
+  color: #e3d2ff;
+  font-weight: 800;
+  font-size: 13px;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.till-dawn-pill.is-on {
+  background: linear-gradient(135deg, #5d4bb0, #2f2470);
+  border-color: var(--gold);
+  color: #fff3d0;
+  box-shadow: 0 0 12px rgba(180, 160, 255, 0.7);
+}
+
+/* ---------- queued banners, enemy casts, the recap ---------- */
+.callout {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  z-index: 30;
+  transform: translate(-50%, -50%);
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(22, 13, 44, 0.95);
+  border: 1px solid var(--panel-border-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  font-weight: 900;
+  font-size: 17px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: callout 900ms ease-out var(--fx-delay, 0ms) both;
+}
+
+.callout.is-theirs {
+  color: #ffd3dc;
+  border-color: rgba(255, 120, 150, 0.7);
+}
+
+.callout.is-mine {
+  color: #d4fff9;
+  border-color: rgba(111, 224, 214, 0.7);
+}
+
+@keyframes callout {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.92);
+  }
+  15%,
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -60%) scale(0.98);
+  }
+}
+
+/* AF-03: an enemy cast rises from the enemy hand, holds in the enemy's half beside its
+   caption (never over the phase bar, 5.12: the screen measures the band between the enemy
+   bar and the phase bar), then docks into the Bud chip. Press it to hold it longer. */
+.spot.spot-enemy.is-budding {
+  top: 26%;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+  touch-action: none;
+  animation:
+    spot-rise var(--rise, 350ms) ease-out var(--fx-delay, 0ms) both,
+    spot-dock var(--dock, 250ms) ease-in calc(var(--fx-delay, 0ms) + var(--rise, 350ms) + var(--hold, 800ms)) forwards;
+}
+
+.spot.spot-enemy.is-budding.has-band {
+  top: calc(var(--band-top) + var(--band-h) / 2);
+}
+
+.spot-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 170px;
+}
+
+.spot-side .spot-detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 170px;
+  font-size: 13px;
+}
+
+.spot.is-held {
+  animation-play-state: paused;
+}
+
+@keyframes spot-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -110%) scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes spot-dock {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dock-x, -120px)), calc(-50% + var(--dock-y, 120px))) scale(0.15);
+  }
+}
+
+.target-line {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  animation: target-line var(--spot-dur, 1400ms) linear var(--fx-delay, 0ms) both;
+}
+
+.target-line line {
+  stroke: rgba(255, 140, 170, 0.9);
+  stroke-width: 2.5;
+  stroke-dasharray: 7 6;
+}
+
+.target-line circle {
+  fill: none;
+  stroke: rgba(255, 140, 170, 0.95);
+  stroke-width: 2.5;
+}
+
+@keyframes target-line {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Over the enemy bar (5 s, or until tapped), never over the board's spirits. */
+.slept-recap {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 4px);
+  z-index: 65;
+  transform: translateX(-50%);
+  max-width: min(92vw, 420px);
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(180, 160, 255, 0.6);
+  background: rgba(30, 20, 60, 0.97);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------- the duel menu's settings ---------- */
+.duel-menu-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 2px 10px;
+}
+
+/* ---------- 360×640 (5.12) ---------- */
+@media (max-width: 360px) {
+  .till-dawn-label {
+    display: none;
+  }
+
+  .till-dawn-pill {
+    padding: 0;
+    justify-content: center;
+  }
+
+  .phase-bar {
+    gap: 6px;
+    padding-left: 8px;
+  }
+
+  .phase-title {
+    font-size: 14px;
+  }
+
+  .phase-btn-main {
+    min-width: 88px;
+    padding: 8px 10px;
+  }
+}
+
+.callout-text,
+.callout-sub {
+  display: block;
+  text-align: center;
+}
+
+.callout-sub {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.bud-row-sub,
+.bud-row-life {
+  display: block;
+}
+
+.duel-menu-turn {
+  margin: 0 0 8px;
+}
+
+/* Calm motion (6.8): the WP-06 loops freeze too (the Spur gem glow, the threat pips, the
+   Bud chip's pulse, the wake pulse); state still shows through colour and borders. */
+:root.calm-motion .spur-gem-face,
+:root.calm-motion .enemy-pips.is-threat .enemy-pip.is-on,
+:root.calm-motion .bud-chip.is-pulsing,
+:root.calm-motion .phase-bar.is-wake {
+  animation: none;
+}
