@@ -972,7 +972,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.tap(this.tile(wyrm));
     await this.waitDuel((u) => !!document.querySelector(`[data-uid="${u}"].is-planned`), wyrm, 5_000, 'the planned attacker');
     if (!(await page.locator(`[data-uid="${wyrm}"] [data-testid="sword-ribbon"]`).count())) fail(`${this.tag}: the planned attacker has no sword ribbon (LR-10)`);
-    const attack = this.byTestId('attack');
+    const attack = this.byTestId('main-action');
     await this.controlReady(attack);
     const label = await attack.getAttribute('data-label');
     if (label !== 'Attack ×1') fail(`${this.tag}: with one planned attacker the primary reads "${label}"`);

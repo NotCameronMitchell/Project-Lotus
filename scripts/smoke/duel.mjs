@@ -13,6 +13,9 @@
  */
 import { DUEL_TIMEOUT_MS, MAIN_PHASES, fail, log } from './common.mjs';
 
+/** A chosen attacker in the attack step: lifted with a sword ribbon (LR-10), class `is-attacking`. */
+const CHOSEN_ATTACKER = '[data-testid="field-player"] [data-testid="spirit"].is-attacking';
+
 /** The duel bots as a mixin over `SmokeBase` (the meta session and the scenes both use them). */
 export const DuelBots = (Base) =>
   class extends Base {
@@ -540,13 +543,13 @@ export const DuelBots = (Base) =>
         for (let i = 0; i < 20 && (await sel.count()) > 0; i++) await this.tap(sel.first());
       } else {
         for (const uid of uids) await this.tap(page.locator(`[data-testid="field-player"] [data-testid="spirit"][data-uid="${uid}"]`));
-        const chosen = await page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selected').count();
+        const chosen = await page.locator(CHOSEN_ATTACKER).count();
         if (chosen !== uids.length) fail(`selected ${chosen} attackers, expected ${uids.length}`);
       }
       const { duel } = await this.info();
       const confirm = this.byTestId('confirm-attack');
       await confirm.waitFor();
-      const n = await page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selected').count();
+      const n = await page.locator(CHOSEN_ATTACKER).count();
       if (n === 0) await this.tapControl(this.byTestId('skip-attack'), duel, 'Skip');
       else {
         const label = await confirm.getAttribute('data-label');

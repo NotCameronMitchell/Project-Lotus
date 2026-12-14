@@ -151,6 +151,20 @@ function fitTitle(el: HTMLElement): void {
 }
 
 /**
+ * One line of text wider than its box. `scrollWidth` and `clientWidth` are rounded to whole
+ * pixels, so a text 0.5 px too wide ("Attack or end tu…" at 360) reads as fitting; the text's
+ * own box is measured too.
+ */
+function overflowsLine(el: HTMLElement): boolean {
+  if (el.scrollWidth > el.clientWidth + 1) return true;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const cs = getComputedStyle(el);
+  const inner = el.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  return range.getBoundingClientRect().width > inner + 0.25;
+}
+
+/**
  * A hint too long for one line (the slip-in's "Lost Among the Reeds → your Cinder Arrow", the
  * block how-to at 360) takes two lines while the title takes one, so its end (the target, the
  * instruction) stays readable; under a two-line title it keeps one line and its ellipsis.
@@ -162,7 +176,7 @@ function fitHint(hint: HTMLElement, title: HTMLElement): void {
   const bar = hint.closest('.phase-bar');
   hint.classList.remove('is-two-line', 'is-three-line');
   bar?.classList.remove('has-three-line-hint');
-  if (hint.scrollWidth <= hint.clientWidth + 1) return;
+  if (!overflowsLine(hint)) return;
   const line = parseFloat(getComputedStyle(title).lineHeight) || 18;
   if (title.getBoundingClientRect().height > line * 1.5) return;
   hint.classList.add('is-two-line');

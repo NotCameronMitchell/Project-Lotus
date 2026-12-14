@@ -844,7 +844,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         return {
           label: b.label,
           icon: '⚔',
-          testId: main ? 'attack' : undefined,
+          // As primary it keeps the `main-action` test id the smoke bots read ("Attack", "Attack ×N").
           onHold: holdForAll,
           onClick: () => {
             if (!afterLongPress()) act({ type: 'goToCombat', player: me });
