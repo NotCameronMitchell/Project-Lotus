@@ -89,6 +89,11 @@ export interface DuelFx {
    * action plays (5.3, K4; see `stageAt`); null to show the live state.
    */
   stage: DuelState | null;
+  /**
+   * The bud or Stake beat the latest batch ends with (Date.now() times), for the state that
+   * made it: an enemy decision there runs inside it (5.3; the driver's `host`).
+   */
+  host: { current: { state: DuelState; start: number; end: number } | null };
 }
 
 function removeIds(fx: FxState, ids: Set<number>): FxState {
@@ -130,6 +135,7 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
   const [stage, setStage] = useState<DuelState | null>(null);
   const prev = useRef<DuelState | null>(duel);
   const busyUntil = useRef(0);
+  const host = useRef<{ state: DuelState; start: number; end: number } | null>(null);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const ids = useRef(1);
 
@@ -159,6 +165,7 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
     }
     const now = Date.now();
     busyUntil.current = Math.max(busyUntil.current, now + batch.total);
+    host.current = batch.host ? { state: duel, start: now + batch.host.start, end: now + batch.host.end } : null;
     if (batch.gameOverAt !== null) setGameOverAt(now + batch.gameOverAt);
     const st = batch.stage;
     setStage(st ? st.state : null);
@@ -184,7 +191,7 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
     [],
   );
 
-  return { fx, busyUntil, gameOverAt, stage };
+  return { fx, busyUntil, gameOverAt, stage, host };
 }
 
 // ---------------------------------------------------------------------------
@@ -237,6 +244,8 @@ export interface EnemyDriverOptions {
   fastForward: { current: boolean };
   /** Date.now() until which effects are playing. */
   busyUntil: { current: number };
+  /** The bud or Stake beat hosting a decision at this state (useDuelFx's `host`). */
+  host?: DuelFx['host'];
   paused: boolean;
   /** The AI (a parameter for tests); default `chooseAiAction`. */
   decide?: (state: DuelState) => Action | null;
@@ -272,7 +281,9 @@ export function useEnemyDriver(opts: EnemyDriverOptions): void {
       return undefined;
     }
     clear();
-    const startIn = Math.max(0, busyUntil.current - Date.now());
+    // A decision at the end of a bud or Stake beat runs inside it, from its start (5.3).
+    const hosted = (moment === 'say' || moment === 'choice') && opts.host?.current?.state === duel ? opts.host.current : null;
+    const startIn = Math.max(0, (hosted ? hosted.start : busyUntil.current) - Date.now());
     const decideNow = () => {
       timer.current = null;
       if (running.current) return;
@@ -293,7 +304,13 @@ export function useEnemyDriver(opts: EnemyDriverOptions): void {
       if (!action) action = safeFallback(cur);
       if (!action) return;
       const computeMs = Date.now() - t0;
-      const t = driverTiming(moment, action, { busyMs: 0, computeMs, fast: o.fast, fastForward: o.fastForward.current });
+      const t = driverTiming(moment, action, {
+        busyMs: hosted ? busyUntil.current - t0 : 0,
+        computeMs,
+        fast: o.fast,
+        fastForward: o.fastForward.current,
+        host: hosted ? { start: hosted.start - t0, end: hosted.end - t0 } : null,
+      });
       if (moment !== 'step') {
         pacingStats.decisions++;
         pacingStats.maxComputeMs = Math.max(pacingStats.maxComputeMs, computeMs);

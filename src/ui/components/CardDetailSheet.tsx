@@ -6,6 +6,7 @@ import { CardFace } from './CardFace';
 import { ElementBadge } from './ElementBadge';
 import { KeywordGlossary } from './KeywordChips';
 import { Sheet } from './Sheet';
+import { STATIC } from '../duel/copy';
 
 export interface CardDetailOptions {
   /** Current stats (battlefield); default = printed. */
@@ -117,6 +118,11 @@ export function cardKindLabel(def: CardDef): string {
 }
 
 /** Body of the detail view: big card, elements/rarity, keyword glossary, tokens. */
+/** An offering rite (R-B3): it offers up spirits as it is cast (3.3 item 6). */
+export function isOfferingRite(def: CardDef): boolean {
+  return def.type === 'rite' && (def.effects ?? []).some((e) => e.kind === 'sacrifice' && e.count > 0);
+}
+
 export function CardDetailBody({ def, options = {} }: { def: CardDef; options?: CardDetailOptions }) {
   const keywords = relatedKeywords(def, options.keywords ?? []);
   const tokens = relatedTokens(def);
@@ -135,6 +141,11 @@ export function CardDetailBody({ def, options = {} }: { def: CardDef; options?: 
             keywords={options.keywords}
           />
         </div>
+        {isOfferingRite(def) && (
+          <p class="small muted card-detail-note" data-testid="offering-detail">
+            {STATIC.offeringDetail}
+          </p>
+        )}
       </div>
     );
   }
@@ -175,6 +186,11 @@ export function CardDetailBody({ def, options = {} }: { def: CardDef; options?: 
             </div>
           )}
         </section>
+      )}
+      {isOfferingRite(def) && (
+        <p class="small muted card-detail-note" data-testid="offering-detail">
+          {STATIC.offeringDetail}
+        </p>
       )}
       {def.rarity === 'mythic' && !def.token && (
         <p class="small muted card-detail-note">Mythic: a primal card of great power. At most one copy per deck.</p>

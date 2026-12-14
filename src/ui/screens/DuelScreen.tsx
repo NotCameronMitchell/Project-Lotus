@@ -12,10 +12,10 @@
  * that moment (`useDuelFx().stage`, 5.3 and K4), and nothing can be played.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { REASONS, budView, canAttack, getCardDef, getEnergy, getLegalActions, getOpponentDef, getSpiritViews, whoMustAct } from '../../engine';
+import { REASONS, budView, canAttack, getCardDef, getEnergy, getOpponentDef, getSpiritViews, whoMustAct } from '../../engine';
 import type { Action, DuelState, OpponentDef, PlayerId, RunState, SpiritView, SpurOption, TargetRef } from '../../engine';
 import { actions, getState, useStore } from '../store';
-import { buzzFor, cue, haptics } from '../feel';
+import { buzz, buzzFor, cue, haptics } from '../feel';
 import { Button } from '../components/Button';
 import { CardDetailSheet, showCardDetail, useCardDetailOpen } from '../components/CardDetailSheet';
 import { useBackLayer } from '../backNav';
@@ -23,7 +23,28 @@ import { CostPips } from '../components/CostPips';
 import { EnemyBar, PlayerBar, ShrineRow } from '../duel/Bars';
 import { BudChip, BudFan } from '../duel/BudChip';
 import { BudSheet } from '../duel/BudSheet';
-import { BUTTON, DROP_LABEL, HINT, REASON_TEXT, SHORT, TITLE, blocksSub, incomingHint, lethalHowTo, powerHint, releaseToCast, tapATarget, targetTitle, whileYouSlept } from '../duel/copy';
+import { BUTTON, DROP_LABEL, HINT, REASON_TEXT, SHORT, TITLE, blocksSub, incomingHint, powerHint, releaseToCast, tapATarget, targetTitle, whileYouSlept } from '../duel/copy';
+import { AimBanner } from '../duel/AimBanner';
+import { aimModel, orderIds, orderModel, stakeModel } from '../duel/choices';
+import type { OrderRow } from '../duel/choices';
+import { glimpseUi } from '../duel/Glimpse';
+import { OrderSheet } from '../duel/OrderSheet';
+import { RakeSheet } from '../duel/RakeSheet';
+import { StakePrompt } from '../duel/StakePrompt';
+import {
+  ableAttackers,
+  autoDeclare,
+  glimpseFor,
+  glimpseLifeText,
+  glimpseSummary,
+  lethalToYou,
+  plannedAttackers,
+  rakeAction,
+  rakeAttackers,
+  shownBlocks,
+  thicketChip,
+  toggleAttacker,
+} from '../duel/thicket';
 import { SpurPopover } from '../duel/SpurPopover';
 import { BlockLines } from '../duel/BlockLines';
 import type { Pair } from '../duel/BlockLines';
@@ -54,7 +75,6 @@ import {
   pairColor,
   playAction,
   possibleBlockers,
-  readyAttackers,
   recapStep,
   refKey,
   sanitizeBlocks,
@@ -175,7 +195,21 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const [spurAim, setSpurAim] = useState<{ uid: string; index: number; targets: TargetRef[] } | null>(null);
   /** The Spur popover (5.7). */
   const [popover, setPopover] = useState<{ uid: string; option: SpurOption; anchor: { x: number; y: number } } | null>(null);
-  const [attackers, setAttackers] = useState<string[]>([]);
+  /** FC-05: attackers planned in main1 (kept through Rustle into the declaration; cleared at end of turn). */
+  const [planned, setPlanned] = useState<string[]>([]);
+  /** Something budded during Rustle: the planned declaration waits for a re-confirm (5.6). */
+  const rustleBudded = useRef(false);
+  /** A long press on Attack selected all (FC-05): the release's click doesn't also send. */
+  const longPressAt = useRef(0);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The Rake sheet's attacker (5.6). */
+  const [rakeFor, setRakeFor] = useState<string | null>(null);
+  /** The re-aim banner shakes on a tap away from the targets (5.4c). */
+  const [aimShake, setAimShake] = useState(0);
+  /** An illegal block or attack tap shakes that tile (5.6). */
+  const [shake, setShake] = useState<{ uid: string; n: number } | null>(null);
+  /** The order sheet's arrangement (5.4b), reset when an order choice opens. */
+  const [orderRows, setOrderRows] = useState<OrderRow[] | null>(null);
   const [plan, setPlan] = useState<BlockPlan>(EMPTY_BLOCK_PLAN);
   const [panel, setPanel] = useState<Panel>(null);
   const [showOver, setShowOver] = useState(!!live.winner);
@@ -213,23 +247,49 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const targetUid = inHand(targeting) ? targeting : null;
   const targetCheck = targetUid ? checkPlay(duel, targetUid) : null;
   const cardTargetKeys = targetCheck?.ok ? targetCheck.targets.map(refKey) : [];
-  const targetKeys = new Set(spurAim ? spurAim.targets.map(refKey) : cardTargetKeys);
-  const targetMode = (!!targetUid || !!spurAim) && targetKeys.size > 0;
+  // Round 2 (5.4b–d): your open choice, as its surface shows it (never while a beat stages).
+  const aimM = staged ? null : aimModel(duel);
+  const orderM = staged ? null : orderModel(duel, enemyName);
+  const stakeM = staged ? null : stakeModel(duel);
+  const targetKeys = aimM ? aimM.keys : new Set(spurAim ? spurAim.targets.map(refKey) : cardTargetKeys);
+  const targetMode = (!!targetUid || !!spurAim || !!aimM) && targetKeys.size > 0;
+  /** FC-05: your quiet main1, where tapping a ready spirit plans it as an attacker. */
+  const preselect = actor === me && duel.active === me && phase === 'main1' && duel.priority === null && duel.bud.length === 0 && duel.choices.length === 0;
 
   // Reset selection modes when the step moves on; a drag or aim is cancelled only when
   // the player isn't the one acting (5.5), or a choice of theirs opened.
   const stepKey = stepKeyOf(duel);
   useEffect(() => {
-    setAttackers([]);
     setPlan(EMPTY_BLOCK_PLAN);
     setArmedUntil(0);
+    setShake(null);
     if (stepCancelsDrag(duel)) {
       setTargeting(null);
       setSpurAim(null);
       setPopover(null);
       drag.cancel();
     }
+    // Opening a choice of yours cancels a drag, an aim and a held card's sheet (5.5); then it shows.
+    if (duel.choices[0]?.player === me) {
+      setSelected(null);
+      setRakeFor(null);
+    }
   }, [stepKey]);
+  // FC-05: the planned attackers are cleared when the turn ends.
+  useEffect(() => {
+    setPlanned([]);
+    rustleBudded.current = false;
+  }, [live.turn, live.active]);
+  // Something budding during your Rustle keeps the plan for a re-confirm (5.6).
+  useEffect(() => {
+    if (live.phase === 'main1') rustleBudded.current = false;
+    else if (live.phase === 'rustle' && live.active === me && live.bud.length > 0) rustleBudded.current = true;
+  }, [live]);
+  // The order sheet starts from the R-G7 order each time an order choice opens.
+  const orderKey = orderM ? orderM.rows.map((r) => r.ids.join('+')).join(',') : '';
+  useEffect(() => {
+    setOrderRows(orderM ? orderM.rows : null);
+  }, [orderKey]);
 
   // Game over: let the final effects play, then show the overlay.
   useEffect(() => {
@@ -392,13 +452,21 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     setSelected(uid);
   };
 
+  /** Re-aim (5.4c): a tap away from the glowing targets shakes the banner. */
+  const refuseAim = () => {
+    cue('ui.invalid');
+    setAimShake((n) => n + 1);
+  };
+
   const tryTarget = (ref: TargetRef): boolean => {
     if (!targetMode) return false;
     if (!targetKeys.has(refKey(ref))) {
-      actions.showToast(SHORT.invalidTarget);
+      if (aimM) refuseAim();
+      else actions.showToast(SHORT.invalidTarget);
       return true;
     }
-    if (spurAim) doSpur(spurAim.uid, spurAim.index, ref);
+    if (aimM) act({ type: 'aim', player: me, id: aimM.id, target: ref });
+    else if (spurAim) doSpur(spurAim.uid, spurAim.index, ref);
     else if (targetUid) castAt(targetUid, ref);
     if (panel === 'bud') setPanel(null);
     return true;
@@ -414,18 +482,31 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         actions.showToast(SHORT.ownAttackers);
         return;
       }
-      if (attackers.includes(uid)) {
-        setAttackers(attackers.filter((a) => a !== uid));
+      if (planned.includes(uid)) {
+        setPlanned(planned.filter((a) => a !== uid));
         return;
       }
       const reason = attackBlockedReason(duel, uid);
-      if (reason) actions.showToast(reason);
-      else setAttackers([...attackers, uid]);
+      if (reason) {
+        actions.showToast(reason);
+        setShake({ uid, n: (shake?.n ?? 0) + 1 });
+      } else setPlanned([...planned, uid]);
+      return;
+    }
+    // FC-05: in your quiet main1, a tap plans (or unplans) a ready spirit as an attacker; its
+    // details move to the long press. Every other tap still opens the details.
+    if (preselect && owner === me && (planned.includes(uid) || canAttack(duel, uid))) {
+      setPlanned(toggleAttacker(duel, planned, uid));
       return;
     }
     if (blockMode) {
       const res = tapForBlock(duel, { ...plan, blocks: sanitizeBlocks(duel, plan.blocks) }, uid, owner === me);
-      if (res.error) actions.showToast(res.error);
+      if (res.error) {
+        // An illegal join shakes with its reason (5.6).
+        actions.showToast(res.error);
+        cue('ui.invalid');
+        setShake({ uid, n: (shake?.n ?? 0) + 1 });
+      }
       setPlan(res.plan);
       return;
     }
@@ -451,6 +532,26 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     }
     if (p === 'enemy') setPanel('opponent');
   };
+
+  // FC-05: after Rustle the planned declaration goes out on its own, unless something budded
+  // during Rustle (then the selection stays for a re-confirm).
+  useEffect(() => {
+    if (!attackMode || staged) return;
+    const a = autoDeclare(duel, planned, rustleBudded.current);
+    if (a) act(a);
+  }, [attackMode, staged]);
+
+  // Re-aim (5.4c): a tap anywhere but a glowing target (or the bars) shakes the banner.
+  useEffect(() => {
+    if (!aimM) return undefined;
+    const onDown = (e: PointerEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (!el || el.closest('.is-target, [data-testid="spirit"], .portrait, .phase-bar, .bud-fan, .duel-bar, .sheet, .card-detail')) return;
+      refuseAim();
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [aimM?.id]);
 
   // ---- drag to play ----------------------------------------------------------
   const measureDropZones = (uid: string): DragZones => {
@@ -564,25 +665,65 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
 
   // ---- derived view data -----------------------------------------------------
   const looks = new Map<string, HandLook>(hand.map((c) => [c.uid, handLook(duel, c.uid)]));
-  const liveAttackers = attackMode ? attackers.filter((u) => canAttack(duel, u)) : [];
+  const liveAttackers = attackMode || preselect ? plannedAttackers(duel, planned) : [];
   const blocks = blockMode ? sanitizeBlocks(duel, plan.blocks) : {};
   const blockers = blockMode ? possibleBlockers(duel) : [];
   const incoming = blockMode ? incomingDamage(duel, blocks) : null;
   const combatAttackers = duel.combat?.attackers ?? [];
   const budRows = budView(duel);
+  /** The blocks on show: your plan while you declare, else the declared ones (pair badges and lines, FC-02). */
+  const inCombatView = !!duel.combat && (phase === 'declareBlockers' || phase === 'brink');
+  const seenBlocks = inCombatView ? shownBlocks(duel, blockMode ? blocks : null) : {};
+  const blocksKey = JSON.stringify(seenBlocks);
+
+  // The Glimpse (5.6): your planned blocks at declareBlockers, the declared ones at Brink, with
+  // the trick under your finger budding on top (live while you drag it).
+  const preview: Action | undefined = (() => {
+    if (!dragView || dragView.phase !== 'drag' || !dragCheck?.ok || !inHand(dragView.uid)) return undefined;
+    if (dragCheck.needsChoice) return hotKey ? playAction(duel, dragView.uid, refFromKey(hotKey)) : undefined;
+    return overBoard ? playAction(duel, dragView.uid) : undefined;
+  })();
+  const previewKey = preview ? JSON.stringify(preview) : '';
+  const glimpseOn = inCombatView && (blockMode || phase === 'brink');
+  const glimpse = useMemo(() => (glimpseOn ? glimpseFor(duel, blockMode ? seenBlocks : null, preview) : null), [duel, glimpseOn, blocksKey, previewKey]);
+  const glimpseText = glimpse ? glimpseSummary(duel, glimpse, enemyName) : null;
+  const lethal = lethalToYou(duel, glimpse);
 
   const enemyViews = getSpiritViews(duel, 'enemy');
   const playerViews = getSpiritViews(duel, me);
   const attackPower = liveAttackers.reduce((n, u) => n + (playerViews.find((v) => v.uid === u)?.power ?? 0), 0);
+  const viewsBy = new Map([...enemyViews, ...playerViews].map((v) => [v.uid, v]));
 
   const uiFor = (v: SpiritView): SpiritUi => {
     const ui: SpiritUi = {};
     ui.sleepy = v.arrivedThisTurn && !v.keywords.includes('swift') && v.owner === duel.active && phase !== 'ended';
+    if (shake?.uid === v.uid) ui.shake = shake.n;
     const atkIdx = combatAttackers.indexOf(v.uid);
     if (atkIdx >= 0 && (phase === 'declareBlockers' || phase === 'declareAttackers' || phase === 'brink')) {
       ui.attacking = true;
       ui.pair = { n: atkIdx + 1, color: pairColor(atkIdx), role: 'attacker' };
+      // A Thicket (5.6): the blockers fanned (3 shown, then "+N") and `Thicket ×2 · 5 vs 4`.
+      const chip = inCombatView ? thicketChip(duel, seenBlocks, v.uid) : null;
+      if (chip) {
+        ui.thicket = {
+          chip: chip.text,
+          count: chip.blockers.length,
+          power: chip.power,
+          toughness: chip.toughness,
+          fan: chip.blockers.slice(0, 3).map((b) => viewsBy.get(b)?.def.id ?? ''),
+          more: Math.max(0, chip.blockers.length - 3),
+        };
+      }
     }
+    // Declared blocks at Brink (either side's): the blocker's pair badge (FC-02).
+    if (!blockMode && inCombatView) {
+      const a = seenBlocks[v.uid];
+      if (a !== undefined && combatAttackers.includes(a)) {
+        const i = combatAttackers.indexOf(a);
+        ui.pair = { n: i + 1, color: pairColor(i), role: 'blocker' };
+      }
+    }
+    if (glimpse) ui.glimpse = glimpseUi(glimpse.marks[v.uid]);
     if (v.owner === me && !aiming && !attackMode && !blockMode) {
       const gem = gems.get(v.uid);
       if (gem) ui.gem = gem.state;
@@ -593,18 +734,23 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       ui.dim = !ui.target;
       return ui;
     }
-    if (attackMode && v.owner === me) {
+    if ((attackMode || preselect) && v.owner === me) {
+      // LR-10: a chosen attacker is lifted with a sword ribbon; once one is chosen the others dim.
       const can = canAttack(duel, v.uid);
-      ui.selected = liveAttackers.includes(v.uid);
-      ui.attacking = ui.selected;
-      ui.selectable = can && !ui.selected;
-      ui.dim = !can;
+      const chosen = liveAttackers.includes(v.uid);
+      ui.lifted = chosen;
+      ui.planned = chosen && preselect;
+      ui.attacking = chosen && attackMode;
+      ui.selectable = can && !chosen && (attackMode || liveAttackers.length > 0);
+      ui.dim = attackMode ? !can || (liveAttackers.length > 0 && !chosen) : liveAttackers.length > 0 && !chosen;
     }
     if (blockMode) {
       if (v.owner === 'enemy') {
         if (atkIdx >= 0) {
           ui.selected = plan.pendingAttacker === v.uid;
+          ui.lifted = ui.selected;
           ui.selectable = !!plan.pendingBlocker && !ui.selected;
+          ui.dim = !!plan.pendingAttacker && !ui.selected;
         } else ui.dim = true;
       } else {
         const a = blocks[v.uid];
@@ -613,16 +759,20 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           ui.pair = { n: i + 1, color: pairColor(i), role: 'blocker' };
         }
         ui.selected = plan.pendingBlocker === v.uid;
-        ui.selectable = blockers.includes(v.uid) && !ui.selected && a === undefined;
+        // A blocker already assigned can still be tapped (to unassign it, or to join a Thicket).
+        ui.selectable = blockers.includes(v.uid) && !ui.selected;
         ui.dim = !blockers.includes(v.uid);
       }
     }
     return ui;
   };
 
-  const pairs: Pair[] = blockMode
-    ? Object.entries(blocks).map(([b, a]) => ({ attacker: a, blocker: b, color: pairColor(combatAttackers.indexOf(a)) }))
+  const pairs: Pair[] = inCombatView
+    ? Object.entries(seenBlocks)
+        .filter(([, a]) => combatAttackers.includes(a))
+        .map(([b, a]) => ({ attacker: a, blocker: b, color: pairColor(combatAttackers.indexOf(a)) }))
     : [];
+  const rakeable = rakeAttackers(duel);
 
   // ---- End turn (FC-09) and auto-end (FC-11) -------------------------------------
   const armed = armedUntil > Date.now();
@@ -669,13 +819,61 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   }, [ringOn, stepKey]);
 
   // ---- phase bar -------------------------------------------------------------
-  const model = barModel({ state: duel, enemyName, slipIn: stops.slipIn });
+  const model = barModel({ state: duel, enemyName, slipIn: stops.slipIn, planned: preselect ? liveAttackers.length : 0, glimpse: glimpseText });
+  /** FC-05: a long press on Attack selects every able attacker (the release doesn't also send). */
+  const holdForAll = (on: boolean) => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+    if (!on) return;
+    holdTimer.current = setTimeout(() => {
+      holdTimer.current = null;
+      const cur = getState().run?.duel;
+      if (!cur) return;
+      longPressAt.current = Date.now();
+      buzz('light');
+      setPlanned(ableAttackers(cur));
+    }, 500);
+  };
+  const afterLongPress = () => Date.now() - longPressAt.current < 700;
   const toButton = (b: BarButton, main: boolean): PhaseButton => {
     switch (b.action) {
       case 'pass':
         return { label: b.label, onClick: () => act({ type: 'pass', player: me }) };
       case 'goToCombat':
-        return { label: b.label, icon: '⚔', onClick: () => act({ type: 'goToCombat', player: me }) };
+        return {
+          label: b.label,
+          icon: '⚔',
+          testId: main ? 'attack' : undefined,
+          onHold: holdForAll,
+          onClick: () => {
+            if (!afterLongPress()) act({ type: 'goToCombat', player: me });
+          },
+        };
+      case 'order':
+        return { label: b.label, testId: 'let-them-bud', onClick: () => orderRows && act({ type: 'orderTriggers', player: me, ids: orderIds(orderRows) }) };
+      case 'aim':
+        return { label: b.label, disabled: true, variant: 'secondary' };
+      case 'stake':
+        return {
+          label: b.label,
+          testId: 'stake-pay',
+          onClick: () => {
+            cue('bud.stake');
+            buzz('medium');
+            act({ type: 'stake', player: me, pay: true });
+          },
+        };
+      case 'noStake':
+        return {
+          label: b.label,
+          testId: 'stake-decline',
+          variant: 'secondary',
+          onClick: () => {
+            cue('bud.nip');
+            buzz('light');
+            act({ type: 'stake', player: me, pay: false });
+          },
+        };
       case 'endTurn':
         return {
           label: armed ? BUTTON.endTurnArmed : b.label,
@@ -691,12 +889,6 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         return { label: b.label, onClick: () => act({ type: 'keepHand', player: me }) };
       case 'finish':
         return { label: b.label, onClick: () => (showOver ? actions.finishDuel() : setShowOver(true)) };
-      case 'choice': {
-        // WP-01's shim (until WP-08): Continue sends the choice's "nothing new" answer (R-P10).
-        const legal = getLegalActions(live, me);
-        const last = legal.length > 0 ? legal[legal.length - 1] : null;
-        return { label: b.label, disabled: !last || staged, onClick: () => last && act(last) };
-      }
       case 'wait':
         return {
           label: b.label,
@@ -720,8 +912,15 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     primary: toButton(model.primary, true),
     secondary: model.secondary ? toButton(model.secondary, false) : null,
     thinking: model.thinking,
+    titleHidden: model.titleHidden,
+    wide: !!model.secondary && model.primary.action === 'stake',
   };
-  if (!staged && targetMode) {
+  // The `Rake` chip at your Brink, only when the Rake matters (5.2, 5.6).
+  if (!staged && rakeable.length > 0 && model.primary.action === 'pass' && !model.secondary) {
+    const next = rakeable.find((a) => !duel.combat?.rake[a]) ?? rakeable[0];
+    baseBar = { ...baseBar, wide: true, secondary: { label: BUTTON.rake, testId: 'rake-chip', variant: 'secondary', onClick: () => setRakeFor(next) } };
+  }
+  if (!staged && targetMode && !aimM) {
     const name = spurAim ? `${spurSource(duel, spurAim.uid)?.def.name ?? ''}'s Spur` : getCardDef(hand.find((c) => c.uid === targetUid)!.defId).name;
     baseBar = {
       title: TITLE.chooseTarget,
@@ -739,7 +938,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     };
   } else if (!staged && attackMode) {
     const n = liveAttackers.length;
-    const all = readyAttackers(duel, me);
+    const all = ableAttackers(duel);
     baseBar = {
       title: TITLE.attack,
       hint: n > 0 ? powerHint(attackPower) : all.length ? HINT.tapReady : HINT.noAttacker,
@@ -750,28 +949,25 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         label: attackLabel(n),
         disabled: n === 0,
         testId: 'confirm-attack',
-        onClick: () => act({ type: 'declareAttackers', player: me, attackers: liveAttackers }),
+        onHold: holdForAll,
+        onClick: () => {
+          if (!afterLongPress()) act({ type: 'declareAttackers', player: me, attackers: liveAttackers });
+        },
       },
     };
   } else if (!staged && blockMode && incoming) {
-    const life = duel.players.player.life;
     const nBlocks = Object.keys(blocks).length;
-    const lethal = incoming.total >= life;
-    // Before the first block, say how to block (the damage is on the button: "take N").
-    const howTo = nBlocks === 0 && blockers.length > 0;
+    // The Glimpse decides what you take (5.6); the quick preview stands in without one.
+    const take = glimpse && !glimpse.life.player.uncertain ? Math.max(0, -glimpse.life.player.delta) : incoming.total;
+    // Before the first block, say how to block: two lines where needed, never cut (LR-22).
+    // "Lethal!" is the red chip on your life badge.
     const hint = plan.pendingBlocker
       ? HINT.blockNow
       : plan.pendingAttacker
         ? HINT.blockPick
-        : incoming.total > 0
-          ? lethal
-            ? howTo
-              ? lethalHowTo
-              : incomingHint(incoming.total, true)
-            : howTo
-              ? HINT.blockHow
-              : incomingHint(incoming.total, false)
-          : HINT.allBlocked;
+        : nBlocks === 0 && blockers.length > 0
+          ? HINT.blockHow
+          : glimpseText ?? (take > 0 ? incomingHint(take, lethal) : HINT.allBlocked);
     const noBlocks: PhaseButton | null =
       nBlocks > 0 || blockers.length === 0
         ? null
@@ -786,7 +982,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       primary: {
         label: BUTTON.confirmBlocks,
         icon: '🛡',
-        sub: blocksSub(nBlocks, incoming.total),
+        sub: blocksSub(nBlocks, take),
         testId: 'confirm-blocks',
         onClick: () => act({ type: 'declareBlockers', player: me, blocks }),
       },
@@ -869,6 +1065,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   );
 
   const newShrines = new Set(fx.marks.filter((m) => m.cls === 'arrive').map((m) => m.uid));
+  /** The stake prompt's payment preview: the sources the planner would exhaust, outlined (5.4d). */
+  const paying = stakeM ? new Set(stakeM.sources) : undefined;
   const gauntletTotal = run.gauntlet.length || 8;
   // The wheel re-deals both hands: remount the hand so the new cards deal in.
   const lastWheel = useRef(0);
@@ -910,6 +1108,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         onPortrait={() => onPortrait('enemy')}
         onFallen={() => setPanel('pile-enemy')}
         tillDawn={enemyTurn ? { on: stops.tillDawn, onTap: () => actions.tillDawn() } : null}
+        glimpse={glimpse ? glimpseLifeText(glimpse.life.enemy) : undefined}
       />
       <div class="board" ref={boardRef}>
         <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} />
@@ -922,6 +1121,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           uiFor={uiFor}
           onTap={onSpiritTap}
           emptyText={`${enemyName} has no spirits yet`}
+          focus={blockMode ? combatAttackers : undefined}
         />
         <BudFan rows={budRows} open={budTargets.size > 0} targets={budTargets} hot={hotKey} onTap={(id) => tryTarget({ kind: 'bud', id })} />
         <PhaseBar budChip={budChip} dayDot={duel.phase === 'mulligan' ? null : model.dayDot} {...bar} badge={badge} beat={beat} wake={wake} />
@@ -936,6 +1136,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           emptyText="Your spirits arrive here"
           drop={fieldDrop}
           onGem={onGem}
+          focus={attackMode ? liveAttackers : undefined}
         />
         <TalismanRow
           owner="player"
@@ -944,16 +1145,19 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           gems={aiming || attackMode || blockMode ? undefined : gems}
           onGem={onGem}
           onOpen={onTalismanOpen}
+          paying={paying}
         />
-        <BlockLines boardRef={boardRef} pairs={pairs} attackerSide="enemy" />
+        <BlockLines boardRef={boardRef} pairs={pairs} attackerSide={duel.active === 'enemy' ? 'enemy' : 'player'} />
+        {aimM && <AimBanner shake={aimShake} />}
         <TurnBanners fx={fx} />
       </div>
-      <ShrineRow duel={duel} newShrines={newShrines} floats={fx.floats} drop={!!dragCheck?.ok && dragDef?.type === 'shrine'} />
+      <ShrineRow duel={duel} newShrines={newShrines} floats={fx.floats} drop={!!dragCheck?.ok && dragDef?.type === 'shrine'} paying={paying} />
       <PlayerBar
         duel={duel}
         target={aimKeys.has('p:player')}
         hot={hotKey === 'p:player'}
-        incoming={incoming?.total}
+        glimpse={glimpse ? glimpseLifeText(glimpse.life.player) : undefined}
+        lethal={lethal}
         floats={fx.floats}
         flashes={fx.flashes}
         onPortrait={() => onPortrait('player')}
@@ -1024,9 +1228,24 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         compact
         cardWidth={Math.max(150, Math.min(220, Math.round(vh * 0.28)))}
       />
+      {stakeM && <StakePrompt model={stakeM} />}
+      {orderM && orderRows && (
+        <OrderSheet model={orderM} rows={orderRows} onRows={setOrderRows} onConfirm={(ids) => act({ type: 'orderTriggers', player: me, ids })} />
+      )}
+      <RakeSheet
+        state={duel}
+        attacker={rakeFor && rakeable.includes(rakeFor) ? rakeFor : null}
+        enemyName={enemyName}
+        onClose={() => setRakeFor(null)}
+        onConfirm={(attacker, split) => {
+          act(rakeAction(attacker, split));
+          setRakeFor(null);
+        }}
+      />
       <BudSheet
         open={panel === 'bud'}
-        rows={budRows}
+        state={duel}
+        enemyName={enemyName}
         targets={budTargets}
         onTarget={(id) => tryTarget({ kind: 'bud', id })}
         onClose={() => setPanel(null)}

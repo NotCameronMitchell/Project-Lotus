@@ -54,6 +54,8 @@ export interface PhaseBarProps {
   beat?: string | null;
   /** The visual wake pulse (5.1: the iPhone gets this instead of a haptic). */
   wake?: boolean;
+  /** The title is hidden (the stake prompt card asks the question, 5.4d). */
+  titleHidden?: boolean;
 }
 
 /** Ignores taps for RELABEL_DEBOUNCE_MS after the label changes (5.2). */
@@ -71,7 +73,8 @@ function useDebounced(label: string, onClick: (() => void) | undefined): { click
   };
 }
 
-function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
+/** A phase-bar button (exported for the order sheet's `Let them bud`, 5.4b: same look, same debounce). */
+export function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
   // `data-relabel-at` (when the label last changed) lets the smoke bots wait out the debounce.
   const { click, at: relabelAt } = useDebounced(b.label, b.onClick);
   const hold = b.onHold;
@@ -158,7 +161,7 @@ function fitHint(hint: HTMLElement, title: HTMLElement): void {
   hint.classList.add('is-two-line');
 }
 
-export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake }: PhaseBarProps) {
+export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake, titleHidden }: PhaseBarProps) {
   const titleRef = useRef<HTMLSpanElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
   const arrow = title.indexOf(' → ');
@@ -169,7 +172,11 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
     if (hintRef.current && titleRef.current) fitHint(hintRef.current, titleRef.current);
   }, [title, hint, thinking, wide, badge?.text, primary.label, primary.sub, secondary?.label]);
   return (
-    <div class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''}`} data-testid="phase-bar" data-beat={beat ?? undefined}>
+    <div
+      class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''} ${titleHidden ? 'is-title-hidden' : ''}`}
+      data-testid="phase-bar"
+      data-beat={beat ?? undefined}
+    >
       <div class="phase-bud-slot">{budChip}</div>
       <div class="phase-info">
         {dayDot !== null && (
@@ -179,7 +186,7 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
             ))}
           </div>
         )}
-        <div class="phase-title">
+        <div class="phase-title" hidden={titleHidden}>
           <span class="phase-title-text" data-testid="phase-title" ref={titleRef}>
             {titleName}
             {titleTarget && <span class="phase-title-target">{titleTarget}</span>}
@@ -197,7 +204,7 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
             </span>
           )}
         </div>
-        <div class="phase-hint" aria-live="polite" data-testid="phase-hint" ref={hintRef}>
+        <div class="phase-hint" aria-live="polite" data-testid="phase-hint" ref={hintRef} hidden={titleHidden && !hint}>
           {hint}
         </div>
       </div>
