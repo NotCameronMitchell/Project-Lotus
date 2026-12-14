@@ -364,11 +364,14 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
       }
       host.end = Math.max(host.end, host.start + DECISION_BEAT_MS);
     }
+    host.hosts = (host.hosts ?? 0) + 1;
     if (!stage && at) stage = { state: at, until: end };
     t = end;
     bump(t);
   };
   let stakeChoiceSeen = false;
+  /** Ability items already played in their run's bud beat. */
+  const inRun = new Set<string>();
   const callout = (text: string, tone: CalloutFx['tone'], sub?: string) => {
     const at = Math.max(t, calloutEnd);
     calloutEnd = at + BANNER_MS;
@@ -420,14 +423,15 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         if (kind === 'trigger') {
           // The bud beat (5.3): once for the run of abilities budding together (the same batch),
           // copies once as "×N", one row per 150 ms; no banner (the beat and the log say it).
-          const prevEvent = events[ei - 1];
-          const continues = prevEvent?.type === 'budAdded' && prevEvent.item.source.kind === 'trigger' && prevEvent.item.batch === item.batch;
-          if (continues) break;
+          // (An automatic re-aim's `aimed` event sits between the items of a run.)
+          if (inRun.has(item.id)) break;
           const run: BudItem[] = [];
           for (let j = ei; j < events.length; j++) {
             const x = events[j];
+            if (x.type === 'aimed') continue;
             if (x.type !== 'budAdded' || x.item.source.kind !== 'trigger' || x.item.batch !== item.batch) break;
             run.push(x.item);
+            inRun.add(x.item.id);
           }
           const rows: Array<{ item: BudItem; copies: number }> = [];
           const byKey = new Map<string, { item: BudItem; copies: number }>();

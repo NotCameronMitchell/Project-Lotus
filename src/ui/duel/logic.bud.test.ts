@@ -57,7 +57,8 @@ describe('the phase bar while the enemy holds the say (plan 5.2; P2 review P2-PR
     const zap = uidIn(s0, 'player', 'hand', 'zap');
     const cast = applyAction(s0, { type: 'cast', player: 'player', uid: zap, target: { kind: 'player', player: 'enemy' } });
     expect([cast.active, whoMustAct(cast)]).toEqual(['player', 'enemy']);
-    expect(bar(cast)).toEqual({ title: 'Budding · Zap → Enemy', hint: 'Old Ruo considers…', wait: '…', disabled: true });
+    // The engine's "Enemy" reads as the enemy's name in the UI (carry: refLabel mapping).
+    expect(bar(cast)).toEqual({ title: 'Budding · Zap → Old Ruo', hint: 'Old Ruo considers…', wait: '…', disabled: true });
     for (const s of [dusk, cast]) expect(bar(s).title).not.toMatch(/'s turn/);
   });
 

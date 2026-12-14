@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { applyAction, getCardDef as getDef, validateAction, whoMustAct } from '../../engine';
+import { applyAction, assumedAnswer, getCardDef as getDef, validateAction, whoMustAct } from '../../engine';
 import type { Action, BudItem, DuelState, GameEvent } from '../../engine';
 import { build, uidIn, useTestDb } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
@@ -148,7 +148,7 @@ describe('blocking helpers', () => {
     enemy: { spirits: ['big_oak', 'mist_heron', 'thorn_boar'] },
   };
 
-  it('pairs in either tap order, unassigns on re-tap, and respects canBlock', () => {
+  it('pairs in either tap order, joins Thickets, unassigns on re-tap, and respects canBlock', () => {
     const s = enemyAttacks(spec, ['big_oak', 'mist_heron', 'thorn_boar']);
     expect(s.phase).toBe('declareBlockers');
     expect(whoMustAct(s)).toBe('player');
@@ -174,10 +174,11 @@ describe('blocking helpers', () => {
     p = tapForBlock(s, p, willow, true).plan;
     expect(p.blocks).toEqual({ [bear]: oak, [willow]: heron });
 
-    // attacker then an already-assigned blocker moves that blocker
+    // attacker then an already-assigned blocker moves that blocker; it joins the bear in a
+    // Thicket on the oak (two blockers, one attacker)
     const moved = tapForBlock(s, tapForBlock(s, p, oak, false).plan, willow, true);
     expect(moved.error).toBeUndefined();
-    expect(moved.plan.blocks).toEqual({ [willow]: oak });
+    expect(moved.plan.blocks).toEqual({ [bear]: oak, [willow]: oak });
 
     // exhausted spirits can't block
     expect(tapForBlock(s, p, pup, true).error).toMatch(/exhausted/);
@@ -406,26 +407,31 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
   const longDeck = Array.from({ length: 12 }, () => 'pebble');
 
   type Step = (s: DuelState) => Action;
+  /** A recorded beat; `hosts` counts the enemy decisions it hosted (5.3: held to 300 ms). */
+  type RunBeat = Beat;
   interface Run {
     /** UI-facing events, concatenated over every action. */
     events: GameEvent[];
-    /** `type@ms` for every event, plus each beat as `beat:<kind>@start-end`. */
+    /** `type@ms` for every event, plus each beat as `beat@start-end` (a considers beat and the driver's decision beat look the same). */
     schedule: string[];
-    beats: Beat[];
+    beats: RunBeat[];
   }
 
   /**
    * Plays the human's `script` (each step applied as soon as the human may act and the board
    * is idle) against an AI stub: it passes at every say (or plays the next of `answers` there
-   * when legal) and declares no blocks, and plays `enemySteps` in its own free steps.
-   * `computeMs` is how long the stub "thinks". The enemy driver's timing (`driverTiming`), the
-   * store's say marks (`recordSays`) and the effects timeline (`buildFx`) are the screen's own.
+   * when legal), answers its choices with `choose` (the assumed answer by default) and declares
+   * no blocks, and plays `enemySteps` in its own free steps. At the human's says it plays the
+   * next of `humanAnswers` when legal, else lets it be; the human's own choices take the
+   * pre-filled answer. `computeMs` is how long the stub "thinks". The enemy driver's timing
+   * (`driverTiming`, with the bud or Stake beat that hosts a decision), the store's say marks
+   * (`recordSays`) and the effects timeline (`buildFx`) are the screen's own.
    */
   function simulate(
     start: DuelState,
     script: Step[],
     enemySteps: Step[],
-    opts: { computeMs: number; fast?: boolean; speed?: number; answers?: Step[] },
+    opts: { computeMs: number; fast?: boolean; speed?: number; answers?: Step[]; humanAnswers?: Step[]; choose?: Step; wide?: boolean },
   ): Run {
     let s = start;
     let t = 0;
@@ -434,11 +440,14 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
     const human = script.slice();
     const enemy = enemySteps.slice();
     const answers = (opts.answers ?? []).slice();
+    const humanAnswers = (opts.humanAnswers ?? []).slice();
     const out: Run = { events: [], schedule: [], beats: [] };
+    // The bud or Stake beat the last action's effects ended with (absolute times).
+    let host = null as RunBeat | null;
     // As store.duelAction does: the enemy's says inside each action, judged at each say.
     const apply = (prev: DuelState, action: Action): { next: DuelState; says: SayMark[] } => {
       const rec = recordSays();
-      return { next: applyAction(prev, action, { stops: STOPS, onSay: rec.onSay }), says: rec.marks };
+      return { next: applyAction(prev, action, { stops: opts.wide ? { ...STOPS, wake: 'wide' } : STOPS, onSay: rec.onSay }), says: rec.marks };
     };
     const record = (prev: DuelState, next: DuelState, at: number, driverBeat: boolean, says: SayMark[]) => {
       const batch = buildFx(prev, next, { speed: opts.speed ?? 1, enemyName: 'Old Ruo', nextId: () => id++, driverBeat, says });
@@ -446,36 +455,48 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
         out.events.push(e);
         out.schedule.push(`${e.type}@${at + batch.times[i]}`);
       });
-      for (const b of batch.beats) {
-        out.beats.push({ ...b, start: at + b.start, end: at + b.end });
-        out.schedule.push(`beat@${at + b.start}-${at + b.end}`);
-      }
+      for (const b of batch.beats) out.beats.push({ ...b, start: at + b.start, end: at + b.end });
+      host = batch.host ? out.beats[out.beats.length - 1] : null;
       busyEnd = Math.max(busyEnd, at + batch.total);
     };
-    for (let guard = 0; guard < 80; guard++) {
+    /** The legal head of `queue` at this state, taken off it; else null. */
+    const take = (queue: Step[], st: DuelState): Action | null => {
+      const a = queue.length > 0 ? queue[0](st) : null;
+      if (!a || validateAction(st, a)) return null;
+      queue.shift();
+      return a;
+    };
+    for (let guard = 0; guard < 120; guard++) {
       if (s.winner) break;
       const moment = enemyMoment(s);
       if (moment) {
-        const answer = moment === 'say' && answers.length > 0 ? answers[0](s) : null;
-        if (answer && !validateAction(s, answer)) answers.shift();
         const action: Action =
-          moment === 'say'
-            ? answer && !validateAction(s, answer)
-              ? answer
-              : { type: 'pass', player: 'enemy' }
-            : moment === 'blocks'
-              ? { type: 'declareBlockers', player: 'enemy', blocks: {} }
-              : enemy.shift()!(s);
+          moment === 'choice'
+            ? (opts.choose ?? ((st: DuelState) => assumedAnswer(st, st.choices[0])))(s)
+            : moment === 'say'
+              ? take(answers, s) ?? { type: 'pass', player: 'enemy' }
+              : moment === 'blocks'
+                ? { type: 'declareBlockers', player: 'enemy', blocks: {} }
+                : enemy.shift()!(s);
         // The stub "thinks" `computeMs` per decision (a say, a choice, its blocks); its own
         // free steps fit inside their step pause, as the AI's budgets keep them (4.2, FC-04).
         const computeMs = moment === 'step' ? 0 : opts.computeMs;
-        const timing = driverTiming(moment, action, { busyMs: busyEnd - t, computeMs, fast: !!opts.fast });
-        if (moment !== 'step') {
+        const hosted: RunBeat | null = moment === 'say' || moment === 'choice' ? host : null;
+        const timing = driverTiming(moment, action, {
+          busyMs: busyEnd - t,
+          computeMs,
+          fast: !!opts.fast,
+          host: hosted ? { start: hosted.start - t, end: hosted.end - t } : null,
+        });
+        if (hosted) {
+          // The bud or Stake beat hosts the decision: held to at least the decision beat.
+          hosted.end = Math.max(hosted.end, hosted.start + 300);
+          hosted.hosts = (hosted.hosts ?? 0) + 1;
+        } else if (moment !== 'step') {
           // The driver's beat: the same "Old Ruo considers…" moment the timeline plays in case A.
           const start = t + timing.computeAt;
           const len = moment === 'blocks' ? 450 : 300;
           out.beats.push({ kind: moment === 'blocks' ? 'blocks' : 'decision', start, end: start + len, before: -1 });
-          out.schedule.push(`beat@${start}-${start + len}`);
         }
         t += timing.applyAt;
         const { next, says } = apply(s, action);
@@ -484,14 +505,22 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
         continue;
       }
       if (whoMustAct(s) !== 'player') break;
-      // Woken with the say: the human lets it be (Unfurl / To arms / To blows / To dawn).
-      const step: Step | undefined = s.priority === 'player' ? () => ({ type: 'pass', player: 'player' }) : human.shift();
-      if (!step) break;
+      // A choice of the human: the pre-filled answer. Woken with the say: the next scripted
+      // answer, else the human lets it be (Unfurl / To arms / To blows / To dawn).
+      let action: Action | null = null;
+      if (s.choices[0]?.player === 'player') action = assumedAnswer(s, s.choices[0]);
+      else if (s.priority === 'player') action = take(humanAnswers, s) ?? { type: 'pass', player: 'player' };
+      else {
+        const step = human.shift();
+        if (!step) break;
+        action = step(s);
+      }
       t = Math.max(t, busyEnd);
-      const { next, says } = apply(s, step(s));
+      const { next, says } = apply(s, action);
       record(s, next, t, false, says);
       s = next;
     }
+    for (const b of out.beats) out.schedule.push(`beat@${b.start}-${b.end}`);
     // One timeline, in time order (beats and events interleaved).
     const at = (x: string) => Number(x.split('@')[1].split('-')[0]);
     out.schedule = out.schedule.map((x, i) => ({ x, i })).sort((a, b) => at(a.x) - at(b.x) || a.i - b.i).map((e) => e.x);
@@ -642,7 +671,8 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
   // P3 review (P3-RULES-01): a say is judged on the board at the say, not before or after the
   // action. Here the board changes inside one action, so the two disagree.
   describe('a board that changes inside the action (P3-RULES-01)', () => {
-    const decisionBeats = (r: Run) => r.beats.filter((b) => b.kind === 'decision').length;
+    // Decision beats, and decisions hosted by a bud or Stake beat (held to 300 ms, 5.3).
+    const decisionBeats = (r: Run) => r.beats.reduce((n, b) => n + (b.kind === 'decision' ? 1 : 0) + (b.hosts ?? 0), 0);
     const runBoth = (start: (holds: boolean) => DuelState, human: Step[], enemy: Step[]) =>
       [true, false].flatMap((holds) => [250, 0].map((computeMs) => ({ holds, computeMs, run: simulate(start(holds), human, enemy, { computeMs }) })));
     const expectUniform = (runs: ReturnType<typeof runBoth>) => {
@@ -725,8 +755,195 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
       expect(isDecisionPoint(s0, onRat.state.bud.at(-1))).toBe(false);
       // buildFx plays its beat and stages the board of that say.
       const batch = buildFx(s0, next, { speed: 1, enemyName: 'Old Ruo', nextId: (() => { let i = 1; return () => i++; })(), says: says.marks });
-      expect(batch.beats.map((b) => [b.kind, b.before])).toContainEqual(['decision', onRat.at]);
+      // The Rat's ability is yours: its bud beat (a 250 ms dock) hosts the decision, held to 300.
+      const hosting = batch.beats.find((b) => b.kind === 'bud' && b.hosts === 1);
+      expect(hosting && hosting.end - hosting.start).toBe(300);
+      expect(batch.beats.filter((b) => b.kind === 'decision')).toEqual([]);
       expect(batch.stage?.state.players.enemy.spirits.map((x) => x.defId)).toEqual(['crown_reaper']);
+    });
+  });
+
+  // Round 2 (5.3): every ability item plays a fixed bud beat, and a decision at that moment
+  // (an answer, an `order` or `aim` choice) runs inside it; a Stake Nip against an enemy item
+  // plays the fixed Stake beat after its peel, whether the AI pays, declines or can't pay.
+  describe('round 2: ability moments, the AI\'s choices and the Stake (5.3)', () => {
+    type Opts = Omit<Parameters<typeof simulate>[3], 'computeMs'>;
+    const runAll = (start: (holds: boolean) => DuelState, human: Step[], enemy: Step[], opts: Opts = {}) =>
+      [true, false].flatMap((holds) => [250, 0].map((computeMs) => ({ holds, computeMs, run: simulate(start(holds), human, enemy, { ...opts, computeMs }) })));
+    const uniform = (runs: ReturnType<typeof runAll>) => {
+      const base = runs.find((r) => !r.holds && r.computeMs === 0)!.run;
+      for (const r of runs) {
+        expect(JSON.stringify(r.run.events), `events (holds ${r.holds}, ${r.computeMs} ms)`).toBe(JSON.stringify(base.events));
+        expect(r.run.schedule, `schedule (holds ${r.holds}, ${r.computeMs} ms)`).toEqual(base.schedule);
+      }
+      return base;
+    };
+    const budBeats = (r: Run) => r.beats.filter((b) => b.kind === 'bud');
+    const timeOf = (r: Run, pred: (e: GameEvent) => boolean): number => {
+      const i = r.events.findIndex(pred);
+      expect(i, 'event found').toBeGreaterThanOrEqual(0);
+      // The schedule holds the events in order; the i-th event's entry is its i-th non-beat line.
+      return Number(r.schedule.filter((x) => !x.startsWith('beat@'))[i].split('@')[1]);
+    };
+    const isTrigger = (e: GameEvent) => e.type === 'budAdded' && e.item.source.kind === 'trigger';
+
+    it('an enemy ability moment: one enemy bud beat (rise, hold, dock), the same with or without the AI\'s option', () => {
+      // The enemy's turn: its Ripple Imp arrives and the arrival ability (1 damage to every
+      // spirit) buds. The engine passes for the AI on its own ability (aiPassesAtOnce).
+      const start = (holds: boolean) =>
+        build({
+          active: 'enemy',
+          player: { spirits: ['moss_bear'], deck: longDeck },
+          enemy: { hand: ['ripple_imp', holds ? 'zap' : 'pebble'], shrines: lots, deck: longDeck },
+        });
+      const castImp: Step = (s) => ({ type: 'cast', player: 'enemy', uid: uidIn(s, 'enemy', 'hand', 'ripple_imp') });
+      const base = uniform(runAll(start, [], [castImp, endTurn('enemy')]));
+      expect(base.events.filter(isTrigger).map((e) => (e.type === 'budAdded' ? e.item.controller : ''))).toEqual(['enemy']);
+      const beat = budBeats(base);
+      expect(beat.map((b) => b.end - b.start)).toEqual([1000]);
+      // The beat is the ability's own moment: no decision is hosted on the AI's own ability.
+      expect(beat[0].hosts ?? 0).toBe(0);
+    });
+
+    it('a 3-item batch of your abilities that harm the AI: one ×3 bud beat, no sheet, the same schedule', () => {
+      // Your Ripple fells your three Dusk Rats; their fall abilities (1 damage to every spirit,
+      // the enemy's Big Oak included) bud as identical copies: order-free, so no sheet (R-G8).
+      const start = (holds: boolean) =>
+        build({
+          player: { hand: ['ripple'], spirits: ['dusk_rat', 'dusk_rat', 'dusk_rat'], shrines: lots, deck: longDeck },
+          enemy: { hand: [holds ? 'zap' : 'pebble'], spirits: ['big_oak'], shrines: lots, deck: longDeck },
+        });
+      const ripple: Step = (s) => ({ type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'ripple') });
+      const base = uniform(runAll(start, [ripple, endTurn('player')], [endTurn('enemy')]));
+      expect(base.events.filter(isTrigger)).toHaveLength(3);
+      expect(base.events.some((e) => e.type === 'choice')).toBe(false);
+      // One bud beat for the three copies (your own: the 250 ms dock), held to 300 ms since the
+      // enemy then holds the say on a harmful ability while it can act (a decision point).
+      const beat = budBeats(base);
+      expect(beat).toHaveLength(1);
+      expect([beat[0].end - beat[0].start, beat[0].hosts]).toEqual([300, 1]);
+      // Inside the effects timeline: one ability bud, "×3".
+      const s0 = start(false);
+      const next = applyAction(s0, ripple(s0), { stops: STOPS });
+      const rec = recordSays();
+      applyAction(s0, ripple(s0), { stops: STOPS, onSay: rec.onSay });
+      let fxId = 1;
+      // (The first batch is the cast; the abilities bud when the Ripple unfurls, after the enemy's say.)
+      const afterPass = whoMustAct(next) === 'enemy' ? applyAction(next, { type: 'pass', player: 'enemy' }, { stops: STOPS }) : next;
+      const batch = buildFx(next === afterPass ? s0 : next, afterPass, { speed: 1, enemyName: 'Old Ruo', nextId: () => fxId++ });
+      const ability = batch.entries.filter((x) => x.kind === 'buds' && (x.item as { kind: string }).kind === 'ability');
+      expect(ability.map((x) => (x.item as { copies?: number }).copies)).toEqual([3]);
+    });
+
+    it('an AI `order` choice: the enemy bud beat hosts it (the engine always stops for a choice)', () => {
+      // Your Ripple fells the enemy's Dusk Rat and Fall Burner: two different fall abilities
+      // bud together, not order-free, so the AI orders them.
+      const start = (holds: boolean) =>
+        build({
+          player: { hand: ['ripple'], spirits: ['big_oak'], shrines: lots, deck: longDeck },
+          enemy: { hand: [holds ? 'zap' : 'pebble'], spirits: ['dusk_rat', 'fall_burner'], shrines: lots, deck: longDeck },
+        });
+      const ripple: Step = (s) => ({ type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'ripple') });
+      // The stub orders them against the pre-filled order: the answer never shows in the timing.
+      const reverse: Step = (s) => {
+        const c = s.choices[0];
+        return c.kind === 'order' ? { type: 'orderTriggers', player: 'enemy', ids: c.ids.slice().reverse() } : assumedAnswer(s, c);
+      };
+      for (const choose of [undefined, reverse]) {
+        const base = uniform(runAll(start, [ripple, endTurn('player')], [endTurn('enemy')], { choose }));
+        const choices = base.events.flatMap((e) => (e.type === 'choice' ? [e.choice] : []));
+        expect(choices.map((c) => [c.kind, c.player])).toEqual([['order', 'enemy']]);
+        expect(base.events.some((e) => e.type === 'reordered')).toBe(true);
+        const beat = budBeats(base);
+        expect(beat).toHaveLength(1);
+        // An enemy batch of two rows: 250 + 500 + 250 + 150, and the choice ran inside it.
+        expect([beat[0].end - beat[0].start, beat[0].hosts]).toEqual([1150, 1]);
+        // Nothing else waited on the AI: no driver beat followed the choice.
+        const choiceAt = timeOf(base, (e) => e.type === 'choice');
+        const answeredAt = timeOf(base, (e) => e.type === 'reordered');
+        expect(answeredAt).toBe(beat[0].end);
+        expect(base.beats.filter((b) => b.start >= choiceAt && b.start < answeredAt)).toEqual([]);
+      }
+    });
+
+    it('an AI `aim` choice: its Ambush Imp\'s target fell, and the bud beat hosts the re-aim', () => {
+      // The enemy casts its Ambush Imp at your Mist Heron; you answer with Zap on the Heron. The
+      // Imp arrives, its ability buds unaimed and the AI picks between your Oak and Willow.
+      const start = (holds: boolean) =>
+        build({
+          active: 'enemy',
+          player: { hand: ['zap'], spirits: ['mist_heron', 'big_oak', 'tall_willow'], shrines: lots, deck: longDeck },
+          enemy: { hand: ['ambush_imp', holds ? 'zap' : 'pebble'], shrines: lots, deck: longDeck },
+        });
+      const castImp: Step = (s) => ({
+        type: 'cast',
+        player: 'enemy',
+        uid: uidIn(s, 'enemy', 'hand', 'ambush_imp'),
+        target: { kind: 'spirit', uid: uidIn(s, 'player', 'spirits', 'mist_heron') },
+      });
+      const zapHeron: Step = (s) => ({ type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'zap'), target: { kind: 'spirit', uid: uidIn(s, 'player', 'spirits', 'mist_heron') } });
+      // Wide awake: the human is woken at the Imp's cast and answers with Zap.
+      const base = uniform(runAll(start, [], [castImp, endTurn('enemy')], { humanAnswers: [zapHeron], wide: true }));
+      const choices = base.events.flatMap((e) => (e.type === 'choice' ? [e.choice] : []));
+      expect(choices.map((c) => [c.kind, c.player, c.kind === 'aim' ? c.targets.length : 0])).toEqual([['aim', 'enemy', 2]]);
+      const beat = budBeats(base);
+      expect(beat).toHaveLength(1);
+      expect([beat[0].end - beat[0].start, beat[0].hosts]).toEqual([1000, 1]);
+      expect(timeOf(base, (e) => e.type === 'aimed')).toBe(beat[0].end);
+    });
+
+    describe('the three Stake cases (R-N3): the AI pays, declines, or can\'t pay', () => {
+      // The enemy's turn: it Zaps you; you answer with Heron Asks (Stake 2) on its Zap.
+      const start = (cantPay: boolean) => (holds: boolean) =>
+        build({
+          active: 'enemy',
+          player: { hand: ['heron'], shrines: lots, deck: longDeck },
+          enemy: { hand: ['zap', holds ? 'zap' : 'pebble'], shrines: cantPay ? ['shrine_ember'] : lots, deck: longDeck },
+        });
+      const zapYou: Step = (s) => ({ type: 'cast', player: 'enemy', uid: uidIn(s, 'enemy', 'hand', 'zap'), target: { kind: 'player', player: 'player' } });
+      const heron: Step = (s) => ({ type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'heron'), target: { kind: 'bud', id: s.bud[s.bud.length - 1]?.id ?? '' } });
+      const stake = (pay: boolean): Step => () => ({ type: 'stake', player: 'enemy', pay });
+      const cases = [
+        { name: 'pays', cantPay: false, choose: stake(true), result: 'staked' },
+        { name: 'declines', cantPay: false, choose: stake(false), result: 'stakeDeclined' },
+        { name: "can't pay", cantPay: true, choose: undefined, result: 'stakeDeclined' },
+      ] as const;
+      const runCase = (c: (typeof cases)[number]) => uniform(runAll(start(c.cantPay), [], [zapYou, endTurn('enemy')], { humanAnswers: [heron], choose: c.choose }));
+      /** From the Heron's peel to the Stake's result: relative times of events and beats. */
+      const stakeWindow = (r: Run): string[] => {
+        const u = timeOf(r, (e) => e.type === 'unfurled' && e.defId === 'heron');
+        const end = timeOf(r, (e) => e.type === 'staked' || e.type === 'stakeDeclined');
+        return r.schedule
+          .filter((x) => !x.startsWith('choice@'))
+          .map((x) => {
+            const [k, at] = x.split('@');
+            const [a, b] = at.split('-').map(Number);
+            return { k, a, b };
+          })
+          .filter((x) => x.a >= u && x.a <= end)
+          .map((x) => `${x.k}@${x.a - u}${Number.isNaN(x.b) ? '' : `-${x.b - u}`}`);
+      };
+
+      for (const c of cases) {
+        it(`${c.name}: the Stake beat plays 300 ms after the Nip's peel, the same with a slow or fast AI`, () => {
+          const base = runCase(c);
+          expect(base.events.some((e) => e.type === c.result && e.player === 'enemy')).toBe(true);
+          expect(base.events.some((e) => e.type === 'choice')).toBe(!c.cantPay);
+          const u = timeOf(base, (e) => e.type === 'unfurled' && e.defId === 'heron');
+          const stakeBeat = base.beats.filter((b) => b.kind === 'stake');
+          expect(stakeBeat.map((b) => [b.start - u, b.end - u])).toEqual([[250, 550]]);
+          expect(timeOf(base, (e) => e.type === c.result)).toBe(u + 550);
+          // The AI's answer ran inside the Stake beat: no second beat for its decision.
+          expect(stakeBeat[0].hosts ?? 0).toBe(c.cantPay ? 0 : 1);
+        });
+      }
+
+      it('declining and not being able to pay look the same from the peel to the nip', () => {
+        const declined = runCase(cases[1]);
+        const cant = runCase(cases[2]);
+        expect(stakeWindow(declined)).toEqual(stakeWindow(cant));
+        for (const r of [declined, cant]) expect(r.events.some((e) => e.type === 'nipped')).toBe(true);
+      });
     });
   });
 });

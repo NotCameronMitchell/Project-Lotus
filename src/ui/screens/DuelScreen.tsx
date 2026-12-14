@@ -229,7 +229,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
 
   // Set right before a card dragged onto the board is played: no spotlight for it (it lands visibly).
   const quietFx = useRef(false);
-  const { fx, busyUntil, gameOverAt, stage } = useDuelFx(live, ff ? speed / 3 : speed, enemyName, quietFx);
+  const { fx, busyUntil, gameOverAt, stage, host } = useDuelFx(live, ff ? speed / 3 : speed, enemyName, quietFx);
   /** What the board shows: the staged moment while its beat plays (5.3, K4), else the live state. */
   const duel = stage ?? live;
   const staged = stage !== null;
@@ -338,6 +338,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     fast,
     fastForward: ffRef,
     busyUntil,
+    host,
     paused: screen !== 'run' || anySheet || showIntro || heldSpot !== null,
     onApplied: (prev, next) => {
       // A wake (5.1): a title saying why (the bar), `budding.alert`, an Android haptic, and a

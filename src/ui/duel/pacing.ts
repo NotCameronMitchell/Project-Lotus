@@ -326,4 +326,6 @@ export interface Beat {
   end: number;
   /** Index (in the action's events) of the event the beat plays before. */
   before: number;
+  /** A bud or Stake beat: how many enemy decisions it hosted (each holds it to 300 ms). */
+  hosts?: number;
 }
