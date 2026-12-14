@@ -349,7 +349,8 @@ export interface TileFit {
  * sideways scroll.
  * AF-07: `prevRows` (the rows shown now) adds hysteresis so a field doesn't flip back and
  * forth as spirits come and go: by choice, one row becomes two only at ≥ 5 spirits, and two
- * rows go back to one only at ≤ 3 (a row that no longer fits still switches at once).
+ * rows go back to one only at ≤ 3; at 4 the field keeps the rows it has (a row that no longer
+ * fits still switches at once). From 5 up the layout depends on the count and size alone.
  */
 export function fitTiles(n: number, width: number, height: number, prevRows = 1): TileFit {
   const fit = (rows: number, ratio: number) => {
@@ -366,7 +367,8 @@ export function fitTiles(n: number, width: number, height: number, prevRows = 1)
   const oneFits = one.raw >= MIN_W;
   const twoFits = !!two && two.raw >= MIN_W;
   const twoBetter = !!two && two.raw >= 60 && two.raw > one.raw + 6;
-  const wantTwo = twoFits && (!oneFits || (prevRows >= 2 ? n > 3 : twoBetter && n >= 5));
+  // Four spirits is the band between: they keep the rows they have (when those still fit).
+  const wantTwo = twoFits && (!oneFits || (n >= 5 ? twoBetter : n === 4 && prevRows >= 2));
   if (oneFits && !wantTwo) return { w: Math.floor(one.raw), rows: 1, perRow: n, compact: false, scrolls: false };
   if (two && twoFits) return { w: Math.floor(two.raw), rows: 2, perRow: two.perRow, compact: false, scrolls: false };
   const cOne = fit(1, COMPACT_RATIO);

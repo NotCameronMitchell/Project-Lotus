@@ -2,10 +2,10 @@
  * The duel's sound cues and haptics (SH-02, plan 6.10 and 6.11).
  *
  * Every duel cue goes through `duelCue`, which also counts it, so smoke can check that
- * each cue of 6.10 fires in its scripted duel (WP-10's acceptance; the dev hook
- * `window.__lotusDev.cues()` reads `cueStats`). Counting is of requests: a cue the audio
- * engine drops (sound off, not unlocked yet, rate-limited) still counts, since the duel
- * asked for it at the right moment.
+ * each cue of 6.10 fires in its scripted duel (WP-10's acceptance; the smoke build's dev
+ * hooks in devHooks.ts read `cueStats`). Counting is of requests: a cue the audio engine
+ * drops (sound off, not unlocked yet, rate-limited) still counts, since the duel asked for
+ * it at the right moment.
  *
  * Haptics follow 6.11: moments of your own gesture buzz inside the tap (so they tick on
  * iPhone); moments without one (a hit on their turn, a fall, a wake) buzz only where the

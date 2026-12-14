@@ -20,16 +20,20 @@ export function emptyTally(): DuelTally {
   return { dealt: 0, played: 0, impact: {} };
 }
 
-/** Which of your cards a damage source is (a spirit on either board, or a card you cast). */
+/**
+ * Which of your cards a damage source is: a card you cast in this action, a spirit or talisman
+ * of yours, a card of yours budding, or one in your Fallen pile (a rite that has just unfurled).
+ */
 function yourSource(prev: DuelState, next: DuelState, uid: string | undefined, cast: Map<string, string>): string | null {
   if (!uid) return null;
   const c = cast.get(uid);
   if (c) return c;
   for (const s of [prev, next]) {
-    const sp = s.players.player.spirits.find((x) => x.uid === uid);
-    if (sp) return sp.defId;
-    const t = s.players.player.talismans.find((x) => x.uid === uid);
-    if (t) return t.defId;
+    const me = s.players.player;
+    const found =
+      me.spirits.find((x) => x.uid === uid) ?? me.talismans.find((x) => x.uid === uid) ?? me.graveyard.find((x) => x.uid === uid);
+    if (found) return found.defId;
+    for (const b of s.bud) if (b.controller === 'player' && b.source.kind === 'card' && b.source.card.uid === uid) return b.source.card.defId;
   }
   return null;
 }

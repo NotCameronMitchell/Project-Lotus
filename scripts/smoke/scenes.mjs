@@ -91,6 +91,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     // Fast animations (beats are never shortened by it); auto-end off except in its own scene.
     await page.evaluate(() => window.__lotus.store.actions.setSettings({ fastAnimations: true, autoEnd: false }));
     log(`scenes at ${this.tag}`);
+    await page.evaluate(() => window.__lotusDev.resetCues());
     const only = (process.env.SMOKE_SCENES ?? '').split(',').filter(Boolean);
     const scenes = [
       'bud',
@@ -128,6 +129,8 @@ export class Scenes extends DuelBots(SmokeBase) {
         a.resetStops?.();
       });
     }
+    const cueCounts = await page.evaluate(() => ({ ids: window.__lotusDev.cueIds, n: window.__lotusDev.cues() }));
+    log(`  ${this.tag} cues: ${cueCounts.ids.map((id) => `${id} ${cueCounts.n[id] ?? 0}`).join(', ')}`);
     const pacing = await page.evaluate(() => ({ ...window.__lotusDev.pacing }));
     log(`  ${this.tag}: ${pacing.decisions} AI decisions, ${pacing.overruns} overran their beat (max compute ${pacing.maxComputeMs} ms)`);
     if (pacing.overruns > 0) log(`  note: ${pacing.overruns} AI decisions overran a beat (a perf bug to look at, not a pacing failure)`);

@@ -1070,7 +1070,21 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
   }
   const last = beats[beats.length - 1];
   const host = last && (last.kind === 'bud' || last.kind === 'stake') && t === last.end ? { start: last.start, end: last.end } : null;
-  return { entries, total, gameOverAt, beats, times, stage, cues, buzzes, host };
+  return { entries, total, gameOverAt, beats, times, stage, cues: oncePerMoment(cues), buzzes, host };
+}
+
+/**
+ * The same cue at the same moment plays once (four spirits hit by one rite are one hit sound;
+ * the first one's pitch is kept). Different moments, ids or elements each keep their own.
+ */
+function oncePerMoment(cues: readonly TimedCue[]): TimedCue[] {
+  const seen = new Set<string>();
+  return cues.filter((c) => {
+    const key = `${c.id}@${c.at}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** Insert fading ghosts back into a row of current spirit views (by their old index). */

@@ -12,6 +12,7 @@ import type { DuelState } from '../../engine';
 import { build } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
 import { actions, devLoadDuel, getState, subscribe } from '../store';
+import { cueStats, DUEL_CUES, resetCueStats } from './cues';
 import { driverScript, pacingStats, wakeStats } from './hooks';
 import type { ScriptedEnemyAction } from './hooks';
 
@@ -324,6 +325,11 @@ const dev = {
     alerts: wakeStats.alerts,
     buzzes: wakeStats.buzzes,
   }),
+  /** The duel cue set of 6.10 (SH-02) the smoke's cue count checks. */
+  cueIds: [...DUEL_CUES] as string[],
+  /** How often each duel cue was asked for since `resetCues` (`bud.ability` once per batch). */
+  cues: (): Record<string, number> => ({ ...cueStats }),
+  resetCues: (): void => resetCueStats(),
 };
 
 declare global {
