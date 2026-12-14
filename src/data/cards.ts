@@ -10,6 +10,7 @@ import {
   on,
   anthem,
   tgt,
+  spur,
   spirit,
   rite,
   basicShrine,
@@ -30,6 +31,7 @@ import { ECHOES_SHADE } from './sets/echoes_shade';
 import { ECHOES_EMBER } from './sets/echoes_ember';
 import { ECHOES_STONE } from './sets/echoes_stone';
 import { ECHOES_MULTI } from './sets/echoes_multi';
+import { SMALL_HOURS_SET } from './sets/budding';
 
 /*
  * All Project Lotus cards: basic & dual shrines, tokens, spirits, rites and talismans.
@@ -38,7 +40,8 @@ import { ECHOES_MULTI } from './sets/echoes_multi';
  *   - this file: shrines, tokens, the original base set per element, the first
  *     two-element cards and the elder spirits
  *   - ./sets/*.ts: the expansion (more cards per element, multi-element cards,
- *     talismans, and the mythic "primal" cards)
+ *     talismans, and the mythic "primal" cards), the Echoes set (ec_*) and
+ *     Small Hours (bd_*, v0.3: the Nips and Spur cards)
  *   - builders live in ./builders.ts
  */
 
@@ -104,7 +107,7 @@ const BLOOM: CardDef[] = [
   }),
   spirit({
     id: 'shrine_gardener',
-    name: 'Shrine Gardener',
+    name: 'The One Who Waters',
     cost: cost(1, BL),
     rarity: 'common',
     power: 1,
@@ -115,14 +118,14 @@ const BLOOM: CardDef[] = [
   }),
   spirit({
     id: 'fernback_elk',
-    name: 'Fernback Elk',
+    name: 'Elk in the Bracken',
     cost: cost(2, BL),
     rarity: 'common',
     power: 2,
     toughness: 4,
-    keywords: ['canopy'],
+    keywords: ['windsown', 'canopy'],
     glyph: '🦌',
-    flavor: 'Its antlers unfurl a little wider every spring.',
+    flavor: 'Its antlers open a little wider every spring.',
   }),
   spirit({
     id: 'petalwing_moth',
@@ -159,7 +162,7 @@ const BLOOM: CardDef[] = [
   }),
   spirit({
     id: 'ancient_lilyback',
-    name: 'Ancient Lilyback',
+    name: 'The Old Pond',
     cost: cost(4, BL, BL),
     rarity: 'uncommon',
     power: 5,
@@ -232,12 +235,15 @@ const BLOOM: CardDef[] = [
   }),
   spirit({
     id: 'everbud_sapling',
-    name: 'Everbud Sapling',
+    name: 'Bigger by Tomorrow',
     cost: cost(2, BL),
     rarity: 'uncommon',
     power: 1,
     toughness: 1,
-    abilities: [on('dawn', fx.buff(1, 1, 'self', 'permanent'))],
+    abilities: [
+      on('dawn', fx.buff(1, 1, 'self', 'permanent')),
+      spur({ cost: cost(1, BL), target: tgt.friendlySpirit() }, fx.buff(1, 1, 'target', 'turn')),
+    ],
     glyph: '🎋',
     flavor: 'Patience is just growth you cannot see yet.',
     unlock: 'bloom_seeds',
@@ -285,22 +291,24 @@ const TIDE: CardDef[] = [
   }),
   spirit({
     id: 'tidepool_oracle',
-    name: 'Tidepool Oracle',
+    name: 'The Listening Shell',
     cost: cost(2, TI),
     rarity: 'common',
     power: 1,
     toughness: 3,
+    keywords: ['windsown'],
     abilities: [on('arrive', fx.draw(1))],
     glyph: '🐚',
     flavor: 'Hold the shell to your ear. It knows what comes next.',
   }),
   spirit({
     id: 'undertow_eel',
-    name: 'Undertow Eel',
+    name: 'The Pull Below',
     cost: cost(2, TI),
     rarity: 'common',
     power: 2,
     toughness: 3,
+    keywords: ['windsown'],
     abilities: [on('arrive', fx.exhaust('target'))],
     target: tgt.enemySpirit(),
     glyph: '🐟',
@@ -308,7 +316,7 @@ const TIDE: CardDef[] = [
   }),
   spirit({
     id: 'skyfin_koi',
-    name: 'Skyfin Koi',
+    name: 'Leaps-the-Falls',
     cost: cost(3, TI),
     rarity: 'uncommon',
     power: 3,
@@ -319,11 +327,12 @@ const TIDE: CardDef[] = [
   }),
   spirit({
     id: 'riverborn_trickster',
-    name: 'Riverborn Trickster',
+    name: 'Gone Downstream',
     cost: cost(1, TI, TI),
     rarity: 'uncommon',
     power: 2,
     toughness: 2,
+    keywords: ['windsown'],
     abilities: [on('arrive', fx.bounce('target'))],
     target: tgt.enemySpirit(),
     glyph: '🎩',
@@ -391,7 +400,7 @@ const TIDE: CardDef[] = [
   // --- Tide seeds (unlock) ---
   spirit({
     id: 'pondskater_scout',
-    name: 'Pondskater Scout',
+    name: 'Rumor-Skimmer',
     cost: cost(1, TI),
     rarity: 'common',
     power: 1,
@@ -404,7 +413,7 @@ const TIDE: CardDef[] = [
   }),
   spirit({
     id: 'whirlpool_adept',
-    name: 'Whirlpool Adept',
+    name: 'Madam Whirl',
     cost: cost(3, TI),
     rarity: 'uncommon',
     power: 2,
@@ -447,7 +456,7 @@ const SHADE: CardDef[] = [
   }),
   spirit({
     id: 'duskwing_bat',
-    name: 'Duskwing Bat',
+    name: 'Something for the Road',
     cost: cost(1, SH),
     rarity: 'common',
     power: 2,
@@ -458,18 +467,18 @@ const SHADE: CardDef[] = [
   }),
   spirit({
     id: 'pactbound_shadow',
-    name: 'Pactbound Shadow',
+    name: 'Paid in Advance',
     cost: cost(1, SH),
     rarity: 'common',
     power: 3,
     toughness: 3,
     abilities: [on('arrive', fx.loseLife(2))],
     glyph: '👤',
-    flavor: 'It serves faithfully. The price was paid in advance.',
+    flavor: 'It serves faithfully.',
   }),
   spirit({
     id: 'nightshade_stalker',
-    name: 'Nightshade Stalker',
+    name: 'Fang-Flower',
     cost: cost(2, SH),
     rarity: 'common',
     power: 3,
@@ -480,7 +489,7 @@ const SHADE: CardDef[] = [
   }),
   spirit({
     id: 'lanternbearer_ghost',
-    name: 'Lanternbearer Ghost',
+    name: 'Roll-Caller',
     cost: cost(2, SH),
     rarity: 'uncommon',
     power: 2,
@@ -491,11 +500,12 @@ const SHADE: CardDef[] = [
   }),
   spirit({
     id: 'hollow_reaper',
-    name: 'Hollow Reaper',
+    name: 'The Gleaner',
     cost: cost(2, SH, SH),
     rarity: 'uncommon',
     power: 3,
     toughness: 3,
+    keywords: ['windsown'],
     abilities: [on('arrive', fx.destroy('target'))],
     target: tgt.enemySpirit({ maxPower: 2 }),
     glyph: '💀',
@@ -627,11 +637,12 @@ const EMBER: CardDef[] = [
   }),
   spirit({
     id: 'sparkcaller_imp',
-    name: 'Sparkcaller Imp',
+    name: 'Someone Brought Matches',
     cost: cost(1, EM),
     rarity: 'common',
     power: 1,
     toughness: 1,
+    keywords: ['windsown'],
     abilities: [on('arrive', fx.damage(1, 'target'))],
     target: tgt.any(),
     glyph: '👺',
@@ -771,7 +782,7 @@ const EMBER: CardDef[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Stone 🪨 — high toughness, Rooted walls, Vigil, tokens, team buffs, Lifebond
+// Stone 🪨 — high toughness, Rooted walls, Unbowed, tokens, team buffs, Heartsap
 // ---------------------------------------------------------------------------
 
 const STONE: CardDef[] = [
@@ -788,18 +799,19 @@ const STONE: CardDef[] = [
   }),
   spirit({
     id: 'shrinegate_golem',
-    name: 'Shrinegate Golem',
+    name: 'Standing Order',
     cost: cost(1, ST),
     rarity: 'common',
     power: 1,
     toughness: 5,
     keywords: ['rooted'],
+    abilities: [spur({ target: tgt.friendlySpirit() }, fx.buff(0, 2, 'target', 'turn'))],
     glyph: '🗿',
     flavor: 'It was asked to guard the gate. Nobody ever told it to stop.',
   }),
   spirit({
     id: 'stonehide_buffalo',
-    name: 'Stonehide Buffalo',
+    name: 'Old Unbothered',
     cost: cost(2, ST),
     rarity: 'common',
     power: 2,
@@ -810,7 +822,7 @@ const STONE: CardDef[] = [
   }),
   spirit({
     id: 'terrace_mason',
-    name: 'Terrace Mason',
+    name: 'Mason Two-Stones',
     cost: cost(2, ST),
     rarity: 'common',
     power: 1,
@@ -821,7 +833,7 @@ const STONE: CardDef[] = [
   }),
   spirit({
     id: 'granite_tortoise',
-    name: 'Granite Tortoise',
+    name: 'Grandfather Granite',
     cost: cost(3, ST),
     rarity: 'uncommon',
     power: 2,
@@ -914,7 +926,7 @@ const STONE: CardDef[] = [
   }),
   spirit({
     id: 'watchtower_golem',
-    name: 'Watchtower Golem',
+    name: 'A Stone Each Dawn',
     cost: cost(3, ST),
     rarity: 'uncommon',
     power: 1,
@@ -922,7 +934,7 @@ const STONE: CardDef[] = [
     keywords: ['rooted'],
     abilities: [on('dawn', fx.summon('token_pebble', 1))],
     glyph: '🏰',
-    flavor: 'Each dawn it sets one more stone upon the wall.',
+    flavor: 'The wall grows slowly, and it has never once stopped.',
     unlock: 'stone_seeds',
   }),
   spirit({
@@ -969,7 +981,7 @@ const DUO: CardDef[] = [
   }),
   spirit({
     id: 'pyre_wraith',
-    name: 'Pyre Wraith',
+    name: 'The Unsnuffed',
     cost: cost(1, SH, EM),
     rarity: 'uncommon',
     power: 3,
@@ -1103,4 +1115,25 @@ export const CARDS: CardDef[] = [
   ...ECHOES_EMBER,
   ...ECHOES_STONE,
   ...ECHOES_MULTI,
+  ...SMALL_HOURS_SET,
 ];
+
+/**
+ * Card sets, in display order: the core cards (v0.1 and the v0.2 expansion), Echoes,
+ * then Small Hours (plan 3.1: shown after Echoes; internal id `budding`). Only Echoes
+ * and Small Hours have a player-facing set name.
+ */
+export type CardSetId = 'core' | 'echoes' | 'budding';
+export const CARD_SET_ORDER: readonly CardSetId[] = ['core', 'echoes', 'budding'];
+export const CARD_SET_NAME: Record<CardSetId, string | null> = {
+  core: null,
+  echoes: 'Echoes',
+  budding: 'Small Hours',
+};
+const SMALL_HOURS_IDS = new Set(SMALL_HOURS_SET.map((c) => c.id));
+/** The set a card belongs to. */
+export function cardSetOf(id: string): CardSetId {
+  if (SMALL_HOURS_IDS.has(id)) return 'budding';
+  if (id.startsWith('ec_')) return 'echoes';
+  return 'core';
+}

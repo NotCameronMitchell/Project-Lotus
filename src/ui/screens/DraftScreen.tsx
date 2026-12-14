@@ -21,7 +21,7 @@ function PickProgress({ done, total }: { done: number; total: number }) {
     <div
       class="pick-progress"
       role="progressbar"
-      aria-label="Draft progress"
+      aria-label="Sowing progress"
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={done}
@@ -65,7 +65,7 @@ export function DraftScreen() {
   if (!run || !draft) {
     return (
       <div class="screen">
-        <TopBar title="Draft" onBack={() => actions.navigate('home')} backLabel="Home" />
+        <TopBar title="Sowing" onBack={() => actions.navigate('home')} backLabel="Home" />
       </div>
     );
   }
@@ -94,7 +94,7 @@ export function DraftScreen() {
   return (
     <div class="screen screen-fixed draft-screen" data-testid="draft-screen">
       <TopBar
-        title={`Draft — pick ${pickNo} of ${draft.totalPicks}`}
+        title={`Sowing · seed ${pickNo} of ${draft.totalPicks}`}
         onBack={() => actions.navigate('home')}
         backLabel="Home (your run is saved)"
         petals={false}
@@ -127,9 +127,9 @@ export function DraftScreen() {
             disabled={run.rerolls <= 0}
             onClick={() => actions.reroll()}
             data-testid="draft-reroll"
-            title={run.rerolls > 0 ? 'Replace this offer' : 'Rerolls come from the Wandering Eye upgrade'}
+            title={run.rerolls > 0 ? 'Replace this offer' : 'Reseeds come from the Wandering Eye upgrade'}
           >
-            Reroll · {run.rerolls} left
+            Reseed · {run.rerolls} left
           </Button>
           <Button
             variant="secondary"

@@ -122,7 +122,7 @@ export function LotusTreeScreen() {
                       {!has && <span class="unlock-glyph-faint"> {u.glyph}</span>}
                     </span>
                     <span class="unlock-text">{has ? u.reward : u.condition}</span>
-                    {!has && <span class="unlock-reward tiny faint">Reward: {u.reward}</span>}
+                    {!has && <span class="unlock-reward tiny faint">Gives: {u.reward}</span>}
                   </span>
                   {has ? <span class="badge badge-gold">✓</span> : <span class="badge">Locked</span>}
                 </div>

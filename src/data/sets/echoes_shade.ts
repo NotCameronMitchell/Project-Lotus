@@ -6,15 +6,15 @@ import { SH, cost, fx, on, tgt, spirit, rite } from '../builders';
  *
  * Original cards that capture the feel of the genre's iconic dark staples, told
  * in the language of the lotus garden: a cat that keeps coming home
- * (Perennial), Daunting horrors that small spirits dare not block, a spirit that
+ * (Perennial), Looming horrors that small spirits dare not block, a spirit that
  * draws a card for a little life, the cheap shrink rite, the clean removal rite
  * and the removal spirit, random discard, a recursion rite, a two-card search
  * paid in life, a ritual that turns life into energy, a full board wipe, an
  * Everlasting vampire countess, a necromancer that keeps the dead coming back
- * and, as the mythic, a Daunting demon that feeds on cards and life.
+ * and, as the mythic, a Looming demon that feeds on cards and life.
  *
  * Weaknesses kept on purpose: no healing beyond drain, no direct damage, no
- * evasion besides Daunting, and most card advantage costs life.
+ * evasion besides Looming, and most card advantage costs life.
  */
 
 export const ECHOES_SHADE: CardDef[] = [
@@ -34,7 +34,7 @@ export const ECHOES_SHADE: CardDef[] = [
   }),
   spirit({
     id: 'ec_sh_hollowhorn_stalker',
-    name: 'Hollowhorn Stalker',
+    name: 'Too Tall to Argue With',
     cost: cost(2, SH),
     rarity: 'common',
     power: 3,
@@ -56,14 +56,14 @@ export const ECHOES_SHADE: CardDef[] = [
   }),
   spirit({
     id: 'ec_sh_hollowtongue_adder',
-    name: 'Hollowtongue Adder',
+    name: 'One Bite, No Hurry',
     cost: cost(2, SH),
     rarity: 'common',
     power: 2,
     toughness: 3,
     keywords: ['venom'],
     glyph: '🐍',
-    flavor: 'It sleeps coiled in the roots of the lotus, and the lotus never wilts. Nothing else nearby is so lucky.',
+    flavor: 'It lies coiled in the roots of the lotus, and the lotus never wilts. Nothing else nearby is so lucky.',
   }),
   rite({
     id: 'ec_sh_blackpetal_kiss',
@@ -108,7 +108,7 @@ export const ECHOES_SHADE: CardDef[] = [
   // ---------------------------------------------------------------------------
   spirit({
     id: 'ec_sh_gloommare_courser',
-    name: 'Gloommare Courser',
+    name: 'Dark Horse',
     cost: cost(1, SH, SH),
     rarity: 'uncommon',
     power: 2,

@@ -1,10 +1,11 @@
-import type { ComponentChildren, JSX } from 'preact';
-import { cardTypeLine, describeCard } from '../../data';
+import type { ComponentChildren, JSX, Ref } from 'preact';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { cardTypeLabel, cardTypeLine, describeCard, orderedKeywords } from '../../data';
 import { KEYWORD_INFO, tryGetCardDef } from '../../engine';
 import type { CardDef, Keyword } from '../../engine';
 import { CardArt } from '../art/CardArt';
 import { CostPips } from './CostPips';
-import { elementClasses } from './elements';
+import { elementClasses, elementNames } from './elements';
 import { showCardDetail } from './CardDetailSheet';
 import { useLongPress } from './useLongPress';
 
@@ -52,8 +53,8 @@ export interface CardFaceProps {
   noFoil?: boolean;
 }
 
-/** Rules lines that start with a trigger/activation label ("On arrival:", "Whenever …:", "Exhaust:"). */
-const TRIGGER_RE = /^((?:On|When|Whenever|At)\b[^:]{0,70}|Exhaust):\s*/;
+/** Rules lines that start with a trigger or Spur label ("On arrival:", "Whenever …:", "After each rite you cast unfurls:", "Spur 2🔥:"). */
+const TRIGGER_RE = /^((?:On|When|Whenever|At|After)\b[^:]{0,70}|Spur\b[^:]{0,40}):\s*/;
 
 function RulesLine({ text }: { text: string }) {
   const m = TRIGGER_RE.exec(text);
@@ -63,6 +64,59 @@ function RulesLine({ text }: { text: string }) {
       <b>{m[1]}:</b> {text.slice(m[0].length)}
     </p>
   );
+}
+
+/**
+ * The type line. A multi-element card shows its elements as dots after the type
+ * ("Spirit ●●", plan LR-13), and so does any card whose element name doesn't fit
+ * (`dots`, measured: "Windsown rite ●" on a narrow card). The names stay for
+ * screen readers and as the tooltip.
+ */
+function TypeLine({ def, dots, typeRef }: { def: CardDef; dots: boolean; typeRef: Ref<HTMLSpanElement> }) {
+  const full = cardTypeLine(def);
+  if (def.elements.length < 2 && !dots) {
+    return (
+      <span class="card-type-text" ref={typeRef}>
+        {full}
+      </span>
+    );
+  }
+  const shown = def.elements.length ? def.elements : (['none'] as const);
+  return (
+    <span class="card-type-text has-dots" title={full} ref={typeRef}>
+      {cardTypeLabel(def)}{' '}
+      <span class="card-type-dots" aria-hidden="true">
+        {shown.map((e) => (
+          <span key={e} class={`card-el-dot el-${e}`} />
+        ))}
+      </span>
+      <span class="sr-only">{elementNames(def.elements)}</span>
+    </span>
+  );
+}
+
+/**
+ * How an md or lg face fits its rules box (plan LR-13), loosest first: the flavour
+ * line goes first, then the text gets denser, then the illustration window gets
+ * shorter. CardFace starts at the level its character-count estimate picks and,
+ * once laid out, steps on while the box still overflows.
+ */
+const FIT_LEVELS = [
+  { flavor: true, density: '', art: '' },
+  { flavor: false, density: '', art: '' },
+  { flavor: false, density: 'text-dense', art: '' },
+  { flavor: false, density: 'text-xdense', art: '' },
+  { flavor: false, density: 'text-xdense', art: 'art-short' },
+  { flavor: false, density: 'text-xdense', art: 'art-shorter' },
+] as const;
+
+/** Measured steps past the estimate, for one card, size and width (`key`). */
+interface FitState {
+  key: string;
+  steps: number;
+  dots: boolean;
+  /** Still overflowing at the last level: the box fades its bottom out (full text: long-press). */
+  cut: boolean;
 }
 
 function resolveDef(card: CardDef | string): CardDef | undefined {
@@ -124,6 +178,29 @@ export function CardFace(props: CardFaceProps) {
   const longPress = onLongPress === false ? null : (onLongPress ?? openDetail);
   const lp = useLongPress(longPress, { onClick: disabled || !onClick ? undefined : () => onClick() });
 
+  // Measured fit (plan LR-13): after layout, step past the estimate while the rules
+  // box or the type line still overflows. Reads only; a step re-renders the card.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const typeRef = useRef<HTMLSpanElement>(null);
+  const shownKeywords = props.keywords ?? def?.keywords ?? [];
+  const fitKey = def && size !== 'sm' ? `${def.id}|${size}|${width ?? ''}|${shownKeywords.join(',')}` : '';
+  const [fitState, setFitState] = useState<FitState>({ key: fitKey, steps: 0, dots: false, cut: false });
+  const fit = fitState.key === fitKey ? fitState : { key: fitKey, steps: 0, dots: false, cut: false };
+  /** The fit level this render used (set below, once the estimate is known). */
+  const levelRef = useRef(0);
+  useLayoutEffect(() => {
+    if (!fitKey) return;
+    const body = bodyRef.current;
+    const type = typeRef.current;
+    const over = !!body && body.scrollHeight > body.clientHeight;
+    const textOver = over && levelRef.current < FIT_LEVELS.length - 1;
+    const cut = over && !textOver;
+    const typeOver = !fit.dots && !!type && type.scrollWidth > type.clientWidth;
+    if (textOver || typeOver || cut !== fit.cut) {
+      setFitState({ key: fitKey, steps: fit.steps + (textOver ? 1 : 0), dots: fit.dots || typeOver, cut });
+    }
+  }, [fitKey, fit.steps, fit.dots, fit.cut]);
+
   if (!def) {
     return (
       <div class={`card card-${size} card-missing ${cls ?? ''}`} style={style}>
@@ -138,12 +215,12 @@ export function CardFace(props: CardFaceProps) {
   const power = props.power ?? printedP;
   const toughness = props.toughness ?? printedT;
   const shownT = toughness - damage;
-  const keywords = props.keywords ?? def.keywords ?? [];
+  const keywords = orderedKeywords(shownKeywords);
 
   // Rules text; the printed keyword line is drawn as chips instead.
   let lines = describeCard(def);
   if (def.type !== 'shrine' && def.keywords?.length) {
-    const kwLine = def.keywords.map((k) => KEYWORD_INFO[k].name).join(', ');
+    const kwLine = orderedKeywords(def.keywords).map((k) => KEYWORD_INFO[k].name).join(', ');
     lines = lines.filter((l) => l !== kwLine);
   }
 
@@ -153,7 +230,12 @@ export function CardFace(props: CardFaceProps) {
   const textLines = (keywords.length ? estLines(kwText, 20) : 0) + lines.reduce((n, l) => n + estLines(l, 17), 0);
   const flavorFits = !!def.flavor && textLines + estLines(def.flavor, 19) <= 4;
   // Long rules text steps the md font down (CSS) so the last line isn't cut on narrow cards.
-  const density = textLines >= 7 ? ' text-xdense' : textLines >= 4 ? ' text-dense' : '';
+  // lg prints the flavour whenever it fits; md only when the estimate says so.
+  const estimate = size === 'lg' || flavorFits ? 0 : textLines >= 7 ? 3 : textLines >= 4 ? 2 : 1;
+  const level = Math.min(FIT_LEVELS.length - 1, estimate + fit.steps);
+  levelRef.current = level;
+  const fitAt = FIT_LEVELS[level];
+  const density = fitAt.density ? ` ${fitAt.density}` : '';
 
   // Long single words ("Lanternbearer") can't wrap: shrink the name a little instead of breaking mid-word.
   const longestWord = def.name.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0);
@@ -170,6 +252,7 @@ export function CardFace(props: CardFaceProps) {
     `rarity-${def.rarity}`,
     elementClasses(def.elements),
     def.token ? 'card-token' : '',
+    size !== 'sm' ? fitAt.art : '',
     selected ? 'is-selected' : '',
     disabled ? 'is-disabled' : '',
     glow ? 'is-glow' : '',
@@ -268,11 +351,11 @@ export function CardFace(props: CardFaceProps) {
           <CostPips cost={def.cost} size={size === 'lg' ? 'md' : 'sm'} class="card-cost" showZero={freeShown} />
         </div>
         <div class="card-typeline">
-          <span class="card-type-text">{cardTypeLine(def)}</span>
+          <TypeLine def={def} dots={fit.dots} typeRef={typeRef} />
           <span class={`card-gem gem-${def.rarity}`} title={def.rarity} aria-label={def.rarity} />
         </div>
-        <div class={`card-text${isSpirit ? ' has-pt' : ''}${flavorFits ? ' flavor-fits' : ''}${density}`}>
-          <div class="card-text-body">
+        <div class={`card-text${isSpirit ? ' has-pt' : ''}${fitAt.flavor ? ' flavor-fits' : ' no-flavor'}${density}${fit.cut ? ' text-cut' : ''}`}>
+          <div class="card-text-body" ref={bodyRef}>
             {isSpirit && <span class="card-pt-space" aria-hidden="true" />}
             {keywords.length > 0 && (
               <p class="card-rule card-kw-line">

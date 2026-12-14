@@ -133,7 +133,7 @@ export function MulliganOverlay({ duel, viewport, onKeep, onMulligan }: {
       <div class="mull-foot">
         <div class="row gap-sm">
           <Button variant="secondary" block disabled={left === 0} onClick={onMulligan} data-testid="mulligan" sub={left === 0 ? 'none left' : `draw ${draw}`}>
-            Mulligan
+            Replant
           </Button>
           <Button variant="primary" block onClick={onKeep} data-testid="keep-hand">
             Keep hand
@@ -141,10 +141,10 @@ export function MulliganOverlay({ duel, viewport, onKeep, onMulligan }: {
         </div>
         <div class="tiny faint text-center mull-note">
           {left === 0
-            ? 'No mulligans left.'
+            ? 'No replants left.'
             : freeLeft > 0
-              ? `${freeLeft} free mulligan${freeLeft === 1 ? '' : 's'} (full 7 cards) · ${left} left in total`
-              : `Each further mulligan draws one card fewer · ${left} left`}
+              ? `${freeLeft} free replant${freeLeft === 1 ? '' : 's'} (full 7 cards) · ${left} left in total`
+              : `Each further replant draws one card fewer · ${left} left`}
         </div>
       </div>
     </div>

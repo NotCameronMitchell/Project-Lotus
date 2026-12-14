@@ -4,8 +4,8 @@ import { ST, cost, fx, on, anthem, tgt, spirit, rite, talisman } from '../builde
 /*
  * Expansion cards: Stone 🪨 (v0.2).
  *
- * Stone is the patient element: Quickstrike duelists and gate guardians, Veiled
- * to protect its few key spirits, Vigil, Pebble walls, anthems and Lifebond.
+ * Stone is the patient element: Whipcrack duelists and gate guardians, Veiled
+ * to protect its few key spirits, Unbowed, Pebble walls, anthems and Heartsap.
  * Its one answer to big threats punishes attackers (exhausted spirits only) or
  * shrinks them. Weaknesses kept on purpose: no direct damage or drain (little
  * reach), no evasion, almost no card draw (it searches its deck instead).
@@ -30,12 +30,12 @@ export const STONE_SET: CardDef[] = [
   }),
   spirit({
     id: 'st_gatelion_guardian',
-    name: 'Gatelion Guardian',
+    name: 'A Snarl Carved in Rock',
     cost: cost(1, ST),
     rarity: 'common',
     power: 2,
     toughness: 3,
-    keywords: ['ward'],
+    keywords: ['windsown', 'ward'],
     glyph: '🦁',
     flavor: 'Carved to guard the shrine steps, it simply decided one morning to breathe.',
   }),
@@ -53,18 +53,18 @@ export const STONE_SET: CardDef[] = [
   }),
   spirit({
     id: 'st_gatehouse_spearman',
-    name: 'Gatehouse Spearman',
+    name: 'First Greeting',
     cost: cost(2, ST),
     rarity: 'common',
     power: 3,
     toughness: 2,
-    keywords: ['quickstrike'],
+    keywords: ['windsown', 'quickstrike'],
     glyph: '💂',
     flavor: 'Its spear has reached the visitor before the visitor has reached the gate.',
   }),
   spirit({
     id: 'st_ledgehorn_goat',
-    name: 'Ledgehorn Goat',
+    name: 'Keeper of One Ledge',
     cost: cost(2, ST),
     rarity: 'common',
     power: 3,

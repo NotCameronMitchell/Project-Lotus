@@ -1,12 +1,26 @@
 import { tryGetCardDef } from '../engine/db';
 import { ELEMENT_INFO, ELEMENTS, KEYWORD_INFO } from '../engine/types';
-import type { Ability, CardDef, CardType, Cost, Effect, Element, Rarity, Selector, TargetSpec, TriggerKind } from '../engine/types';
+import type {
+  Ability,
+  CardDef,
+  CardType,
+  Cost,
+  Effect,
+  Element,
+  Keyword,
+  Rarity,
+  RiteSpeed,
+  Selector,
+  TargetSpec,
+  TriggerKind,
+} from '../engine/types';
 import { CARDS } from './cards';
 
 /*
  * Rules text generated from card data, so the card face always matches what
  * the engine does. Player-facing vocabulary: energy, exhaust, Fallen pile,
- * spirit, rite, shrine.
+ * spirit, rite, shrine, and the Bud words of plan 0b (budding, Nip, Stake,
+ * Spur, Windsown, Handsown, ability).
  */
 
 const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -20,7 +34,8 @@ const TRIGGER_LABEL: Record<TriggerKind, string> = {
   strike: 'On strike',
   attack: 'When attacking',
   dawn: 'At dawn',
-  riteCast: 'After each rite you cast',
+  // Plan R-G2: riteCast happens once the rite has unfurled (never for a nipped or dropped rite).
+  riteCast: 'After each rite you cast unfurls',
   allyArrive: 'Whenever another spirit arrives under your control',
   allyFall: 'Whenever another spirit you control falls',
 };
@@ -37,6 +52,12 @@ export const RARITY_LABEL: Record<Rarity, string> = {
   uncommon: 'Uncommon',
   rare: 'Rare',
   mythic: 'Mythic',
+};
+
+/** Player-facing rite speed names (plan 0b, R-S1). */
+export const SPEED_LABEL: Record<RiteSpeed, string> = {
+  windsown: 'Windsown',
+  handsown: 'Handsown',
 };
 
 /** Player-facing card type names (singular). */
@@ -61,12 +82,46 @@ function lookupCard(id: string): CardDef | undefined {
   return localCards.get(id);
 }
 
+type BudType = NonNullable<TargetSpec['budTypes']>[number];
+const CARD_BUD_TYPES: readonly BudType[] = ['rite', 'spirit', 'talisman'];
+
+/**
+ * What a Nip can hit, as a noun (plan 3.3 item 5, R-N6): `rite` alone → "rite";
+ * `rite` + `spirit` + `talisman` → "card"; `spur` → "Spur"; `trigger` → "ability";
+ * joined as "card, Spur or ability". Omitted `budTypes` means any card.
+ * "Card" never covers abilities, and a Spur is never called an ability.
+ */
+export function budNoun(budTypes: TargetSpec['budTypes']): string {
+  const types = budTypes?.length ? budTypes : CARD_BUD_TYPES;
+  const parts: string[] = [];
+  if (CARD_BUD_TYPES.every((t) => types.includes(t))) parts.push('card');
+  else for (const t of CARD_BUD_TYPES) if (types.includes(t)) parts.push(t);
+  if (types.includes('spur')) parts.push('Spur');
+  if (types.includes('trigger')) parts.push('ability');
+  return joinOr(parts);
+}
+
+/** "a", "a or b", "a, b or c". */
+function joinOr(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  return `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
+}
+
 /**
  * How a target spec reads in rules text, e.g. "target spirit", "target enemy spirit",
- * "any target", "target enemy", "target exhausted enemy spirit with power 2 or less".
+ * "any target", "target enemy", "target exhausted enemy spirit with power 2 or less",
+ * "target budding rite that costs 2 or less".
  */
 export function describeTarget(spec: TargetSpec | undefined): string {
   if (!spec) return 'the chosen target';
+  if (spec.kinds.includes('bud')) {
+    // Nips only target the opponent's items (R-N1), so no side word is needed.
+    const limits: string[] = [];
+    if (spec.maxCost !== undefined) limits.push(`costs ${spec.maxCost} or less`);
+    if (spec.budAimedAtYours) limits.push('targets a spirit you control');
+    const that = limits.length ? ` that ${limits.join(' and ')}` : '';
+    return `target budding ${budNoun(spec.budTypes)}${that}`;
+  }
   const spirits = spec.kinds.includes('spirit');
   const players = spec.kinds.includes('player');
   const limitText = spec.maxPower !== undefined ? ` with power ${spec.maxPower} or less` : '';
@@ -92,9 +147,16 @@ interface TextContext {
   targetNamed: boolean;
   /** The text is a spirit's ability (sacrifice never takes that spirit: "other"). */
   onSpirit: boolean;
+  /** A Nip came first: "your opponent" reads "its caster" (a Nip only hits the opponent's items, R-N1). */
+  nipped: boolean;
 }
 
-const textContext = (def?: CardDef): TextContext => ({ spec: def?.target, targetNamed: false, onSpirit: def?.type === 'spirit' });
+const textContext = (def?: CardDef, spec: TargetSpec | undefined = def?.target): TextContext => ({
+  spec,
+  targetNamed: false,
+  onSpirit: def?.type === 'spirit',
+  nipped: false,
+});
 
 /** Object form, e.g. "target enemy spirit", "each spirit you control", "your opponent". */
 function objectPhrase(sel: Selector, ctx: TextContext): string {
@@ -108,7 +170,7 @@ function objectPhrase(sel: Selector, ctx: TextContext): string {
     case 'you':
       return 'you';
     case 'opponent':
-      return 'your opponent';
+      return ctx.nipped ? 'its caster' : 'your opponent';
     case 'allFriendlySpirits':
       return 'each spirit you control';
     case 'otherFriendlySpirits':
@@ -125,8 +187,10 @@ function objectPhrase(sel: Selector, ctx: TextContext): string {
 /** Third-person verb agreement ("gets" vs "get" for "you"). */
 const verb = (sel: Selector, base: string, third: string): string => (sel === 'you' ? base : third);
 
+/** "+2/+2", "+2/+0", "-1/-1"; a zero takes the other number's sign ("-2/-0", plan 3.2). */
 function statsText(power: number, toughness: number): string {
-  return `${signed(power)}/${signed(toughness)}`;
+  const part = (n: number, other: number) => (n === 0 && other < 0 ? '-0' : signed(n));
+  return `${part(power, toughness)}/${part(toughness, power)}`;
 }
 
 function summonText(tokenId: string, count: number): string {
@@ -201,9 +265,13 @@ function effectSentence(effect: Effect, ctx: TextContext): string {
     }
     case 'search':
       return `Put a random ${CARD_TYPE_LABEL[effect.cardType].toLowerCase()} card from your deck into your hand.`;
-    case 'nip':
-      // Compile-only (WP-01): the Nip templates of plan 3.3 are WP-04's; no card nips yet.
-      throw new Error('Nip text is not written yet');
+    case 'nip': {
+      // Plan 3.3 item 5: "Nip target budding rite." / "… unless its caster stakes 2."
+      const stake = effect.stake !== undefined ? ` unless its caster stakes ${effect.stake}` : '';
+      const sentence = `Nip ${objectPhrase('target', ctx)}${stake}.`;
+      ctx.nipped = true;
+      return sentence;
+    }
   }
 }
 
@@ -231,10 +299,13 @@ export function describeEffect(effect: Effect, def?: CardDef): string {
 /**
  * A list of effects as one sentence group. Repeated mentions of the chosen target
  * read "it", and a buff followed by a keyword grant to the same spirits with the
- * same duration is merged ("... gets +2/+2 and gains Lifebond this turn.").
+ * same duration is merged ("... gets +2/+2 and gains Heartsap this turn.").
  */
 export function describeEffects(effects: Effect[], def?: CardDef): string {
-  const ctx = textContext(def);
+  return effectsText(effects, textContext(def));
+}
+
+function effectsText(effects: Effect[], ctx: TextContext): string {
   const parts: string[] = [];
   for (let i = 0; i < effects.length; i++) {
     const e = effects[i];
@@ -311,9 +382,19 @@ export function describeEffects(effects: Effect[], def?: CardDef): string {
 }
 
 /**
+ * A Spur's cost label (plan 3.3 item 5, R-S8): "Spur 1🔥", "Spur, lose 2 life", "Spur 3, lose 1 life"
+ * or plain "Spur" (using a Spur always exhausts its card, so "Exhaust" is never written).
+ */
+export function spurLabel(ability: Extract<Ability, { kind: 'spur' }>): string {
+  const energy = ability.cost.generic + ability.cost.pips.length > 0 ? ` ${formatCost(ability.cost)}` : '';
+  const life = ability.life ? `, lose ${ability.life} life` : '';
+  return `Spur${energy}${life}`;
+}
+
+/**
  * One ability as a line, e.g. "On arrival: Draw a card." or "Other Bloom spirits you
  * control get +1/+1." On a talisman: "Spirits you control get +1/+1." and
- * "Whenever a spirit you control falls: ...".
+ * "Whenever a spirit you control falls: ...". A Spur: "Spur 1🔥: Deal 1 damage to target enemy spirit."
  */
 export function describeAbility(ability: Ability, def?: CardDef): string {
   const talisman = def?.type === 'talisman';
@@ -322,17 +403,27 @@ export function describeAbility(ability: Ability, def?: CardDef): string {
     const subject = talisman ? capitalize(`${element}spirits`) : `Other ${element}spirits`;
     return `${subject} you control get ${statsText(ability.power, ability.toughness)}.`;
   }
-  // Compile-only (WP-01): the Spur template of plan R-S8 is WP-04's; no card has a Spur yet.
-  if (ability.kind !== 'trigger') throw new Error('Spur text is not written yet');
+  if (ability.kind === 'spur') {
+    // A Spur aims with its own target spec, never the card's arrival target.
+    return `${spurLabel(ability)}: ${effectsText(ability.effects, textContext(def, ability.target))}`;
+  }
   const label = (talisman && TALISMAN_TRIGGER_LABEL[ability.on]) || TRIGGER_LABEL[ability.on];
   return `${label}: ${describeEffects(ability.effects, def)}`;
 }
 
-/** "Exhaust: gain 1 Ember energy." / "... 1 Ember or Stone energy." / "... 1 energy of any element." */
+/**
+ * The energy line of shrines and energy talismans (plan 1.16 item 7: no "Exhaust:" label):
+ * "Exhaust it for 1 Ember energy." / "… 1 Ember or Stone energy." / "… 1 energy of any element."
+ */
 function energyLine(elements: readonly Element[]): string {
-  if (ELEMENTS.every((e) => elements.includes(e))) return 'Exhaust: gain 1 energy of any element.';
+  if (ELEMENTS.every((e) => elements.includes(e))) return 'Exhaust it for 1 energy of any element.';
   const names = elements.map((e) => ELEMENT_INFO[e].name);
-  return names.length ? `Exhaust: gain 1 ${names.join(' or ')} energy.` : 'Exhaust: gain 1 energy.';
+  return names.length ? `Exhaust it for 1 ${names.join(' or ')} energy.` : 'Exhaust it for 1 energy.';
+}
+
+/** Keyword order on the card face: Windsown first (plan 3.3 item 5), then as printed. */
+export function orderedKeywords(keywords: readonly Keyword[]): Keyword[] {
+  return [...keywords.filter((k) => k === 'windsown'), ...keywords.filter((k) => k !== 'windsown')];
 }
 
 /** Rules-text lines for a card, generated from its keywords/abilities/effects. */
@@ -344,10 +435,38 @@ export function describeCard(def: CardDef): string[] {
     return lines;
   }
   if (def.type === 'talisman' && def.produces?.length) lines.push(energyLine(def.produces));
-  if (def.keywords?.length) lines.push(def.keywords.map((k) => KEYWORD_INFO[k].name).join(', '));
-  for (const ability of def.abilities ?? []) lines.push(describeAbility(ability, def));
+  if (def.keywords?.length) lines.push(orderedKeywords(def.keywords).map((k) => KEYWORD_INFO[k].name).join(', '));
+  lines.push(...abilityLines(def));
   if (def.effects?.length) lines.push(describeEffects(def.effects, def));
   return lines;
+}
+
+/**
+ * One line per ability, except that an "On …" trigger and the trigger right after it
+ * share one line when their effect text is the same (plan LR-13, so the card fits):
+ * "On arrival and whenever another spirit you control falls: Return a random …".
+ * They stay two abilities in play; only the printed text is shared.
+ */
+function abilityLines(def: CardDef): string[] {
+  const out: Array<{ label: string; body: string; merged: boolean } | string> = [];
+  for (const ability of def.abilities ?? []) {
+    if (ability.kind !== 'trigger') {
+      out.push(describeAbility(ability, def));
+      continue;
+    }
+    const line = describeAbility(ability, def);
+    const cut = line.indexOf(': ');
+    const label = line.slice(0, cut);
+    const body = line.slice(cut + 2);
+    const prev = out[out.length - 1];
+    if (prev && typeof prev !== 'string' && !prev.merged && prev.body === body && prev.label.startsWith('On ')) {
+      prev.label = `${prev.label} and ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+      prev.merged = true;
+    } else {
+      out.push({ label, body, merged: false });
+    }
+  }
+  return out.map((l) => (typeof l === 'string' ? l : `${l.label}: ${l.body}`));
 }
 
 /** Compact cost text, e.g. "2🔥🔥", "🌸", "0". */
@@ -357,12 +476,22 @@ export function formatCost(cost: Cost): string {
   return generic + cost.pips.map((e) => ELEMENT_INFO[e].glyph).join('');
 }
 
+/** A rite's speed; a rite without `speed` counts as Handsown (plan 2.2). */
+export const speedOf = (def: CardDef): RiteSpeed => (def.speed === 'windsown' ? 'windsown' : 'handsown');
+
+/** The type word of a type line: "Spirit", "Token Spirit", "Windsown rite", "Handsown rite", "Talisman", "Shrine". */
+export function cardTypeLabel(def: CardDef): string {
+  if (def.type === 'spirit' && def.token) return 'Token Spirit';
+  if (def.type === 'rite') return `${SPEED_LABEL[speedOf(def)]} rite`;
+  return CARD_TYPE_LABEL[def.type];
+}
+
 /**
- * e.g. "Spirit — Ember", "Rite — Tide · Shade", "Shrine — Bloom", "Token Spirit — Bloom",
- * "Talisman — Tide", "Talisman — Colorless".
+ * e.g. "Spirit — Ember", "Windsown rite — Tide · Shade", "Handsown rite — Stone", "Shrine — Bloom",
+ * "Token Spirit — Bloom", "Talisman — Tide", "Talisman — Colorless".
  */
 export function cardTypeLine(def: CardDef): string {
-  const type = def.type === 'spirit' && def.token ? 'Token Spirit' : CARD_TYPE_LABEL[def.type];
+  const type = cardTypeLabel(def);
   const elements = def.elements.map((e) => ELEMENT_INFO[e].name).join(' · ');
   return `${type} — ${elements || 'Colorless'}`;
 }

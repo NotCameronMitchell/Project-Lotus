@@ -285,6 +285,11 @@ describe(`${ELEMENT} expansion set`, () => {
           expect(TRIGGERS, c.id).toContain(a.on);
           expect(a.effects.length, c.id).toBeGreaterThan(0);
           expect(Object.keys(a).sort(), c.id).toEqual(['effects', 'kind', 'on']);
+        } else if (a.kind === 'spur') {
+          // A Spur (plan R-S5): one per card, energy and/or life cost, effects checked like any other.
+          expect(a.effects.length, c.id).toBeGreaterThan(0);
+          expect(a.cost.generic >= 0 && a.cost.pips.every((p) => ELEMENTS.includes(p)), c.id).toBe(true);
+          for (const e of a.effects) expect(effectProblem(e), `${c.id}: ${JSON.stringify(e)}`).toBeNull();
         } else {
           expect(a.kind, c.id).toBe('anthem');
           if (a.kind === 'anthem') {
@@ -415,7 +420,7 @@ describe('Ember identity', () => {
     expect(effects('damage').some(({ effect }) => effect.kind === 'damage' && effect.to === 'allEnemySpirits')).toBe(true);
   });
 
-  it('attacks fast: Quickstrike, Swift, Overgrow and Cinder tokens', () => {
+  it('attacks fast: Whipcrack, Swift, Overgrow and Cinder tokens', () => {
     const quick =
       hasKw('quickstrike').length +
       all.filter(({ effect }) => effect.kind === 'grantKeyword' && effect.keyword === 'quickstrike').length;

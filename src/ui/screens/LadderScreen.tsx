@@ -113,7 +113,7 @@ export function LadderScreen() {
   return (
     <div class="screen screen-fixed ladder-screen" data-testid="ladder-screen">
       <TopBar
-        title="The Gauntlet"
+        title="The Moonpath"
         onBack={() => actions.navigate('home')}
         backLabel="Home (your run is saved)"
         petals={false}
@@ -164,7 +164,7 @@ export function LadderScreen() {
           <ShrineWarning run={run} onClick={() => actions.openDeck()} />
         </section>
 
-        <section aria-label="Gauntlet path">
+        <section aria-label="The Moonpath">
           <h2 class="section-label">The path · {plural(run.duelsWon, 'duel')} won</h2>
           <GauntletPath gauntlet={run.gauntlet} position={run.position} onNode={(i) => setPreview(i)} />
         </section>

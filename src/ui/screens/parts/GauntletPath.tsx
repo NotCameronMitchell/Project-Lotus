@@ -20,7 +20,7 @@ export interface GauntletPathProps {
 /** The gauntlet as a vertical path: defeated ✓, current highlighted, future dimmed (names visible). */
 export function GauntletPath({ gauntlet, position, onNode }: GauntletPathProps) {
   return (
-    <ol class="path" aria-label="The gauntlet">
+    <ol class="path" aria-label="The Moonpath">
       {gauntlet.map((slot, i) => {
         const o = opponent(slot.opponentId);
         const state = slot.defeated ? 'done' : i === position ? 'current' : i < position ? 'done' : 'future';
@@ -81,7 +81,7 @@ export function GauntletMini({
   fell?: boolean;
 }) {
   return (
-    <ol class="path-mini" aria-label="Gauntlet progress">
+    <ol class="path-mini" aria-label="Moonpath progress">
       {gauntlet.map((slot, i) => {
         const o = opponent(slot.opponentId);
         const lost = fell && i === position && !slot.defeated;

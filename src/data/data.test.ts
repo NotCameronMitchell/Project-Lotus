@@ -46,6 +46,7 @@ import { ECHOES_SHADE } from './sets/echoes_shade';
 import { ECHOES_EMBER } from './sets/echoes_ember';
 import { ECHOES_STONE } from './sets/echoes_stone';
 import { ECHOES_MULTI } from './sets/echoes_multi';
+import { SMALL_HOURS_SET } from './sets/budding';
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -73,11 +74,12 @@ function effectsOf(c: CardDef): Array<{ effect: Effect; on: TriggerKind | 'rite'
 }
 const selectorOf = (e: Effect): Selector | undefined => ('to' in e ? e.to : undefined);
 
-/** Cards of the v0.2 expansion (src/data/sets/*): the v0.1 set-composition tests don't apply to them. */
+/** Cards of the v0.2 expansion and later sets (src/data/sets/*): the v0.1 set-composition tests don't apply to them. */
 const EXPANSION_IDS = new Set(
   [
     ...BLOOM_SET, ...TIDE_SET, ...SHADE_SET, ...EMBER_SET, ...STONE_SET, ...MULTI_SET, ...TALISMAN_SET, ...PRIMAL_SET,
     ...ECHOES_BLOOM, ...ECHOES_TIDE, ...ECHOES_SHADE, ...ECHOES_EMBER, ...ECHOES_STONE, ...ECHOES_MULTI,
+    ...SMALL_HOURS_SET,
   ].map((c) => c.id),
 );
 /** The v0.1 cards (src/data/cards.ts). */
@@ -369,7 +371,7 @@ describe('card rules', () => {
     const allKinds: Effect['kind'][] = [
       'damage', 'heal', 'draw', 'discard', 'buff', 'grantKeyword', 'destroy',
       'bounce', 'exhaust', 'summon', 'drain', 'loseLife', 'rampShrine', 'recall',
-      'addEnergy', 'extraTurn', 'wheel', 'sacrifice', 'search',
+      'addEnergy', 'extraTurn', 'wheel', 'sacrifice', 'search', 'nip',
     ];
     const allSelectors: Selector[] = [
       'target', 'self', 'you', 'opponent', 'allFriendlySpirits', 'otherFriendlySpirits',
@@ -379,8 +381,8 @@ describe('card rules', () => {
     for (const k of allKinds) expect(kinds.has(k), k).toBe(true);
     for (const s of allSelectors) expect(selectors.has(s), s).toBe(true);
     for (const t of allTriggers) expect(triggers.has(t), t).toBe(true);
-    // Windsown arrives in the type contract with WP-01; WP-04 puts it on cards (plan 0b/4.8).
-    for (const k of KEYWORDS) if (k !== 'windsown') expect(keywords.has(k), k).toBe(true);
+    // Windsown is printed on the 12 spirits of plan R-W4.
+    for (const k of KEYWORDS) expect(keywords.has(k), k).toBe(true);
     // Talismans: at least one energy talisman and one with abilities.
     const talismans = CARDS.filter((c) => c.type === 'talisman');
     expect(talismans.some((c) => c.produces?.length), 'energy talisman').toBe(true);
@@ -395,15 +397,16 @@ describe('card rules', () => {
       const has = (k: Keyword) => kw.includes(k);
       // Tokens vanish instead of going to the Fallen pile, so Perennial would do nothing.
       if (c.token) expect(has('perennial'), `${c.id}: Perennial token`).toBe(false);
-      // Phantom already can't be blocked; Twofold already strikes in the Quickstrike step.
-      if (has('phantom')) expect(has('drift') || has('dread'), `${c.id}: Phantom + Drift/Daunting`).toBe(false);
-      if (has('twinstrike')) expect(has('quickstrike'), `${c.id}: Twofold + Quickstrike`).toBe(false);
-      // Evasion on a spirit that can't attack, or Daunting with no power.
-      if (has('rooted')) expect(has('phantom') || has('dread'), `${c.id}: Rooted + Phantom/Daunting`).toBe(false);
-      if (has('dread')) expect(c.power ?? 0, `${c.id}: Daunting with 0 power`).toBeGreaterThan(0);
+      // Phantom already can't be blocked; Shears already strikes in the Whipcrack step.
+      if (has('phantom')) expect(has('drift') || has('dread'), `${c.id}: Phantom + Drift/Looming`).toBe(false);
+      if (has('twinstrike')) expect(has('quickstrike'), `${c.id}: Shears + Whipcrack`).toBe(false);
+      // Evasion on a spirit that can't attack, or Looming with no power.
+      if (has('rooted')) expect(has('phantom') || has('dread'), `${c.id}: Rooted + Phantom/Looming`).toBe(false);
+      if (has('dread')) expect(c.power ?? 0, `${c.id}: Looming with 0 power`).toBeGreaterThan(0);
     }
   });
 
+  // The v0.3 additions of plan 3.5 (counter, the stack, priority, trigger…) are in content.test.ts.
   it('player-facing card text avoids other games’ terminology', () => {
     const banned =
       /\b(mana|tap|taps|tapped|untap|graveyard|creature|creatures|sorcery|instant|planeswalker|trample|flying|haste|deathtouch|lifelink|first strike|hexproof|mox|moxen|timetwister|ancestral recall|time walk|black lotus|power nine)\b/i;
@@ -428,7 +431,7 @@ describe('card rules', () => {
     // Retired names (v0.2 renamed them): Ward is another game's keyword; Twinstrike,
     // Kindle, Venom and Dread are other games' card names. Plus common keyword names.
     const otherGames =
-      /\b(ward|twinstrike|kindle|venom|dread|vigilance|flash|reach|trample|menace|defender|deathtouch|lifelink|hexproof|indestructible|flying|haste|prowess|toxic|wither|infect|fear|shroud|flanking|bushido|ninjutsu|cascade|convoke|delve|evoke|kicker|landfall|morph|cycling|storm|affinity|exalted|annihilator|undying|persist|rampage|banding|horsemanship|phasing|first strike|double strike)\b/i;
+      /\b(ward|twinstrike|kindle|venom|dread|vigilance|flash|burst|fast|slow|focus|reach|trample|menace|defender|deathtouch|lifelink|hexproof|indestructible|flying|haste|prowess|toxic|wither|infect|fear|shroud|flanking|bushido|ninjutsu|cascade|convoke|delve|evoke|kicker|landfall|morph|cycling|storm|affinity|exalted|annihilator|undying|persist|rampage|banding|horsemanship|phasing|first strike|double strike)\b/i;
     for (const k of KEYWORDS) expect(otherGames.test(KEYWORD_INFO[k].name), `${k}: ${KEYWORD_INFO[k].name}`).toBe(false);
     for (const c of CARDS) {
       const rules = describeCard(c).join(' ');
@@ -682,17 +685,20 @@ describe('rules text', () => {
   });
 
   it('builds type lines', () => {
-    expect(cardTypeLine(card('cinder_arrow'))).toBe('Rite — Ember');
+    expect(cardTypeLine(card('cinder_arrow'))).toBe('Windsown rite — Ember');
     expect(cardTypeLine(card('kindle_newt'))).toBe('Spirit — Ember');
-    expect(cardTypeLine(card('mire_of_forgetting'))).toBe('Rite — Tide · Shade');
+    expect(cardTypeLine(card('mire_of_forgetting'))).toBe('Handsown rite — Tide · Shade');
+    expect(cardTypeLine(card('seal_of_stillness'))).toBe('Windsown rite — Stone');
+    expect(cardTypeLine(card('scatter_the_cairns'))).toBe('Handsown rite — Stone');
     expect(cardTypeLine(card('shrine_bloom'))).toBe('Shrine — Bloom');
     expect(cardTypeLine(card('shrine_bloom_tide'))).toBe('Shrine — Bloom · Tide');
     expect(cardTypeLine(card('token_sprout'))).toBe('Token Spirit — Bloom');
   });
 
   it('describes shrines', () => {
-    expect(describeCard(card('shrine_bloom'))).toEqual(['Exhaust: gain 1 Bloom energy.']);
-    expect(describeCard(card('shrine_bloom_tide'))).toEqual(['Exhaust: gain 1 Bloom or Tide energy.', 'Enters exhausted.']);
+    // Plan 1.16 item 7: no "Exhaust:" cost label.
+    expect(describeCard(card('shrine_bloom'))).toEqual(['Exhaust it for 1 Bloom energy.']);
+    expect(describeCard(card('shrine_bloom_tide'))).toEqual(['Exhaust it for 1 Bloom or Tide energy.', 'Enters exhausted.']);
   });
 
   it('describes keywords first, then abilities', () => {
@@ -701,6 +707,7 @@ describe('rules text', () => {
     expect(describeCard(card('blossom_matriarch'))).toEqual(['Other Bloom spirits you control get +1/+1.']);
     expect(describeCard(card('templeback_elephant'))).toEqual(['Unbowed', 'Other spirits you control get +1/+1.']);
     expect(describeCard(card('hollow_reaper'))).toEqual([
+      'Windsown',
       'On arrival: Destroy target enemy spirit with power 2 or less.',
     ]);
     expect(describeCard(card('duskwing_bat'))).toEqual(['On fall: Your opponent loses 1 life and you gain 1 life.']);
@@ -709,8 +716,13 @@ describe('rules text', () => {
       'Overgrow',
       'When attacking: Deal 1 damage to a random enemy spirit.',
     ]);
-    expect(describeCard(card('everbud_sapling'))).toEqual(['At dawn: This spirit gets +1/+1 permanently.']);
-    expect(describeCard(card('sparkcaller_imp'))).toEqual(['On arrival: Deal 1 damage to any target.']);
+    expect(describeCard(card('everbud_sapling'))).toEqual([
+      'At dawn: This spirit gets +1/+1 permanently.',
+      'Spur 1🌸: Target friendly spirit gets +1/+1 this turn.',
+    ]);
+    expect(describeCard(card('sparkcaller_imp'))).toEqual(['Windsown', 'On arrival: Deal 1 damage to any target.']);
+    // Windsown leads the keyword line (plan 3.3 item 5).
+    expect(describeCard(card('ec_bl_bramblecoat_sloth'))).toEqual(['Windsown, Canopy, Nettle']);
   });
 
   it('describes rites with target wording', () => {
@@ -800,7 +812,10 @@ describe('rules text (v0.2 mechanics)', () => {
   });
 
   it('describes the new triggers', () => {
-    expect(describeAbility(on('riteCast', fx.damage(1, 'opponent')))).toBe('After each rite you cast: Deal 1 damage to your opponent.');
+    // Plan R-G2: "After each rite you cast unfurls" (never for a nipped or dropped rite).
+    expect(describeAbility(on('riteCast', fx.damage(1, 'opponent')))).toBe(
+      'After each rite you cast unfurls: Deal 1 damage to your opponent.',
+    );
     expect(describeAbility(on('allyArrive', fx.buff(1, 1, 'self', 'permanent')))).toBe(
       'Whenever another spirit arrives under your control: This spirit gets +1/+1 permanently.',
     );
@@ -822,7 +837,7 @@ describe('rules text (v0.2 mechanics)', () => {
     });
     expect(describeCard(s)).toEqual([
       'Shears, Everlasting, Phantom, Looming, Nettle, Riteflare, Perennial',
-      'After each rite you cast: Draw a card.',
+      'After each rite you cast unfurls: Draw a card.',
     ]);
     const r = mkRite({
       id: 'y', name: 'Y', cost: mkCost(1, 'stone'), rarity: 'common', glyph: '✦', flavor: 'x',
@@ -867,13 +882,13 @@ describe('rules text (v0.2 mechanics)', () => {
 
   it('describes talismans: energy line first, then abilities; anthems and ally triggers have no "other"', () => {
     const mox = mkTalisman({ id: 'x1', name: 'X1', cost: mkCost(0), rarity: 'mythic', glyph: '💎', flavor: 'x', produces: ['ember'] });
-    expect(describeCard(mox)).toEqual(['Exhaust: gain 1 Ember energy.']);
+    expect(describeCard(mox)).toEqual(['Exhaust it for 1 Ember energy.']);
     expect(cardTypeLine(mox)).toBe('Talisman — Ember');
     const prism = mkTalisman({ id: 'x2', name: 'X2', cost: mkCost(2), rarity: 'rare', glyph: '🔮', flavor: 'x', produces: ANY_ELEMENT });
-    expect(describeCard(prism)).toEqual(['Exhaust: gain 1 energy of any element.']);
+    expect(describeCard(prism)).toEqual(['Exhaust it for 1 energy of any element.']);
     expect(cardTypeLine(prism)).toBe('Talisman — Colorless');
     const duo = mkTalisman({ id: 'x3', name: 'X3', cost: mkCost(1), rarity: 'uncommon', glyph: '🔮', flavor: 'x', produces: ['ember', 'stone'] });
-    expect(describeCard(duo)).toEqual(['Exhaust: gain 1 Ember or Stone energy.']);
+    expect(describeCard(duo)).toEqual(['Exhaust it for 1 Ember or Stone energy.']);
     expect(cardTypeLine(duo)).toBe('Talisman — Ember · Stone');
     const banner = mkTalisman({
       id: 'x4', name: 'X4', cost: mkCost(2, 'tide'), rarity: 'rare', glyph: '🏳️', flavor: 'x',
@@ -882,7 +897,7 @@ describe('rules text (v0.2 mechanics)', () => {
     });
     expect(cardTypeLine(banner)).toBe('Talisman — Tide');
     expect(describeCard(banner)).toEqual([
-      'Exhaust: gain 1 Tide energy.',
+      'Exhaust it for 1 Tide energy.',
       'Spirits you control get +1/+1.',
       'Tide spirits you control get +1/+0.',
       'Whenever a spirit arrives under your control: Gain 1 life.',
@@ -893,7 +908,7 @@ describe('rules text (v0.2 mechanics)', () => {
 
   it('type lines for colorless spells, labels for rarities and card types', () => {
     expect(cardTypeLine(mkRite({ id: 'x', name: 'X', cost: mkCost(0), rarity: 'mythic', glyph: '✦', flavor: 'x', effects: [fx.addEnergy(3)] }))).toBe(
-      'Rite — Colorless',
+      'Handsown rite — Colorless',
     );
     expect(RARITY_LABEL).toEqual({ common: 'Common', uncommon: 'Uncommon', rare: 'Rare', mythic: 'Mythic' });
     expect(CARD_TYPE_LABEL.talisman).toBe('Talisman');

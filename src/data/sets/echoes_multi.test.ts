@@ -14,7 +14,7 @@ import {
   type TriggerKind,
 } from '../../engine/types';
 import { applyAction, canAttack, getSpiritView, getValidTargets, needsTarget } from '../../engine';
-import { build, uidIn, type BuildSpec } from '../../engine/testkit';
+import { build, castAndUnfurl, passAll, uidIn, type BuildSpec } from '../../engine/testkit';
 import { CARDS, GAME_DB, describeCard, initGameDb } from '../index';
 import { ECHOES_MULTI } from './echoes_multi';
 import { ECHOES_STONE } from './echoes_stone';
@@ -323,6 +323,11 @@ describe('Echoes multi set (two-element and colorless)', () => {
           expect(TRIGGERS, c.id).toContain(a.on);
           expect(a.effects.length, c.id).toBeGreaterThan(0);
           expect(Object.keys(a).sort(), c.id).toEqual(['effects', 'kind', 'on']);
+        } else if (a.kind === 'spur') {
+          // A Spur (plan R-S5): one per card, energy and/or life cost, effects checked like any other.
+          expect(a.effects.length, c.id).toBeGreaterThan(0);
+          expect(a.cost.generic >= 0 && a.cost.pips.every((p) => ELEMENTS.includes(p)), c.id).toBe(true);
+          for (const e of a.effects) expect(effectProblem(e), `${c.id}: ${JSON.stringify(e)}`).toBeNull();
         } else {
           expect(a.kind, c.id).toBe('anthem');
           if (a.kind === 'anthem') {
@@ -443,7 +448,7 @@ describe('Echoes multi set (two-element and colorless)', () => {
 const MIXED_SHRINES = [...ELEMENTS.flatMap((e) => [`shrine_${e}`, `shrine_${e}`]), 'shrine_stone', 'shrine_stone'];
 const sp = (s: DuelState, p: PlayerId, defId: string, n = 0) => uidIn(s, p, 'spirits', defId, n);
 const defIds = (list: Array<{ defId: string }>) => list.map((c) => c.defId);
-const endTurn = (s: DuelState) => applyAction(s, { type: 'endTurn', player: s.active });
+const endTurn = (s: DuelState) => passAll(applyAction(s, { type: 'endTurn', player: s.active }));
 
 /** A fixed test board: 12 ready shrines, one friendly spirit, three enemy spirits and an enemy hand. */
 function board(extra: BuildSpec = {}): DuelState {
@@ -465,13 +470,13 @@ function board(extra: BuildSpec = {}): DuelState {
   });
 }
 
-/** Cast a hand card (at the chosen target, else the first legal one). */
+/** Cast a hand card (at the chosen target, else the first legal one); choices take their assumed answers and it unfurls. */
 function castFrom(state: DuelState, id: string, pick?: (s: DuelState) => { kind: 'spirit'; uid: string } | { kind: 'player'; player: PlayerId }): DuelState {
   const c = GAME_DB.cards[id]!;
   const uid = uidIn(state, 'player', 'hand', id);
   const targets = getValidTargets(state, 'player', uid);
   const target = pick ? pick(state) : targets[0];
-  return applyAction(state, { type: 'cast', player: 'player', uid, ...(needsTarget(c) && target ? { target } : {}) });
+  return castAndUnfurl(state, id, needsTarget(c) && target ? target : undefined);
 }
 const cast = (id: string, extra: BuildSpec = {}) =>
   castFrom(board({ ...extra, player: { hand: [id], ...extra.player } }), id);
@@ -488,11 +493,11 @@ describe('Echoes multi cards in the engine', () => {
     expect(state.events.some((e) => e.type === 'cast'), c.id).toBe(true);
   });
 
-  it('draw on arrival: Lilycoil Water Snake and Gloomfeather Owlet', () => {
+  it('draw on arrival: Lilycoil Water Snake and One Soft Question (Gloomfeather Owlet)', () => {
     expect(cast('ec_mu_lilycoil_water_snake').players.player.hand).toHaveLength(1);
     const owl = cast('ec_mu_gloomfeather_owlet');
     expect(owl.players.player.hand).toHaveLength(1);
-    expect(getSpiritView(owl, sp(owl, 'player', 'ec_mu_gloomfeather_owlet')).keywords).toEqual(['drift', 'venom']);
+    expect(getSpiritView(owl, sp(owl, 'player', 'ec_mu_gloomfeather_owlet')).keywords).toEqual(['windsown', 'drift', 'venom']);
   });
 
   it('Heartsear Whisper burns the opponent and empties a card from their hand', () => {
@@ -501,7 +506,7 @@ describe('Echoes multi cards in the engine', () => {
     expect(s.players.enemy.hand).toHaveLength(1);
   });
 
-  it('Kilnstrike Blessing hits any target and heals me', () => {
+  it('Lightning in Clay (Kilnstrike Blessing) hits any target and heals me', () => {
     const s = cast('ec_mu_kilnstrike_blessing', {}).players;
     expect(s.player.life).toBe(23);
     const face = castFrom(board({ player: { hand: ['ec_mu_kilnstrike_blessing'] } }), 'ec_mu_kilnstrike_blessing', () => ({

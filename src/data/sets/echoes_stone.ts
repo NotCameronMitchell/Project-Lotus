@@ -50,7 +50,7 @@ export const ECHOES_STONE: CardDef[] = [
   }),
   spirit({
     id: 'ec_st_ironquill_hedgehog',
-    name: 'Ironquill Hedgehog',
+    name: 'Pincushion',
     cost: cost(1, ST),
     rarity: 'common',
     power: 0,
@@ -95,7 +95,7 @@ export const ECHOES_STONE: CardDef[] = [
   }),
   spirit({
     id: 'ec_st_highbranch_giraffe',
-    name: 'Highbranch Giraffe',
+    name: 'A Tall Interruption',
     cost: cost(3, ST),
     rarity: 'common',
     power: 2,

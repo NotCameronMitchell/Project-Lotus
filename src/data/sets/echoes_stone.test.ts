@@ -13,7 +13,7 @@ import {
   type TriggerKind,
 } from '../../engine/types';
 import { applyAction, getSpiritView, getValidTargets, needsTarget, opponentOf } from '../../engine';
-import { build, uidIn, type BuildSpec } from '../../engine/testkit';
+import { build, castAndUnfurl, passAll, uidIn, type BuildSpec } from '../../engine/testkit';
 import { CARDS, GAME_DB, describeCard, initGameDb } from '../index';
 import { ECHOES_STONE } from './echoes_stone';
 import { ECHOES_MULTI } from './echoes_multi';
@@ -281,6 +281,11 @@ describe(`Echoes ${ELEMENT} set`, () => {
           expect(TRIGGERS, c.id).toContain(a.on);
           expect(a.effects.length, c.id).toBeGreaterThan(0);
           expect(Object.keys(a).sort(), c.id).toEqual(['effects', 'kind', 'on']);
+        } else if (a.kind === 'spur') {
+          // A Spur (plan R-S5): one per card, energy and/or life cost, effects checked like any other.
+          expect(a.effects.length, c.id).toBeGreaterThan(0);
+          expect(a.cost.generic >= 0 && a.cost.pips.every((p) => ELEMENTS.includes(p)), c.id).toBe(true);
+          for (const e of a.effects) expect(effectProblem(e), `${c.id}: ${JSON.stringify(e)}`).toBeNull();
         } else {
           expect(a.kind, c.id).toBe('anthem');
           if (a.kind === 'anthem') {
@@ -489,7 +494,7 @@ function castFrom(state: DuelState, id: string, pick?: (s: DuelState) => string)
   const targets = getValidTargets(state, 'player', uid);
   let target = targets[0];
   if (pick) target = { kind: 'spirit', uid: pick(state) };
-  return applyAction(state, { type: 'cast', player: 'player', uid, ...(needsTarget(c) && target ? { target } : {}) });
+  return castAndUnfurl(state, id, needsTarget(c) && target ? target : undefined);
 }
 const cast = (id: string, extra: BuildSpec = {}) =>
   castFrom(board({ ...extra, player: { hand: [id], ...extra.player } }), id);
@@ -497,10 +502,10 @@ const cast = (id: string, extra: BuildSpec = {}) =>
 /** The active player attacks with `attackers`; the defender blocks with [blocker, attacker] pairs (uids). */
 function combat(s: DuelState, attackers: string[], blocks: Array<[string, string]> = []): DuelState {
   const atk = s.active;
-  s = applyAction(s, { type: 'goToCombat', player: atk });
-  s = applyAction(s, { type: 'declareAttackers', player: atk, attackers });
+  s = passAll(applyAction(s, { type: 'goToCombat', player: atk }));
+  s = passAll(applyAction(s, { type: 'declareAttackers', player: atk, attackers }));
   if (s.phase === 'declareBlockers') {
-    s = applyAction(s, { type: 'declareBlockers', player: opponentOf(atk), blocks: Object.fromEntries(blocks) });
+    s = passAll(applyAction(s, { type: 'declareBlockers', player: opponentOf(atk), blocks: Object.fromEntries(blocks) }));
   }
   return s;
 }
@@ -559,7 +564,7 @@ describe('Echoes Stone cards in the engine', () => {
     expect(defIds(s.players.player.spirits).filter((d) => d !== 'token_pebble')).toEqual(['stonehide_buffalo']);
   });
 
-  it('Lion-Dog Banneret lifts every other spirit permanently; Whetclaw Badger teaches Twofold', () => {
+  it('Lion-Dog Banneret lifts every other spirit permanently; Whetclaw Badger teaches Shears', () => {
     const s = cast('ec_st_lion_dog_banneret');
     const buffalo = s.players.player.spirits.find((x) => x.defId === 'stonehide_buffalo')!;
     const banneret = s.players.player.spirits.find((x) => x.defId === 'ec_st_lion_dog_banneret')!;
@@ -591,15 +596,15 @@ describe('Echoes Stone cards in the engine', () => {
   it('Thousand-Year Crane strikes twice and bonds the life of both strikes', () => {
     let s = board({ player: { spirits: ['ec_st_thousand_year_crane'] }, enemy: { spirits: [] } });
     s = combat(s, [sp(s, 'player', 'ec_st_thousand_year_crane')]);
-    // Twofold: two strikes of the Crane's power, both bonded by Lifebond.
+    // Shears: two strikes of the Crane's power, both bonded by Heartsap.
     const cranePower = ECHOES_STONE.find((c) => c.id === 'ec_st_thousand_year_crane')!.power!;
     expect(s.players.enemy.life).toBe(20 - 2 * cranePower);
     expect(s.players.player.life).toBe(20 + 2 * cranePower);
-    // Vigil: still ready
+    // Unbowed: still ready
     expect(s.players.player.spirits[0]!.exhausted).toBe(false);
   });
 
-  it('Ironquill Hedgehog pricks whatever it blocks; Twin-Palm Hare strikes twice', () => {
+  it('Pincushion (Ironquill Hedgehog) pricks whatever it blocks; Twin-Palm Hare strikes twice', () => {
     let s = board({
       active: 'enemy',
       player: { spirits: ['ec_st_ironquill_hedgehog'] },

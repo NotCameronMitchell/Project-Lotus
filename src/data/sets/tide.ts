@@ -1,5 +1,5 @@
 import type { CardDef } from '../../engine/types';
-import { TI, cost, fx, on, tgt, spirit, rite, talisman } from '../builders';
+import { TI, cost, fx, on, spur, tgt, spirit, rite, talisman } from '../builders';
 
 /*
  * Expansion cards: Tide 🌊 (v0.2).
@@ -18,7 +18,7 @@ export const TIDE_SET: CardDef[] = [
   // ---------------------------------------------------------------------------
   spirit({
     id: 'ti_glimmerfin_acolyte',
-    name: 'Glimmerfin Acolyte',
+    name: 'Little Shimmer',
     cost: cost(0, TI),
     rarity: 'common',
     power: 1,
@@ -46,6 +46,7 @@ export const TIDE_SET: CardDef[] = [
     power: 1,
     toughness: 3,
     keywords: ['ward'],
+    abilities: [spur({ cost: cost(1, TI), target: tgt.friendlySpirit() }, fx.grant('ward', 'target', 'turn'))],
     glyph: '🦀',
     flavor: 'Charms slide off its shell like rain off a lotus leaf.',
   }),
@@ -62,7 +63,7 @@ export const TIDE_SET: CardDef[] = [
   }),
   spirit({
     id: 'ti_wavecrest_seal',
-    name: 'Wavecrest Seal',
+    name: 'Homeward Splash',
     cost: cost(3, TI),
     rarity: 'common',
     power: 3,
@@ -74,7 +75,7 @@ export const TIDE_SET: CardDef[] = [
   }),
   spirit({
     id: 'ti_foamcaller_mystic',
-    name: 'Foamcaller Mystic',
+    name: 'Sister Seafoam',
     cost: cost(2, TI),
     rarity: 'uncommon',
     power: 1,
@@ -86,7 +87,7 @@ export const TIDE_SET: CardDef[] = [
   }),
   spirit({
     id: 'ti_moonwade_flamingo',
-    name: 'Moonwade Flamingo',
+    name: 'Breathtaker',
     cost: cost(2, TI),
     rarity: 'uncommon',
     power: 3,
@@ -97,7 +98,7 @@ export const TIDE_SET: CardDef[] = [
   }),
   spirit({
     id: 'ti_hazefin_shark',
-    name: 'Hazefin Shark',
+    name: 'The Fish That Got Away',
     cost: cost(3, TI, TI),
     rarity: 'uncommon',
     power: 4,
@@ -172,7 +173,7 @@ export const TIDE_SET: CardDef[] = [
     cost: cost(2, TI),
     rarity: 'common',
     effects: [fx.summon(WISP, 2)],
-    glyph: '🌬️',
+    glyph: '🪼',
     flavor: 'Blow softly across the water and the ripples stand up to follow you.',
   }),
   rite({
