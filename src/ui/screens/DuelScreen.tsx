@@ -229,8 +229,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const slept = useRef<SleptLog>(EMPTY_SLEPT);
 
   // Set right before a card dragged onto the board is played: no spotlight for it (it lands visibly).
-  const quietFx = useRef(false);
-  const { fx, busyUntil, gameOverAt, stage, host, settled } = useDuelFx(live, ff ? speed / 3 : speed, enemyName, quietFx);
+  const { fx, busyUntil, gameOverAt, stage, host, settled } = useDuelFx(live, ff ? speed / 3 : speed, enemyName);
   /** What the board shows: the staged moment while its beat plays (5.3, K4), else the live state. */
   const duel = stage ?? live;
   const staged = stage !== null;
@@ -621,12 +620,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           : def.type === 'shrine'
             ? centerOf(document.querySelector('[data-testid="player-shrines"] .shrine-chips'))
             : null;
-        quietFx.current = def.type === 'spirit' || def.type === 'talisman';
         const res = act(d.action);
-        if (!res) {
-          quietFx.current = false;
-          return back;
-        }
+        if (!res) return back;
         setTargeting(null);
         setSelected(null);
         return to ? { kind: 'played', to } : { kind: 'played' };
