@@ -37,15 +37,25 @@ interface Drag {
 }
 
 /** Swallow the click a finished drag leaves behind (it would read as a tap where the finger lifted). */
-function swallowNextClick(): void {
+function swallowNextClick(x: number, y: number): void {
+  // Only the drag's own click: at the release point, before any new press. A tap that comes
+  // soon after (the next card, the next tile) is a tap of its own.
+  const done = () => {
+    window.removeEventListener('click', stop, true);
+    window.removeEventListener('pointerdown', done, true);
+    clearTimeout(timer);
+  };
   const stop = (e: MouseEvent) => {
     if (isHapticSwitchEvent(e)) return;
-    e.stopPropagation();
-    e.preventDefault();
-    window.removeEventListener('click', stop, true);
+    if (Math.hypot(e.clientX - x, e.clientY - y) < 8) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    done();
   };
   window.addEventListener('click', stop, true);
-  setTimeout(() => window.removeEventListener('click', stop, true), 400);
+  window.addEventListener('pointerdown', done, true);
+  const timer = setTimeout(done, 400);
 }
 
 /** Lines dragged from a source to a target inside `root` while `spec` is set (null: off). */
@@ -111,7 +121,7 @@ export function useDragLink(root: { current: HTMLElement | null }, spec: DragLin
       if (!d.on) return;
       const s = live.current;
       if (s && d.key) s.onLink(d.src, d.key);
-      swallowNextClick();
+      swallowNextClick(e.clientX, e.clientY);
     };
     const cancel = (e: PointerEvent) => {
       if (drag && e.pointerId === drag.id) end();

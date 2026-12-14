@@ -1971,6 +1971,10 @@ export class Scenes extends DuelBots(SmokeBase) {
     const toast = (await page.locator('.toast').innerText()).trim();
     if (!/Needs Drift or Canopy to block it/.test(toast)) fail(`${this.tag}: the refused drag says "${toast}"`);
     if (await page.locator(`[data-uid="${sage}"] .pair-badge.pair-blocker`).count()) fail(`${this.tag}: the refused drag paired the Sage anyway`);
+    // A tap right after a drag is a tap: only the drag's own click is swallowed (a touch drag
+    // leaves none, so a blanket swallow would eat the next tap instead).
+    await this.tap(this.tile(sage));
+    await this.waitDuel((u) => !!document.querySelector(`[data-testid="spirit"][data-uid="${u}"].is-selected`), sage, 3_000, 'a tap right after a drag to pick the Sage');
     await this.shot('drag-thicket');
 
     // Re-aim by dragging from the Bud chip.
@@ -1996,7 +2000,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (await this.visible(page.locator('.bud-sheet'))) fail(`${this.tag}: the drag from the Bud chip opened the Bud sheet`);
     await this.waitDuel((u) => !window.__lotusDev.getDuel().players.enemy.spirits.some((x) => x.uid === u), pick, 15_000, 'the dragged-to target to fall');
     if (!line) fail(`${this.tag}: no drag line from the Bud chip`);
-    log(`  ${this.tag} drag links: two drags made "${chipText}", a refused drag said "${toast}", a drag from the Bud chip re-aimed`);
+    log(`  ${this.tag} drag links: two drags made "${chipText}", a refused drag said "${toast}", a tap right after it picked the Sage, a drag from the Bud chip re-aimed`);
   }
 
   /**
