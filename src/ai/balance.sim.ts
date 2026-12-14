@@ -62,7 +62,7 @@ describe('balance simulation', () => {
           maxActions = Math.max(maxActions, res.actions);
           actionsPerDuel.push(res.actions);
           for (const [k, v] of Object.entries(res.actionCounts)) actionTypes[k] = (actionTypes[k] ?? 0) + v;
-          for (const k of ['windowOpened', 'nipped', 'staked', 'stakeDeclined', 'dropped', 'offered']) bud[k] = (bud[k] ?? 0) + (res.eventCounts[k] ?? 0);
+          for (const k of ['windowOpened', 'nipped', 'staked', 'stakeDeclined', 'dropped', 'offered', 'triggerFaded']) bud[k] = (bud[k] ?? 0) + (res.eventCounts[k] ?? 0);
           endings[res.endedBy] = (endings[res.endedBy] ?? 0) + 1;
           // A capped duel has no winner: it is reported on its own and not scored (plan 4.5).
           if (res.endedBy === 'actionCap') {
@@ -128,6 +128,7 @@ describe('balance simulation', () => {
         `casts ${per(actionTypes.cast)}, Spurs ${per(actionTypes.spur)}, windows ${per(bud.windowOpened)}, Nips ${per(bud.nipped)}, Stakes paid ${per(bud.staked)} / declined ${per(bud.stakeDeclined)}, drops ${per(bud.dropped)}`,
     );
     lines.push(`capped duels (action cap, not scored): ${capped} of ${duels} (${pct(capped, duels).trim()})`);
+    lines.push(`abilities faded by the 200-per-turn valve (R-G12; must stay 0): ${bud.triggerFaded ?? 0}`);
     lines.push(
       `decisions ${decisions}: avg ${(decisionTotal / decisions).toFixed(2)} ms, median ${median.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms, max ${decisionMax.toFixed(1)} ms`,
     );
@@ -199,6 +200,8 @@ describe('balance simulation', () => {
 
     expect(duels).toBe(opps.length * (opps.length - 1) * REPS);
     expect(capped / duels).toBeLessThanOrEqual(0.01);
+    // From P3 on (plan 8.1): real cards never reach the valve.
+    expect(bud.triggerFaded ?? 0).toBe(0);
   });
 });
 

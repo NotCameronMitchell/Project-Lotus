@@ -347,6 +347,8 @@ interface DuelRecord {
   /** Spurs used and Nips that landed, both seats. */
   spurs: number;
   nips: number;
+  /** Abilities stopped by the 200-per-turn valve (R-G12, `triggerFaded`): must stay 0 with real cards (plan 8.1). */
+  faded: number;
 }
 
 interface RunRecord {
@@ -411,6 +413,7 @@ function playRun(plan: Plan, seed: number): RunRecord {
     let actions = 0;
     const sent: Record<string, number> = {};
     let nips = 0;
+    let faded = 0;
     while (s.phase !== 'ended' && actions < MAX_ACTIONS) {
       const who = whoMustAct(s)!;
       const a = chooseAiAction(s, who, who === 'player' ? PLAYER_STYLE : opp.aiStyle);
@@ -420,6 +423,7 @@ function playRun(plan: Plan, seed: number): RunRecord {
       for (const ev of s.events) {
         if (ev.type === 'cast') (ev.player === 'player' ? casts : enemyCasts).add(ev.defId);
         else if (ev.type === 'nipped') nips++;
+        else if (ev.type === 'triggerFaded') faded++;
       }
     }
     const capped = s.phase !== 'ended';
@@ -447,6 +451,7 @@ function playRun(plan: Plan, seed: number): RunRecord {
       answers: (sent.stake ?? 0) + (sent.orderTriggers ?? 0) + (sent.aim ?? 0),
       spurs: sent.spur ?? 0,
       nips,
+      faded,
     });
     run = updateDuel(run, s);
     ({ run, meta } = resolveDuel(run, meta));
@@ -586,6 +591,7 @@ function report(allRecords: RunRecord[], seconds: number): { text: string; summa
       `per duel: passes ${perDuel((d) => d.passes)}, choice answers ${perDuel((d) => d.answers)}, Spurs ${perDuel((d) => d.spurs)}, Nips ${perDuel((d) => d.nips)}`,
   );
   L.push(`capped duels (action cap ${MAX_ACTIONS}, not scored): ${capped} of ${allDuels.length} (${pct(capped, allDuels.length).trim()})`);
+  L.push(`abilities faded by the 200-per-turn valve (R-G12; must stay 0): ${allDuels.reduce((x, d) => x + (d.faded ?? 0), 0)}`);
   const slotHeader = 'd1     d2     d3     ELITE1 d5     d6     ELITE2 BOSS';
   L.push('');
   L.push(`plan            run win  duels won  | duel win rate by gauntlet slot (all attempts)`);
@@ -805,5 +811,7 @@ describe('run balance simulation', () => {
     expect(records.length).toBe(SEEDS * PLANS.length);
     const duels = records.flatMap((r) => r.duels);
     expect(duels.filter((d) => d.capped).length / Math.max(1, duels.length)).toBeLessThanOrEqual(0.01);
+    // From P3 on (plan 8.1): real cards never reach the valve.
+    expect(duels.reduce((x, d) => x + (d.faded ?? 0), 0)).toBe(0);
   }, TIMEOUT_MS);
 });
