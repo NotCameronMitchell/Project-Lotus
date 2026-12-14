@@ -46,8 +46,22 @@ const SCATTER: CardDef = {
   glyph: '✦',
 };
 
+/** A 1/1 spirit whose name is too long to name in the Glimpse's hint. */
+const LONG_NAME: CardDef = {
+  id: 'x_ui_long_name',
+  name: 'Keeper of the Very Long Name',
+  type: 'spirit',
+  elements: ['bloom'],
+  cost: { generic: 1, pips: [] },
+  rarity: 'common',
+  power: 1,
+  toughness: 1,
+  glyph: '✦',
+};
+
 beforeAll(() => {
   TEST_DB.cards[SCATTER.id] = SCATTER;
+  TEST_DB.cards[LONG_NAME.id] = LONG_NAME;
   useTestDb();
 });
 
@@ -161,6 +175,20 @@ describe('the Glimpse (5.6, FC-02)', () => {
     expect(glimpseSummary(s, g, ENEMY)).toBe('Moss Bear falls 🥀 · if nothing changes');
   });
 
+  it('names one faller only if its name keeps the hint whole; two or more are counted (LR-22)', () => {
+    // Two fall: counted, the tiles mark each 🥀.
+    const two = enemyAttacks({ player: { spirits: ['moss_bear', 'pebble'] }, enemy: { spirits: ['big_oak', 'big_oak'] } }, ['big_oak', 'big_oak']);
+    const bear = uidIn(two, 'player', 'spirits', 'moss_bear');
+    const pebble = uidIn(two, 'player', 'spirits', 'pebble');
+    const g2 = glimpseFor(two, { [bear]: uidIn(two, 'enemy', 'spirits', 'big_oak', 0), [pebble]: uidIn(two, 'enemy', 'spirits', 'big_oak', 1) })!;
+    expect(glimpseSummary(two, g2, ENEMY)).toBe('2 spirits fall 🥀 · if nothing changes');
+    // One faller with a long name: "A spirit falls".
+    const s = enemyAttacks({ player: { spirits: ['x_ui_long_name'] }, enemy: { spirits: ['big_oak'] } }, ['big_oak']);
+    const long = uidIn(s, 'player', 'spirits', 'x_ui_long_name');
+    const g = glimpseFor(s, { [long]: uidIn(s, 'enemy', 'spirits', 'big_oak') })!;
+    expect(glimpseSummary(s, g, ENEMY)).toBe('A spirit falls 🥀 · if nothing changes');
+  });
+
   it('"Lethal!" when the Glimpse\'s loss reaches your life (LR-22)', () => {
     const s = enemyAttacks({ player: { life: 4, spirits: ['tall_willow'] }, enemy: { spirits: ['big_oak'] } }, ['big_oak']);
     expect(lethalToYou(s, glimpseFor(s, {}))).toBe(true);
@@ -181,8 +209,8 @@ describe('the Glimpse (5.6, FC-02)', () => {
     expect(glimpseMarkText(g.marks[theirBear])).toBe('🥀');
     expect(glimpseLifeText(g.life.enemy)).toBe('−5');
     const summary = glimpseSummary(s, g, ENEMY);
-    expect(summary).toMatch(/Moss Bear falls 🥀/);
-    expect(summary).toMatch(/Old Ruo −5 · if nothing changes$/);
+    // Both bears fall (3/3 into 3/3): counted, each tile marked 🥀.
+    expect(summary).toBe('2 spirits fall 🥀 · Old Ruo −5 · if nothing changes');
     expect(barModel({ state: s, enemyName: ENEMY, slipIn: false, glimpse: summary }).hint).toBe(summary);
     // A previewed Wind Scatter (random) on top: the pebble or the pup may take it, so they show `?`.
     const scatterState = setup({ player: { hand: ['x_ui_scatter'], spirits: ['big_oak'] }, enemy: { spirits: ['pebble', 'cinder_pup', 'moss_bear', 'stone_wall', 'pebble'] } });

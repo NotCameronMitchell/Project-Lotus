@@ -321,6 +321,8 @@ export const COMPACT_W = 48;
 export const TILE_RATIO = 1.3;
 /** A compact tile's aspect: the name line is hidden. */
 export const COMPACT_RATIO = 1.12;
+/** The gap between two rows of compact tiles (duel.css: `.field-row.is-wrapped.is-compact`). */
+const COMPACT_ROW_GAP = 10;
 
 export interface TileFit {
   w: number;
@@ -339,8 +341,10 @@ export interface TileFit {
 export function fitTiles(n: number, width: number, height: number): TileFit {
   const fit = (rows: number, ratio: number) => {
     const perRow = Math.ceil(n / rows);
-    // Vertical room: row padding (14+14) plus the gap between rows.
-    const byHeight = height > 0 ? (height - 28 - ROW_GAP * (rows - 1)) / rows / ratio : MAX_W;
+    // Vertical room: row padding (14+14) plus the gap between rows (narrower between compact
+    // rows: the badges sit inside the tiles, LR-10).
+    const gap = ratio === COMPACT_RATIO ? COMPACT_ROW_GAP : ROW_GAP;
+    const byHeight = height > 0 ? (height - 28 - gap * (rows - 1)) / rows / ratio : MAX_W;
     const byWidth = width > 0 ? (width - 16 - GAP * (perRow - 1)) / perRow : MAX_W;
     return { rows, perRow, raw: Math.min(MAX_W, byHeight, byWidth) };
   };

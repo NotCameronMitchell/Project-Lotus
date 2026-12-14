@@ -131,6 +131,8 @@ export const HINT = {
   keepOrReplant: 'Keep it or replant',
   duelLost: 'The duel is lost',
   dropOnTarget: 'Drop it on a glowing target',
+  /** Re-aim (5.4c): under the title while the banner says why. */
+  reaimHow: 'Tap a glowing target',
   releaseThenTap: 'Release, then tap a target',
   dragUp: 'Drag it up onto the board',
   tapTarget: 'Tap a glowing target',
@@ -330,6 +332,8 @@ export const GLIMPSE = {
   /** "Elk in the Bracken falls 🥀" in the Brink hint. */
   falls: (name: string): string => `${name} falls 🥀`,
   manyFall: (n: number): string => `${n} spirits fall 🥀`,
+  /** One faller whose name is too long for the hint (its tile shows 🥀). */
+  oneFalls: 'A spirit falls 🥀',
   you: 'You',
   nothing: 'No one is hurt',
   fallMark: '🥀',
@@ -344,6 +348,9 @@ export const GLIMPSE = {
   more: (n: number): string => `+${n} ›`,
   /** Accessible name of a Glimpse marker. */
   markLabel: (name: string, what: string): string => `${name}: ${what} if nothing changes`,
+  /** What a marker says, read aloud: 🥀 and `?`. */
+  fallsSpoken: 'falls',
+  unsureSpoken: 'a random pick decides',
 } as const;
 
 export const RAKE = {
@@ -494,6 +501,7 @@ export function allCopy(): string[] {
     GLIMPSE.thicket(2, 5, 4),
     GLIMPSE.falls(target),
     GLIMPSE.manyFall(3),
+    GLIMPSE.oneFalls,
     GLIMPSE.you,
     GLIMPSE.nothing,
     GLIMPSE.hint(`${GLIMPSE.falls(card)} · ${enemy} −4`),

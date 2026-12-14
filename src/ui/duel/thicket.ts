@@ -281,6 +281,9 @@ export function glimpseLifeText(l: { delta: number; uncertain: boolean }): strin
  * The Brink hint (5.2): "Elk falls 🥀 · Old Ruo −4", marked "if nothing changes" (5.6). At most
  * two falls are named; more read "3 spirits fall 🥀".
  */
+/** The longest spirit name the Glimpse hint spells out ("Elk in the Bracken falls 🥀"). */
+const GLIMPSE_NAME_MAX = 20;
+
 export function glimpseSummary(s: DuelState, g: GlimpseView, enemyName: string): string {
   const parts: string[] = [];
   const fallers = g.raw.falls.filter((uid) => !g.marks[uid]?.uncertain);
@@ -288,8 +291,13 @@ export function glimpseSummary(s: DuelState, g: GlimpseView, enemyName: string):
     const sp = findSpirit(s, uid);
     return sp ? getCardDef(sp.defId).name : '';
   };
-  if (fallers.length > 2) parts.push(GLIMPSE.manyFall(fallers.length));
-  else for (const uid of fallers) parts.push(GLIMPSE.falls(nameOf(uid)));
+  // One faller is named (if its name is short enough to keep the hint whole, LR-22); more are
+  // counted: the tiles mark each one 🥀.
+  if (fallers.length > 1) parts.push(GLIMPSE.manyFall(fallers.length));
+  else if (fallers.length === 1) {
+    const name = nameOf(fallers[0]);
+    parts.push(name.length <= GLIMPSE_NAME_MAX ? GLIMPSE.falls(name) : GLIMPSE.oneFalls);
+  }
   const who = (p: PlayerId) => (p === 'player' ? GLIMPSE.you : enemyName);
   for (const p of ['enemy', 'player'] as const) {
     const text = glimpseLifeText(g.life[p]);

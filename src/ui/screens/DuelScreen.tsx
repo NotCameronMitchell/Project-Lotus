@@ -24,7 +24,7 @@ import { EnemyBar, PlayerBar, ShrineRow } from '../duel/Bars';
 import { BudChip, BudFan } from '../duel/BudChip';
 import { BudSheet } from '../duel/BudSheet';
 import { BUTTON, DROP_LABEL, HINT, REASON_TEXT, SHORT, TITLE, blocksSub, incomingHint, powerHint, releaseToCast, tapATarget, targetTitle, whileYouSlept } from '../duel/copy';
-import { AimBanner } from '../duel/AimBanner';
+import { AimBanner, aimBannerAt } from '../duel/AimBanner';
 import { aimModel, orderIds, orderModel, stakeModel } from '../duel/choices';
 import type { OrderRow } from '../duel/choices';
 import { glimpseUi } from '../duel/Glimpse';
@@ -980,10 +980,12 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       // Two buttons: the compact secondary keeps room for the title and the how-to (P3-PROD-02).
       wide: noBlocks !== null,
       secondary: noBlocks,
+      // Beside `No blocks` (no block yet) the primary drops its icon and sub, so the how-to
+      // keeps its room (LR-22); the Glimpse chip on your life shows what you take.
       primary: {
         label: BUTTON.confirmBlocks,
-        icon: '🛡',
-        sub: blocksSub(nBlocks, take),
+        icon: noBlocks ? undefined : '🛡',
+        sub: noBlocks ? undefined : blocksSub(nBlocks, take),
         testId: 'confirm-blocks',
         onClick: () => act({ type: 'declareBlockers', player: me, blocks }),
       },
@@ -1149,7 +1151,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           paying={paying}
         />
         <BlockLines boardRef={boardRef} pairs={pairs} attackerSide={duel.active === 'enemy' ? 'enemy' : 'player'} />
-        {aimM && <AimBanner shake={aimShake} />}
+        {aimM && <AimBanner shake={aimShake} at={aimBannerAt(aimM.targets, new Set(duel.players.enemy.spirits.map((x) => x.uid)))} />}
         <TurnBanners fx={fx} />
       </div>
       <ShrineRow duel={duel} newShrines={newShrines} floats={fx.floats} drop={!!dragCheck?.ok && dragDef?.type === 'shrine'} paying={paying} />

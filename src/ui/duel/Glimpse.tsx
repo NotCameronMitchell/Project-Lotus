@@ -20,7 +20,7 @@ export function glimpseUi(m: GlimpseMark | undefined): GlimpseUi | undefined {
 }
 
 export function GlimpseMarker({ name, g }: { name: string; g: GlimpseUi }) {
-  const what = g.kind === 'fall' ? 'falls' : g.kind === 'unsure' ? 'a random pick decides' : g.text;
+  const what = g.kind === 'fall' ? GLIMPSE.fallsSpoken : g.kind === 'unsure' ? GLIMPSE.unsureSpoken : g.text;
   return (
     <span class={`glimpse-mark is-${g.kind}`} data-testid="glimpse-mark" data-kind={g.kind} role="img" aria-label={GLIMPSE.markLabel(name, what)}>
       {g.text}

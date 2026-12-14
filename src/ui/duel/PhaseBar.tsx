@@ -60,7 +60,9 @@ export interface PhaseBarProps {
 
 /** Ignores taps for RELABEL_DEBOUNCE_MS after the label changes (5.2). */
 function useDebounced(label: string, onClick: (() => void) | undefined): { click: (() => void) | undefined; at: number } {
-  const last = useRef({ label, at: 0 });
+  // A button that just appeared counts as relabelled: the stake prompt's `Don't stake` is new
+  // (5.4d: both answers ignore taps for 350 ms after the prompt appears).
+  const last = useRef({ label, at: Date.now() });
   if (last.current.label !== label) last.current = { label, at: Date.now() };
   const at = last.current.at;
   if (!onClick) return { click: undefined, at };
@@ -152,13 +154,21 @@ function fitTitle(el: HTMLElement): void {
  * A hint too long for one line (the slip-in's "Lost Among the Reeds → your Cinder Arrow", the
  * block how-to at 360) takes two lines while the title takes one, so its end (the target, the
  * instruction) stays readable; under a two-line title it keeps one line and its ellipsis.
+ * LR-22: the block how-to ("Tap a blocker, then an attacker. Tap again to add a Thicket.")
+ * beside two buttons may need a third line; it gets one, with the day track folded away so
+ * the bar barely grows.
  */
 function fitHint(hint: HTMLElement, title: HTMLElement): void {
-  hint.classList.remove('is-two-line');
+  const bar = hint.closest('.phase-bar');
+  hint.classList.remove('is-two-line', 'is-three-line');
+  bar?.classList.remove('has-three-line-hint');
   if (hint.scrollWidth <= hint.clientWidth + 1) return;
   const line = parseFloat(getComputedStyle(title).lineHeight) || 18;
   if (title.getBoundingClientRect().height > line * 1.5) return;
   hint.classList.add('is-two-line');
+  if (hint.scrollHeight <= hint.clientHeight + 1) return;
+  hint.classList.add('is-three-line');
+  bar?.classList.add('has-three-line-hint');
 }
 
 export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake, titleHidden }: PhaseBarProps) {

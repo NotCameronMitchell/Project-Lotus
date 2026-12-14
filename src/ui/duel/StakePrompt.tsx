@@ -6,7 +6,8 @@
  *   cut), the subline naming the Nip from the choice's `nipDefId`, and the payment preview (the
  *   pips `planStakePayment` would spend; the screen outlines its shrines and talismans);
  * - anchored above the phase bar, or below the enemy bar when the item's target lies under
- *   that spot, so it never covers the Bud chip or the item's target (measured, 5.12);
+ *   that spot (or, when that covers it too, below the phase bar), so it never covers the
+ *   Bud chip or the item's target (measured, 5.12);
  * - the answers are the phase bar's `Stake 2` and `Don't stake` (its title hidden meanwhile);
  *   no default and no timeout.
  */
@@ -25,27 +26,41 @@ function rectOf(sel: string): DOMRect | null {
   return r.width > 0 || r.height > 0 ? r : null;
 }
 
-const overlaps = (a: DOMRect, b: { top: number; bottom: number }) => a.top < b.bottom && a.bottom > b.top;
+const overlap = (a: { top: number; bottom: number }, b: { top: number; bottom: number }) => Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
 
-/** Where the card goes (5.4d): above the phase bar unless the item's target would be under it. */
-function anchorFor(model: StakeModel, height: number): { top: number; where: 'bar' | 'enemy' } | null {
+export type StakeAnchor = 'bar' | 'enemy' | 'below';
+
+/**
+ * Where the card goes (5.4d, 5.12): above the phase bar; if the item's target would be under
+ * it, below the enemy bar; if that covers it too, below the phase bar. Never over the phase bar
+ * (the Bud chip and the answers) nor the item's target; failing that, the least covering spot.
+ */
+function anchorFor(model: StakeModel, height: number): { top: number; where: StakeAnchor } | null {
   const bar = rectOf('[data-testid="phase-bar"]');
   const enemyBar = rectOf('.enemy-bar');
   if (!bar || !enemyBar) return null;
-  const above = { top: bar.top - 8 - height, bottom: bar.top - 8 };
   const key = model.target ? refKey(model.target) : null;
   const sel = key?.startsWith('s:') ? `[data-testid="spirit"][data-uid="${key.slice(2)}"]` : key?.startsWith('p:') ? `[data-testid="${key.slice(2)}-portrait"]` : null;
   const target = sel ? rectOf(sel) : null;
-  if (target && overlaps(target, above)) return { top: enemyBar.bottom + 8, where: 'enemy' };
-  return { top: Math.max(enemyBar.bottom + 8, above.top), where: 'bar' };
+  const spots: { top: number; where: StakeAnchor }[] = [
+    { top: Math.max(enemyBar.bottom + 8, bar.top - 8 - height), where: 'bar' },
+    { top: enemyBar.bottom + 8, where: 'enemy' },
+    { top: bar.bottom + 8, where: 'below' },
+  ];
+  const cost = (spot: { top: number }) => {
+    const box = { top: spot.top, bottom: spot.top + height };
+    return overlap(box, bar) + (target ? overlap(box, target) : 0);
+  };
+  return spots.find((spot) => cost(spot) === 0) ?? spots.reduce((best, spot) => (cost(spot) < cost(best) ? spot : best));
 }
 
 export function StakePrompt({ model }: { model: StakeModel }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; where: 'bar' | 'enemy' } | null>(null);
+  const [pos, setPos] = useState<{ top: number; where: StakeAnchor } | null>(null);
   useLayoutEffect(() => {
     const measure = () => {
-      const h = ref.current?.getBoundingClientRect().height ?? 0;
+      // offsetHeight: the layout height, not scaled by the pop-in animation.
+      const h = ref.current?.offsetHeight ?? 0;
       const next = anchorFor(model, h);
       setPos((cur) => (cur && next && cur.top === next.top && cur.where === next.where ? cur : next));
     };

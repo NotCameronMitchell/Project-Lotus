@@ -8,6 +8,7 @@ import { applyAction, assumedAnswer, budView, whoMustAct } from '../../engine';
 import type { DuelState, TargetRef } from '../../engine';
 import { build, uidIn, useTestDb } from '../../engine/testkit';
 import { aimModel, budSheetModel, choiceOwner, moveUp, orderIds, orderModel, splitRow, stakeModel } from './choices';
+import { aimBannerAt } from './AimBanner';
 import { barModel, stepCancelsDrag, stepKey } from './logic';
 
 beforeAll(useTestDb);
@@ -170,7 +171,7 @@ describe('re-aiming (5.4c, R-G9)', () => {
     expect([...m.keys].sort()).toEqual([`s:${uidIn(s, 'enemy', 'spirits', 'moss_bear')}`, `s:${uidIn(s, 'enemy', 'spirits', 'cinder_pup')}`].sort());
     const bar = barModel({ state: s, enemyName: ENEMY, slipIn: false });
     expect(bar.title).toBe("Budding · Ambush Imp's ability");
-    expect(bar.hint).toBe('Its target is gone: choose another');
+    expect(bar.hint).toBe('Tap a glowing target');
     expect(bar.primary.disabled).toBe(true);
     // A target tap sends `aim`, and the ability buds aimed.
     const bear = uidIn(s, 'enemy', 'spirits', 'moss_bear');
@@ -180,6 +181,16 @@ describe('re-aiming (5.4c, R-G9)', () => {
     expect(t.players.enemy.spirits.find((x) => x.uid === bear)?.damage).toBe(1);
     // No other surface is open meanwhile.
     expect([orderModel(s, ENEMY), stakeModel(s)]).toEqual([null, null]);
+  });
+
+  it('the banner sits at the bottom of the board when every target is his, else at the top', () => {
+    const s = reaim();
+    const theirs = new Set(s.players.enemy.spirits.map((x) => x.uid));
+    expect(aimBannerAt(aimModel(s)!.targets, theirs)).toBe('bottom');
+    const mine: TargetRef = { kind: 'player', player: 'player' };
+    expect(aimBannerAt([...aimModel(s)!.targets, mine], theirs)).toBe('top');
+    expect(aimBannerAt([{ kind: 'player', player: 'enemy' }], theirs)).toBe('bottom');
+    expect(aimBannerAt([], theirs)).toBe('top');
   });
 
   it('opening a choice of yours cancels a drag, an aim or a thumb-peek (the step key changes, 5.5)', () => {

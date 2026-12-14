@@ -56,11 +56,6 @@ function RowButton({ r, row, first, copies, isTarget, onTarget, onExpand }: {
     >
       <span class={`bud-row-art ${r.ability ? 'is-echo' : ''}`}>
         <CardArt def={def} variant="portrait" />
-        {r.ability && (
-          <span class="bud-ribbon" data-testid="bud-ribbon">
-            {r.label}
-          </span>
-        )}
       </span>
       <span class="bud-row-main">
         {r.ability ? (
@@ -73,7 +68,10 @@ function RowButton({ r, row, first, copies, isTarget, onTarget, onExpand }: {
               <span class="bud-row-sep" aria-hidden="true">
                 {'· '}
               </span>
-              {r.label}
+              {/* The ribbon carries the short trigger label (5.4a; LR-01: at least 12 px). */}
+              <span class="bud-ribbon" data-testid="bud-ribbon">
+                {r.label}
+              </span>
               {r.target ? ` → ${r.target}` : ''}
             </span>
             <span class="bud-row-sub small muted">

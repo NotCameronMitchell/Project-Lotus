@@ -795,7 +795,8 @@ export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = n
     // Re-aim (5.4c): "Budding · The Gleaner's ability", primary disabled until a target is tapped.
     if (choice.kind === 'aim') {
       const name = view?.kind === 'aim' ? view.item.name : TITLE.chooseTarget;
-      return { title: buddingTitle(name), hint: ROUND2.reaim, tone: 'target', primary: { action: 'aim', label: BUTTON.unfurl, disabled: true }, dayDot: dot };
+      // The banner says why ("Its target is gone: choose another"); the hint, what to do.
+      return { title: buddingTitle(name), hint: HINT.reaimHow, tone: 'target', primary: { action: 'aim', label: BUTTON.unfurl, disabled: true }, dayDot: dot };
     }
     // The stake prompt (5.4d): the title is hidden (the card asks); `Stake 2` and `Don't stake`.
     return {
