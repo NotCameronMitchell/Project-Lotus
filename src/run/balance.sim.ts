@@ -73,7 +73,8 @@ const WORKERS = Math.max(1, Math.min(8, Number(process.env.BAL_WORKERS ?? Math.m
 const UNLOCKS: 'all' | 'none' = process.env.BAL_UNLOCKS === 'none' ? 'none' : 'all';
 const PLAYER_STYLE = (process.env.BAL_STYLE ?? 'midrange') as AiStyle;
 const SHARD = process.env.BAL_SHARD;
-const MAX_ACTIONS = 3000;
+/** Per duel (plan 4.5). A duel that reaches it is reported on its own and not scored. */
+const MAX_ACTIONS = 6000;
 const SEED_BASE = 0x51a7e;
 
 interface Plan {
@@ -338,6 +339,14 @@ interface DuelRecord {
   /** Distinct non-shrine card ids the player saw (drew into hand or searched) this duel. */
   seen: string[];
   capped: boolean;
+  /** Every engine action either seat sent (plan 2.5), `pass` and choice answers included. */
+  actions: number;
+  /** Of those: passes, and choice answers (stake, order, aim). */
+  passes: number;
+  answers: number;
+  /** Spurs used and Nips that landed, both seats. */
+  spurs: number;
+  nips: number;
 }
 
 interface RunRecord {
@@ -400,11 +409,18 @@ function playRun(plan: Plan, seed: number): RunRecord {
     const casts = new Set<string>();
     const enemyCasts = new Set<string>();
     let actions = 0;
+    const sent: Record<string, number> = {};
+    let nips = 0;
     while (s.phase !== 'ended' && actions < MAX_ACTIONS) {
       const who = whoMustAct(s)!;
-      s = applyAction(s, chooseAiAction(s, who, who === 'player' ? PLAYER_STYLE : opp.aiStyle));
+      const a = chooseAiAction(s, who, who === 'player' ? PLAYER_STYLE : opp.aiStyle);
+      s = applyAction(s, a);
       actions++;
-      for (const ev of s.events) if (ev.type === 'cast') (ev.player === 'player' ? casts : enemyCasts).add(ev.defId);
+      sent[a.type] = (sent[a.type] ?? 0) + 1;
+      for (const ev of s.events) {
+        if (ev.type === 'cast') (ev.player === 'player' ? casts : enemyCasts).add(ev.defId);
+        else if (ev.type === 'nipped') nips++;
+      }
     }
     const capped = s.phase !== 'ended';
     const left = new Map<string, number>();
@@ -412,6 +428,8 @@ function playRun(plan: Plan, seed: number): RunRecord {
     const total = new Map<string, number>();
     for (const id of run.deck) total.set(id, (total.get(id) ?? 0) + 1);
     const seen = [...total.entries()].filter(([id, n]) => card(id).type !== 'shrine' && n > (left.get(id) ?? 0)).map(([id]) => id);
+    // The run still has to go on: a capped duel resolves as a loss for the run, but it is
+    // left out of every duel statistic (report()).
     if (capped) s = { ...s, phase: 'ended', winner: 'enemy' };
     duels.push({
       pos,
@@ -424,6 +442,11 @@ function playRun(plan: Plan, seed: number): RunRecord {
       deck: [...new Set(run.deck.filter((id) => card(id).type !== 'shrine'))],
       seen,
       capped,
+      actions,
+      passes: sent.pass ?? 0,
+      answers: (sent.stake ?? 0) + (sent.orderTriggers ?? 0) + (sent.aim ?? 0),
+      spurs: sent.spur ?? 0,
+      nips,
     });
     run = updateDuel(run, s);
     ({ run, meta } = resolveDuel(run, meta));
@@ -530,7 +553,11 @@ export interface BalanceSummary {
   opponents: Record<string, { tier: string; byPos: Record<number, [number, number]> }>;
 }
 
-function report(records: RunRecord[], seconds: number): { text: string; summary: BalanceSummary } {
+function report(allRecords: RunRecord[], seconds: number): { text: string; summary: BalanceSummary } {
+  // Capped duels are reported on their own and left out of every duel statistic (plan 4.5).
+  const allDuels = allRecords.flatMap((r) => r.duels);
+  const capped = allDuels.filter((d) => d.capped).length;
+  const records = allRecords.map((r) => ({ ...r, duels: r.duels.filter((d) => !d.capped) }));
   const L: string[] = [];
   const byPlan = new Map<string, Agg>(PLANS.map((p) => [p.id, newAgg()]));
   for (const r of records) addRun(byPlan.get(r.plan)!, r);
@@ -545,13 +572,20 @@ function report(records: RunRecord[], seconds: number): { text: string; summary:
     cards: {},
     opponents: {},
   };
-  const duelCount = records.reduce((s, r) => s + r.duels.length, 0);
-  const capped = records.reduce((s, r) => s + r.duels.filter((d) => d.capped).length, 0);
+  const duelCount = allDuels.length;
   L.push('');
   L.push(
     `=== Project Lotus RUN balance sim: ${records.length} runs (${SEEDS} seeds x ${PLANS.length} plans), ${duelCount} duels, unlocks ${UNLOCKS}, player AI ${PLAYER_STYLE}, ${seconds.toFixed(0)} s ===`,
   );
-  if (capped > 0) L.push(`WARNING: ${capped} duels hit the action cap (counted as losses)`);
+  const n = Math.max(1, allDuels.length);
+  const perDuel = (f: (d: DuelRecord) => number) => (allDuels.reduce((x, d) => x + f(d), 0) / n).toFixed(2);
+  const sortedActions = allDuels.map((d) => d.actions).sort((x, y) => x - y);
+  L.push(
+    `actions/duel (every action either seat sends, pass and choice answers included): avg ${perDuel((d) => d.actions)}, ` +
+      `median ${sortedActions[Math.floor(sortedActions.length / 2)] ?? 0}, p95 ${sortedActions[Math.floor(sortedActions.length * 0.95)] ?? 0}, max ${sortedActions.at(-1) ?? 0} | ` +
+      `per duel: passes ${perDuel((d) => d.passes)}, choice answers ${perDuel((d) => d.answers)}, Spurs ${perDuel((d) => d.spurs)}, Nips ${perDuel((d) => d.nips)}`,
+  );
+  L.push(`capped duels (action cap ${MAX_ACTIONS}, not scored): ${capped} of ${allDuels.length} (${pct(capped, allDuels.length).trim()})`);
   const slotHeader = 'd1     d2     d3     ELITE1 d5     d6     ELITE2 BOSS';
   L.push('');
   L.push(`plan            run win  duels won  | duel win rate by gauntlet slot (all attempts)`);
@@ -769,5 +803,7 @@ describe('run balance simulation', () => {
     process.stdout.write(text);
     if (process.env.BAL_JSON) writeFileSync(process.env.BAL_JSON, JSON.stringify(summary, null, 1));
     expect(records.length).toBe(SEEDS * PLANS.length);
+    const duels = records.flatMap((r) => r.duels);
+    expect(duels.filter((d) => d.capped).length / Math.max(1, duels.length)).toBeLessThanOrEqual(0.01);
   }, TIMEOUT_MS);
 });

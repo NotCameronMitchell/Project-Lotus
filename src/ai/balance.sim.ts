@@ -43,6 +43,11 @@ describe('balance simulation', () => {
     let decisionMax = 0;
     const allTimes: number[] = [];
     let maxActions = 0;
+    // Actions per duel (plan 2.5): every engine action either seat sends, `pass` and choice answers included.
+    const actionsPerDuel: number[] = [];
+    const actionTypes: Record<string, number> = {};
+    const bud: Record<string, number> = {};
+    let capped = 0;
     const t0 = performance.now();
 
     for (const a of opps) {
@@ -54,9 +59,17 @@ describe('balance simulation', () => {
           const res = playDuel({ seed, playerOpponent: a.id, enemyOpponent: b.id, first, relics: RELICS });
           if (res.illegal) throw new Error(`${a.id} vs ${b.id} seed ${seed}: illegal ${JSON.stringify(res.illegal)}`);
           duels++;
-          turns += res.turns;
           maxActions = Math.max(maxActions, res.actions);
+          actionsPerDuel.push(res.actions);
+          for (const [k, v] of Object.entries(res.actionCounts)) actionTypes[k] = (actionTypes[k] ?? 0) + v;
+          for (const k of ['windowOpened', 'nipped', 'staked', 'stakeDeclined', 'dropped', 'offered']) bud[k] = (bud[k] ?? 0) + (res.eventCounts[k] ?? 0);
           endings[res.endedBy] = (endings[res.endedBy] ?? 0) + 1;
+          // A capped duel has no winner: it is reported on its own and not scored (plan 4.5).
+          if (res.endedBy === 'actionCap') {
+            capped++;
+            continue;
+          }
+          turns += res.turns;
           for (const t of res.decisionMs) {
             decisions++;
             decisionTotal += t;
@@ -99,12 +112,22 @@ describe('balance simulation', () => {
     const median = allTimes[Math.floor(allTimes.length / 2)] ?? 0;
     const p99 = allTimes[Math.floor(allTimes.length * 0.99)] ?? 0;
 
+    const scored = duels - capped;
+    actionsPerDuel.sort((x, y) => x - y);
+    const avgActions = actionsPerDuel.reduce((x, y) => x + y, 0) / Math.max(1, duels);
+    const per = (n: number | undefined) => ((n ?? 0) / Math.max(1, duels)).toFixed(2);
     const lines: string[] = [];
     lines.push('');
     lines.push(`=== Project Lotus balance sim: ${duels} duels (${REPS}/ordered pair, relics ${RELICS ? 'on' : 'off'}) in ${(elapsed / 1000).toFixed(1)} s ===`);
     lines.push(
-      `avg turns ${(turns / duels).toFixed(1)} | first player wins ${pct(firstWins, duels)} | player-seat wins ${pct(playerSeatWins, duels)} | max actions/duel ${maxActions}`,
+      `avg turns ${(turns / Math.max(1, scored)).toFixed(1)} | first player wins ${pct(firstWins, scored)} | player-seat wins ${pct(playerSeatWins, scored)} | max actions/duel ${maxActions}`,
     );
+    lines.push(
+      `actions/duel (every action either seat sends): avg ${avgActions.toFixed(1)}, median ${actionsPerDuel[Math.floor(duels / 2)] ?? 0}, ` +
+        `p95 ${actionsPerDuel[Math.floor(duels * 0.95)] ?? 0} | per duel: pass ${per(actionTypes.pass)}, choice answers ${per((actionTypes.stake ?? 0) + (actionTypes.orderTriggers ?? 0) + (actionTypes.aim ?? 0))}, ` +
+        `casts ${per(actionTypes.cast)}, Spurs ${per(actionTypes.spur)}, windows ${per(bud.windowOpened)}, Nips ${per(bud.nipped)}, Stakes paid ${per(bud.staked)} / declined ${per(bud.stakeDeclined)}, drops ${per(bud.dropped)}`,
+    );
+    lines.push(`capped duels (action cap, not scored): ${capped} of ${duels} (${pct(capped, duels).trim()})`);
     lines.push(
       `decisions ${decisions}: avg ${(decisionTotal / decisions).toFixed(2)} ms, median ${median.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms, max ${decisionMax.toFixed(1)} ms`,
     );
@@ -175,6 +198,7 @@ describe('balance simulation', () => {
     process.stdout.write(lines.join('\n') + '\n');
 
     expect(duels).toBe(opps.length * (opps.length - 1) * REPS);
+    expect(capped / duels).toBeLessThanOrEqual(0.01);
   });
 });
 
