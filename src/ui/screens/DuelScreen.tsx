@@ -35,6 +35,7 @@ import { StakePrompt } from '../duel/StakePrompt';
 import {
   ableAttackers,
   autoDeclare,
+  dragForBlock,
   glimpseFor,
   glimpseLifeText,
   glimpseSummary,
@@ -47,6 +48,7 @@ import {
   thicketChip,
   toggleAttacker,
 } from '../duel/thicket';
+import { useDragLink } from '../duel/dragLink';
 import { SpurPopover } from '../duel/SpurPopover';
 import { BlockLines } from '../duel/BlockLines';
 import type { Pair } from '../duel/BlockLines';
@@ -838,6 +840,54 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         .map(([b, a]) => ({ attacker: a, blocker: b, color: pairColor(combatAttackers.indexOf(a)) }))
     : [];
   const rakeable = rakeAttackers(duel);
+
+  // P4-PROD-07: drag-to-join a Thicket (5.6) and drag from the Bud chip to re-aim (5.4c), the
+  // second ways to do what the taps do.
+  const linkBlock = (b: string, a: string) => {
+    const res = dragForBlock(duel, { ...plan, blocks: sanitizeBlocks(duel, plan.blocks) }, b, a);
+    if (res.error) {
+      actions.showToast(res.error);
+      duelCue('ui.invalid');
+      buzzFor('card.invalid');
+      setShake({ uid: b, n: (shake?.n ?? 0) + 1 });
+      return;
+    }
+    if (thicketSize(res.plan.blocks) > thicketSize(plan.blocks)) duelCue('combat.thicket');
+    setPlan(res.plan);
+  };
+  const targetKeyAt = (el: Element): { key: string; el: HTMLElement } | null => {
+    const hit = el.closest<HTMLElement>('[data-testid="spirit"], [data-testid="enemy-portrait"], [data-testid="player-portrait"], [data-testid="bud-fan-item"]');
+    if (!hit) return null;
+    const t = hit.dataset.testid;
+    const key = t === 'spirit' ? `s:${hit.dataset.uid}` : t === 'bud-fan-item' ? `b:${hit.dataset.budId}` : `p:${t === 'enemy-portrait' ? 'enemy' : 'player'}`;
+    return targetKeys.has(key) ? { key, el: hit } : null;
+  };
+  useDragLink(
+    screenRef,
+    blockMode && !staged
+      ? {
+          source: (el) => {
+            const tile = el.closest<HTMLElement>('[data-testid="field-player"] [data-testid="spirit"]');
+            const uid = tile?.dataset.uid;
+            return uid && blockers.includes(uid) ? uid : null;
+          },
+          target: (el) => {
+            const tile = el.closest<HTMLElement>('[data-testid="field-enemy"] [data-testid="spirit"]');
+            const uid = tile?.dataset.uid;
+            return tile && uid && combatAttackers.includes(uid) ? { key: uid, el: tile } : null;
+          },
+          onLink: linkBlock,
+        }
+      : aimM && targetMode
+        ? {
+            source: (el) => (el.closest('[data-testid="bud-chip"]') ? 'bud' : null),
+            target: (el) => targetKeyAt(el),
+            onLink: (_src, key) => {
+              tryTarget(refFromKey(key));
+            },
+          }
+        : null,
+  );
 
   // ---- End turn (FC-09) and auto-end (FC-11) -------------------------------------
   const armed = armedUntil > Date.now();

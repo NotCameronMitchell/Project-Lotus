@@ -29,6 +29,7 @@ import {
   rakeStart,
   shownBlocks,
   tapForBlock,
+  dragForBlock,
   thicketChip,
   toggleAttacker,
 } from './thicket';
@@ -137,6 +138,30 @@ describe('Thickets (5.6, R-K1/R-K2)', () => {
     expect(ok.error).toBeUndefined();
     const bad = tapForBlock(s, tapForBlock(s, ok.plan, pup, true).plan, heron, false);
     expect(bad.plan.blocks).toEqual(ok.plan.blocks);
+  });
+
+  it('drag-to-join (P4-PROD-07): a spirit dragged onto an attacker pairs, joins its Thicket, moves, or refuses with the reason', () => {
+    const s = enemyAttacks(
+      { player: { spirits: ['moss_bear', 'tall_willow', 'cinder_pup'] }, enemy: { spirits: ['big_oak', 'mist_heron'] } },
+      ['big_oak', 'mist_heron'],
+    );
+    const [bear, willow, pup] = ['moss_bear', 'tall_willow', 'cinder_pup'].map((d) => uidIn(s, 'player', 'spirits', d));
+    const [oak, heron] = ['big_oak', 'mist_heron'].map((d) => uidIn(s, 'enemy', 'spirits', d));
+    let p = dragForBlock(s, EMPTY_BLOCK_PLAN, bear, oak).plan;
+    expect(p.blocks).toEqual({ [bear]: oak });
+    // A second spirit dragged onto the same attacker joins the Thicket (as two taps would).
+    p = dragForBlock(s, p, willow, oak).plan;
+    expect(p.blocks).toEqual({ [bear]: oak, [willow]: oak });
+    expect(thicketChip(s, p.blocks, oak)?.text).toBe('Thicket ×2 · 5 vs 7');
+    // Dropped on the attacker it already blocks: no change (a tap would unassign it).
+    expect(dragForBlock(s, p, bear, oak).plan.blocks).toEqual(p.blocks);
+    // Dragged onto another attacker: it moves there.
+    p = dragForBlock(s, p, willow, heron).plan;
+    expect(p.blocks).toEqual({ [bear]: oak, [willow]: heron });
+    // An illegal pairing keeps the plan and gives the reason.
+    const bad = dragForBlock(s, p, pup, heron);
+    expect(bad.error).toBe('Needs Drift or Canopy to block it.');
+    expect(bad.plan).toBe(p);
   });
 
   it('tapping an assigned blocker unassigns it; the declared blocks show at Brink for either side', () => {

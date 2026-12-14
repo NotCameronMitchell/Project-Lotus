@@ -121,6 +121,7 @@ export class Scenes extends DuelBots(SmokeBase) {
       // WP-10
       'combatMotion',
       'cueTour',
+      'dragLinks',
     ];
     for (const name of scenes) {
       if (only.length && !only.includes(name)) continue;
@@ -1880,6 +1881,85 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.byTestId('duel-continue').waitFor({ timeout: 15_000 });
     await this.settle();
     log(`  ${this.tag} cue tour: drag, energy, debuff, heal, drop, extra turn, wheel, wilt, win ("${end.result}", life shown ${end.shown} at ${end.engine}, ${end.continues} Continue) and loss`);
+  }
+
+  /** A real touch drag (CDP touch events) from the centre of `from` to the centre of `to`. */
+  async touchDrag(from, to) {
+    const a = await from.boundingBox();
+    const b = await to.boundingBox();
+    if (!a || !b) fail(`${this.tag}: a drag end is not on screen`);
+    const start = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+    const end = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    const cdp = await this.touchSession();
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] : [] });
+    await touch('touchStart', start);
+    let line = false;
+    for (let i = 1; i <= 12; i++) {
+      const k = i / 12;
+      await touch('touchMove', { x: start.x + (end.x - start.x) * k, y: start.y + (end.y - start.y) * k });
+      await this.page.waitForTimeout(16);
+      if (i === 8) line = await this.visible(this.byTestId('drag-link'));
+    }
+    await touch('touchEnd', null);
+    return line;
+  }
+
+  /**
+   * P4-PROD-07: the drag paths of 5.6 and 5.4c. On his attack you drag Needlecrown Saguaro onto his
+   * Bison, then Hollowhorn Stalker onto it too ("Thicket ×2 · 5 vs 6"), and drop Pillar Sage on the
+   * Swan (refused with its reason). Then, in the re-aim, you drag from the Bud chip onto a glowing
+   * target and The Gleaner's ability takes it.
+   */
+  async dragLinksScene() {
+    const { page } = this;
+    await this.load('thicket', { hold: true });
+    await this.enemyAttacks();
+    const bison = await this.spiritUid('enemy', 'em_scorchhorn_bison');
+    const swan = await this.spiritUid('enemy', 'mistveil_swan');
+    const saguaro = await this.spiritUid('player', 'ec_bl_needlecrown_saguaro');
+    const stalker = await this.spiritUid('player', 'ec_sh_hollowhorn_stalker');
+    const sage = await this.spiritUid('player', 'pillar_sage');
+    await page.locator('.duel-screen.is-blocking').waitFor({ timeout: 15_000 });
+    await this.unstaged();
+    let lines = 0;
+    for (const b of [saguaro, stalker]) if (await this.touchDrag(this.tile(b), this.tile(bison))) lines++;
+    const chip = page.locator(`[data-uid="${bison}"] [data-testid="thicket-chip"]`);
+    await chip.waitFor({ timeout: 5_000 });
+    const chipText = await chip.getAttribute('data-text');
+    if (chipText !== 'Thicket ×2 · 5 vs 6') fail(`${this.tag}: after two drags onto the Bison the Thicket chip reads "${chipText}"`);
+    if (lines !== 2) fail(`${this.tag}: the drag line showed in ${lines} of 2 drags`);
+    if (await this.visible(page.locator('.card-detail'))) fail(`${this.tag}: a drag opened a card's details`);
+    await this.touchDrag(this.tile(sage), this.tile(swan));
+    await this.waitDuel(() => !!document.querySelector('.toast'), null, 5_000, 'the reason Pillar Sage cannot block the Swan');
+    const toast = (await page.locator('.toast').innerText()).trim();
+    if (!/Needs Drift or Canopy to block it/.test(toast)) fail(`${this.tag}: the refused drag says "${toast}"`);
+    if (await page.locator(`[data-uid="${sage}"] .pair-badge.pair-blocker`).count()) fail(`${this.tag}: the refused drag paired the Sage anyway`);
+    await this.shot('drag-thicket');
+
+    // Re-aim by dragging from the Bud chip.
+    await this.load('reaim', { hold: true });
+    await page.evaluate(() => {
+      window.__lotusDev.enemyAction((s) => {
+        const wave = s.players.enemy.hand.find((c) => c.defId === 'receding_wave');
+        const sw = s.players.enemy.spirits.find((x) => x.defId === 'mistveil_swan');
+        return s.bud.length && wave && sw ? { type: 'cast', player: 'enemy', uid: wave.uid, target: { kind: 'spirit', uid: sw.uid } } : null;
+      });
+      window.__lotusDev.holdEnemy(false);
+    });
+    const d0 = await this.duel();
+    const gleaner = d0.players.player.hand.find((c) => c.defId === 'hollow_reaper').uid;
+    const swan2 = d0.players.enemy.spirits.find((x) => x.defId === 'mistveil_swan').uid;
+    await this.tapPlay(gleaner, { kind: 'spirit', uid: swan2 });
+    await this.unfurlUntil((d) => d.choices[0]?.kind === 'aim', 'the re-aim');
+    await this.byTestId('aim-banner').waitFor();
+    const target = page.locator('[data-testid="spirit"].is-target').first();
+    const pick = await target.getAttribute('data-uid');
+    const line = await this.touchDrag(this.byTestId('bud-chip'), target);
+    await this.waitDuel(() => !window.__lotusDev.getDuel().choices.length, null, 10_000, 'the re-aim to be answered by the drag');
+    if (await this.visible(page.locator('.bud-sheet'))) fail(`${this.tag}: the drag from the Bud chip opened the Bud sheet`);
+    await this.waitDuel((u) => !window.__lotusDev.getDuel().players.enemy.spirits.some((x) => x.uid === u), pick, 15_000, 'the dragged-to target to fall');
+    if (!line) fail(`${this.tag}: no drag line from the Bud chip`);
+    log(`  ${this.tag} drag links: two drags made "${chipText}", a refused drag said "${toast}", a drag from the Bud chip re-aimed`);
   }
 
   /**
