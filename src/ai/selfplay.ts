@@ -2,7 +2,7 @@
  * AI-vs-AI duel runner (used by the AI tests and the balance simulation).
  * Not used by the game itself.
  */
-import { applyAction, createDuel, getOpponentDef, validateAction, whoMustAct } from '../engine';
+import { applyAction, createDuel, getOpponentDef, TURN_CAP, validateAction, whoMustAct } from '../engine';
 import type { Action, AiStyle, DuelState, PlayerId } from '../engine';
 import { chooseAiAction } from './index';
 
@@ -91,7 +91,7 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
   }
   if (s.phase === 'ended') {
     const loser = s.winner === 'player' ? 'enemy' : 'player';
-    if (s.turn >= 80 && s.players[loser].life > 0) endedBy = 'turnCap';
+    if (s.turn >= TURN_CAP && s.players[loser].life > 0) endedBy = 'turnCap';
     else if (lastWilt) endedBy = 'wilting';
     else endedBy = 'life';
   }
