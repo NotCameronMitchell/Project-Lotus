@@ -33,6 +33,9 @@ import {
   whoMustAct,
 } from './index';
 import type { Action, ApplyOptions, BudItem, DuelState, GameEvent, PlayerId, StopPolicy, TargetRef } from './index';
+import { resolveTop } from './bud';
+import { cloneState } from './clone';
+import { Ctx } from './resolve';
 import { budOf, build, passAll, playerRef, spiritRef, uidIn, useTestDb, type BuildSpec } from './testkit';
 
 beforeAll(useTestDb);
@@ -904,6 +907,67 @@ describe('1.6 Stake (R-N3, D3)', () => {
     const poor: DuelState = { ...s, players: { ...s.players, player: { ...s.players.player, shrines: [], pool: ['any'] } } };
     expect(assumedAnswer(poor, s.choices[0])).toEqual({ type: 'stake', player: 'player', pay: false });
     expect(validateAction(poor, { type: 'stake', player: 'player', pay: true })).toBe(REASONS.energy);
+  });
+
+  describe('the quiet Glimpse (R-P10, R-N3 step 3): nobody is asked; the controller pays iff it can', () => {
+    /** The state with the Nip still on top of the Bud, before it unfurls, and its target's controller. */
+    function nipOnTop(controller: PlayerId): DuelState {
+      if (controller === 'player') {
+        // humanFacesStake: the enemy's Heron sits on the human's Zap (the human holds a second Zap, so holds the say).
+        const s = humanFacesStake();
+        expect(top(s).source).toMatchObject({ kind: 'card', card: { defId: 'heron' } });
+        return s;
+      }
+      // The mirror: the human's Heron sits on the enemy's Zap; the enemy holds a second Zap, so its say stops.
+      let s = duel({ active: 'enemy', player: { hand: ['heron'] }, enemy: { hand: ['zap', 'zap'] } });
+      s = cast(s, 'enemy', 'zap', playerRef('player'));
+      s = cast(s, 'player', 'heron', budRef(top(s).id));
+      expect(top(s).source).toMatchObject({ kind: 'card', card: { defId: 'heron' } });
+      return s;
+    }
+    const broke = (s: DuelState, p: PlayerId): DuelState => ({ ...s, players: { ...s.players, [p]: { ...s.players[p], shrines: [], pool: [] } } });
+    function glimpseUnfurl(s: DuelState): DuelState {
+      const ctx = new Ctx(cloneState(s));
+      ctx.quiet = true;
+      resolveTop(ctx);
+      return ctx.state;
+    }
+
+    for (const p of ['player', 'enemy'] as const) {
+      it(`a Stake put to the ${p === 'player' ? 'human' : 'enemy'}: pays when affordable, is nipped when not, and never opens a choice`, () => {
+        const s = nipOnTop(p);
+        const zapId = s.bud[s.bud.length - 2].id;
+        expect(s.bud[s.bud.length - 2]).toMatchObject({ controller: p, source: { kind: 'card', card: { defId: 'zap' } } });
+
+        const before = JSON.stringify(s);
+        const paid = glimpseUnfurl(s);
+        expect(paid.choices).toEqual([]);
+        expect(ofType(paid, 'choice')).toEqual([]);
+        expect(ofType(paid, 'staked')).toEqual([{ type: 'staked', id: zapId, player: p, amount: 2 }]);
+        expect(ofType(paid, 'stakeDeclined')).toEqual([]);
+        expect(paid.bud.map((b) => b.id)).toEqual([zapId]);
+        expect(JSON.stringify(s)).toBe(before);
+
+        const poor = broke(s, p);
+        const poorBefore = JSON.stringify(poor);
+        const nipped = glimpseUnfurl(poor);
+        expect(nipped.choices).toEqual([]);
+        expect(ofType(nipped, 'choice')).toEqual([]);
+        expect(ofType(nipped, 'staked')).toEqual([]);
+        expect(ofType(nipped, 'stakeDeclined')).toEqual([{ type: 'stakeDeclined', id: zapId, player: p, amount: 2 }]);
+        expect(ofType(nipped, 'nipped')).toEqual([expect.objectContaining({ id: zapId })]);
+        expect(nipped.bud).toEqual([]);
+        expect(nipped.players[p].graveyard.map((c) => c.defId)).toContain('zap');
+        expect(JSON.stringify(poor)).toBe(poorBefore);
+      });
+    }
+
+    it('without the quiet flag the same unfurl opens the choice (the flag is what skips it)', () => {
+      const s = nipOnTop('player');
+      const ctx = new Ctx(cloneState(s));
+      resolveTop(ctx);
+      expect(ctx.state.choices).toEqual([expect.objectContaining({ kind: 'stake', player: 'player', amount: 2 })]);
+    });
   });
 
   it('pays pool first, then the planner', () => {
