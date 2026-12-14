@@ -1176,6 +1176,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       data-till-dawn={stops.tillDawn ? 'true' : undefined}
       data-testid="duel-screen"
       data-idle={idle ? 'true' : undefined}
+      data-settled={settled ? 'true' : undefined}
       ref={screenRef}
     >
       {/* Shown only in short landscape windows (CSS), where the board can't fit. */}

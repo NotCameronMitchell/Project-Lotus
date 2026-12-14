@@ -82,3 +82,90 @@ describe('P4 fix scene fixtures', () => {
     for (const b of s.players.player.spirits) for (const a of bisons) expect(blockReason(s, b.uid, a.uid)).toBeNull();
   });
 });
+
+describe('WP-10 scene fixtures (the cue tour and combat motion)', () => {
+  const LIGHT = { stops: { wake: 'light', slipIn: false, tillDawn: false } } as const;
+  const load = (name: string) => build({ seed: 7, ...fixtureSpec(name)! });
+  const hand = (s: DuelState, defId: string) => s.players.player.hand.find((c) => c.defId === defId)!.uid;
+  const passAll = (s: DuelState) => {
+    for (let i = 0; i < 12 && (s.bud.length > 0 || s.priority) && !s.winner && whoMustAct(s) && !s.choices.length; i++) {
+      if (s.bud.length === 0 && i > 0) break;
+      s = applyAction(s, { type: 'pass', player: whoMustAct(s)! }, LIGHT);
+    }
+    return s;
+  };
+  const allEvents: string[] = [];
+  const play = (s: DuelState, a: Parameters<typeof applyAction>[1]) => {
+    let n = applyAction(s, a, LIGHT);
+    allEvents.push(...n.events.map((e) => e.type));
+    if (n.bud.length > 0 && !n.winner) {
+      const before = n;
+      n = passAll(n);
+      if (n !== before) allEvents.push(...n.events.map((e) => e.type));
+    }
+    return n;
+  };
+
+  it('tourCast: a shrine, then energy, a debuff on his Sage, and a heal after the Blessing\'s damage', () => {
+    allEvents.length = 0;
+    let s = load('tourCast');
+    s = play(s, { type: 'playShrine', player: 'player', uid: hand(s, 'shrine_bloom') });
+    s = play(s, { type: 'cast', player: 'player', uid: hand(s, 'bl_morning_nectar') });
+    const sage = s.players.enemy.spirits[0].uid;
+    s = play(s, { type: 'cast', player: 'player', uid: hand(s, 'ec_sh_blackpetal_kiss'), target: { kind: 'spirit', uid: sage } });
+    s = play(s, { type: 'cast', player: 'player', uid: hand(s, 'ec_mu_kilnstrike_blessing'), target: { kind: 'player', player: 'enemy' } });
+    for (const t of ['shrinePlayed', 'energyAdded', 'buff', 'damage', 'heal']) expect(allEvents, t).toContain(t);
+    expect(s.players.player.life).toBe(17);
+    expect(s.players.player.hand).toEqual([]);
+  });
+
+  it('tourDrop: his Receding Wave takes the Kiss\'s only target and the Kiss drops', () => {
+    allEvents.length = 0;
+    let s = load('tourDrop');
+    const swan = s.players.enemy.spirits[0].uid;
+    s = applyAction(s, { type: 'cast', player: 'player', uid: hand(s, 'ec_sh_blackpetal_kiss'), target: { kind: 'spirit', uid: swan } }, LIGHT);
+    expect(whoMustAct(s)).toBe('enemy');
+    const wave = s.players.enemy.hand.find((c) => c.defId === 'receding_wave')!.uid;
+    s = play(s, { type: 'cast', player: 'enemy', uid: wave, target: { kind: 'spirit', uid: swan } });
+    s = passAll(s);
+    allEvents.push(...s.events.map((e) => e.type));
+    expect(allEvents).toContain('dropped');
+  });
+
+  it('tourTurns: Second Moonrise gives an extra turn and The Great Returning wheels', () => {
+    allEvents.length = 0;
+    let s = load('tourTurns');
+    s = play(s, { type: 'cast', player: 'player', uid: hand(s, 'pr_second_moonrise') });
+    s = play(s, { type: 'cast', player: 'player', uid: hand(s, 'pr_the_great_returning') });
+    expect(allEvents).toContain('extraTurn');
+    expect(allEvents).toContain('wheel');
+  });
+
+  it('tourWilt: his turn ends with nothing to do, and your Dawn draw from an empty deck wilts you', () => {
+    let s = load('tourWilt');
+    expect(s.players.player.deck).toEqual([]);
+    s = applyAction(s, { type: 'endTurn', player: 'enemy' }, LIGHT);
+    for (let i = 0; i < 6 && s.active === 'enemy'; i++) s = applyAction(s, { type: 'pass', player: whoMustAct(s)! }, LIGHT);
+    expect(s.events.some((e) => e.type === 'wilt' && e.player === 'player')).toBe(true);
+  });
+
+  it('tourWin and tourLose: one Cinder Arrow ends the duel', () => {
+    let w = load('tourWin');
+    w = play(w, { type: 'cast', player: 'player', uid: hand(w, 'cinder_arrow'), target: { kind: 'player', player: 'enemy' } });
+    expect(w.winner).toBe('player');
+    expect(w.players.enemy.life).toBeLessThan(0);
+    let l = load('tourLose');
+    const arrow = l.players.enemy.hand.find((c) => c.defId === 'cinder_arrow')!.uid;
+    l = play(l, { type: 'cast', player: 'enemy', uid: arrow, target: { kind: 'player', player: 'player' } });
+    expect(l.winner).toBe('enemy');
+  });
+
+  it('combatMotion: both attack an empty board for 11 in one step', () => {
+    let s = load('combatMotion');
+    s = applyAction(s, { type: 'goToCombat', player: 'player' }, LIGHT);
+    for (let i = 0; i < 4 && s.phase !== 'declareAttackers'; i++) s = applyAction(s, { type: 'pass', player: whoMustAct(s)! }, LIGHT);
+    s = applyAction(s, { type: 'declareAttackers', player: 'player', attackers: s.players.player.spirits.map((x) => x.uid) }, LIGHT);
+    for (let i = 0; i < 6 && s.phase !== 'main2'; i++) s = applyAction(s, { type: 'pass', player: whoMustAct(s)! }, LIGHT);
+    expect(s.players.enemy.life).toBe(9);
+  });
+});
