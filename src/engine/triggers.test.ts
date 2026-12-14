@@ -886,3 +886,49 @@ describe('the Stake prompt for each side, assumed and quiet', () => {
     expect(glimpseCombat(poor).falls).toEqual([sp(poor, 'player', 'cinder_pup')]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// R-P3 step 3 and R-G12: an offering's fall ability buds above the cast, ignoring the Bud cap
+// ---------------------------------------------------------------------------
+
+describe('R-P3 and R-G12: abilities caused while paying bud above the item; abilities ignore the Bud cap', () => {
+  it('an offered spirit’s fall ability buds above the rite, even as the 12th card', () => {
+    const base = duel({ player: { hand: ['gust_offering'], spirits: ['dusk_leech'] }, enemy: { hand: [...Array.from({ length: 11 }, () => 'free_draw'), 'zap'] } });
+    // Eleven enemy cards already wait on the Bud; the player holds the say. The enemy keeps Zap (so it is asked).
+    const eh = base.players.enemy.hand;
+    const cards: BudItem[] = eh.slice(0, 11).map((c, i) => ({ id: `q${i}`, batch: `q${i}`, controller: 'enemy', source: { kind: 'card', card: c } }));
+    let s: DuelState = { ...base, players: { ...base.players, enemy: { ...base.players.enemy, hand: eh.slice(11) } }, bud: cards, priority: 'player', passedBy: 'enemy', lastAdd: 'enemy' };
+    s = cast(s, 'player', 'gust_offering', { kind: 'player', player: 'enemy' });
+    // The rite buds as the 12th card; the offered Leech falls and its ability buds above it (a 13th item).
+    const added = ofType(s, 'budAdded').map((e) => (e.item.source.kind === 'card' ? e.item.source.card.defId : e.item.source.defId));
+    expect(added).toEqual(['gust_offering', 'dusk_leech']);
+    const types = s.events.map((e) => e.type);
+    expect(types.indexOf('offered')).toBeLessThan(types.lastIndexOf('budAdded'));
+    // The full Bud leaves the enemy no option (it can add no card): both unfurl inside the action, the ability first.
+    expect(ofType(s, 'unfurled').map((e) => e.defId)).toEqual(['dusk_leech', 'gust_offering']);
+    expect(s.bud).toHaveLength(11);
+    expect(s.players.enemy.life).toBe(20 - 1 - 3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// R-G13: relic effects stay off the Bud
+// ---------------------------------------------------------------------------
+
+describe('R-G13: relic effects never bud', () => {
+  it('the dawn-heal relic alone opens no Dawn say; beside a dawn ability it heals after the say', () => {
+    let s = duel({ active: 'enemy', player: { relics: ['dawn_heal'], life: 10, hand: ['zap'] } });
+    s = applyAction(s, { type: 'endTurn', player: 'enemy' });
+    while (s.active !== 'player') s = pass(s);
+    expect([s.resume, s.bud, s.players.player.life]).toEqual([null, [], 11]);
+    let t = duel({ active: 'enemy', player: { relics: ['dawn_heal'], life: 10, spirits: ['dawn_lily'], hand: ['zap'] } });
+    t = applyAction(t, { type: 'endTurn', player: 'enemy' });
+    while (t.resume === null) t = pass(t);
+    expect(t.players.player.life).toBe(10);
+    t = pass(t);
+    expect(t.players.player.life).toBe(12);
+    const order = t.events.filter((e) => e.type === 'unfurled' || e.type === 'heal' || e.type === 'draw').map((e) => e.type);
+    expect(order[0]).toBe('unfurled');
+    expect(order.indexOf('draw')).toBeGreaterThan(order.lastIndexOf('unfurled'));
+  });
+});
