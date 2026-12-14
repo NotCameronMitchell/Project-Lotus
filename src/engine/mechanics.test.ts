@@ -42,7 +42,8 @@ describe('extraTurn', () => {
     expect(s.players.player.shrines.every((x) => !x.exhausted)).toBe(true);
     expect(s.players.player.spirits[0].arrivedThisTurn).toBe(false);
     expect(s.players.player.turnsTaken).toBe(2);
-    expect(s.events[0]).toEqual({ type: 'turnStart', player: 'player', turn: 4 });
+    // WP-03 pin rewrite: endTurn opens Dusk first (windowOpened, passed), so the turn start is found by type.
+    expect(s.events.find((e) => e.type === 'turnStart')).toEqual({ type: 'turnStart', player: 'player', turn: 4 });
     expect(s.log.map((l) => l.text)).toContain('You take an extra turn.');
     expect(whoMustAct(s)).toBe('player');
     // After the extra turn, play passes normally.
@@ -283,7 +284,8 @@ describe('riteCast', () => {
     expect(getSpiritView(s, sp(s, 'player', 'rite_fox'))).toMatchObject({ power: 2, toughness: 3 });
     expect(getSpiritView(s, sp(s, 'enemy', 'rite_fox'))).toMatchObject({ power: 1, toughness: 2 }); // not the enemy's
     expect(s.players.enemy.life).toBe(19);
-    const types = s.events.map((e) => e.type);
+    // WP-03 pin rewrite: the Bud events (budAdded, passed, unfurled) are filtered out; the effect order is unchanged.
+    const types = s.events.map((e) => e.type).filter((t) => t !== 'budAdded' && t !== 'passed' && t !== 'unfurled');
     expect(types).toEqual(['cast', 'draw', 'draw', 'buff', 'damage']);
   });
 

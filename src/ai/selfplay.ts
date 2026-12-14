@@ -59,7 +59,7 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
   });
   const styles: Record<PlayerId, AiStyle> = { player: opts.playerStyle ?? p.aiStyle, enemy: opts.enemyStyle ?? e.aiStyle };
   const eventCounts: Record<string, number> = {};
-  const maxActions = opts.maxActions ?? 3000;
+  const maxActions = opts.maxActions ?? 6000;
   const decisionMs: number[] = [];
   let actions = 0;
   let illegal: SelfPlayResult['illegal'] = null;

@@ -78,7 +78,8 @@ function cardCount(s: DuelState, p: PlayerId): number {
     ps.graveyard.length +
     ps.shrines.length +
     ps.talismans.length +
-    ps.spirits.filter((x) => !x.isToken).length
+    ps.spirits.filter((x) => !x.isToken).length +
+    s.bud.filter((b) => b.source.kind === 'card' && b.source.card.owner === p).length
   );
 }
 
@@ -95,7 +96,9 @@ function checkInvariants(s: DuelState, expected: Record<PlayerId, number>): void
     // Pools only exist during the turn they were made in: the defending player never has one
     // at the start of a turn, and nobody has one in the mulligan phase.
     if (s.phase === 'mulligan') expect(ps.pool).toEqual([]);
-    expect(cardCount(s, p)).toBe(expected[p]);
+    // Budding cards vanish with the duel (R-B7).
+    if (s.phase === 'ended') expect(cardCount(s, p)).toBeLessThanOrEqual(expected[p]);
+    else expect(cardCount(s, p)).toBe(expected[p]);
     expect(Number.isFinite(ps.life)).toBe(true);
     for (const x of ps.spirits) {
       expect(x.venomed).toBe(false);

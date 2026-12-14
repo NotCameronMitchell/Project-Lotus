@@ -30,12 +30,22 @@ describe('talismans: casting', () => {
     expect(getCastableCards(s, 'player')).toEqual([uid]);
     expect(getLegalActions(s, 'player')).toContainEqual({ type: 'cast', player: 'player', uid });
     s = castCard(s, 'banner_charm');
-    expect(s.players.player.talismans).toEqual([{ uid, defId: 'banner_charm', owner: 'player', exhausted: false }]);
+    // WP-03 pin rewrite: the talisman arrives with a fresh uid (R-B4), mapped by talismanArrived.fromUid,
+    // and the events now show the cast budding and unfurling (2.3); the talismanArrived event is found by type.
+    const fresh = s.players.player.talismans[0]?.uid;
+    expect(fresh).not.toBe(uid);
+    expect(s.players.player.talismans).toEqual([{ uid: fresh, defId: 'banner_charm', owner: 'player', exhausted: false }]);
     expect(s.players.player.spirits).toEqual([]);
     expect(s.players.player.hand).toEqual([]);
     expect(readyShrines(s)).toHaveLength(1);
-    expect(s.events.map((e) => e.type)).toEqual(['cast', 'talismanArrived']);
-    expect(s.events[1]).toEqual({ type: 'talismanArrived', player: 'player', uid, defId: 'banner_charm' });
+    expect(s.events.map((e) => e.type).filter((t) => t === 'cast' || t === 'talismanArrived')).toEqual(['cast', 'talismanArrived']);
+    expect(s.events.find((e) => e.type === 'talismanArrived')).toEqual({
+      type: 'talismanArrived',
+      player: 'player',
+      uid: fresh,
+      defId: 'banner_charm',
+      fromUid: uid,
+    });
     expect(s.log.map((l) => l.text)).toContain('You cast Banner Charm.');
     // Casting a talisman doesn't use the shrine drop.
     expect(s.players.player.shrinePlayedThisTurn).toBe(false);

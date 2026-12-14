@@ -3,9 +3,9 @@
  * for hand-crafted duel states, and helpers that play through the Bud and answer
  * choices. Not imported by the engine itself.
  */
+import { assumedAnswer } from './bud';
 import { setGameDb } from './db';
 import { applyAction } from './duel';
-import { canPayCost } from './payment';
 import { MAX_AUTO_PASSES } from './types';
 import type {
   Ability,
@@ -540,19 +540,10 @@ export function abilitiesOf(state: DuelState): BudItem[] {
 /**
  * The assumed answer to a choice (plan R-P10): the pre-filled order, the first legal
  * target, and for a Stake, pay iff its player can pay it. It is what an assumed player
- * and the quiet Glimpse take.
- * WP-03 re-points this at the engine's `assumedAnswer` (2.2); until then it is the
- * testkit's own copy of that rule.
+ * and the quiet Glimpse take: the engine's own `assumedAnswer` (bud.ts).
  */
 export function assumedAnswerOf(state: DuelState, choice: Choice): Action {
-  switch (choice.kind) {
-    case 'order':
-      return { type: 'orderTriggers', player: choice.player, ids: choice.ids.slice() };
-    case 'aim':
-      return { type: 'aim', player: choice.player, id: choice.id, target: choice.targets[0] };
-    case 'stake':
-      return { type: 'stake', player: choice.player, pay: canPayCost(state, choice.player, { generic: choice.amount, pips: [] }) };
-  }
+  return assumedAnswer(state, choice);
 }
 
 /** Answer the open (head) choice with `action`, or with its assumed answer. Throws if no choice is open. */

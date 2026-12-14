@@ -13,12 +13,14 @@
  * turns and wheels are scored by simulation plus the evaluation (turns don't always
  * alternate), and the combat model knows Whipcrack, Shears, Nettle,
  * Everlasting, Phantom, Looming and Perennial (Veiled and block legality come from the engine).
- * v0.3 (WP-01 shim): with the say (`priority`), it passes; a choice of its own falls back
- * to the choice's "nothing new" answer (the last legal action). WP-03 and WP-07 replace this
- * with the response policy and `decideChoice` (plan 4.1, 4.2).
+ * v0.3 (WP-03 priority shim): with the say (`priority`) it always passes, in windows and on
+ * the Bud; every choice of its own takes the engine's assumed answer (`assumedAnswer`: the
+ * pre-filled order, the first legal target, a Stake paid iff affordable). Windsown cards are
+ * still cast only in its own main phase, by decideMain. WP-07 replaces this with the response
+ * policy and `decideChoice` (plan 4.1, 4.2).
  * Deterministic (no Math.random). Never throws; always returns a legal action.
  */
-import { getLegalActions, validateAction } from '../engine';
+import { assumedAnswer, getLegalActions, validateAction } from '../engine';
 import type { Action, AiStyle, DuelState, PlayerId } from '../engine';
 import { chooseBlocks, hasPotentialAttacker, planAttack, planAttackFromMain } from './combat';
 import { makeCtx, type EvalCtx } from './eval';
@@ -65,9 +67,9 @@ function hiddenSeed(turn: number, nextUid: number): number {
 }
 
 function decide(state: DuelState, me: PlayerId, style: AiStyle): Action | null {
-  // A choice of mine (R-P10): answered by `decideChoice` from WP-07; until then the fallback's
-  // last legal action, which is the choice's "nothing new" answer.
-  if (state.choices[0]?.player === me) return null;
+  // A choice of mine (R-P10): the assumed answer until WP-07's `decideChoice`.
+  const choice = state.choices[0];
+  if (choice) return choice.player === me ? assumedAnswer(state, choice) : null;
   // The say: pass (WP-07 adds the response policy, 4.2).
   if (state.priority === me) return { type: 'pass', player: me };
   switch (state.phase) {

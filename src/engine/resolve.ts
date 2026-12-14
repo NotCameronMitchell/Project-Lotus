@@ -2,11 +2,13 @@
  * Core mutation helpers used by applyAction. Everything here mutates the
  * (already cloned) state held by a Ctx. Never call these on a caller's state.
  */
+import { nipEffect } from './bud';
 import { getCardDef } from './db';
 import { handDemand } from './payment';
 import { Rng } from './rng';
 import { ELEMENT_INFO, ELEMENTS, KEYWORD_INFO, opponentOf } from './types';
 import type {
+  ApplyOptions,
   BudItem,
   CardDef,
   DuelState,
@@ -21,7 +23,11 @@ import type {
 import { computeStats, findSpirit, hasKeyword, isOnBattlefield, relicEffects } from './views';
 
 export const LOG_CAP = 200;
-/** Safety valve against runaway trigger loops in bad content. */
+/**
+ * Safety valve against runaway trigger loops in bad content: abilities resolved per
+ * unfurl or step (the counter is reset by each unfurl and each step). WP-05 replaces it
+ * with the per-turn valve of plan R-G12.
+ */
 const MAX_TRIGGER_STEPS = 500;
 
 export interface PendingTrigger {
@@ -52,14 +58,31 @@ export interface Source {
   /** The ability's spirit (or talisman), for the 'self' selector and sacrifice's "never this one". */
   selfUid?: string;
   target?: TargetRef;
+  /** A rite's offering, already paid at cast (plan R-B3): its `sacrifice` effects are skipped. */
+  offeringPaid?: readonly string[];
 }
 
 export class Ctx {
   pending: PendingTrigger[] = [];
   steps = 0;
+  /** The running applyAction's options: stop settings, assumed passes and the options-check hook (plan 2.1). */
+  readonly opts: ApplyOptions;
+  /**
+   * A quiet context (the Glimpse, WP-05): nobody is ever asked anything, every choice
+   * takes its assumed answer at once (plan R-P10).
+   */
+  quiet = false;
+  /** Passes made by autoAdvance in this action (the guard of plan R-C3). */
+  passes = 0;
+  /** Set when a Stake Nip opened the `stake` choice in the unfurl running now (plan R-N3 step 4). */
+  stakeOpened = false;
   readonly rng: Rng;
-  constructor(public state: DuelState) {
+  constructor(
+    public state: DuelState,
+    opts?: ApplyOptions,
+  ) {
     this.rng = new Rng(state.rng);
+    this.opts = opts ?? {};
   }
   emit(e: GameEvent): void {
     this.state.events.push(e);
@@ -71,6 +94,10 @@ export class Ctx {
   }
   newUid(): string {
     return `c${this.state.nextUid++}`;
+  }
+  /** A Bud item id: `b${nextUid++}`, from the same counter as card uids (plan 2.1). */
+  newBudId(): string {
+    return `b${this.state.nextUid++}`;
   }
 }
 
@@ -94,10 +121,16 @@ export type BoardRef = Extract<TargetRef, { kind: 'player' | 'spirit' }>;
 
 /** "Your Cinder Arrow", "Enemy's Standing Order's Spur", "Your The Gleaner's ability" style label of a Bud item. */
 export function budItemLabel(item: BudItem, capital = true): string {
-  const src = item.source;
-  const defId = src.kind === 'card' ? src.card.defId : src.defId;
-  const name = `${poss(item.controller, capital)} ${cardName(defId)}`;
-  return src.kind === 'card' ? name : src.kind === 'spur' ? `${name}'s Spur` : `${name}'s ability`;
+  return `${poss(item.controller, capital)} ${budItemName(item)}`;
+}
+
+/** The card a Bud item is about: the card cast, the Spur's card, or the ability's source card. */
+export const budItemDefId = (item: BudItem): string => (item.source.kind === 'card' ? item.source.card.defId : item.source.defId);
+
+/** A Bud item's bare name, as the Bud's log lines say it: "Cinder Arrow", "Standing Order's Spur", "The Gleaner's ability". */
+export function budItemName(item: BudItem): string {
+  const name = cardName(budItemDefId(item));
+  return item.source.kind === 'card' ? name : item.source.kind === 'spur' ? `${name}'s Spur` : `${name}'s ability`;
 }
 
 export function refLabel(state: DuelState, ref: TargetRef, capital = false): string {
@@ -692,16 +725,23 @@ export function applyEffect(ctx: Ctx, eff: Effect, src: Source): void {
       return;
     }
     case 'nip':
-      // Nips act on the Bud, which unfurls from WP-03 on (bud.ts nipItem); until then no card nips.
+      // Nips act on the Bud (plan R-N1–R-N3): bud.ts nips the target item, or raises its Stake.
+      nipEffect(ctx, eff, src);
       return;
   }
 }
 
-/** Resolve effects in order; state-based checks and the game-over check after each. */
+/**
+ * Resolve effects in order; state-based checks and the game-over check after each.
+ * A rite's offering was paid at cast (`src.offeringPaid`, plan R-B3), so its `sacrifice`
+ * effects are skipped. A Stake Nip that asks its target's controller (plan R-N3) is a
+ * Nip's only effect (a data lint), so nothing follows it here.
+ */
 export function resolveEffects(ctx: Ctx, effects: readonly Effect[], src: Source): void {
   for (let i = 0; i < effects.length; i++) {
     const eff = effects[i];
-    if (ctx.state.phase === 'ended') return;
+    if (ctx.state.phase === 'ended' || ctx.stakeOpened) return;
+    if (eff.kind === 'sacrifice' && src.offeringPaid) continue;
     // An offering (sacrifice) is a cost: without enough spirits to offer, the rest does nothing.
     if (eff.kind === 'sacrifice' && eff.count > 0) {
       const have = ctx.state.players[src.controller].spirits.filter((s) => s.uid !== src.selfUid).length;

@@ -557,8 +557,9 @@ describe('perennial', () => {
   it('sacrificed perennial spirits return too', () => {
     let s = setup({ player: { hand: ['offering'], spirits: ['seed_bulb'] } });
     s = castCard(s, 'offering');
-    // The rite's draw resolves before the queued return.
-    expect(defIds(s.players.player.hand)).toEqual(['pebble', 'pebble', 'seed_bulb']);
+    // WP-03 rewrite to plan R-B3/R-P3 (1.16 items 3 and 14): the offering is paid at cast, so the
+    // offered spirit's Perennial returns it before the rite unfurls and draws.
+    expect(defIds(s.players.player.hand)).toEqual(['seed_bulb', 'pebble', 'pebble']);
   });
 
   it('granted perennial works, and is lost once the card is back in hand', () => {
@@ -568,7 +569,10 @@ describe('perennial', () => {
     s = castCard(s, 'doom', spiritRef(pup));
     expect(defIds(s.players.player.hand)).toEqual(['cinder_pup']);
     s = castCard(s, 'cinder_pup');
-    expect(getSpiritView(s, pup).keywords).toEqual([]);
+    // WP-03 pin rewrite: the re-cast spirit is a new object with a fresh uid (R-B4).
+    const again = sp(s, 'player', 'cinder_pup');
+    expect(again).not.toBe(pup);
+    expect(getSpiritView(s, again).keywords).toEqual([]);
   });
 
   it('bounce is a plain return (no recall event)', () => {
