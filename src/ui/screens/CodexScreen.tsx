@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
-import { CARDS, RELICS } from '../../data';
+import { CARDS, CARD_SET_NAME, CARD_SET_ORDER, RELICS, cardSetOf } from '../../data';
+import type { CardSetId } from '../../data';
 import { ELEMENTS, ELEMENT_INFO } from '../../engine';
 import type { CardDef, CardType, Element, MetaState, Rarity, RelicDef } from '../../engine';
 import { actions, useStore } from '../store';
@@ -24,6 +25,7 @@ const MAX_CARD_W = 150;
 type ElementFilter = Element | 'all';
 type TypeFilter = CardType | 'all';
 type RarityFilter = Rarity | 'all';
+type SetFilter = CardSetId | 'all';
 
 const isUnlocked = (meta: MetaState, unlock: string | undefined): boolean =>
   unlock === undefined || (meta.unlocks as readonly string[]).includes(unlock);
@@ -45,8 +47,21 @@ function LockNote({ unlock }: { unlock: string }) {
   );
 }
 
+/** The card's set in its details, when the set has a name (Echoes, Small Hours; plan 3.1). */
+function SetNote({ name }: { name: string }) {
+  return (
+    <div class="tiny muted codex-set-note" data-testid="codex-set-note">
+      Set: <b>{name}</b>
+    </div>
+  );
+}
+
 function CodexCard({ def, locked, width }: { def: CardDef; locked: boolean; width?: number }) {
-  const open = () => showCardDetail(def, locked && def.unlock ? { actions: <LockNote unlock={def.unlock} /> } : {});
+  const open = () => {
+    const setName = CARD_SET_NAME[cardSetOf(def.id)];
+    const lock = locked && def.unlock ? <LockNote unlock={def.unlock} /> : null;
+    showCardDetail(def, setName || lock ? { actions: <>{setName && <SetNote name={setName} />}{lock}</> } : {});
+  };
   const u = def.unlock ? unlockDef(def.unlock) : undefined;
   return (
     <div
@@ -85,10 +100,20 @@ const RARITY_OPTIONS: Array<{ value: RarityFilter; label: string }> = [
   { value: 'mythic', label: 'Mythic' },
 ];
 
+/** The named sets, in display order: Small Hours after Echoes (plan 3.1). The core cards have no set name. */
+const SET_OPTIONS: Array<{ value: SetFilter; label: string }> = [
+  { value: 'all', label: 'All sets' },
+  ...CARD_SET_ORDER.flatMap((id) => {
+    const name = CARD_SET_NAME[id];
+    return name ? [{ value: id, label: name }] : [];
+  }),
+];
+
 function CardsTab({ meta }: { meta: MetaState }) {
   const [el, setEl] = useState<ElementFilter>('all');
   const [type, setType] = useState<TypeFilter>('all');
   const [rarity, setRarity] = useState<RarityFilter>('all');
+  const [set, setSet] = useState<SetFilter>('all');
   const [ref, width] = useElementWidth<HTMLDivElement>();
   // Three cards per row when they stay legible, otherwise two; measured so it never wraps.
   const cols = width > 0 && Math.floor((width - 2 * GRID_GAP) / 3) < MIN_CARD_W ? 2 : 3;
@@ -97,7 +122,8 @@ function CardsTab({ meta }: { meta: MetaState }) {
   const shown = all
     .filter((c) => el === 'all' || c.elements.includes(el))
     .filter((c) => type === 'all' || c.type === type)
-    .filter((c) => rarity === 'all' || c.rarity === rarity);
+    .filter((c) => rarity === 'all' || c.rarity === rarity)
+    .filter((c) => set === 'all' || cardSetOf(c.id) === set);
   const lockedCount = shown.filter((c) => !isUnlocked(meta, c.unlock)).length;
 
   // Sections: one per element (single-element cards), then two-element cards, then colorless ones.
@@ -185,6 +211,20 @@ function CardsTab({ meta }: { meta: MetaState }) {
           >
             {r.value !== 'all' && <span class={`card-gem gem-${r.value} filter-gem`} aria-hidden="true" />}
             {r.label}
+          </button>
+        ))}
+      </div>
+      <div class="chip-row chip-row-types chip-row-sets" role="group" aria-label="Filter by set">
+        {SET_OPTIONS.map((o) => (
+          <button
+            type="button"
+            key={o.value}
+            class={`filter-chip filter-chip-text ${set === o.value ? 'is-active' : ''}`}
+            aria-pressed={set === o.value}
+            data-testid={`codex-set-${o.value}`}
+            onClick={() => setSet(o.value)}
+          >
+            {o.label}
           </button>
         ))}
       </div>

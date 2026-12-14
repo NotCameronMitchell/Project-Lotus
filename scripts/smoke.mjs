@@ -1391,6 +1391,21 @@ class Smoke {
     await allCards();
     const again = (await fitStats()).measured - fit1.measured;
     if (again !== 0) fail(`opening the Herbarium's cards again measured ${again} card faces (fits are kept for the session)`);
+    // The new set shows as Small Hours, after Echoes (plan 3.1), as a filter and in the card details.
+    const sets = await page.locator('[data-testid^="codex-set-"]').allInnerTexts();
+    if (sets.join('|') !== 'All sets|Echoes|Small Hours') fail(`the Herbarium's set filter reads "${sets.join(' · ')}", expected All sets · Echoes · Small Hours`);
+    await this.tap(this.byTestId('codex-set-budding'));
+    const smallHours = await allCards();
+    if (smallHours !== 17) fail(`the Small Hours filter shows ${smallHours} cards, expected 17`);
+    await this.tap(this.byTestId('codex-card').first());
+    await this.byTestId('codex-set-note').waitFor();
+    const setNote = await this.byTestId('codex-set-note').innerText();
+    if (!/Set:\s*Small Hours/.test(setNote)) fail(`a Small Hours card's details read "${setNote}"`);
+    await this.shot('codex-small-hours');
+    await this.tap(this.byTestId('sheet-close'));
+    await this.byTestId('codex-set-note').waitFor({ state: 'detached' });
+    await this.tap(this.byTestId('codex-set-all'));
+    await allCards();
     await this.tap(this.byTestId('codex-tab-relics'));
     await this.byTestId('codex-relic').first().waitFor();
     await this.shot('codex-relics');

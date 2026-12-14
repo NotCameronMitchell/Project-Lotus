@@ -1762,6 +1762,11 @@ button.status-cell:active {
   gap: 10px;
 }
 
+/* A card's set (Echoes, Small Hours) in its Herbarium details, above any lock note. */
+.codex-set-note + .lock-note {
+  margin-top: 8px;
+}
+
 .lock-note-icon {
   font-size: 24px;
 }
