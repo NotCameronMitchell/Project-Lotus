@@ -1361,11 +1361,36 @@ class Smoke {
 
     // The Herbarium (the Codex screen): cards, then relics.
     if (!/Herbarium/.test(await this.byTestId('nav-codex').innerText())) fail('the Home button does not read Herbarium');
+    const fitStats = () => this.page.evaluate(() => window.__lotus.ui.fitStats());
+    const fit0 = await fitStats();
     await this.tap(this.byTestId('nav-codex'));
     await this.byTestId('codex-screen').waitFor();
     await this.expectTitle('codex-screen', /^Herbarium$/);
     await this.byTestId('codex-card').first().waitFor();
+    // Card text fit (plan LR-13) costs layout reads: only faces near the screen are measured
+    // when the Herbarium opens (the off-screen ones wait until scrolled near), and a fit is
+    // measured once per session, so opening the cards again measures nothing.
+    const allCards = async () => {
+      await this.waitUntil(() => {
+        const n = Number(/^(\d+) cards/.exec(document.querySelector('[data-testid="codex-screen"] p.tiny')?.textContent ?? '')?.[1] ?? -1);
+        return n > 0 && document.querySelectorAll('[data-testid="codex-card"]').length === n;
+      });
+      await this.page.waitForTimeout(300);
+      return this.byTestId('codex-card').count();
+    };
+    const mounted = await allCards();
+    const fit1 = await fitStats();
+    const firstOpen = fit1.measured - fit0.measured;
+    log(`Herbarium: ${mounted} faces mounted, ${firstOpen} fit measurements on opening`);
+    if (firstOpen > mounted / 4) fail(`opening the Herbarium measured ${firstOpen} card faces of ${mounted}: off-screen faces must wait`);
     await this.shot('codex-cards');
+    await this.tap(this.byTestId('codex-tab-relics'));
+    await this.byTestId('codex-relic').first().waitFor();
+    await this.tap(this.byTestId('codex-tab-cards'));
+    await this.byTestId('codex-card').first().waitFor();
+    await allCards();
+    const again = (await fitStats()).measured - fit1.measured;
+    if (again !== 0) fail(`opening the Herbarium's cards again measured ${again} card faces (fits are kept for the session)`);
     await this.tap(this.byTestId('codex-tab-relics'));
     await this.byTestId('codex-relic').first().waitFor();
     await this.shot('codex-relics');

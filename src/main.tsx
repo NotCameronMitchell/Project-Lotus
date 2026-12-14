@@ -4,6 +4,7 @@ import { initGameDb } from './data';
 import { getCardDef, getLegalActions, getOpponentDef, validateAction, whoMustAct } from './engine';
 import { UPGRADES, upgradeCost } from './run';
 import { App } from './ui/App';
+import { fitStats } from './ui/components/cardFit';
 import { applyFeelSettings, installFeelListeners, prefersReducedMotion } from './ui/feel';
 import { isSoundBoardRequested, SoundBoard } from './ui/feel/SoundBoard';
 import { actions, getState, subscribe } from './ui/store';
@@ -18,6 +19,8 @@ const debugHook = {
   ai: { chooseAiAction },
   engine: { whoMustAct, getLegalActions, validateAction, getCardDef, getOpponentDef },
   run: { UPGRADES, upgradeCost },
+  /** Card text fit counters (plan LR-13): the smoke run checks a Herbarium re-open measures nothing. */
+  ui: { fitStats },
 };
 
 declare global {

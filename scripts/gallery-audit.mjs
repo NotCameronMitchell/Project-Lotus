@@ -13,8 +13,16 @@
  * rules box (rules and flavour) is still cut. Any cut card fails the check; the
  * list names the card ids and the parts that overflow.
  *
+ * Then the Herbarium at 4x CPU throttle on both phones: it opens the screen twice and
+ * reports the long tasks (> 50 ms) of each open and how many faces were measured. The
+ * fit must stay cheap: opening may measure only the faces near the screen (off-screen ones
+ * wait until scrolled near), and opening again measures nothing (fits are kept for the
+ * session). The long tasks are reported, not judged, unless AUDIT_HERBARIUM_MAX_TASK is
+ * set (WP-16's PF-02 budget is 100 ms).
+ *
  * Env: AUDIT_VIEWPORTS=360x640,390x844,1280x900 (comma-separated), AUDIT_SIZES=sm,md,lg,
- * AUDIT_SHOTS=1 (save a full-page screenshot per run to screenshots/gallery-audit/).
+ * AUDIT_SHOTS=1 (save a full-page screenshot per run to screenshots/gallery-audit/),
+ * AUDIT_HERBARIUM=0 (skip the Herbarium pass), AUDIT_HERBARIUM_MAX_TASK=<ms> (fail above it).
  */
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -34,6 +42,12 @@ const VIEWPORTS = (process.env.AUDIT_VIEWPORTS ?? '360x640,390x844,1280x900').sp
   return { width, height };
 });
 const SIZES = (process.env.AUDIT_SIZES ?? 'sm,md,lg').split(',').map((s) => s.trim());
+const HERBARIUM = process.env.AUDIT_HERBARIUM !== '0';
+const HERBARIUM_VIEWPORTS = [
+  { width: 360, height: 640 },
+  { width: 390, height: 844 },
+];
+const HERBARIUM_MAX_TASK = Number(process.env.AUDIT_HERBARIUM_MAX_TASK ?? 0);
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -86,6 +100,71 @@ function startPreview(port) {
   child.stderr.on('data', (d) => (out += d));
   child.output = () => out;
   return child;
+}
+
+/**
+ * Open the Herbarium twice at 4x CPU throttle; returns the long tasks of each open and the
+ * fit measurements it took. Fails (into `failures`) when opening measures more than a
+ * quarter of the faces or opening again measures any.
+ */
+async function auditHerbarium(browser, base, viewport, failures, errors) {
+  const where = `Herbarium @ ${viewport.width}x${viewport.height}, 4x throttle`;
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => errors.push(`${where}: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`${where}: ${msg.text()}`);
+  });
+  try {
+    await page.goto(base);
+    await page.getByTestId('nav-codex').waitFor({ timeout: 30_000 });
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.waitForTimeout(500);
+    const open = async () => {
+      await page.evaluate(() => {
+        window.__auditTasks = [];
+        window.__auditObserver?.disconnect();
+        window.__auditObserver = new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) window.__auditTasks.push(Math.round(e.duration));
+        });
+        window.__auditObserver.observe({ type: 'longtask' });
+      });
+      const before = await page.evaluate(() => window.__lotus.ui.fitStats().measured);
+      await page.getByTestId('nav-codex').tap();
+      await page.waitForFunction(
+        () => {
+          const n = Number(/^(\d+) cards/.exec(document.querySelector('[data-testid="codex-screen"] p.tiny')?.textContent ?? '')?.[1] ?? -1);
+          return n > 0 && document.querySelectorAll('[data-testid="codex-card"]').length === n;
+        },
+        null,
+        { timeout: 60_000, polling: 100 },
+      );
+      await page.waitForTimeout(1000);
+      return page.evaluate((before) => ({
+        tasks: window.__auditTasks.slice(),
+        faces: document.querySelectorAll('[data-testid="codex-card"]').length,
+        measured: window.__lotus.ui.fitStats().measured - before,
+      }), before);
+    };
+    const first = await open();
+    await page.getByTestId('topbar-back').tap();
+    await page.getByTestId('home-screen').waitFor();
+    await page.waitForTimeout(500);
+    const again = await open();
+    const fmt = (r) => `longest task ${Math.max(0, ...r.tasks)} ms (${r.tasks.length} over 50 ms), ${r.measured} of ${r.faces} faces measured`;
+    log(`${where}: first open ${fmt(first)}; again ${fmt(again)}`);
+    if (first.measured > first.faces / 4) failures.push(`${where}: opening measured ${first.measured} of ${first.faces} faces (off-screen faces must wait)`);
+    if (again.measured !== 0) failures.push(`${where}: opening again measured ${again.measured} faces (fits are kept for the session)`);
+    if (HERBARIUM_MAX_TASK > 0) {
+      for (const [label, r] of [['first open', first], ['open again', again]]) {
+        const worst = Math.max(0, ...r.tasks);
+        if (worst > HERBARIUM_MAX_TASK) failures.push(`${where}: ${label} has a ${worst} ms long task (budget ${HERBARIUM_MAX_TASK} ms)`);
+      }
+    }
+  } finally {
+    await context.close();
+  }
 }
 
 function stopPreview(child) {
@@ -147,6 +226,7 @@ async function main() {
       }
       await page.close();
     }
+    if (HERBARIUM) for (const viewport of HERBARIUM_VIEWPORTS) await auditHerbarium(browser, base, viewport, failures, errors);
   } finally {
     await browser.close();
     cleanup();
@@ -158,7 +238,7 @@ async function main() {
     for (const f of failures) console.error(`  - ${f}`);
     process.exit(1);
   }
-  log('PASS: no card text is cut at', SIZES.join(', '));
+  log('PASS: no card text is cut at', SIZES.join(', '), HERBARIUM ? '· the Herbarium measures only faces near the screen, once' : '');
 }
 
 main().catch((err) => {

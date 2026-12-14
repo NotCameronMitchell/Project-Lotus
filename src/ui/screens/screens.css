@@ -1714,6 +1714,7 @@ button.status-cell:active {
      card's own (5:7); `auto` keeps the real size once a card has been shown. */
   content-visibility: auto;
   contain-intrinsic-size: auto var(--slot-w, 110px) auto calc(var(--slot-w, 110px) * 1.4);
+  /* The slot carries data-fit-defer (cardFit.ts): its face's text fit waits until it nears the screen. */
 }
 
 .codex-slot.is-locked .card {

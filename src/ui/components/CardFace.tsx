@@ -8,6 +8,8 @@ import { CostPips } from './CostPips';
 import { elementClasses, elementNames } from './elements';
 import { showCardDetail } from './CardDetailSheet';
 import { useLongPress } from './useLongPress';
+import { deferTarget, fitKey, FIT_LEVELS, LAST_FIT_LEVEL, startFit, stepFit, whenNear } from './cardFit';
+import type { FitState } from './cardFit';
 
 export type CardSize = 'lg' | 'md' | 'sm';
 
@@ -95,30 +97,6 @@ function TypeLine({ def, dots, typeRef }: { def: CardDef; dots: boolean; typeRef
   );
 }
 
-/**
- * How an md or lg face fits its rules box (plan LR-13), loosest first: the flavour
- * line goes first, then the text gets denser, then the illustration window gets
- * shorter. CardFace starts at the level its character-count estimate picks and,
- * once laid out, steps on while the box still overflows.
- */
-const FIT_LEVELS = [
-  { flavor: true, density: '', art: '' },
-  { flavor: false, density: '', art: '' },
-  { flavor: false, density: 'text-dense', art: '' },
-  { flavor: false, density: 'text-xdense', art: '' },
-  { flavor: false, density: 'text-xdense', art: 'art-short' },
-  { flavor: false, density: 'text-xdense', art: 'art-shorter' },
-] as const;
-
-/** Measured steps past the estimate, for one card, size and width (`key`). */
-interface FitState {
-  key: string;
-  steps: number;
-  dots: boolean;
-  /** Still overflowing at the last level: the box fades its bottom out (full text: long-press). */
-  cut: boolean;
-}
-
 function resolveDef(card: CardDef | string): CardDef | undefined {
   if (typeof card !== 'string') return card;
   try {
@@ -178,28 +156,49 @@ export function CardFace(props: CardFaceProps) {
   const longPress = onLongPress === false ? null : (onLongPress ?? openDetail);
   const lp = useLongPress(longPress, { onClick: disabled || !onClick ? undefined : () => onClick() });
 
-  // Measured fit (plan LR-13): after layout, step past the estimate while the rules
-  // box or the type line still overflows. Reads only; a step re-renders the card.
+  // Measured fit (plan LR-13, cardFit.ts): after layout, step past the estimate while the
+  // rules box or the type line still overflows. Reads only; a step re-renders the card.
+  // A fit with an explicit width is measured once per session (then seeded from the cache),
+  // and a face that content-visibility is skipping waits until it nears the viewport.
   const bodyRef = useRef<HTMLDivElement>(null);
   const typeRef = useRef<HTMLSpanElement>(null);
   const shownKeywords = props.keywords ?? def?.keywords ?? [];
-  const fitKey = def && size !== 'sm' ? `${def.id}|${size}|${width ?? ''}|${shownKeywords.join(',')}` : '';
-  const [fitState, setFitState] = useState<FitState>({ key: fitKey, steps: 0, dots: false, cut: false });
-  const fit = fitState.key === fitKey ? fitState : { key: fitKey, steps: 0, dots: false, cut: false };
+  const key = fitKey(def?.id, size, width, shownKeywords);
+  const cacheable = width !== undefined;
+  const [fitState, setFitState] = useState<FitState>(() => startFit(key, cacheable));
+  const fit = fitState.key === key ? fitState : startFit(key, cacheable);
   /** The fit level this render used (set below, once the estimate is known). */
   const levelRef = useRef(0);
+  /** The face has neared the viewport once: later steps measure at once (forcing one face's layout at most). */
+  const nearRef = useRef(false);
   useLayoutEffect(() => {
-    if (!fitKey) return;
     const body = bodyRef.current;
-    const type = typeRef.current;
-    const over = !!body && body.scrollHeight > body.clientHeight;
-    const textOver = over && levelRef.current < FIT_LEVELS.length - 1;
-    const cut = over && !textOver;
-    const typeOver = !fit.dots && !!type && type.scrollWidth > type.clientWidth;
-    if (textOver || typeOver || cut !== fit.cut) {
-      setFitState({ key: fitKey, steps: fit.steps + (textOver ? 1 : 0), dots: fit.dots || typeOver, cut });
+    if (fit.settled || !body) return undefined;
+    const measure = () => {
+      const type = typeRef.current;
+      const next = stepFit(
+        fit,
+        levelRef.current,
+        {
+          laidOut: body.clientHeight > 0,
+          over: body.scrollHeight > body.clientHeight,
+          typeOver: !!type && type.scrollWidth > type.clientWidth,
+        },
+        cacheable,
+      );
+      // Settling changes nothing on screen: no re-render for it.
+      if (next.steps !== fit.steps || next.dots !== fit.dots || next.cut !== fit.cut) setFitState(next);
+    };
+    const wait = nearRef.current ? null : deferTarget(body);
+    if (wait) {
+      return whenNear(wait, () => {
+        nearRef.current = true;
+        measure();
+      });
     }
-  }, [fitKey, fit.steps, fit.dots, fit.cut]);
+    measure();
+    return undefined;
+  }, [key, fit.steps, fit.dots, fit.cut, fit.settled]);
 
   if (!def) {
     return (
@@ -232,7 +231,7 @@ export function CardFace(props: CardFaceProps) {
   // Long rules text steps the md font down (CSS) so the last line isn't cut on narrow cards.
   // lg prints the flavour whenever it fits; md only when the estimate says so.
   const estimate = size === 'lg' || flavorFits ? 0 : textLines >= 7 ? 3 : textLines >= 4 ? 2 : 1;
-  const level = Math.min(FIT_LEVELS.length - 1, estimate + fit.steps);
+  const level = Math.min(LAST_FIT_LEVEL, estimate + fit.steps);
   levelRef.current = level;
   const fitAt = FIT_LEVELS[level];
   const density = fitAt.density ? ` ${fitAt.density}` : '';

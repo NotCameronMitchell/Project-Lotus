@@ -4,6 +4,7 @@ import { ELEMENTS, ELEMENT_INFO } from '../../engine';
 import type { CardDef, CardType, Element, MetaState, Rarity, RelicDef } from '../../engine';
 import { actions, useStore } from '../store';
 import { CardFace } from '../components/CardFace';
+import { FIT_DEFER_ATTR } from '../components/cardFit';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { ElementBadge } from '../components/ElementBadge';
 import { RelicInfo } from '../components/RelicChip';
@@ -53,6 +54,7 @@ function CodexCard({ def, locked, width }: { def: CardDef; locked: boolean; widt
       data-testid="codex-card"
       data-card-id={def.id}
       data-locked={locked || undefined}
+      {...{ [FIT_DEFER_ATTR]: '' }}
       style={width ? { '--slot-w': `${width}px` } : undefined}
     >
       <CardFace card={def} size="md" width={width} onClick={open} onLongPress={open}>
