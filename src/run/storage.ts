@@ -372,10 +372,28 @@ function inPlayKeyword(players: Record<string, unknown>, uid: string, kw: Keywor
   return false;
 }
 
+/** Keywords some card can grant (a `grantKeyword` effect anywhere in the card table), cached per table. */
+const grantableCache = new WeakMap<object, Set<Keyword>>();
+function grantable(kw: Keyword): boolean {
+  let set = grantableCache.get(GAME_DB.cards);
+  if (!set) {
+    set = new Set<Keyword>();
+    for (const def of Object.values(GAME_DB.cards)) {
+      const lists = [def.effects ?? [], ...(def.abilities ?? []).map((a) => ('effects' in a ? a.effects : []))];
+      for (const list of lists) for (const e of list) if (e.kind === 'grantKeyword') set.add(e.keyword);
+    }
+    grantableCache.set(GAME_DB.cards, set);
+  }
+  return set.has(kw);
+}
+
 /**
  * One Bud item's shape (plan 2.1/2.4): every card id exists; a Spur names a
  * Spur its card prints; an ability names a known trigger kind (or a builtin)
- * that its source card has.
+ * that its source card has. A keyword ability (Riteflare, Perennial, a Nettle
+ * prick) needs its keyword printed on the card, on the spirit in play, or
+ * grantable by some card: a granted keyword is gone once its spirit fell
+ * (Perennial) or left, while its ability still buds (R-G10).
  */
 function validBudItem(v: unknown, players: Record<string, unknown>): boolean {
   if (!isObj(v) || !isStr(v.id) || !isStr(v.batch) || !isPlayerId(v.controller) || !isObj(v.source)) return false;
@@ -402,7 +420,7 @@ function validBudItem(v: unknown, players: Record<string, unknown>): boolean {
     if (!isObj(pr) || !isStr(pr.hit) || !isBool(pr.venom) || !isBool(pr.heartsap)) return false;
   } else if (src.prick !== undefined) return false;
   const kw: Keyword = src.builtin;
-  return (GAME_DB.cards[src.defId].keywords ?? []).includes(kw) || inPlayKeyword(players, src.uid, kw);
+  return (GAME_DB.cards[src.defId].keywords ?? []).includes(kw) || inPlayKeyword(players, src.uid, kw) || grantable(kw);
 }
 
 /** An ability item whose printed ability aims (R-G9): it must carry a target unless its `aim` choice is open. */

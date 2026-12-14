@@ -287,12 +287,15 @@ describe('thorns', () => {
     expect(s.players.enemy.spirits[0].damage).toBe(2);
   });
 
-  it('vs twinstrike: pricks after each damage step', () => {
+  it('vs twinstrike: a prick buds after each damage step', () => {
     const s = fight({ player: { spirits: ['twin_blade'] }, enemy: { spirits: ['thorn_hedge'] } }, ['twin_blade'], [['thorn_hedge', 'twin_blade']]);
-    // Step 1: blade 2 -> hedge, prick 1. Step 2: blade 2 -> hedge (dies), hedge 1 -> blade, prick 1: blade 3 -> falls.
+    // Step 1: blade 2 -> hedge; the prick buds and unfurls: blade 1. Step 2: blade 2 -> hedge (falls),
+    // hedge 1 -> blade (falls with 2); the step's prick buds after the falls and finds its spirit gone (R-G10).
     expect(s.players.player.spirits).toEqual([]);
     expect(s.players.enemy.spirits).toEqual([]);
-    expect(logText(s).filter((t) => t.includes('(Nettle)'))).toHaveLength(2);
+    const pricks = ofType(s, 'budAdded').filter((e) => e.item.source.kind === 'trigger' && e.item.source.builtin === 'thorns');
+    expect(pricks).toHaveLength(2);
+    expect(logText(s).filter((t) => t.includes('(Nettle)'))).toHaveLength(1);
   });
 
   it('vs quickstrike: the prick happens in the first step and can kill the attacker before the blocker strikes', () => {
@@ -302,12 +305,13 @@ describe('thorns', () => {
     expect(ofType(s, 'damage').map((e) => e.amount)).toEqual([2, 1]);
   });
 
-  it('thorns + lifebond: the prick heals too (with the combat lifebond, in one heal)', () => {
+  it('thorns + lifebond: the prick heals too (after the combat lifebond, when it unfurls)', () => {
     let s = setup({ active: 'enemy', player: { spirits: ['bond_bramble'], life: 10 }, enemy: { spirits: ['cinder_pup'] } });
     s = combat(s, [sp(s, 'enemy', 'cinder_pup')], [[sp(s, 'player', 'bond_bramble'), sp(s, 'enemy', 'cinder_pup')]]);
     expect(s.players.enemy.spirits).toEqual([]);
     expect(s.players.player.life).toBe(12);
-    expect(ofType(s, 'heal')).toEqual([{ type: 'heal', target: { kind: 'player', player: 'player' }, amount: 2 }]);
+    const heal = { type: 'heal', target: { kind: 'player', player: 'player' }, amount: 1 };
+    expect(ofType(s, 'heal')).toEqual([heal, heal]);
   });
 
   it('thorns vs thorns: each pricks the other once (pricks are not combat damage)', () => {
@@ -408,11 +412,12 @@ describe('everlasting', () => {
     expect(s.players.enemy.spirits[0].damage).toBe(2);
   });
 
-  it('twinstrike + overgrow vs an everlasting blocker: the second step tramples everything over', () => {
+  it('twinstrike + overgrow vs an everlasting blocker: lethal is at least 1, so step 2 assigns 1 to it again', () => {
     const s = fight({ player: { spirits: ['twin_boar'] }, enemy: { spirits: ['ever_golem'] } }, ['twin_boar'], [['ever_golem', 'twin_boar']]);
-    // Step 1: 2 to the golem, 1 to the player. Step 2: the golem already has lethal damage: 3 to the player; golem hits back for 2.
-    expect(s.players.enemy.life).toBe(16);
-    expect(s.players.enemy.spirits[0].damage).toBe(2);
+    // Step 1: 2 to the golem, 1 to the player. Step 2: the golem's lethal is 1 (R-K4: toughness minus
+    // marked damage, at least 1): 1 to it, 2 to the player; the golem hits back for 2.
+    expect(s.players.enemy.life).toBe(17);
+    expect(s.players.enemy.spirits[0].damage).toBe(3);
     expect(s.players.player.spirits[0].damage).toBe(2);
   });
 });
@@ -514,32 +519,60 @@ describe('perennial', () => {
     expect(ofType(s, 'recall')).toEqual([]);
   });
 
-  it('returns after its own fall trigger and the allyFall triggers resolve', () => {
+  it('returns first: Perennial unfurls before its own fall ability and the allyFall abilities (R-G7)', () => {
     let s = setup({ player: { hand: ['doom'], spirits: ['mourner', 'seed_moth'] } });
     s = castCard(s, 'doom', spiritRef(sp(s, 'player', 'seed_moth')));
     const types = s.events.map((e) => e.type);
-    // seed_moth falls -> fall trigger (draw) -> Mourner's allyFall (drain) -> return to hand.
+    // seed_moth falls: its Perennial, its fall ability (draw) and Mourner's allyFall (drain) bud as one
+    // order-free batch (R-G8 (b): no sheet); Perennial unfurls first, then collection order.
+    expect(s.choices).toEqual([]);
+    expect(types.indexOf('recall')).toBeLessThan(types.indexOf('draw'));
     expect(types.indexOf('draw')).toBeLessThan(types.indexOf('lifeLoss'));
-    expect(types.indexOf('heal')).toBeLessThan(types.indexOf('recall'));
     expect(s.players.enemy.life).toBe(19);
-    expect(defIds(s.players.player.hand)).toEqual(['pebble', 'seed_moth']);
+    expect(defIds(s.players.player.hand)).toEqual(['seed_moth', 'pebble']);
   });
 
-  it('if a fall trigger already recalled it, it is not returned twice', () => {
+  it('Perennial and a recall of the same card: whichever unfurls first returns it, never twice', () => {
+    // Default order (the sheet pre-filled, R-G7): Perennial first; the recall then finds no spirit card.
     let s = setup({ player: { hand: ['doom'], spirits: ['seed_keeper'] } });
     s = castCard(s, 'doom', spiritRef(sp(s, 'player', 'seed_keeper')));
     expect(defIds(s.players.player.hand)).toEqual(['seed_keeper']);
     expect(ofType(s, 'recall')).toHaveLength(1);
+    expect(ofType(s, 'returned')).toHaveLength(1);
     expect(defIds(s.players.player.graveyard)).toEqual(['doom']);
+    // The human moves the recall first (R-G8: Perennial beside a recall opens the sheet): the recall takes it.
+    let t = setup({ player: { hand: ['doom'], spirits: ['seed_keeper'] } });
+    t = applyAction(t, { type: 'cast', player: 'player', uid: uidIn(t, 'player', 'hand', 'doom'), target: spiritRef(sp(t, 'player', 'seed_keeper')) });
+    const choice = t.choices[0];
+    expect(choice?.kind).toBe('order');
+    if (choice?.kind !== 'order') return;
+    t = applyAction(t, { type: 'orderTriggers', player: 'player', ids: choice.ids.slice().reverse() });
+    expect(defIds(t.players.player.hand)).toEqual(['seed_keeper']);
+    expect(ofType(t, 'recall')).toHaveLength(1);
+    expect(ofType(t, 'returned')).toHaveLength(0);
   });
 
-  it('a wheel in its fall trigger moves it out of the Fallen pile first: it stays where the wheel put it', () => {
+  it('a wheel beside Perennial: by default Perennial returns it first and the wheel shuffles it in with the hand', () => {
     let s = setup({ player: { hand: ['doom', 'big_oak'], spirits: ['seed_wheel'], deck: ['pebble', 'pebble'] }, enemy: { deck: ['pebble'] } });
     s = castCard(s, 'doom', spiritRef(sp(s, 'player', 'seed_wheel')));
     const p = s.players.player;
+    expect(ofType(s, 'recall')).toHaveLength(1);
+    expect(p.hand).toHaveLength(1);
+    // The rite is already in the Fallen pile when the wheel unfurls, so it is shuffled in too.
+    expect(defIds([...p.hand, ...p.deck]).sort()).toEqual(['big_oak', 'doom', 'pebble', 'pebble', 'seed_wheel']);
+    expect(p.graveyard).toEqual([]);
+  });
+
+  it('a wheel moved first takes the card out of the Fallen pile: Perennial then finds nothing', () => {
+    let s = setup({ player: { hand: ['doom', 'big_oak'], spirits: ['seed_wheel'], deck: ['pebble', 'pebble'] }, enemy: { deck: ['pebble'] } });
+    s = applyAction(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'doom'), target: spiritRef(sp(s, 'player', 'seed_wheel')) });
+    const choice = s.choices[0];
+    expect(choice?.kind).toBe('order');
+    if (choice?.kind !== 'order') return;
+    s = applyAction(s, { type: 'orderTriggers', player: 'player', ids: choice.ids.slice().reverse() });
+    const p = s.players.player;
     expect(ofType(s, 'recall')).toEqual([]);
     expect(p.hand).toHaveLength(1);
-    // The rite is already in the Fallen pile when the fall trigger resolves, so it is shuffled in too.
     expect(defIds([...p.hand, ...p.deck]).sort()).toEqual(['big_oak', 'doom', 'pebble', 'pebble', 'seed_wheel']);
     expect(p.graveyard).toEqual([]);
   });
@@ -591,12 +624,14 @@ describe('perennial', () => {
     expect(defIds(s.players.player.hand)).toEqual(['ever_golem']);
   });
 
-  it('a perennial blocker returns after the strike triggers resolve', () => {
+  it("a perennial blocker returns before the attacker's strike ability: the defender's batch unfurls first (R-G6)", () => {
     let s = setup({ player: { spirits: ['raid_fox', 'big_oak'] }, enemy: { spirits: ['seed_moth'] } });
     s = combat(s, [sp(s, 'player', 'raid_fox'), sp(s, 'player', 'big_oak')], [[sp(s, 'enemy', 'seed_moth'), sp(s, 'player', 'big_oak')]]);
     const types = s.events.map((e) => e.type);
-    expect(types.indexOf('lifeLoss')).toBeLessThan(types.indexOf('recall')); // Raid Fox's strike drain first
-    expect(types.indexOf('draw')).toBeLessThan(types.indexOf('recall')); // the moth's fall trigger before its return
-    expect(defIds(s.players.enemy.hand)).toEqual(['pebble', 'seed_moth']);
+    // AP's strike drain buds first, the enemy's Perennial and fall draw on top (APNAP), Perennial first (R-G7).
+    expect(types.indexOf('recall')).toBeLessThan(types.indexOf('draw'));
+    expect(types.indexOf('draw')).toBeLessThan(types.indexOf('lifeLoss'));
+    expect(defIds(s.players.enemy.hand)).toEqual(['seed_moth', 'pebble']);
+    expect(s.phase).toBe('main2');
   });
 });

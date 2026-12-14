@@ -175,15 +175,22 @@ describe('1.3 worked sequences', () => {
     // Heron is already in the enemy's Fallen pile; its riteCast hasn't happened yet.
     expect(s.players.enemy.graveyard.map((c) => c.defId)).toEqual(['heron']);
     expect(s.players.enemy.hand).toHaveLength(handBefore);
-    // 3. stake{pay: true}: Zap keeps budding; the enemy's riteCast resolves (the scribe draws), then R-P5.
+    // 3. stake{pay: true}: Zap keeps budding; the enemy's riteCast ability (the scribe's draw) buds
+    //    above it (round 2, R-G2), then R-P5.
     const ready = s.players.player.shrines.filter((x) => !x.exhausted).length;
     s = applyAction(s, { type: 'stake', player: 'player', pay: true });
     expect(s.players.player.shrines.filter((x) => !x.exhausted)).toHaveLength(ready - 2);
     expect(ofType(s, 'staked')).toEqual([{ type: 'staked', id: zap, player: 'player', amount: 2 }]);
     expect(logs(s)).toContain('You stake 2: Zap keeps budding.');
+    expect(s.players.enemy.hand).toHaveLength(handBefore);
+    const draw = top(s);
+    expect([draw.controller, draw.source.kind, draw.source.kind === 'trigger' && draw.source.on]).toEqual(['enemy', 'trigger', 'riteCast']);
+    // R-P5 with Bud [Zap, the scribe's ability]: AP's say. The player still holds a Zap, so play stops there.
+    expect([s.priority, s.passedBy, s.bud.map((b) => b.id)]).toEqual(['player', null, [zap, draw.id]]);
+    // The player passes and the enemy has nothing to add: the scribe draws; Zap still buds, the player's say.
+    s = pass(s);
     expect(s.players.enemy.hand).toHaveLength(handBefore + 1);
-    // R-P5 with Bud [Zap]: AP's say. The player still holds a Zap, so play stops there.
-    expect([s.priority, s.passedBy, s.bud.map((b) => b.id)]).toEqual(['player', null, [zap]]);
+    expect(s.bud.map((b) => b.id)).toEqual([zap]);
   });
 });
 
@@ -733,8 +740,24 @@ describe('1.5 drops', () => {
     s = cast(s, 'player', 'ambush_imp', spiritRef(peb));
     s = cast(s, 'enemy', 'zap', spiritRef(peb));
     s = passAll(s);
+    // The spirit arrives; its ability's aim is gone and nothing else is legal: it finds no target (R-G9).
     expect(s.players.player.spirits.map((x) => x.defId)).toEqual(['ambush_imp']);
+    expect(logs(s)).toContain("Ambush Imp's ability finds no target.");
+    expect(ofType(s, 'noTarget')).toEqual([{ type: 'noTarget', player: 'player', defId: 'ambush_imp' }]);
+  });
+
+  it('R-D1 for an ability: its target leaves while it buds, so the whole ability drops (riders too)', () => {
+    let s = duel({ player: { hand: ['ambush_imp'] }, enemy: { hand: ['zap'], spirits: ['pebble'] } });
+    const peb = sp(s, 'enemy', 'pebble');
+    s = cast(s, 'player', 'ambush_imp', spiritRef(peb));
+    s = pass(s); // the enemy passes: the Imp unfurls and its ability buds, aimed at the pebble
+    const ability = top(s);
+    expect([ability.source.kind, ability.target]).toEqual(['trigger', spiritRef(peb)]);
+    s = cast(s, 'enemy', 'zap', spiritRef(peb));
+    s = passAll(s);
     expect(logs(s)).toContain("Ambush Imp's ability drops: its target is gone.");
+    expect(ofType(s, 'dropped').map((e) => e.id)).toContain(ability.id);
+    expect(s.players.player.hand).toHaveLength(0); // its draw rider never happened
   });
 });
 

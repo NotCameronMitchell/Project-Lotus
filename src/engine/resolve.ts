@@ -6,6 +6,7 @@ import { nipEffect } from './bud';
 import { getCardDef } from './db';
 import { handDemand } from './payment';
 import { Rng } from './rng';
+import { allyFallWatchers, flushTriggers, queueAllyArrive, queueArrive, queueFall, type PendingTrigger } from './triggers';
 import { ELEMENT_INFO, ELEMENTS, KEYWORD_INFO, opponentOf } from './types';
 import type {
   ApplyOptions,
@@ -20,34 +21,11 @@ import type {
   TargetRef,
   TriggerKind,
 } from './types';
-import { computeStats, findSpirit, hasKeyword, isOnBattlefield, relicEffects } from './views';
+import { computeStats, findSpirit, hasKeyword, relicEffects } from './views';
 
 export const LOG_CAP = 200;
-/**
- * Safety valve against runaway trigger loops in bad content: abilities resolved per
- * unfurl or step (the counter is reset by each unfurl and each step). WP-05 replaces it
- * with the per-turn valve of plan R-G12.
- */
-const MAX_TRIGGER_STEPS = 500;
 
-export interface PendingTrigger {
-  kind: TriggerKind;
-  sourceUid: string;
-  defId: string;
-  controller: PlayerId;
-  target?: TargetRef;
-  /**
-   * Skip the trigger if its spirit/talisman has left the battlefield
-   * (dawn / attack / riteCast / allyArrive). Fall-type triggers resolve anyway.
-   */
-  requirePresent: boolean;
-  /**
-   * A keyword's built-in trigger instead of the card's abilities of `kind`:
-   * - kindle (kind riteCast): the spirit gets +1/+1 this turn;
-   * - perennial (kind fall): the fallen card returns from its owner's Fallen pile to their hand.
-   */
-  builtin?: 'kindle' | 'perennial';
-}
+export type { PendingTrigger } from './triggers';
 
 /** Where an effect comes from. */
 export interface Source {
@@ -63,13 +41,14 @@ export interface Source {
 }
 
 export class Ctx {
+  /** Abilities collected since the last flush (plan R-G5); empty whenever anyone has a say. */
   pending: PendingTrigger[] = [];
-  steps = 0;
   /** The running applyAction's options: stop settings, assumed passes and the options-check hook (plan 2.1). */
   readonly opts: ApplyOptions;
   /**
-   * A quiet context (the Glimpse, WP-05): nobody is ever asked anything, every choice
-   * takes its assumed answer at once (plan R-P10).
+   * A quiet context (the Glimpse, plan 2.2): nobody is ever asked anything, every choice
+   * takes its assumed answer at once (R-P10), and collected abilities resolve at once
+   * instead of budding (`flushTriggers`).
    */
   quiet = false;
   /** Passes made by autoAdvance in this action (the guard of plan R-C3). */
@@ -247,122 +226,25 @@ export function removeSpirit(state: DuelState, uid: string): SpiritInPlay | unde
   return undefined;
 }
 
-interface Watcher {
-  uid: string;
-  defId: string;
-}
-
-/** `p`'s spirits (battlefield order), then talismans, that have a `kind` trigger. */
-export function watchers(state: DuelState, p: PlayerId, kind: TriggerKind): Watcher[] {
-  const out: Watcher[] = [];
-  const ps = state.players[p];
-  for (const s of ps.spirits) if (hasTrigger(getCardDef(s.defId), kind)) out.push(s);
-  for (const t of ps.talismans) if (hasTrigger(getCardDef(t.defId), kind)) out.push(t);
-  return out;
-}
-
-/** Queue `kind` triggers of every watcher of `p` (spirits, then talismans), optionally skipping one uid. */
-export function queueWatchers(ctx: Ctx, p: PlayerId, kind: TriggerKind, requirePresent: boolean, except?: string): void {
-  for (const w of watchers(ctx.state, p, kind)) {
-    if (w.uid === except) continue;
-    ctx.pending.push({ kind, sourceUid: w.uid, defId: w.defId, controller: p, requirePresent });
-  }
-}
-
 /**
- * Spirits arrived under `owner`'s control together: queue allyArrive triggers.
- * For each arrival (in order), each other spirit (battlefield order) then talisman of
- * `owner` with allyArrive triggers once; spirits arriving together trigger each other.
- */
-export function queueAllyArrive(ctx: Ctx, owner: PlayerId, arrived: readonly string[]): void {
-  if (arrived.length === 0) return;
-  const ws = watchers(ctx.state, owner, 'allyArrive');
-  if (ws.length === 0) return;
-  for (const a of arrived) {
-    for (const w of ws) {
-      if (w.uid === a) continue;
-      ctx.pending.push({ kind: 'allyArrive', sourceUid: w.uid, defId: w.defId, controller: owner, requirePresent: true });
-    }
-  }
-}
-
-/**
- * Spirits fall (in the given order): to the owner's Fallen pile (tokens vanish).
- * For each one, its fall trigger is queued, then the allyFall triggers of its
- * owner's other spirits (battlefield order) and talismans, then (Perennial, not
- * tokens) its return from the Fallen pile to its owner's hand. Watchers are taken
- * before anything leaves, so spirits falling together see each other fall.
- * Everlasting does not stop this: it only prevents damage, Blightsting and destroy effects.
+ * Spirits fall (in the given order): to the owner's Fallen pile (tokens vanish). For each one
+ * its fall ability, its owner's allyFall abilities (watchers taken before anything leaves, so
+ * spirits falling together see each other fall) and its Perennial are collected (R-G5); they
+ * bud at the next flush. Everlasting does not stop this: it only prevents damage, Blightsting
+ * and destroy effects.
  */
 export function killSpirits(ctx: Ctx, uids: readonly string[]): void {
   const st = ctx.state;
-  let allyWatch: Record<PlayerId, Watcher[]> | null = null;
+  let allyWatch: ReturnType<typeof allyFallWatchers> | null = null;
   for (const uid of uids) {
-    if (!allyWatch) allyWatch = { player: watchers(st, 'player', 'allyFall'), enemy: watchers(st, 'enemy', 'allyFall') };
+    if (!allyWatch) allyWatch = allyFallWatchers(st);
     const s = removeSpirit(st, uid);
     if (!s) continue;
     const def = getCardDef(s.defId);
     if (!s.isToken) st.players[s.owner].graveyard.push({ uid: s.uid, defId: s.defId, owner: s.owner });
     ctx.emit({ type: 'spiritFell', uid: s.uid, defId: s.defId, owner: s.owner });
     ctx.log(`${spiritLabel(s)} falls.`);
-    if (hasTrigger(def, 'fall')) {
-      ctx.pending.push({ kind: 'fall', sourceUid: s.uid, defId: s.defId, controller: s.owner, requirePresent: false });
-    }
-    for (const w of allyWatch[s.owner]) {
-      if (w.uid === s.uid) continue;
-      ctx.pending.push({ kind: 'allyFall', sourceUid: w.uid, defId: w.defId, controller: s.owner, requirePresent: false });
-    }
-    if (!s.isToken && hasKeyword(s, def, 'perennial')) {
-      ctx.pending.push({ kind: 'fall', sourceUid: s.uid, defId: s.defId, controller: s.owner, requirePresent: false, builtin: 'perennial' });
-    }
-  }
-}
-
-/**
- * Perennial: the fallen card goes from its owner's Fallen pile back to their hand
- * (if it is still there: a wheel or recall may have moved it meanwhile). Emits
- * `recall`, the event for "a card returns from the Fallen pile to the hand".
- */
-function returnPerennial(ctx: Ctx, t: PendingTrigger): void {
-  const ps = ctx.state.players[t.controller];
-  const i = ps.graveyard.findIndex((c) => c.uid === t.sourceUid);
-  if (i < 0) return;
-  const [c] = ps.graveyard.splice(i, 1);
-  ps.hand.push(c);
-  ctx.emit({ type: 'recall', player: c.owner, defId: c.defId });
-  ctx.log(`${spiritLabel(c)} returns to its owner's hand (Perennial).`);
-}
-
-/** Riteflare: the spirit gets +1/+1 this turn (if it is still on the battlefield). */
-function kindle(ctx: Ctx, t: PendingTrigger): void {
-  const s = findSpirit(ctx.state, t.sourceUid);
-  if (!s) return;
-  s.tempPower += 1;
-  s.tempToughness += 1;
-  ctx.emit({ type: 'buff', uid: s.uid, power: 1, toughness: 1 });
-  ctx.log(`${spiritLabel(s)} gets +1/+1 this turn (Riteflare).`);
-}
-
-/**
- * "Whenever you cast a rite" (after the rite resolved): for each of `p`'s spirits in
- * battlefield order, its Riteflare (+1/+1 this turn) then its riteCast triggers; then
- * the riteCast triggers of `p`'s talismans. Spirits that leave first don't trigger.
- */
-export function queueRiteCast(ctx: Ctx, p: PlayerId): void {
-  const ps = ctx.state.players[p];
-  for (const s of ps.spirits) {
-    const def = getCardDef(s.defId);
-    if (hasKeyword(s, def, 'kindle')) {
-      ctx.pending.push({ kind: 'riteCast', sourceUid: s.uid, defId: s.defId, controller: p, requirePresent: true, builtin: 'kindle' });
-    }
-    if (hasTrigger(def, 'riteCast')) {
-      ctx.pending.push({ kind: 'riteCast', sourceUid: s.uid, defId: s.defId, controller: p, requirePresent: true });
-    }
-  }
-  for (const t of ps.talismans) {
-    if (hasTrigger(getCardDef(t.defId), 'riteCast')) {
-      ctx.pending.push({ kind: 'riteCast', sourceUid: t.uid, defId: t.defId, controller: p, requirePresent: true });
-    }
+    queueFall(ctx, s, hasKeyword(s, def, 'perennial'), allyWatch);
   }
 }
 
@@ -375,15 +257,12 @@ export function bounceSpirit(ctx: Ctx, uid: string): void {
   ctx.log(`${spiritLabel(s)} ${s.isToken ? 'vanishes' : "returns to its owner's hand"}.`);
 }
 
-/** Put a token onto the battlefield. Arrival triggers of the token are queued. */
+/** Put a token onto the battlefield. A token's own arrival ability is collected (tokens have none in v0.3 data). */
 export function summonToken(ctx: Ctx, owner: PlayerId, tokenId: string, arrived: boolean, triggers: boolean): SpiritInPlay {
-  const def = getCardDef(tokenId);
   const s = newSpirit(ctx.newUid(), tokenId, owner, true, arrived);
   ctx.state.players[owner].spirits.push(s);
   ctx.emit({ type: 'spiritArrived', player: owner, uid: s.uid, defId: tokenId });
-  if (triggers && hasTrigger(def, 'arrive')) {
-    ctx.pending.push({ kind: 'arrive', sourceUid: s.uid, defId: tokenId, controller: owner, requirePresent: false });
-  }
+  if (triggers) queueArrive(ctx, owner, s.uid, tokenId);
   return s;
 }
 
@@ -758,43 +637,16 @@ export function resolveEffects(ctx: Ctx, effects: readonly Effect[], src: Source
   }
 }
 
-/** Resolve all triggered abilities of `kind` on a spirit/talisman def (or a keyword's built-in trigger). */
-export function resolveTrigger(ctx: Ctx, t: PendingTrigger): void {
-  if (t.builtin === 'kindle') {
-    kindle(ctx, t);
-    return;
-  }
-  if (t.builtin === 'perennial') {
-    returnPerennial(ctx, t);
-    return;
-  }
-  const def = getCardDef(t.defId);
-  if (!def.abilities) return;
-  const src: Source = { controller: t.controller, uid: t.sourceUid, defId: t.defId, selfUid: t.sourceUid, target: t.target };
-  for (const ab of def.abilities) {
-    if (ctx.state.phase === 'ended') return;
-    if (ab.kind === 'trigger' && ab.on === t.kind) resolveEffects(ctx, ab.effects, src);
-  }
-}
-
-/** Resolve queued triggers (FIFO) until none remain or the duel ends. */
-export function processPending(ctx: Ctx): void {
-  while (ctx.pending.length > 0 && ctx.state.phase !== 'ended') {
-    if (++ctx.steps > MAX_TRIGGER_STEPS) {
-      ctx.pending.length = 0;
-      return;
-    }
-    const t = ctx.pending.shift()!;
-    if (t.requirePresent && !isOnBattlefield(ctx.state, t.sourceUid)) continue;
-    resolveTrigger(ctx, t);
-  }
-}
-
-/** State checks, pending triggers, game-over check. */
-export function settle(ctx: Ctx): void {
+/**
+ * Settle (plan R-C1): state checks to stability, the game-over check, then the flush, which
+ * buds every collected ability (R-G5, R-G6). Every say is preceded by a settle. Returns the
+ * number of abilities put on the Bud (0 when the duel ended, and always in the quiet Glimpse,
+ * where they resolve at once).
+ */
+export function settle(ctx: Ctx): number {
   runStateChecks(ctx);
-  processPending(ctx);
-  checkGameOver(ctx);
+  if (checkGameOver(ctx)) return 0;
+  return flushTriggers(ctx);
 }
 
 /** Element with the most pips over the given card ids (ties: ELEMENTS order); falls back to shrine elements. */

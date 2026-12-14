@@ -123,10 +123,10 @@ describe('the say in v0.2-style flows (WP-03 replaces the WP-01 stubs)', () => {
     expectIllegal(s, { type: 'goToCombat', player: 'player' }, REASONS.budFirst);
   });
 
-  it('rejects Rake until WP-05, a Spur on a card without one, and answers with no choice open', () => {
+  it('rejects a Rake outside Brink, a Spur on a card without one, and answers with no choice open', () => {
     const s = build({ player: { spirits: ['moss_bear'] } });
     expectIllegal(s, { type: 'spur', player: 'player', uid: uidIn(s, 'player', 'spirits', 'moss_bear'), index: 0 }, 'It has no Spur.');
-    expectIllegal(s, { type: 'rake', player: 'player', attacker: 'x', blockers: {}, toPlayer: 0 }, REASONS.notYet);
+    expectIllegal(s, { type: 'rake', player: 'player', attacker: 'x', blockers: {}, toPlayer: 0 }, REASONS.rakeAtBrink);
     expectIllegal(s, { type: 'orderTriggers', player: 'player', ids: [] }, REASONS.nothingToChoose);
     expectIllegal(s, { type: 'aim', player: 'player', id: 'b1', target: playerRef('enemy') }, REASONS.nothingToChoose);
     expectIllegal(s, { type: 'stake', player: 'player', pay: true }, REASONS.nothingToChoose);
