@@ -58,8 +58,12 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     player: { hand: [], shrines: shrines('shrine_bloom', 1), deck: deckOf('shrine_bloom'), spirits: ['bd_where_the_bees_winter', 'mistveil_swan'] },
     enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
   }),
-  /** Decision beat, run 1: you end your turn; Old Ruo holds a Windsown trick it passes on. */
-  beatWindsown: () => beatSpec(['ti_riding_the_swell']),
+  /**
+   * Decision beat, run 1: you end your turn; Old Ruo holds a Windsown trick it passes on.
+   * Seamist Shawl neither draws nor harms, so his AI never casts it at your Dusk (4.2's row
+   * allows Spurs, spirits, draw and removal there); Riding the Swell draws, and he casts it.
+   */
+  beatWindsown: () => beatSpec(['ec_ti_seamist_shawl']),
   /** Decision beat, run 2: the same, holding only a Handsown card (the same hand size). */
   beatNone: () => beatSpec(['mistveil_swan']),
   /**
@@ -205,6 +209,11 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     enemy: { hand: ['sparkcaller_imp', 'elder_solcinder'], shrines: shrines('shrine_ember', 8), deck: deckOf('shrine_ember') },
   }),
 };
+
+/** A scene fixture's spec by name (for the unit tests that pin a scene's premise), or null. */
+export function fixtureSpec(name: string): BuildSpec | null {
+  return FIXTURES[name]?.() ?? null;
+}
 
 function beatSpec(enemyHand: string[]): BuildSpec {
   return {

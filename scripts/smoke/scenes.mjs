@@ -531,7 +531,7 @@ export class Scenes extends DuelBots(SmokeBase) {
       await this.load(name);
       await page.evaluate(() => {
         const root = document.querySelector('[data-testid="duel-screen"]');
-        const rec = (window.__beat = { tap: 0, considers: 0, considersEnd: 0, dawn: 0, title: '' });
+        const rec = (window.__beat = { tap: 0, considers: 0, considersEnd: 0, dawn: 0, title: '', handAtDawn: [] });
         const check = () => {
           const now = performance.now();
           const hint = document.querySelector('[data-testid="phase-hint"]')?.textContent ?? '';
@@ -542,7 +542,10 @@ export class Scenes extends DuelBots(SmokeBase) {
             rec.title = document.querySelector('[data-testid="phase-title"]')?.textContent ?? '';
           }
           if (rec.considers && !rec.considersEnd && !considering) rec.considersEnd = now;
-          if (!rec.dawn && root.getAttribute('data-active') === 'enemy') rec.dawn = now;
+          if (!rec.dawn && root.getAttribute('data-active') === 'enemy') {
+            rec.dawn = now;
+            rec.handAtDawn = window.__lotusDev.getDuel().players.enemy.hand.map((c) => c.defId);
+          }
         };
         window.__beatObserver?.disconnect();
         window.__beatObserver = new MutationObserver(check);
@@ -555,12 +558,15 @@ export class Scenes extends DuelBots(SmokeBase) {
           { capture: true, once: true },
         );
       });
+      const heldBefore = await page.evaluate(() => window.__lotusDev.getDuel().players.enemy.hand.map((c) => c.defId));
       const end = this.byTestId('main-action');
       await this.controlReady(end);
       if ((await end.getAttribute('data-label')) !== 'End turn') fail(`${this.tag}: ${name}: the primary is not "End turn"`);
       await this.tap(end);
       await this.waitDuel(() => !!window.__beat.dawn, null, 10_000, `${name}: his Dawn`);
       const rec = await page.evaluate(() => window.__beat);
+      // The comparison needs the same visible outcome: he passes at your Dusk in both runs.
+      if (!heldBefore.every((id) => rec.handAtDawn.includes(id))) fail(`${this.tag}: ${name}: Old Ruo cast from ${heldBefore.join(', ')} at your Dusk; this scene needs a hand he passes on (devHooks.ts beatSpec)`);
       if (!rec.considers) fail(`${this.tag}: ${name}: "Old Ruo considers…" never showed at Dusk`);
       runs[name] = {
         considers: Math.round(rec.considers - rec.tap),
