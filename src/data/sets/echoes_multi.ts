@@ -13,7 +13,7 @@ import { BL, TI, SH, EM, ST, cost, fx, on, anthem, tgt, spirit, rite, talisman }
  *   that keeps coming back, decay that leaves a sprout, the octopus whose rites
  *   spawn sparks, the pine that pays for itself, a procession of hollow
  *   pilgrims and a warden that sends a spirit home. Shade + Ember also gets a
- *   leering hound with Daunting.
+ *   leering hound with Looming.
  * - Colorless: a nesting guardian (the mythic: venom, lifebond, and it opens
  *   into two smaller guardians when it falls), and three talismans: an abacus
  *   that draws from every loss, a hungry war standard and courier sandals that

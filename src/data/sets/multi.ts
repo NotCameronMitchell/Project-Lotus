@@ -101,7 +101,7 @@ const DUO: CardDef[] = [
     flavor: 'Every spirit that falls beside it becomes another candle burning in its grin.',
   }),
 
-  // --- Ember + Stone: the forge (Quickstrike, Swift, tempered blades) ---
+  // --- Ember + Stone: the forge (Whipcrack, Swift, tempered blades) ---
   spirit({
     id: 'mu_forgefist_gorilla',
     name: 'Anvil-Watcher',
@@ -195,7 +195,7 @@ const DUO: CardDef[] = [
     flavor: 'The clouds gathered over the hot springs and came down scalding.',
   }),
 
-  // --- Shade + Stone: the tomb (Blightsting guards, Lifebond, sealing away) ---
+  // --- Shade + Stone: the tomb (Blightsting guards, Heartsap, sealing away) ---
   spirit({
     id: 'mu_barrowcat_sentinel',
     name: 'Tenth Life',

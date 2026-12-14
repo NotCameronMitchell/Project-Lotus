@@ -420,7 +420,7 @@ describe('Ember identity', () => {
     expect(effects('damage').some(({ effect }) => effect.kind === 'damage' && effect.to === 'allEnemySpirits')).toBe(true);
   });
 
-  it('attacks fast: Quickstrike, Swift, Overgrow and Cinder tokens', () => {
+  it('attacks fast: Whipcrack, Swift, Overgrow and Cinder tokens', () => {
     const quick =
       hasKw('quickstrike').length +
       all.filter(({ effect }) => effect.kind === 'grantKeyword' && effect.keyword === 'quickstrike').length;

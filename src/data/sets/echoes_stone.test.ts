@@ -564,7 +564,7 @@ describe('Echoes Stone cards in the engine', () => {
     expect(defIds(s.players.player.spirits).filter((d) => d !== 'token_pebble')).toEqual(['stonehide_buffalo']);
   });
 
-  it('Lion-Dog Banneret lifts every other spirit permanently; Whetclaw Badger teaches Twofold', () => {
+  it('Lion-Dog Banneret lifts every other spirit permanently; Whetclaw Badger teaches Shears', () => {
     const s = cast('ec_st_lion_dog_banneret');
     const buffalo = s.players.player.spirits.find((x) => x.defId === 'stonehide_buffalo')!;
     const banneret = s.players.player.spirits.find((x) => x.defId === 'ec_st_lion_dog_banneret')!;
@@ -596,11 +596,11 @@ describe('Echoes Stone cards in the engine', () => {
   it('Thousand-Year Crane strikes twice and bonds the life of both strikes', () => {
     let s = board({ player: { spirits: ['ec_st_thousand_year_crane'] }, enemy: { spirits: [] } });
     s = combat(s, [sp(s, 'player', 'ec_st_thousand_year_crane')]);
-    // Twofold: two strikes of the Crane's power, both bonded by Lifebond.
+    // Shears: two strikes of the Crane's power, both bonded by Heartsap.
     const cranePower = ECHOES_STONE.find((c) => c.id === 'ec_st_thousand_year_crane')!.power!;
     expect(s.players.enemy.life).toBe(20 - 2 * cranePower);
     expect(s.players.player.life).toBe(20 + 2 * cranePower);
-    // Vigil: still ready
+    // Unbowed: still ready
     expect(s.players.player.spirits[0]!.exhausted).toBe(false);
   });
 

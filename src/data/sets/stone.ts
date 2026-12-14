@@ -4,8 +4,8 @@ import { ST, cost, fx, on, anthem, tgt, spirit, rite, talisman } from '../builde
 /*
  * Expansion cards: Stone 🪨 (v0.2).
  *
- * Stone is the patient element: Quickstrike duelists and gate guardians, Veiled
- * to protect its few key spirits, Vigil, Pebble walls, anthems and Lifebond.
+ * Stone is the patient element: Whipcrack duelists and gate guardians, Veiled
+ * to protect its few key spirits, Unbowed, Pebble walls, anthems and Heartsap.
  * Its one answer to big threats punishes attackers (exhausted spirits only) or
  * shrinks them. Weaknesses kept on purpose: no direct damage or drain (little
  * reach), no evasion, almost no card draw (it searches its deck instead).

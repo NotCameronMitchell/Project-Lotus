@@ -423,7 +423,7 @@ describe('Echoes Ember identity', () => {
     }
   });
 
-  it('has the genre staples: cheap burn, a sweeper, Twofold fighters, Riteflare monks, a rite engine and a big Drift dragon', () => {
+  it('has the genre staples: cheap burn, a sweeper, Shears fighters, Riteflare monks, a rite engine and a big Drift dragon', () => {
     // the one-energy burn rite that can also hit the player
     expect(
       rites.some(
@@ -527,7 +527,7 @@ describe('Echoes Ember cards in the engine', () => {
     expect([view.power, view.toughness]).toEqual([3, 3]);
   });
 
-  it('Hearthbrood Salamander makes a Cinder for each rite; Afterimage of Flame grants Twofold', () => {
+  it('Hearthbrood Salamander makes a Cinder for each rite; Afterimage of Flame grants Shears', () => {
     let s = duel({ player: { hand: ['ec_em_afterimage_of_flame'], spirits: ['ec_em_hearthbrood_salamander'] } });
     const sal = sp(s, 'player', 'ec_em_hearthbrood_salamander');
     s = castAndUnfurl(s, 'ec_em_afterimage_of_flame', spiritRef(sal));

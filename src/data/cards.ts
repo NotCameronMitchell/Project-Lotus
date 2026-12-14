@@ -782,7 +782,7 @@ const EMBER: CardDef[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Stone 🪨 — high toughness, Rooted walls, Vigil, tokens, team buffs, Lifebond
+// Stone 🪨 — high toughness, Rooted walls, Unbowed, tokens, team buffs, Heartsap
 // ---------------------------------------------------------------------------
 
 const STONE: CardDef[] = [

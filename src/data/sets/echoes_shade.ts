@@ -6,15 +6,15 @@ import { SH, cost, fx, on, tgt, spirit, rite } from '../builders';
  *
  * Original cards that capture the feel of the genre's iconic dark staples, told
  * in the language of the lotus garden: a cat that keeps coming home
- * (Perennial), Daunting horrors that small spirits dare not block, a spirit that
+ * (Perennial), Looming horrors that small spirits dare not block, a spirit that
  * draws a card for a little life, the cheap shrink rite, the clean removal rite
  * and the removal spirit, random discard, a recursion rite, a two-card search
  * paid in life, a ritual that turns life into energy, a full board wipe, an
  * Everlasting vampire countess, a necromancer that keeps the dead coming back
- * and, as the mythic, a Daunting demon that feeds on cards and life.
+ * and, as the mythic, a Looming demon that feeds on cards and life.
  *
  * Weaknesses kept on purpose: no healing beyond drain, no direct damage, no
- * evasion besides Daunting, and most card advantage costs life.
+ * evasion besides Looming, and most card advantage costs life.
  */
 
 export const ECHOES_SHADE: CardDef[] = [

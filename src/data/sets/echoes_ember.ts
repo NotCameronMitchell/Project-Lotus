@@ -5,13 +5,13 @@ import { EM, cost, fx, on, spur, tgt, spirit, rite } from '../builders';
  * Echoes set: Ember 🔥 (v0.2).
  *
  * Original cards that capture the feel of the genre's iconic red staples, told
- * in the language of the lotus garden: the cheap burn rite, Twofold
+ * in the language of the lotus garden: the cheap burn rite, Shears
  * fighters (a lobster with two claws, a lance-rider) and a rite that grants
- * Twofold, Riteflare monks that heat up with every rite, a Daunting tigress, a
+ * Shears, Riteflare monks that heat up with every rite, a Looming tigress, a
  * first-striking hornet, a rite-fuelled Cinder maker, a scout that fetches a
  * rite, team-wide Swift, a sweeper that burns every spirit, a firebird that
  * keeps coming back (Perennial), a kirin that scorches a spirit on arrival, a
- * big Drift dragon and, as the mythic, a Twofold oni that arrives throwing
+ * big Drift dragon and, as the mythic, a Shears oni that arrives throwing
  * fire.
  *
  * Weaknesses kept on purpose: fragile bodies (toughness 4 at most), no card

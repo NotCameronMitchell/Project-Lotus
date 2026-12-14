@@ -367,7 +367,7 @@ describe(`Echoes ${ELEMENT} set`, () => {
   });
 
   it('uses the Echoes keywords', () => {
-    // Three, not four: Daunting is evasion, which Bloom never gets (DESIGN section 3).
+    // Three, not four: Looming is evasion, which Bloom never gets (DESIGN section 3).
     const used = NEW_KEYWORDS.filter((k) => keywordUses(k) > 0);
     expect(used.length).toBeGreaterThanOrEqual(3);
   });
@@ -399,7 +399,7 @@ describe(`Echoes ${ELEMENT} set`, () => {
 describe('Echoes Bloom identity', () => {
   const all = SET.flatMap((c) => effectsOf(c).map((x) => ({ ...x, card: c })));
 
-  it('keeps its weaknesses: no removal, card draw or evasion (Drift, Phantom, Daunting)', () => {
+  it('keeps its weaknesses: no removal, card draw or evasion (Drift, Phantom, Looming)', () => {
     for (const { effect, card } of all) {
       expect(['destroy', 'damage', 'drain', 'bounce', 'exhaust', 'draw', 'discard', 'sacrifice'], card.id).not.toContain(
         effect.kind,
@@ -440,7 +440,7 @@ describe('Echoes Bloom identity', () => {
     expect(all.some(({ effect }) => effect.kind === 'search' && effect.cardType === 'spirit')).toBe(true);
   });
 
-  it('leans on synergy: tokens, ramp, Canopy, Thorns and Perennial', () => {
+  it('leans on synergy: tokens, ramp, Canopy, Nettle and Perennial', () => {
     expect(all.filter(({ effect }) => effect.kind === 'summon').length).toBeGreaterThanOrEqual(3);
     expect(all.filter(({ effect }) => effect.kind === 'rampShrine' || effect.kind === 'addEnergy').length).toBeGreaterThanOrEqual(
       3,

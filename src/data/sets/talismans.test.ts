@@ -113,7 +113,7 @@ function effectProblem(e: Effect): string | null {
   }
 }
 
-// Rough value model (the one in data.test.ts / bloom.test.ts, with Quickstrike at 1.5 like data.test.ts).
+// Rough value model (the one in data.test.ts / bloom.test.ts, with Whipcrack at 1.5 like data.test.ts).
 const KW_VALUE: Record<Keyword, number> = {
   swift: 1, drift: 1.5, canopy: 0.5, rooted: -2, overgrow: 0.5, venom: 1.5, lifebond: 1, vigil: 0.5,
   quickstrike: 1.5, ward: 1,

@@ -299,7 +299,7 @@ export function describeEffect(effect: Effect, def?: CardDef): string {
 /**
  * A list of effects as one sentence group. Repeated mentions of the chosen target
  * read "it", and a buff followed by a keyword grant to the same spirits with the
- * same duration is merged ("... gets +2/+2 and gains Lifebond this turn.").
+ * same duration is merged ("... gets +2/+2 and gains Heartsap this turn.").
  */
 export function describeEffects(effects: Effect[], def?: CardDef): string {
   return effectsText(effects, textContext(def));

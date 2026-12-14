@@ -397,12 +397,12 @@ describe('card rules', () => {
       const has = (k: Keyword) => kw.includes(k);
       // Tokens vanish instead of going to the Fallen pile, so Perennial would do nothing.
       if (c.token) expect(has('perennial'), `${c.id}: Perennial token`).toBe(false);
-      // Phantom already can't be blocked; Twofold already strikes in the Quickstrike step.
-      if (has('phantom')) expect(has('drift') || has('dread'), `${c.id}: Phantom + Drift/Daunting`).toBe(false);
-      if (has('twinstrike')) expect(has('quickstrike'), `${c.id}: Twofold + Quickstrike`).toBe(false);
-      // Evasion on a spirit that can't attack, or Daunting with no power.
-      if (has('rooted')) expect(has('phantom') || has('dread'), `${c.id}: Rooted + Phantom/Daunting`).toBe(false);
-      if (has('dread')) expect(c.power ?? 0, `${c.id}: Daunting with 0 power`).toBeGreaterThan(0);
+      // Phantom already can't be blocked; Shears already strikes in the Whipcrack step.
+      if (has('phantom')) expect(has('drift') || has('dread'), `${c.id}: Phantom + Drift/Looming`).toBe(false);
+      if (has('twinstrike')) expect(has('quickstrike'), `${c.id}: Shears + Whipcrack`).toBe(false);
+      // Evasion on a spirit that can't attack, or Looming with no power.
+      if (has('rooted')) expect(has('phantom') || has('dread'), `${c.id}: Rooted + Phantom/Looming`).toBe(false);
+      if (has('dread')) expect(c.power ?? 0, `${c.id}: Looming with 0 power`).toBeGreaterThan(0);
     }
   });
 

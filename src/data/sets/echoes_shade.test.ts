@@ -410,7 +410,7 @@ describe(`Echoes ${ELEMENT} set`, () => {
 describe('Echoes Shade identity', () => {
   const all = SET.flatMap((c) => effectsOf(c).map((x) => ({ ...x, card: c })));
 
-  it('keeps its weaknesses: no healing besides drain, no direct damage, no bounce, no evasion besides Daunting', () => {
+  it('keeps its weaknesses: no healing besides drain, no direct damage, no bounce, no evasion besides Looming', () => {
     for (const { effect, card: c } of all) {
       expect(['heal', 'damage', 'bounce', 'rampShrine'], c.id).not.toContain(effect.kind);
       if (effect.kind === 'grantKeyword') expect(['drift', 'phantom', 'lifebond'], c.id).not.toContain(effect.keyword);
@@ -442,7 +442,7 @@ describe('Echoes Shade identity', () => {
     expect(rites.some((c) => totalCost(c) === 1 && c.effects!.some((e) => e.kind === 'buff' && e.power <= -2 && e.toughness <= -2))).toBe(true);
   });
 
-  it('uses the Echoes keywords that fit Shade: Daunting horrors, Perennial and Everlasting', () => {
+  it('uses the Echoes keywords that fit Shade: Looming horrors, Perennial and Everlasting', () => {
     expect(keywordUses('dread')).toBeGreaterThanOrEqual(3);
     expect(keywordUses('perennial')).toBeGreaterThanOrEqual(1);
     expect(keywordUses('everlasting')).toBeGreaterThanOrEqual(1);
@@ -587,7 +587,7 @@ describe('Echoes Shade cards in the engine', () => {
     expect(spiritIds(s, 'enemy')).toEqual(['fernback_elk']);
   });
 
-  it('Umbravore has Daunting, makes the opponent discard on arrival and draws at dawn for 1 life', () => {
+  it('Umbravore has Looming, makes the opponent discard on arrival and draws at dawn for 1 life', () => {
     let s = duel({
       player: { hand: ['ec_sh_umbravore_the_lantern_eater'] },
       enemy: { hand: ['shrine_bloom', 'shrine_bloom'], spirits: ['dewmoss_sprite', 'sh_bogmaw_crocodile'] },
