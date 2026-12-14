@@ -250,7 +250,7 @@ export function validateAction(state: DuelState, action: Action): string | null 
   if (choice) return action.type === ANSWER_OF[choice.kind] ? validateAnswer(state, choice, action) : REASONS.chooseFirst;
   if (ANSWERS.has(action.type)) return REASONS.nothingToChoose;
   if (state.phase === 'mulligan' && action.type !== 'keepHand' && action.type !== 'mulligan') {
-    return 'Keep your hand or take a mulligan first.';
+    return 'Keep your hand or replant first.';
   }
   switch (action.type) {
     case 'pass':
@@ -265,8 +265,8 @@ export function validateAction(state: DuelState, action: Action): string | null 
     case 'keepHand':
       return state.phase === 'mulligan' ? null : 'You can only keep your hand before the first turn.';
     case 'mulligan':
-      if (state.phase !== 'mulligan') return 'You can only mulligan before the first turn.';
-      if (state.players.player.mulligans >= MAX_MULLIGANS) return 'No mulligans left.';
+      if (state.phase !== 'mulligan') return 'You can only replant before the first turn.';
+      if (state.players.player.mulligans >= MAX_MULLIGANS) return 'No replants left.';
       return null;
     case 'playShrine': {
       const r = stepReason(state, 'Shrines can only be played in your main phase.', isMain(state));
@@ -551,7 +551,7 @@ function doMulligan(ctx: Ctx): void {
   drawOpeningHand(ctx, 'player', n);
   moveTop(st, 'player', openingHandBonus(st, 'player'));
   ctx.emit({ type: 'draw', player: 'player', count: ps.hand.length });
-  ctx.log(`You take a mulligan and draw ${ps.hand.length} cards.`);
+  ctx.log(`You replant and draw ${ps.hand.length} cards.`);
 }
 
 function doPlayShrine(ctx: Ctx, p: PlayerId, uid: string): void {

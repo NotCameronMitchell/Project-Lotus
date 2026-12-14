@@ -356,16 +356,16 @@ export const actions = {
   },
 
   draftPick(cardId: string): void {
-    withRun('Draft', (run, meta) => R.draftPick(run, meta, cardId));
+    withRun('Sowing', (run, meta) => R.draftPick(run, meta, cardId));
   },
 
-  /** Spend a reroll on the current draft or reward card offer. */
+  /** Spend a reroll (a Reseed) on the current Sowing or Harvest card offer. */
   reroll(): void {
     const { run, meta } = getState();
     if (!run) return;
-    guard('Reroll', () => {
+    guard('Reseed', () => {
       const next = R.rerollOffer(run, meta);
-      if (!next) showToast(run.rerolls > 0 ? 'Nothing to reroll' : 'No rerolls left');
+      if (!next) showToast(run.rerolls > 0 ? 'Nothing to reseed' : 'No reseeds left');
       else setState({ run: next });
     });
   },
@@ -415,7 +415,7 @@ export const actions = {
 
   /** Take a reward card, or pass null to skip it for petals. */
   pickRewardCard(cardId: string | null): void {
-    withRun('Reward', (run) => R.pickRewardCard(run, cardId));
+    withRun('Harvest', (run) => R.pickRewardCard(run, cardId));
   },
 
   pickRelic(relicId: string): void {

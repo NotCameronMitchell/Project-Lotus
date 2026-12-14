@@ -269,8 +269,9 @@ function validCombat(v: unknown): boolean {
  *   windows and resolved every trigger inside the action that caused it, so a
  *   saved v1 duel is always quiet and the migrated state is valid. Its log
  *   lines take the renamed keywords' names (`v02LogText`), so a resumed duel
- *   shows no retired name ("gains Twofold" reads "gains Shears", and a
- *   "(Thorns)." prick line becomes "(Nettle)." and keeps its log icon).
+ *   shows no retired name ("gains Twofold" reads "gains Shears", a
+ *   "(Thorns)." prick line becomes "(Nettle)." and keeps its log icon, and
+ *   "You take a mulligan and draw 6 cards." reads "You replant and draw 6 cards.").
  */
 export function migrateDuel(v: unknown): unknown {
   if (!isObj(v) || !isObj(v.players)) return v;
@@ -325,9 +326,12 @@ const V02_KEYWORD_NAMES: Record<string, Keyword> = {
 };
 const V02_KEYWORD_RE = new RegExp(`\\b(${Object.keys(V02_KEYWORD_NAMES).join('|')})\\b`, 'g');
 
+/** v0.2's opening-hand line; the meta label Mulligan is Replant in v0.3 (plan 0b). */
+const V02_MULLIGAN_RE = /^You take a mulligan and draw (\d+) cards\.$/;
+
 /** A v0.2 log line with each retired keyword name replaced by the keyword's current name. */
 function v02LogText(text: string): string {
-  return text.replace(V02_KEYWORD_RE, (old) => KEYWORD_INFO[V02_KEYWORD_NAMES[old]].name);
+  return text.replace(V02_KEYWORD_RE, (old) => KEYWORD_INFO[V02_KEYWORD_NAMES[old]].name).replace(V02_MULLIGAN_RE, 'You replant and draw $1 cards.');
 }
 
 /** A v1 log with the renamed keywords' current names; anything malformed is left for validDuel. */

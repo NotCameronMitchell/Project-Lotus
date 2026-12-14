@@ -252,7 +252,7 @@ describe('save migration (frozen v0.2 saves)', () => {
     }
   });
 
-  it('a migrated v0.2 log shows the renamed keywords, never the retired names', () => {
+  it('a migrated v0.2 log shows the renamed keywords and Replant, never the retired names', () => {
     let retired = 0;
     for (const { phase, run } of V1_FIXTURES) {
       const before = run.duel.log.map((l) => l.text);
@@ -276,6 +276,7 @@ describe('save migration (frozen v0.2 saves)', () => {
       'Your Vigilant Owl gains Lifebond.',
       "Your Needlecrown Saguaro pricks Enemy's Sprout for 1 damage (Thorns).",
       'Your Elk attacks.',
+      'You take a mulligan and draw 6 cards.',
     ];
     const v1 = { ...asV1(duel), log: lines.map((text) => ({ turn: 3, text })) };
     const m = migrateDuel(v1) as DuelState;
@@ -287,6 +288,7 @@ describe('save migration (frozen v0.2 saves)', () => {
         'Your Vigilant Owl gains Heartsap.',
         "Your Needlecrown Saguaro pricks Enemy's Sprout for 1 damage (Nettle).",
         'Your Elk attacks.',
+        'You replant and draw 6 cards.',
       ].map((text) => ({ turn: 3, text })),
     );
     expect(validDuel(m)).toBe(true);
