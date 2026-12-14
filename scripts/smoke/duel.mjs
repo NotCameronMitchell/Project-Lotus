@@ -70,6 +70,8 @@ export const DuelBots = (Base) =>
         const { stage, duel } = await this.info();
         if (stage !== 'duel' || !duel) fail(`duel vanished (stage ${stage})`);
         if (duel.winner) break;
+        // While a decision beat plays the board is staged (an earlier moment): act on the live one.
+        await this.unstaged();
         // 5.12: no overflow and 44 px targets in the duel bars, at each new moment.
         const moment = `${duel.turn}|${duel.phase}|${duel.priority}|${duel.bud}`;
         if (moment !== lastBarCheck) {
@@ -202,7 +204,9 @@ export const DuelBots = (Base) =>
     }
 
     async attackButtonShown() {
-      return /attack/i.test((await this.byTestId('main-action').innerText()).trim());
+      const main = this.byTestId('main-action');
+      await this.controlReady(main);
+      return (await main.getAttribute('data-label')) === 'Attack';
     }
 
     async goToCombat(duel) {
@@ -214,11 +218,15 @@ export const DuelBots = (Base) =>
      * tap, after the relabel debounce, ends the turn.
      */
     async endTurn(duel) {
-      const main = this.byTestId('main-action');
-      const endBtn = (await this.visible(this.byTestId('end-turn'))) ? this.byTestId('end-turn') : main;
+      // The primary in a quiet main phase, the secondary beside Attack.
+      const endBtn = this.page.locator('.phase-bar button[data-label="End turn"]').first();
+      try {
+        await endBtn.waitFor({ timeout: 10_000 });
+      } catch {
+        const labels = await this.page.locator('.phase-bar button[data-label]').evaluateAll((els) => els.map((e) => e.getAttribute('data-label')));
+        fail(`expected an End turn button, found ${JSON.stringify(labels)}`);
+      }
       await this.controlReady(endBtn);
-      const label = (await endBtn.getAttribute('data-label')) ?? '';
-      if (label !== 'End turn') fail(`expected an End turn button, found "${label}"`);
       const sig = this.duelSig(duel);
       await this.tap(endBtn);
       // Either the turn ended, or the button armed itself.
@@ -487,6 +495,7 @@ export const DuelBots = (Base) =>
     /** Tap attackers (null = every ready spirit), then Confirm attack, or Skip with none. */
     async attackWith(uids) {
       const { page } = this;
+      await page.locator('.duel-screen.is-choosing-attack').waitFor({ timeout: 15_000 });
       if (uids === null) {
         const sel = page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selectable');
         for (let i = 0; i < 20 && (await sel.count()) > 0; i++) await this.tap(sel.first());
@@ -511,6 +520,7 @@ export const DuelBots = (Base) =>
     /** Assign blocks by tapping the attacker, then the blocker; then Confirm blocks. */
     async confirmBlocks(blocks) {
       const { page } = this;
+      await page.locator('.duel-screen.is-blocking').waitFor({ timeout: 15_000 });
       const pairs = Object.entries(blocks);
       for (const [blocker, attacker] of pairs) {
         await this.tap(page.locator(`[data-testid="field-enemy"] [data-testid="spirit"][data-uid="${attacker}"]`));

@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { chooseAiAction } from './ai';
 import { initGameDb } from './data';
-import { getCardDef, getLegalActions, getOpponentDef, validateAction, whoMustAct } from './engine';
+import { canBlock, getCardDef, getLegalActions, getOpponentDef, validateAction, whoMustAct } from './engine';
 import { UPGRADES, upgradeCost } from './run';
 import { App } from './ui/App';
 import { fitStats } from './ui/components/cardFit';
@@ -17,7 +17,7 @@ import './ui/styles.css';
 const debugHook = {
   store: { getState, actions, subscribe },
   ai: { chooseAiAction },
-  engine: { whoMustAct, getLegalActions, validateAction, getCardDef, getOpponentDef },
+  engine: { whoMustAct, getLegalActions, validateAction, getCardDef, getOpponentDef, canBlock },
   run: { UPGRADES, upgradeCost },
   /** Card text fit counters (plan LR-13): the smoke run checks a Herbarium re-open measures nothing. */
   ui: { fitStats },

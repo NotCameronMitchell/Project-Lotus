@@ -194,7 +194,8 @@ async function main() {
       if (p) {
         log(
           `AI-proxy wake count (Light sleep, ${p.duels} fast-forwarded duels): ${p.wakes} says over ${p.rounds} rounds = ` +
-            `${(p.wakes / Math.max(1, p.rounds)).toFixed(2)} per round (target ≤ 1.0, plan 4.5); ${p.choices} choices`,
+            `${(p.wakes / Math.max(1, p.rounds)).toFixed(2)} per round (target ≤ 1.0, plan 4.5; ${p.blockWakes} block steps with ` +
+            `no legal block among them); ${p.choices} choices`,
         );
       }
       await context.close();

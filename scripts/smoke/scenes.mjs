@@ -48,6 +48,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.tillDawnScene();
     await this.lightSleepScene();
     await this.autoEndScene();
+    await this.endTurnArmScene();
     await this.decisionBeatScene();
     const pacing = await page.evaluate(() => ({ ...window.__lotusDev.pacing }));
     log(`  ${this.tag}: ${pacing.decisions} AI decisions, ${pacing.overruns} overran their beat (max compute ${pacing.maxComputeMs} ms)`);
@@ -321,6 +322,49 @@ export class Scenes extends DuelBots(SmokeBase) {
     } finally {
       await page.evaluate(() => window.__lotus.store.actions.setSettings({ autoEnd: false }));
     }
+  }
+
+  /**
+   * FC-09: with a castable card and ready shrines left, the first tap on End turn arms it
+   * ("End turn?") instead of ending the turn; a second tap inside the 350 ms relabel
+   * debounce does nothing; a tap after it ends the turn.
+   */
+  async endTurnArmScene() {
+    const { page } = this;
+    await this.load('bud');
+    const endBtn = page.locator('.phase-bar button[data-label="End turn"]').first();
+    await this.controlReady(endBtn);
+    const d0 = await this.duel();
+    await this.tap(endBtn);
+    const armed = page.locator('.phase-bar button.is-armed').first();
+    try {
+      await armed.waitFor({ timeout: 3_000 });
+    } catch {
+      fail(`${this.tag}: End turn did not arm with Cinder Arrow and ready shrines left`);
+    }
+    // A tap inside the relabel debounce is ignored (tapped first, the checks after).
+    const first = await armed.evaluate((el) => {
+      const d = window.__lotusDev.getDuel();
+      const ms = Date.now() - Number(el.getAttribute('data-relabel-at') || 0);
+      const out = { ms, label: el.getAttribute('data-label'), active: d.active, turn: d.turn, phase: d.phase };
+      el.click();
+      return out;
+    });
+    const age = first.ms;
+    const same = (d) => d.active === 'player' && d.turn === d0.turn && d.phase === d0.phase;
+    if (!same(first)) fail(`${this.tag}: the first tap on End turn ended the turn`);
+    if (first.label !== 'End turn?') fail(`${this.tag}: the armed End turn reads "${first.label}", expected "End turn?"`);
+    await page.waitForTimeout(120);
+    let debounced = 'not measured (the page was too slow to tap inside 350 ms)';
+    if (age < 350) {
+      if (!same(await this.duel())) fail(`${this.tag}: a tap ${age} ms after "End turn?" appeared ended the turn (debounce 350 ms)`);
+      debounced = `ignored ${age} ms after the relabel`;
+      await this.shot('end-turn-armed');
+      await this.controlReady(armed);
+      await this.tap(armed);
+    }
+    await this.waitDuel(() => window.__lotusDev.getDuel().active === 'enemy', null, 6_000, 'the armed End turn to end your turn');
+    log(`  ${this.tag} End turn: armed first ("End turn?"), a quick second tap ${debounced}, the next tap ends the turn`);
   }
 
   /**

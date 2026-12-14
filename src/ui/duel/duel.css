@@ -3730,10 +3730,11 @@ html.is-card-dragging * {
   }
 }
 
+/* Over the enemy bar (5 s, or until tapped), never over the board's spirits. */
 .slept-recap {
   position: fixed;
   left: 50%;
-  top: calc(env(safe-area-inset-top, 0px) + 74px);
+  top: calc(env(safe-area-inset-top, 0px) + 4px);
   z-index: 65;
   transform: translateX(-50%);
   max-width: min(92vw, 420px);
@@ -3802,4 +3803,13 @@ html.is-card-dragging * {
 
 .duel-menu-turn {
   margin: 0 0 8px;
+}
+
+/* Calm motion (6.8): the WP-06 loops freeze too (the Spur gem glow, the threat pips, the
+   Bud chip's pulse, the wake pulse); state still shows through colour and borders. */
+:root.calm-motion .spur-gem-face,
+:root.calm-motion .enemy-pips.is-threat .enemy-pip.is-on,
+:root.calm-motion .bud-chip.is-pulsing,
+:root.calm-motion .phase-bar.is-wake {
+  animation: none;
 }

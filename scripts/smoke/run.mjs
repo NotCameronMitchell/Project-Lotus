@@ -12,6 +12,8 @@ import { DuelBots } from './duel.mjs';
 // ---------------------------------------------------------------------------
 
 const PRERENDER_BUDGET_MS = 150;
+/** Fresh fast-forwarded runs for the AI-proxy wake count (plan 4.5). */
+const PROXY_RUNS = 3;
 const BUFFER_BUDGET_BYTES = 3 * 1024 * 1024;
 
 /**
@@ -120,7 +122,31 @@ export class Smoke extends DuelBots(SmokeBase) {
 
     await this.fastForward();
     await this.afterRun();
+    await this.proxyRuns();
     this.checkErrors();
+  }
+
+  /**
+   * The AI-proxy wake count's own pass (plan 4.5): fresh runs, the first offer drafted each
+   * time, fast-forwarded with the player seat on real Light-sleep stops. The UI run's deck is
+   * drafted by the smoke bot (spirit-heavy), so its fast-forwarded duels alone can read low.
+   */
+  async proxyRuns() {
+    const { page } = this;
+    const before = { ...(this.proxy ?? { wakes: 0, blockWakes: 0, choices: 0, rounds: 0, duels: 0 }) };
+    for (let i = 1; i <= PROXY_RUNS; i++) {
+      await page.evaluate(() => window.__lotus.store.actions.newRun(0));
+      const r = await this.fastForwardRun();
+      this.addProxy(r);
+      await page.evaluate(() => window.__lotus.store.actions.finishRun());
+    }
+    await page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+    await this.byTestId('home-screen').waitFor();
+    const p = this.proxy;
+    log(
+      `AI-proxy pass: ${PROXY_RUNS} fresh runs, ${p.duels - before.duels} duels, ${p.wakes - before.wakes} says over ` +
+        `${p.rounds - before.rounds} rounds`,
+    );
   }
 
   /**
@@ -398,8 +424,10 @@ export class Smoke extends DuelBots(SmokeBase) {
       const A = L.store.actions;
       // The AI-proxy wake count (plan 4.5): the player seat is played by the AI through the
       // store, so with real stops (Light sleep); each stop where the player seat holds the
-      // say counts, choices separately; rounds = turns / 2.
-      const counts = { duels: 0, actions: 0, wakes: 0, choices: 0, rounds: 0 };
+      // say counts, plus block steps entered with no legal block; choices separately;
+      // rounds = turns / 2.
+      const counts = { duels: 0, actions: 0, wakes: 0, blockWakes: 0, choices: 0, rounds: 0 };
+      let blockTurn = '';
       for (let i = 0; i < 100_000; i++) {
         const run = L.store.getState().run;
         if (!run) return { end: 'no run', ...counts };
@@ -429,6 +457,15 @@ export class Smoke extends DuelBots(SmokeBase) {
             const who = L.engine.whoMustAct(d);
             if (who === 'player' && d.choices?.[0]?.player === 'player') counts.choices += 1;
             else if (who === 'player' && d.priority === 'player') counts.wakes += 1;
+            else if (who === 'player' && d.phase === 'declareBlockers' && d.combat && blockTurn !== `${counts.rounds}:${d.turn}`) {
+              blockTurn = `${counts.rounds}:${d.turn}`;
+              // A block step with no legal block is entered only to wake (blockStepWakes): a stop.
+              const canAny = d.players.player.spirits.some((b) => d.combat.attackers.some((a) => L.engine.canBlock(d, b.uid, a)));
+              if (!canAny) {
+                counts.wakes += 1;
+                counts.blockWakes += 1;
+              }
+            }
             const style = who === 'enemy' ? L.engine.getOpponentDef(run.gauntlet[run.position].opponentId).aiStyle : 'midrange';
             const action = L.ai.chooseAiAction(d, who, style);
             counts.actions += 1;
@@ -565,8 +602,9 @@ export class Smoke extends DuelBots(SmokeBase) {
 
   /** Add a fast-forwarded run's stops and rounds to the AI-proxy wake count. */
   addProxy(r) {
-    const p = this.proxy ?? { wakes: 0, choices: 0, rounds: 0, duels: 0 };
+    const p = this.proxy ?? { wakes: 0, blockWakes: 0, choices: 0, rounds: 0, duels: 0 };
     p.wakes += r.wakes;
+    p.blockWakes += r.blockWakes;
     p.choices += r.choices;
     p.rounds += r.rounds;
     p.duels += r.duels;

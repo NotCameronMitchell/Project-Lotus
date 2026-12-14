@@ -297,11 +297,16 @@ export class SmokeBase {
    * beat (taps are refused then) and its label changed more than 350 ms ago (every
    * relabel ignores taps that long; the button carries `data-relabel-at`).
    */
-  async controlReady(locator) {
+  /** Wait until the board shows the live state (not staged for a decision beat, 5.3). */
+  async unstaged() {
     await this.page.waitForFunction(() => !document.querySelector('[data-testid="duel-screen"][data-staged]'), null, {
       timeout: 15_000,
       polling: 50,
     });
+  }
+
+  async controlReady(locator) {
+    await this.unstaged();
     await locator.waitFor();
     const wait = await locator.evaluate((el) => {
       const at = Number(el.getAttribute('data-relabel-at') || 0);
@@ -337,12 +342,31 @@ export class SmokeBase {
    * the Bud chip and the Till dawn pill) at least 44 px each way.
    */
   async checkDuelBars(where) {
-    const bad = await this.page.evaluate(() => {
+    // A layout in motion (the hand's margins ease for 200 ms when a card arrives) can stick
+    // out for a moment: only a problem that is still there 600 ms later fails.
+    let bad = await this.duelBarProblems();
+    if (bad.length) {
+      await this.page.waitForTimeout(600);
+      bad = await this.duelBarProblems();
+    }
+    if (bad.length) fail(`duel bars (${where}):\n  ${bad.join('\n  ')}`);
+  }
+
+  async duelBarProblems() {
+    return this.page.evaluate(() => {
       const out = [];
       const root = document.querySelector('[data-testid="duel-screen"]');
       if (!root) return out;
       const over = (el, name) => {
-        if (el && el.scrollWidth > el.clientWidth + 1) out.push(`${name} overflows (${el.scrollWidth} > ${el.clientWidth})`);
+        if (!el || el.scrollWidth <= el.clientWidth + 1) return;
+        // Name what sticks out (outermost elements past the right edge).
+        const edge = (el === document.documentElement ? 0 : el.getBoundingClientRect().left) + el.clientWidth + 1;
+        const culprits = [...el.querySelectorAll('*')]
+          .filter((c) => c.getBoundingClientRect().right > edge)
+          .filter((c, _, all) => !all.some((o) => o !== c && o.contains(c)))
+          .slice(0, 3)
+          .map((c) => `${c.tagName.toLowerCase()}.${[...c.classList].join('.')}`);
+        out.push(`${name} overflows (${el.scrollWidth} > ${el.clientWidth}): ${culprits.join(', ') || 'unknown'}`);
       };
       over(document.documentElement, 'the page');
       over(root, 'the duel screen');
@@ -395,7 +419,6 @@ export class SmokeBase {
       }
       return out;
     });
-    if (bad.length) fail(`duel bars (${where}):\n  ${bad.join('\n  ')}`);
   }
 
   /** The screen's top-bar title must match `re` (0b's meta labels, FC-28). */

@@ -19,9 +19,10 @@
  *   is applied when it ends, never earlier; a decision that overruns extends it (a perf
  *   bug that is logged and counted, never a pacing rule).
  *
- * WP-08 extends this with the bud beat of ability items and the Stake beat: both are
- * `Beat`s of fixed length that `beatAtPass` and `driverTiming` hold to at least
- * `DECISION_BEAT_MS` where a decision point falls inside them.
+ * WP-08 extends this with the bud beat of ability items and the Stake beat: new `Beat`
+ * kinds of fixed length that `buildFx` (fx.ts, its `playBeat`) inserts into an action's
+ * timeline and `beatMs`/`driverTiming` give the driver, each at least `DECISION_BEAT_MS`
+ * where a decision point falls inside it.
  */
 import { couldAct, getCardDef, planCostPayment, planSpurPayment, whoMustAct } from '../../engine';
 import type { Action, BudItem, DuelState, GameEvent, PlayerId } from '../../engine';
