@@ -407,12 +407,22 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.planted();
   }
 
+  /** Wait for the finite animations in and under `selector` (a deal, a pop-in) to end, so boxes are measured at rest. */
+  async settle(selector) {
+    await this.page.evaluate(async (sel) => {
+      const anims = [...document.querySelectorAll(sel)].flatMap((el) => el.getAnimations({ subtree: true }));
+      const finite = anims.filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
+      await Promise.race([Promise.all(finite.map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 3000))]);
+    }, selector);
+  }
+
   /**
    * The offered cards (LR-17, LR-12): three compact faces 3-across (one row, inside the
    * screen), each with its name, cost, art, keyword icons and a one-line summary, and no
    * rules box (that is in the preview).
    */
   async checkOfferLayout(testId) {
+    await this.settle(`[data-testid="${testId}"]`);
     const lay = await this.page.evaluate((tid) => {
       const shown = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0;
       const slots = [...document.querySelectorAll(`[data-testid="${tid}"]`)];
@@ -448,6 +458,7 @@ export class Smoke extends DuelBots(SmokeBase) {
 
   /** The large preview (LR-12): at least 150 px wide, no text under 11 px, above Take. */
   async checkPreview(takeId) {
+    await this.settle('[data-testid="offer-preview"]');
     const p = await this.page.evaluate((tid) => {
       const card = document.querySelector('[data-testid="offer-preview"] .card');
       const r = card.getBoundingClientRect();
