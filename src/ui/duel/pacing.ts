@@ -24,7 +24,7 @@
  * timeline and `beatMs`/`driverTiming` give the driver, each at least `DECISION_BEAT_MS`
  * where a decision point falls inside it.
  */
-import { couldAct, getCardDef, planCostPayment, planSpurPayment, whoMustAct } from '../../engine';
+import { aiPassesAtOnce, couldAct, getCardDef, planCostPayment, planSpurPayment, whoMustAct } from '../../engine';
 import type { Action, BudItem, DuelState, GameEvent, PlayerId } from '../../engine';
 
 /** The decision beat (5.3): never shortened. */
@@ -54,12 +54,13 @@ export function enemyMoment(s: DuelState): EnemyMoment | null {
 }
 
 /**
- * The public part of R-A1's "passes at once": the top item is an ability the enemy controls.
- * WP-05 widens the engine's `aiPassesAtOnce` (harmless human abilities too); WP-08 switches
- * this to the engine's export once it lands. No ability buds before WP-05.
+ * R-A1's "passes at once" (the engine's `aiPassesAtOnce`): `top` is an ability that the enemy
+ * controls, or a human one that harms neither the enemy's spirits nor its life. The engine
+ * never stops for the AI there, so no decision beat plays. Public facts only: `s` supplies the
+ * board (the harm tests read the spirits on it), `top` the item.
  */
-export function passesAtOnce(top: BudItem | undefined): boolean {
-  return !!top && top.source.kind === 'trigger' && top.controller === 'enemy';
+export function passesAtOnce(s: DuelState, top: BudItem | undefined): boolean {
+  return !!top && aiPassesAtOnce({ ...s, bud: [top] });
 }
 
 /**
@@ -68,7 +69,7 @@ export function passesAtOnce(top: BudItem | undefined): boolean {
  * stand-in for it, see `buildFx`).
  */
 export function isDecisionPoint(s: DuelState, top: BudItem | undefined = s.bud[s.bud.length - 1]): boolean {
-  return !passesAtOnce(top) && couldAct(s, 'enemy');
+  return !passesAtOnce(s, top) && couldAct(s, 'enemy');
 }
 
 /**

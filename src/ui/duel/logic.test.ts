@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { applyAction, getCardDef as getDef, whoMustAct } from '../../engine';
-import type { Action, DuelState, GameEvent } from '../../engine';
+import type { Action, BudItem, DuelState, GameEvent } from '../../engine';
 import { build, uidIn, useTestDb } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
 import {
@@ -585,6 +585,23 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
     const cast = applyAction(broke, castZap(broke), { stops: STOPS });
     const b2 = buildFx(broke, cast, { speed: 1, enemyName: 'Old Ruo', nextId: (() => { let i = 1; return () => i++; })() });
     expect(b2.beats.map((b) => b.kind)).toEqual(['considers']);
+  });
+
+  it('no decision point on an ability the engine passes at once (aiPassesAtOnce, R-A1): harmless human ones too', () => {
+    // P3 gate: pacing used a stand-in that treated every human ability as a decision point.
+    const s = fixture(false, { player: { spirits: ['pond_sage', 'fall_burner'] }, enemy: { spirits: ['moss_bear', 'fall_burner'] } });
+    const ability = (defId: string, controller: 'player' | 'enemy'): BudItem => ({
+      id: 'b900',
+      batch: 'b900',
+      controller,
+      source: { kind: 'trigger', on: defId === 'pond_sage' ? 'arrive' : 'fall', uid: uidIn(s, controller, 'spirits', defId), defId },
+    });
+    const at = (top: BudItem): DuelState => ({ ...s, bud: [top], priority: 'enemy' });
+    expect(isDecisionPoint(at(ability('pond_sage', 'player')))).toBe(false); // harmless: draw
+    expect(isDecisionPoint(at(ability('fall_burner', 'player')))).toBe(true); // damages the enemy
+    expect(isDecisionPoint(at(ability('fall_burner', 'enemy')))).toBe(false); // its own, though it harms you
+    // A plain card on top stays a decision point while the enemy can act.
+    expect(isDecisionPoint(s, { id: 'b901', batch: 'b901', controller: 'player', source: { kind: 'card', card: s.players.player.hand[0] } })).toBe(true);
   });
 
   it('stages the budding moment while the considers beat plays (the board the AI-stop case shows)', () => {
