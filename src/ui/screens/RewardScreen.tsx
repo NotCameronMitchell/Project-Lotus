@@ -2,6 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 import { getGameDb } from '../../engine';
 import type { RelicDef } from '../../engine';
 import { skipPetals } from '../../run';
+import { feelState } from '../feel';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
 import { CardFace } from '../components/CardFace';
@@ -32,8 +33,8 @@ const REWARD_RESERVE = 470;
 function revealSoon(el: HTMLElement | null) {
   if (!el) return;
   requestAnimationFrame(() => {
-    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    // Calm motion (the setting, or "System" with the OS asking for reduced motion) jumps instead of scrolling.
+    el.scrollIntoView({ block: 'nearest', behavior: feelState().calm ? 'auto' : 'smooth' });
   });
 }
 

@@ -1110,7 +1110,7 @@ button.kw-chip {
     inset 0 -2px 3px rgba(0, 0, 0, 0.4);
 }
 
-/* Animated foil sheen (mythic). Static under prefers-reduced-motion. */
+/* Animated foil sheen (mythic). Static under calm motion. */
 .card-foil,
 .art-foil {
   position: absolute;
@@ -2633,20 +2633,28 @@ button.kw-chip {
   color: var(--gold);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --anim: 0.01;
-  }
-  .lotus-emblem.is-animated .lotus-flower,
-  .lotus-emblem.is-animated .lotus-halo,
-  .home-emblem,
-  .anim-pulse,
-  .anim-glow,
-  .card.is-glow,
-  .card-foil,
-  .art-foil {
-    animation: none;
-  }
+/*
+ * Calm motion (plan 6.8): the setting decides, not the OS. App.tsx puts
+ * `calm-motion` on the root for "On", or "System" while the OS asks for reduced
+ * motion, and sets --anim to 0.01. Ambient loops freeze instead of running at
+ * 0.01 of their length (which would flicker every frame).
+ */
+:root.calm-motion .lotus-emblem.is-animated .lotus-flower,
+:root.calm-motion .lotus-emblem.is-animated .lotus-halo,
+:root.calm-motion .home-emblem,
+:root.calm-motion .anim-pulse,
+:root.calm-motion .anim-glow,
+:root.calm-motion .card.is-glow,
+:root.calm-motion .card-foil,
+:root.calm-motion .art-foil {
+  animation: none;
+}
+
+/* Safety net: under calm motion nothing loops, including a loop no list here names. */
+:root.calm-motion *,
+:root.calm-motion *::before,
+:root.calm-motion *::after {
+  animation-iteration-count: 1 !important;
 }
 
 /* ---------- utilities ---------- */

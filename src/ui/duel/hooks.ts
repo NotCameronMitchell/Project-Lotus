@@ -4,6 +4,7 @@ import type { RefObject } from 'preact';
 import { chooseAiAction } from '../../ai';
 import { getLegalActions, whoMustAct } from '../../engine';
 import type { Action, AiStyle, DuelState } from '../../engine';
+import { animSpeed, useFeel } from '../feel';
 import { actions, getState } from '../store';
 import { buildFx, EMPTY_FX } from './fx';
 import type { FxEntry, FxKind, FxState } from './fx';
@@ -60,19 +61,16 @@ export function useElementSize<T extends HTMLElement>(ref: RefObject<T>): Size {
   return size;
 }
 
-/** Animation speed factor for JS timers: 1 normal, 0.5 fast, 0.2 with reduced motion. */
+/**
+ * Animation speed factor for JS timers: 1 normal, 0.5 fast, 0.2 under calm
+ * motion (6.8). Calm motion is the setting ("On", or "System" while the OS asks
+ * for reduced motion): the same state that sets the root's `calm-motion` class
+ * and the CSS `--anim` factor, so the timers that remove effects always match
+ * the CSS durations of the effects they remove.
+ */
 export function useAnimSpeed(fast: boolean): number {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const on = () => setReduced(mq.matches);
-    on();
-    mq.addEventListener?.('change', on);
-    return () => mq.removeEventListener?.('change', on);
-  }, []);
-  if (reduced) return 0.2;
-  return fast ? 0.5 : 1;
+  const { calm } = useFeel();
+  return animSpeed({ fast, calm });
 }
 
 // ---------------------------------------------------------------------------

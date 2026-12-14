@@ -812,6 +812,11 @@ button.path-node-btn:active {
   animation: glow calc(1800ms * var(--anim)) ease-in-out infinite;
 }
 
+/* Calm motion (6.8; the root class, see styles.css): the current dot stops pulsing. */
+:root.calm-motion .path-node.is-current .path-dot {
+  animation: none;
+}
+
 .path-node.is-future .path-node-btn {
   opacity: 0.55;
 }

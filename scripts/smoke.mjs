@@ -31,6 +31,10 @@
  * short visit with an iPhone profile checks that the iOS switch path toggles
  * inside the tap (SH-06); without WebKit that check is skipped with a note.
  *
+ * Calm motion (6.8): on Home, the ladder and the first duel, "On" (and "System"
+ * with the OS asking for reduced motion) must leave no looping animation; in
+ * that duel the JS timer factor must follow the same calm state as the CSS.
+ *
  * Fails on any console error / page error. Screenshots go to screenshots/smoke/.
  *
  * Env: SMOKE_HEADFUL=1 (show the browser), SMOKE_SLOW=1 (keep normal animation
@@ -269,6 +273,8 @@ class Smoke {
     this.duelsAfterReward = 0;
     this.runs = 0;
     this.reloadTested = false;
+    /** Screens where calm motion's frozen loops were checked (Home, ladder, duel). */
+    this.calmChecked = new Set();
     this.shotOnce = new Set();
     /** Plays this duel (any way) and plays by drag (all duels / this duel). */
     this.duelPlays = 0;
@@ -437,6 +443,7 @@ class Smoke {
     await this.calmMotion();
     await this.tap(this.byTestId('topbar-back'));
     await this.byTestId('home-screen').waitFor();
+    await this.calmLoops('Home', { expectLoops: true });
 
     await this.newRunFromHome();
 
@@ -488,6 +495,88 @@ class Smoke {
     const base = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--t-base').trim());
     if (!/^\d+ms$/.test(base)) fail(`the --t-* motion tokens are not set on :root (--t-base: "${base}")`);
     log(`calm motion follows the setting and the OS; --t-base ${base}`);
+  }
+
+  /** Sets the Calm motion setting and the OS preference, and waits for the root class to follow. */
+  async setCalm(calmMotion, reducedMotion) {
+    await this.page.emulateMedia({ reducedMotion });
+    await this.page.evaluate((v) => window.__lotus.store.actions.setSettings({ calmMotion: v }), calmMotion);
+    const calm = calmMotion === 'on' || (calmMotion === 'system' && reducedMotion === 'reduce');
+    await this.waitUntil((c) => document.documentElement.classList.contains('calm-motion') === c, calm, 5_000);
+  }
+
+  /** The infinite (looping) animations running now, elements and pseudo-elements alike. */
+  async loops() {
+    return this.page.evaluate(() =>
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations === Infinity)
+        .map((a) => {
+          const fx = a.effect;
+          const el = fx.target;
+          const where = el ? `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}${fx.pseudoElement ?? ''}` : '?';
+          return `${a.animationName ?? 'animation'} ${Math.round(Number(fx.getComputedTiming().duration))}ms on ${where}`;
+        }),
+    );
+  }
+
+  /**
+   * Calm motion freezes ambient loops (6.8: no loop, at most 3 flashes a second).
+   * With the setting "On" (OS not asking) and with "System" while the OS asks,
+   * nothing on the screen may loop: a loop squeezed by --anim 0.01 would flicker
+   * every frame. Back on "System" (OS not asking) the loops run again; on Home,
+   * where the emblem always breathes, that proves the check isn't vacuous.
+   */
+  async calmLoops(where, { expectLoops = false } = {}) {
+    this.calmChecked.add(where);
+    const before = await this.loops();
+    for (const [calmMotion, os] of [
+      ['on', 'no-preference'],
+      ['system', 'reduce'],
+    ]) {
+      await this.setCalm(calmMotion, os);
+      await this.page.waitForTimeout(100);
+      const left = await this.loops();
+      if (left.length) fail(`calm motion ("${calmMotion}", OS ${os}) still loops on ${where}:\n  ${left.join('\n  ')}`);
+    }
+    await this.setCalm('system', 'no-preference');
+    await this.page.waitForTimeout(100);
+    const after = await this.loops();
+    if (expectLoops && after.length === 0) fail(`no looping animation on ${where} without calm motion: the calm check proves nothing`);
+    log(`calm motion freezes every loop on ${where} (${before.length} before, ${after.length} after)`);
+  }
+
+  /**
+   * The duel's JS timers (useAnimSpeed: when floats, notices and marks are
+   * removed, and the enemy's pacing) follow the same calm state as the CSS
+   * durations: "Off" keeps full motion even when the OS asks (timers match
+   * --anim), and calm motion gives 0.2 (6.8) whatever the OS says.
+   */
+  async calmTimers() {
+    const fast = await this.page.evaluate(() => window.__lotus.store.getState().meta.settings.fastAnimations);
+    const normal = fast ? 0.5 : 1;
+    const cases = [
+      ['off', 'reduce', { calm: false, speed: normal, anim: normal }],
+      ['on', 'no-preference', { calm: true, speed: 0.2, anim: 0.01 }],
+      ['system', 'reduce', { calm: true, speed: 0.2, anim: 0.01 }],
+      ['system', 'no-preference', { calm: false, speed: normal, anim: normal }],
+    ];
+    for (const [calmMotion, os, want] of cases) {
+      await this.setCalm(calmMotion, os);
+      const read = (w) => {
+        const speed = Number(document.querySelector('[data-testid="duel-screen"]')?.dataset.animSpeed);
+        const anim = Number(getComputedStyle(document.documentElement).getPropertyValue('--anim'));
+        const calm = document.documentElement.classList.contains('calm-motion');
+        return w ? speed === w.speed && anim === w.anim && calm === w.calm : { speed, anim, calm };
+      };
+      try {
+        await this.waitUntil(read, want, 5_000);
+      } catch {
+        const got = await this.page.evaluate(read, null);
+        fail(`duel timers with Calm motion "${calmMotion}" and OS ${os}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+      }
+    }
+    log(`duel timers follow Calm motion (speed ${normal}, 0.2 when calm; "Off" ignores the OS)`);
   }
 
   /** `?sfx`: every cue renders inside the budget and plays, each haptic fires; no console errors. */
@@ -619,6 +708,7 @@ class Smoke {
   async ladderToDuel() {
     await this.byTestId('ladder-screen').waitFor();
     await this.shotFirst('ladder');
+    if (!this.calmChecked.has('the ladder')) await this.calmLoops('the ladder');
     await this.tap(this.byTestId('begin-duel-ladder'));
     await this.byTestId('duel-screen').waitFor();
   }
@@ -680,6 +770,11 @@ class Smoke {
       if (stage !== 'duel' || !duel) fail(`duel vanished (stage ${stage})`);
       if (duel.winner) break;
 
+      if (!this.calmChecked.has('the duel') && duel.phase === 'main1') {
+        await this.calmLoops('the duel');
+        await this.calmTimers();
+        continue;
+      }
       if (!this.reloadTested && duel.turn >= 4 && duel.phase === 'main1') {
         await this.reloadResume();
         continue;

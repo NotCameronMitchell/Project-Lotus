@@ -1,6 +1,6 @@
 import { Component } from 'preact';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { RunState } from '../engine';
 import { installBackNav, setScreenBack } from './backNav';
 import { actions, useStore } from './store';
@@ -109,9 +109,11 @@ export function App() {
 
   // Feel (6.8–6.11): the audio unlock listener, the OS reduced-motion watch, and
   // the settings pushed into sound, haptics and the root's motion class and tokens.
+  // A layout effect, so the calm-motion class and --anim are in place before the
+  // first paint (the CSS reads only the class, never the OS preference).
   useEffect(() => installFeelListeners(), []);
   useEffect(() => watchReducedMotion(setReducedMotion), []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyFeelSettings(settings, reducedMotion);
   }, [settings, reducedMotion]);
 

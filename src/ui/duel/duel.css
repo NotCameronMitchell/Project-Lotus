@@ -2171,16 +2171,16 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .spirit.is-selectable .spirit-body,
-  .spirit.is-target .spirit-body,
-  .portrait.is-target .portrait-ring,
-  .spirit-sleepy,
-  .block-line,
-  .thinking-dots i,
-  .portrait-incoming {
-    animation: none;
-  }
+/* Calm motion (6.8; the root class, see styles.css): the duel's ambient loops freeze. */
+:root.calm-motion .spirit.is-selectable .spirit-body,
+:root.calm-motion .spirit.is-target .spirit-body,
+:root.calm-motion .portrait.is-target .portrait-ring,
+:root.calm-motion .spirit-sleepy,
+:root.calm-motion .block-line,
+:root.calm-motion .thinking-dots i,
+:root.calm-motion .portrait-incoming,
+:root.calm-motion .hand-slot .card.is-glow {
+  animation: none;
 }
 
 /* ---------- drag to play ---------- */
@@ -2881,15 +2881,14 @@ html.is-card-dragging * {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .pool-chip,
-  .drag-ghost-inner {
-    animation: none;
-  }
-  .vortex-swirl,
-  .vortex-core {
-    animation-duration: 1ms;
-  }
+/* Calm motion (6.8; the root class, see styles.css). */
+:root.calm-motion .pool-chip,
+:root.calm-motion .drag-ghost-inner {
+  animation: none;
+}
+:root.calm-motion .vortex-swirl,
+:root.calm-motion .vortex-core {
+  animation-duration: 1ms;
 }
 
 /* Narrow phones (360–380px): everything in the player bar must fit. */

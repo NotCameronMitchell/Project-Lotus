@@ -713,6 +713,7 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
       class={`screen screen-fixed duel-screen ${targetMode ? 'is-targeting' : ''} ${blockMode ? 'is-blocking' : ''} ${attackMode ? 'is-choosing-attack' : ''} ${dragView ? 'is-dragging-card' : ''} ${dragAim ? 'is-drag-aiming' : ''}`}
       data-phase={phase}
       data-actor={actor ?? 'none'}
+      data-anim-speed={speed}
       data-testid="duel-screen"
     >
       {/* Shown only in short landscape windows (CSS), where the board can't fit. */}
