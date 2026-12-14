@@ -54,6 +54,20 @@
  *   ribbon ≥ 12 px, the ability reminder), then Elder Solcinder fells your three Sprouts:
  *   one "×3" recall row and no order sheet.
  *
+ *
+ * P4 fixes:
+ * - Rustle re-confirm (P4-RULES-01): you plan two attackers and tap `Attack ×2`; at your Rustle
+ *   his Cinder Arrow fells one inside his one action; the other stays planned and waits for
+ *   your confirm.
+ * - Thicket at a row's end (P4-PROD-03): his five spirits fill a row edge to edge; his Bisons at
+ *   both ends are blocked by three each; neither chip runs past the screen and the duel never
+ *   scrolls sideways.
+ * - Block lines (P4-PROD-04): on the 8v8 board (two rows a side) each line ends on its own
+ *   attacker and blocker, not on a neighbouring row's tile.
+ * - The order sheet and the stake prompt (P4-PROD-01) appear only once the cast, the peel and the
+ *   fall under them have played; the order sheet's bar shows no button of its own (P4-PROD-05);
+ *   an ability row that wraps leaves no "·" at the start of its second line (P4-PROD-06).
+ *
  * SMOKE_SCENES=thicket,rake,… runs only those scenes (the method names without "Scene").
  */
 import { SmokeBase, fail, log } from './common.mjs';
@@ -99,6 +113,10 @@ export class Scenes extends DuelBots(SmokeBase) {
       'reaim',
       'dawnSay',
       'abilityRows',
+      // P4 fixes
+      'rustleConfirm',
+      'thicketEdge',
+      'blockLines',
     ];
     for (const name of scenes) {
       if (only.length && !only.includes(name)) continue;
@@ -869,6 +887,45 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (rec.clicked < 2 || !rec.stillOpen) fail(`${this.tag}: ${what} took a tap inside its 350 ms debounce (${JSON.stringify(rec)})`);
   }
 
+  /**
+   * P4-PROD-01: the moment `testId` first appears, note the effects still playing under it (the
+   * cast spotlights, the Bud's peels, sparks and pinches, falling ghosts) with more than 100 ms to
+   * go. Call before the surface opens; check with `expectNoFxUnder`.
+   */
+  async armFxUnder(testId) {
+    await this.page.evaluate((id) => {
+      const rec = (window.__fxUnder ??= {});
+      rec[id] = null;
+      const look = () => {
+        if (!document.querySelector(`[data-testid="${id}"]`)) return false;
+        const els = [...document.querySelectorAll('[data-testid="enemy-cast"], [data-testid="own-cast"], [data-testid^="bud-fx-"], .spirit.is-ghost')];
+        rec[id] = els.flatMap((el) =>
+          el
+            .getAnimations({ subtree: true })
+            .filter((a) => {
+              if (a.playState !== 'running') return false;
+              const t = a.effect?.getComputedTiming?.();
+              if (!t || t.iterations === Infinity) return false;
+              return (Number(t.endTime) || 0) - (Number(a.currentTime) || 0) > 100;
+            })
+            .map((a) => `${el.getAttribute('data-testid') || [...el.classList].slice(0, 2).join('.')}:${a.animationName ?? 'animation'}`),
+        );
+        return true;
+      };
+      if (look()) return;
+      const obs = new MutationObserver(() => {
+        if (look()) obs.disconnect();
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    }, testId);
+  }
+
+  async expectNoFxUnder(testId, what) {
+    await this.waitDuel((id) => window.__fxUnder?.[id] !== null && window.__fxUnder?.[id] !== undefined, testId, 20_000, `${what} to appear`);
+    const playing = await this.page.evaluate((id) => window.__fxUnder[id], testId);
+    if (playing.length) fail(`${this.tag}: ${what} appeared while the board still played ${[...new Set(playing)].join(', ')} (P4-PROD-01)`);
+  }
+
   /** The duel log's lines (plain text). */
   async logLines() {
     return this.page.evaluate(() => (window.__lotusDev.getDuel().log ?? []).map((l) => (typeof l === 'string' ? l : (l.text ?? JSON.stringify(l)))));
@@ -1091,6 +1148,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.tap(pill);
     await this.waitDuel(() => window.__lotus.store.getState().stops.tillDawn === true, null, 3_000, 'Till dawn on');
     await this.armEarlyTap('order-confirm');
+    await this.armFxUnder('order-sheet');
     await page.evaluate(() => {
       const dev = window.__lotusDev;
       dev.enemyAction((s) => {
@@ -1102,7 +1160,19 @@ export class Scenes extends DuelBots(SmokeBase) {
     });
     const sheet = this.byTestId('order-sheet');
     await sheet.waitFor({ timeout: 20_000 });
+    // P4-PROD-01: the cast, its unfurl, the Gravecat's fall and the bud beat have played.
+    await this.expectNoFxUnder('order-sheet', 'the order sheet');
     await this.expectEarlyTapIgnored('order-confirm', '`Let them bud`');
+    // P4-PROD-05: the bar under the backdrop shows no title, hint or button of its own.
+    const bar = await page.evaluate(() => {
+      const shown = (el) => !!el && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== 'none';
+      return {
+        buttons: [...document.querySelectorAll('[data-testid="phase-bar"] .phase-actions button')].map((b) => b.getAttribute('data-label')),
+        title: shown(document.querySelector('[data-testid="phase-bar"] .phase-title')),
+        hint: shown(document.querySelector('[data-testid="phase-hint"]')),
+      };
+    });
+    if (bar.buttons.length || bar.title || bar.hint) fail(`${this.tag}: under the order sheet the phase bar still shows ${JSON.stringify(bar)} (P4-PROD-05)`);
     // Quietly (5.8): no wake alert, and Till dawn stays on.
     const wakes = await page.evaluate(() => window.__lotusDev.wakes());
     if (wakes.alerts > 0) fail(`${this.tag}: the order sheet under Till dawn played a wake alert`);
@@ -1190,9 +1260,12 @@ export class Scenes extends DuelBots(SmokeBase) {
       await this.tapPlay(arrow, target);
       await this.waitDuel(() => window.__lotusDev.getDuel().bud.length === 2, null, 15_000, 'his Heron on your rite');
       await this.armEarlyTap(pay ? 'stake-pay' : 'stake-decline');
+      await this.armFxUnder('stake-prompt');
       await this.unfurlUntil((d) => d.choices[0]?.kind === 'stake', 'the stake prompt');
       const prompt = this.byTestId('stake-prompt');
       await prompt.waitFor();
+      // P4-PROD-01: the Heron's spotlight and its peel have played before the prompt asks.
+      await this.expectNoFxUnder('stake-prompt', 'the stake prompt');
       await page.waitForFunction(() => !!document.querySelector('[data-testid="stake-prompt"][data-anchor]'));
       await this.expectEarlyTapIgnored(pay ? 'stake-pay' : 'stake-decline', pay ? '`Stake 2`' : "`Don't stake`");
       // No timeout: it waits.
@@ -1360,7 +1433,11 @@ export class Scenes extends DuelBots(SmokeBase) {
       const lh = parseFloat(getComputedStyle(name).lineHeight) || 18;
       const nameR = name.getBoundingClientRect();
       const lineR = el.querySelector('.bud-row-line').getBoundingClientRect();
+      // P4-PROD-06: the "·" before the label shows only between the name and it on one line.
+      const headR = el.querySelector('[data-testid="bud-row-head"]').getBoundingClientRect();
+      const sepR = el.querySelector('[data-testid="bud-row-sep"]').getBoundingClientRect();
       return {
+        sepShown: sepR.right > headR.left + 0.5,
         text: el.innerText.replace(/\s+/g, ' ').trim(),
         ribbon: ribbon?.textContent ?? null,
         ribbonPx: ribbon ? parseFloat(getComputedStyle(ribbon).fontSize) : 0,
@@ -1372,6 +1449,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (!/Someone Brought Matches/.test(r.text) || r.ribbon !== 'On arrival') fail(`${this.tag}: the ability row reads "${r.text}" (ribbon "${r.ribbon}")`);
     if (r.ribbonPx < 12) fail(`${this.tag}: the ribbon text is ${r.ribbonPx} px (12 px floor)`);
     if (this.viewport[0] <= 360 && !r.twoLines) fail(`${this.tag}: the Matches row doesn't wrap to two lines at ${this.tag}`);
+    if (r.twoLines && r.sepShown) fail(`${this.tag}: the wrapped ability row starts its second line with "·" (P4-PROD-06)`);
+    if (!r.twoLines && !r.sepShown) fail(`${this.tag}: the one-line ability row lost its "·" between the name and the label`);
     if (!(await this.visible(this.byTestId('ability-reminder')))) fail(`${this.tag}: no ability reminder under the Bud sheet's header`);
     await this.checkSurface('.bud-sheet, [data-testid="bud-row"]', `the Bud sheet's ability row at ${this.tag}`);
     await this.shot('ability-row');
@@ -1398,5 +1477,184 @@ export class Scenes extends DuelBots(SmokeBase) {
     await page.locator('.overlay').waitFor({ state: 'detached' });
     if (await page.evaluate(() => !!window.__appeared?.['order-sheet'])) fail(`${this.tag}: an order sheet opened for identical copies`);
     log(`  ${this.tag} ability rows: "${r.text}" (${r.twoLines ? 'two lines' : 'one line'}, ribbon ${r.ribbonPx} px), "×3" recall row, no order sheet`);
+  }
+  // ---- P4 fixes ----------------------------------------------------------------------
+
+  /**
+   * FC-05 after Rustle (5.6, P4-RULES-01): plan Mistveil Swan and Pillar Sage, tap `Attack ×2`
+   * holding nothing. At your Rustle his Cinder Arrow fells the Swan: it buds, unfurls and Rustle
+   * closes inside his one action, so no resting state shows it budding. The Sage stays planned
+   * and the declaration waits for your confirm.
+   */
+  async rustleConfirmScene() {
+    const { page } = this;
+    await this.load('rustleConfirm', { hold: true });
+    const swan = await this.spiritUid('player', 'mistveil_swan');
+    const sage = await this.spiritUid('player', 'pillar_sage');
+    for (const uid of [swan, sage]) {
+      await this.tap(this.tile(uid));
+      await this.waitDuel((u) => !!document.querySelector(`[data-uid="${u}"].is-planned`), uid, 5_000, 'a planned attacker');
+    }
+    const attack = this.byTestId('main-action');
+    await this.controlReady(attack);
+    const label = await attack.getAttribute('data-label');
+    if (label !== 'Attack ×2') fail(`${this.tag}: with two planned attackers the primary reads "${label}"`);
+    await page.evaluate((target) => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => {
+        const arrow = s.players.enemy.hand.find((c) => c.defId === 'cinder_arrow');
+        return s.phase === 'rustle' && s.active === 'player' && s.bud.length === 0 && arrow
+          ? { type: 'cast', player: 'enemy', uid: arrow.uid, target: { kind: 'spirit', uid: target } }
+          : null;
+      });
+      dev.holdEnemy(false);
+    }, swan);
+    const { duel } = await this.info();
+    await this.tapControl(attack, duel, 'Attack ×2');
+    await this.waitDuel(
+      (u) => {
+        const d = window.__lotusDev.getDuel();
+        return d.phase === 'declareAttackers' && !d.players.player.spirits.some((x) => x.uid === u);
+      },
+      swan,
+      20_000,
+      'the Swan to fall at your Rustle',
+    );
+    await this.unstaged();
+    // Give a wrongful auto-declaration time to go out.
+    await page.waitForTimeout(1_500);
+    const d = await this.duel();
+    if (d.phase !== 'declareAttackers' || (d.combat?.attackers?.length ?? 0) > 0) {
+      fail(`${this.tag}: the planned attack went out on its own after his Arrow budded at your Rustle (${d.phase}, attackers ${JSON.stringify(d.combat?.attackers)})`);
+    }
+    if (!(await this.visible(page.locator('.duel-screen.is-choosing-attack')))) fail(`${this.tag}: no attack step to re-confirm after Rustle`);
+    const confirm = this.byTestId('confirm-attack');
+    await this.controlReady(confirm);
+    const again = await confirm.getAttribute('data-label');
+    if (again !== 'Attack ×1') fail(`${this.tag}: the re-confirm reads "${again}", expected "Attack ×1" (the Sage still planned)`);
+    if (!(await page.locator(`[data-uid="${sage}"].is-lifted`).count())) fail(`${this.tag}: the Sage is no longer chosen for the re-confirm`);
+    await this.checkDuelBars(`the Rustle re-confirm at ${this.tag}`);
+    await this.shot('rustle-reconfirm');
+    const before = (await this.logLines()).length;
+    const sig = await this.info();
+    await this.tapControl(confirm, sig.duel, 'Attack ×1');
+    await this.waitDuel(() => window.__lotusDev.getDuel().phase !== 'declareAttackers', null, 10_000, 'the confirmed attack');
+    const attacks = (await this.logLines()).slice(before).filter((l) => / attacks?\b/.test(l));
+    if (attacks.length !== 1 || !/Pillar Sage/.test(attacks[0]) || /Swan/.test(attacks[0])) fail(`${this.tag}: the confirmed attack reads ${JSON.stringify(attacks)}, expected the Sage alone`);
+    log(`  ${this.tag} Rustle re-confirm: his Arrow felled the Swan inside one action; the Sage waited for "Attack ×1"`);
+  }
+
+  /** The duel screen and the page never scroll sideways. */
+  async horizontalOverflow() {
+    return this.page.evaluate(() => {
+      const root = document.querySelector('[data-testid="duel-screen"]');
+      const doc = document.documentElement;
+      return { page: doc.scrollWidth - doc.clientWidth, screen: root ? root.scrollWidth - root.clientWidth : 0 };
+    });
+  }
+
+  /**
+   * LR-03, 5.6 (P4-PROD-03): his five spirits fill one row edge to edge; his Bisons at both ends
+   * each get a Thicket of three. Both chips stay on screen, still under their tiles, and the duel
+   * never scrolls sideways. (The scene fails if the row doesn't reach the edges, so it can't pass
+   * without testing the edge.)
+   */
+  async thicketEdgeScene() {
+    const { page } = this;
+    await this.load('thicketEdge', { hold: true });
+    await this.enemyAttacks(['em_scorchhorn_bison']);
+    const d0 = await this.duel();
+    const [first, last] = d0.combat.attackers;
+    const sages = d0.players.player.spirits.filter((x) => x.defId === 'pillar_sage').map((x) => x.uid);
+    const saguaros = d0.players.player.spirits.filter((x) => x.defId === 'ec_bl_needlecrown_saguaro').map((x) => x.uid);
+    for (const [blockers, attacker] of [[sages, last], [saguaros, first]]) {
+      for (const b of blockers) {
+        await this.tap(this.tile(b));
+        await this.tap(this.tile(attacker));
+      }
+      await this.waitDuel((u) => document.querySelector(`[data-uid="${u}"] [data-testid="thicket-chip"]`)?.getAttribute('data-text')?.startsWith('Thicket ×3'), attacker, 5_000, 'a Thicket of three');
+    }
+    await page.waitForTimeout(400);
+    const r = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      return [...document.querySelectorAll('[data-testid="thicket"]')].map((t) => {
+        const tr = t.getBoundingClientRect();
+        const tile = t.closest('[data-testid="spirit"]').getBoundingClientRect();
+        return {
+          left: Math.round(tr.left),
+          right: Math.round(tr.right),
+          vw,
+          shift: t.style.getPropertyValue('--thicket-dx') || '0',
+          under: tr.left < tile.right && tr.right > tile.left,
+          edge: Math.round(Math.min(tile.left, vw - tile.right)),
+        };
+      });
+    });
+    const layout = await page.evaluate(() => document.querySelector('[data-testid="field-enemy"]').dataset.layout);
+    if (r.length !== 2) fail(`${this.tag}: ${r.length} Thickets shown, expected 2`);
+    if (!r.some((t) => t.edge <= 20)) fail(`${this.tag}: no Thicket sits on a tile at the screen's edge (layout ${layout}, ${JSON.stringify(r)}): the scene tests nothing`);
+    for (const t of r) {
+      if (t.left < 0 || t.right > t.vw) fail(`${this.tag}: a Thicket chip runs past the screen (${t.left}–${t.right} of ${t.vw}, layout ${layout})`);
+      if (!t.under) fail(`${this.tag}: a Thicket chip slid away from its tile (${JSON.stringify(t)})`);
+    }
+    const over = await this.horizontalOverflow();
+    if (over.page > 0 || over.screen > 0) fail(`${this.tag}: the duel scrolls sideways with Thickets at the row's ends (${JSON.stringify(over)})`);
+    await this.checkDuelBars(`Thickets at a row's ends at ${this.tag}`);
+    await this.shot('thicket-edge');
+    log(`  ${this.tag} Thickets at the row's ends (layout ${layout}): chips at ${r.map((t) => `${t.left}–${t.right} (slid ${t.shift}, tile ${t.edge} px from the edge)`).join(', ')}; no sideways scroll`);
+  }
+
+  /**
+   * FC-02, LR-03 (P4-PROD-04): on the 8v8 board both fields wrap to two rows. You block an
+   * attacker in his far row with a spirit in your far row (and a near pair); each line's ends sit
+   * on its own attacker and blocker, never on a tile of the neighbouring row.
+   */
+  async blockLinesScene() {
+    const { page } = this;
+    await this.load('eightByEight', { hold: true });
+    await this.enemyAttacks();
+    await page.waitForTimeout(400);
+    const rows = await page.evaluate(() => {
+      const tiles = (side) =>
+        [...document.querySelectorAll(`[data-testid="field-${side}"] [data-testid="spirit"]`)].map((t) => ({ uid: t.dataset.uid, top: Math.round(t.getBoundingClientRect().top) }));
+      return { enemy: tiles('enemy'), player: tiles('player'), layouts: [...document.querySelectorAll('.field')].map((f) => f.dataset.layout) };
+    });
+    const d0 = await this.duel();
+    const blockable = new Set(d0.players.enemy.spirits.filter((x) => x.defId === 'pillar_sage' || x.defId === 'em_scorchhorn_bison').map((x) => x.uid));
+    const enemyTops = [...new Set(rows.enemy.map((t) => t.top))].sort((a, b) => a - b);
+    const playerTops = [...new Set(rows.player.map((t) => t.top))].sort((a, b) => a - b);
+    const far = (list, top) => list.filter((t) => t.top === top).map((t) => t.uid);
+    // His far row is the top one, yours the bottom one; the near rows face the phase bar.
+    const pairs = [
+      [far(rows.player, playerTops[playerTops.length - 1])[0], far(rows.enemy, enemyTops[0]).find((u) => blockable.has(u))],
+      [far(rows.player, playerTops[0])[0], far(rows.enemy, enemyTops[enemyTops.length - 1]).find((u) => blockable.has(u))],
+    ].filter(([b, a], i, all) => b && a && all.findIndex(([y, x]) => x === a || y === b) === i);
+    if (pairs.length === 0) fail(`${this.tag}: no blockable attacker for the block-lines check (${JSON.stringify(rows)})`);
+    for (const [b, a] of pairs) {
+      await this.tap(this.tile(b));
+      await this.tap(this.tile(a));
+      await this.waitDuel((u) => !!document.querySelector(`[data-testid="spirit"][data-uid="${u}"] [data-testid="pair-badge"]`), b, 5_000, 'a planned block');
+    }
+    await page.waitForTimeout(500);
+    const ends = await page.evaluate(() => {
+      const svg = document.querySelector('.block-lines');
+      if (!svg) return null;
+      const box = svg.getBoundingClientRect();
+      const at = (x, y) => document.elementFromPoint(box.left + x, box.top + y)?.closest('[data-testid="spirit"]')?.dataset.uid ?? null;
+      return [...svg.querySelectorAll('g')].map((g) => {
+        const l = g.querySelector('line.block-line');
+        const n = (k) => Number(l.getAttribute(k));
+        return { top: at(n('x1'), n('y1')), bottom: at(n('x2'), n('y2')) };
+      });
+    });
+    if (!ends || ends.length !== pairs.length) fail(`${this.tag}: ${ends?.length ?? 0} block lines drawn for ${pairs.length} planned blocks`);
+    for (const [b, a] of pairs) {
+      const line = ends.find((e) => e.top === a);
+      if (!line) fail(`${this.tag}: no block line starts on its attacker ${a}; the ends land on ${JSON.stringify(ends)} (layouts ${rows.layouts.join('/')})`);
+      if (line.bottom !== b) fail(`${this.tag}: the block line from ${a} ends on ${line.bottom}, not on its blocker ${b} (layouts ${rows.layouts.join('/')})`);
+    }
+    await this.checkDuelBars(`block lines on the 8v8 board at ${this.tag}`);
+    await this.shot('block-lines');
+    log(`  ${this.tag} block lines (layouts ${rows.layouts.join('/')}): ${pairs.length} lines, each end on its own attacker and blocker`);
   }
 }

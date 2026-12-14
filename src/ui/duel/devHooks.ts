@@ -208,6 +208,40 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     },
     enemy: { hand: ['sparkcaller_imp', 'elder_solcinder'], shrines: shrines('shrine_ember', 8), deck: deckOf('shrine_ember') },
   }),
+
+  // ---- P4 fixes ------------------------------------------------------------------------
+
+  /**
+   * Rustle re-confirm (5.6, P4-RULES-01): your main phase; you plan Mistveil Swan and Pillar Sage
+   * and tap `Attack ×2` holding nothing; at your Rustle he Cinder Arrows the Swan (enemyAction).
+   * The Arrow buds, unfurls and Rustle closes inside his one action, yet the Sage stays planned
+   * and waits for your confirm.
+   */
+  rustleConfirm: () => ({
+    player: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'pillar_sage'] },
+    enemy: { hand: ['cinder_arrow'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+  }),
+  /**
+   * Thickets at a row's ends (LR-03, P4-PROD-03): his turn; his five spirits fill one row edge to
+   * edge at 390×844 and 360×640. He attacks with the Bisons at both ends; you put three blockers
+   * on each, and neither "Thicket ×3" chip may run past the screen.
+   */
+  thicketEdge: () => ({
+    active: 'enemy',
+    player: {
+      life: 40,
+      hand: [],
+      shrines: shrines('shrine_bloom', 2),
+      deck: deckOf('shrine_bloom'),
+      spirits: ['pillar_sage', 'pillar_sage', 'pillar_sage', 'ec_bl_needlecrown_saguaro', 'ec_bl_needlecrown_saguaro', 'ec_bl_needlecrown_saguaro'],
+    },
+    enemy: {
+      hand: [],
+      shrines: shrines('shrine_ember', 2),
+      deck: deckOf('shrine_ember'),
+      spirits: ['em_scorchhorn_bison', 'pillar_sage', 'pillar_sage', 'pillar_sage', 'em_scorchhorn_bison'],
+    },
+  }),
 };
 
 /** A scene fixture's spec by name (for the unit tests that pin a scene's premise), or null. */

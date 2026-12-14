@@ -5,12 +5,13 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { chooseAiActionTraced } from '../../ai';
-import { applyAction, getOpponentDef, whoMustAct } from '../../engine';
+import { applyAction, blockReason, getOpponentDef, whoMustAct } from '../../engine';
 import type { DuelState } from '../../engine';
 import { build } from '../../engine/testkit';
 import { initGameDb } from '../../data';
 import { fixtureSpec } from './devHooks';
 import { isDecisionPoint } from './pacing';
+import { autoDeclare, nextRustleBudded, plannedAttackers } from './thicket';
 
 beforeAll(() => initGameDb());
 
@@ -46,5 +47,38 @@ describe('decision beat scene fixtures (smoke decisionBeatScene, 5.3)', () => {
   it('beatNone: the engine passes for him inside your action (no say to answer)', () => {
     const s = endTurnIn('beatNone');
     expect(s.active).toBe('enemy');
+  });
+});
+
+describe('P4 fix scene fixtures', () => {
+  const LIGHT = { stops: { wake: 'light', slipIn: false, tillDawn: false } } as const;
+
+  it('rustleConfirm: his Arrow at your Rustle buds and unfurls inside his one action; the Sage waits for a re-confirm', () => {
+    const s0 = build({ seed: 7, ...fixtureSpec('rustleConfirm')! });
+    const planned = s0.players.player.spirits.map((x) => x.uid);
+    const swan = s0.players.player.spirits.find((x) => x.defId === 'mistveil_swan')!.uid;
+    const s1 = applyAction(s0, { type: 'goToCombat', player: 'player' }, LIGHT);
+    // He holds the Arrow: the engine stops for him at your Rustle (the scene scripts his cast).
+    expect(s1.phase).toBe('rustle');
+    expect(whoMustAct(s1)).toBe('enemy');
+    const arrow = s1.players.enemy.hand.find((c) => c.defId === 'cinder_arrow')!.uid;
+    const s2 = applyAction(s1, { type: 'cast', player: 'enemy', uid: arrow, target: { kind: 'spirit', uid: swan } }, LIGHT);
+    expect(s2.phase).toBe('declareAttackers');
+    expect(s2.bud).toEqual([]);
+    expect(s2.players.player.spirits.some((x) => x.uid === swan)).toBe(false);
+    let flag = nextRustleBudded(false, s0, s1);
+    flag = nextRustleBudded(flag, s1, s2);
+    expect(flag).toBe(true);
+    expect(autoDeclare(s2, planned, flag)).toBeNull();
+    expect(plannedAttackers(s2, planned)).toHaveLength(1);
+  });
+
+  it('thicketEdge: three of your spirits can join on each of his Bisons', () => {
+    const s = build({ seed: 7, ...fixtureSpec('thicketEdge')! });
+    const bisons = s.players.enemy.spirits.filter((x) => x.defId === 'em_scorchhorn_bison');
+    expect(bisons).toHaveLength(2);
+    expect(s.players.enemy.spirits[0].uid).toBe(bisons[0].uid);
+    expect(s.players.enemy.spirits[4].uid).toBe(bisons[1].uid);
+    for (const b of s.players.player.spirits) for (const a of bisons) expect(blockReason(s, b.uid, a.uid)).toBeNull();
   });
 });
