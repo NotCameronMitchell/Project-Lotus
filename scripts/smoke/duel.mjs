@@ -6,7 +6,9 @@
  * mode has `confirm-attack` ("Attack ×N") and `skip-attack`; block mode `confirm-blocks`
  * and `no-blocks`. Choices (WP-08, 5.4b–5.4d): the order sheet's `Let them bud`
  * (`order-confirm`), a glowing target to re-aim an ability, and the stake prompt's
- * `Stake 2` (`stake-pay`) or `Don't stake` (`stake-decline`) in the phase bar.
+ * `Stake 2` (`stake-pay`) or `Don't stake` (`stake-decline`) in the phase bar. The
+ * AI-guided bot uses the Spurs the AI picks (5.7: the ✴️ gem, the popover's `Spur`, a
+ * target) and aims Nips at Bud items through the Bud fan (P4 gate: WP-07's AI sends both).
  * Every relabel ignores taps for 350 ms and the board can be staged for a decision
  * beat, so taps on these controls go through `tapControl`, which waits for a settled
  * label and taps again if the first tap was ignored.
@@ -15,6 +17,16 @@ import { DUEL_TIMEOUT_MS, MAIN_PHASES, fail, log } from './common.mjs';
 
 /** A chosen attacker in the attack step: lifted with a sword ribbon (LR-10), class `is-attacking`. */
 const CHOSEN_ATTACKER = '[data-testid="field-player"] [data-testid="spirit"].is-attacking';
+
+/**
+ * The glowing element for a target in targeting mode: a spirit tile, a portrait, or (a Nip
+ * aimed at the Bud) its item in the Bud fan, which opens while a Bud item can be aimed at.
+ */
+function glowingTarget(t) {
+  if (t.kind === 'spirit') return `[data-testid="spirit"][data-uid="${t.uid}"].is-target`;
+  if (t.kind === 'player') return `[data-testid="${t.player}-portrait"].is-target`;
+  return `[data-testid="bud-fan-item"][data-bud-id="${t.id}"].is-target`;
+}
 
 /** The duel bots as a mixin over `SmokeBase` (the meta session and the scenes both use them). */
 export const DuelBots = (Base) =>
@@ -231,6 +243,9 @@ export const DuelBots = (Base) =>
           return;
         case 'declareBlockers':
           await this.confirmBlocks(action.blocks);
+          return;
+        case 'spur':
+          await this.useSpur(duel, action);
           return;
         // The say and choices (v0.3): passing is `Unfurl`; a choice is answered on its surface.
         case 'pass':
@@ -505,8 +520,7 @@ export const DuelBots = (Base) =>
       const { page } = this;
       await this.shotFirst('duel-targeting');
       let options;
-      if (target?.kind === 'spirit') options = [`[data-testid="spirit"][data-uid="${target.uid}"].is-target`];
-      else if (target?.kind === 'player') options = [`[data-testid="${target.player}-portrait"].is-target`];
+      if (target) options = [glowingTarget(target)];
       else {
         options = [
           '[data-testid="field-enemy"] [data-testid="spirit"].is-target',
@@ -532,6 +546,62 @@ export const DuelBots = (Base) =>
         uid,
       );
       return true;
+    }
+
+    /**
+     * A Spur the AI chose (5.7): tap its ✴️ gem (on the spirit, or beside the talisman chip),
+     * then the popover's `Spur`, then its target when it has one, and wait for it to bud.
+     */
+    async useSpur(duel, action) {
+      const { page } = this;
+      const gem = page
+        .locator(
+          `[data-testid="spirit"][data-uid="${action.uid}"] [data-testid="spur-gem"], ` +
+            `.talisman-slot:has(> [data-testid="talisman"][data-uid="${action.uid}"]) > [data-testid="spur-gem"]`,
+        )
+        .first();
+      try {
+        await gem.waitFor({ timeout: 10_000 });
+      } catch {
+        fail(`the AI chose a Spur of ${action.uid}, but no Spur gem shows for it`);
+      }
+      const state = await gem.getAttribute('data-state');
+      if (state !== 'ready') fail(`the AI chose a Spur of ${action.uid}, but its gem is "${state}"`);
+      // The log, not `duelSig`: a harmless Spur can bud and unfurl (he passes at once) between
+      // two polls, which leaves the signature as it was.
+      const logLength = () => page.evaluate(() => window.__lotus.store.getState().run?.duel?.log.length ?? 0);
+      const before = await logLength();
+      // The screen drops a play while the board is staged for a beat (DuelScreen's `act`), and a
+      // beat can start just after the check: then the popover and the aim close with nothing
+      // sent, and the gem is tapped again.
+      for (let attempt = 1; ; attempt++) {
+        await this.unstaged();
+        await this.tap(gem);
+        await this.byTestId('spur-popover').waitFor();
+        await this.shotFirst('duel-spur-popover');
+        await this.unstaged();
+        await this.tap(this.byTestId('spur-use'));
+        if (action.target) {
+          await page.locator('.duel-screen.is-targeting').waitFor();
+          await this.unstaged();
+          await this.tap(page.locator(glowingTarget(action.target)).first());
+        }
+        try {
+          await this.waitUntil(
+            (n) => {
+              const d = window.__lotus.store.getState().run?.duel;
+              return !d || !!d.winner || d.log.length !== n;
+            },
+            before,
+            attempt < 3 ? 3_000 : 15_000,
+          );
+          break;
+        } catch (err) {
+          if (attempt >= 3 || (await logLength()) !== before) throw err;
+          log(`  the Spur of ${action.uid} was not sent (attempt ${attempt}); tapping its gem again`);
+        }
+      }
+      log(`  Spur of ${action.uid} (turn ${duel.turn}, ${duel.phase}) used through its gem${action.target ? ' and a target' : ''}`);
     }
 
     /** Tap attackers (null = every ready spirit), then Confirm attack, or Skip with none. */
