@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const DIST = path.join(ROOT, 'dist');
 /** The smoke build (`vite build --mode smoke`): the app plus the dev-only duel fixture hooks. */
-export const SMOKE_DIST = path.join(ROOT, 'build', 'smoke');
+export const SMOKE_DIST = path.join(ROOT, 'dist-smoke');
 export const SHOTS = path.join(ROOT, 'screenshots', 'smoke');
 export const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
 

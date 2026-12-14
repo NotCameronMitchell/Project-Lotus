@@ -49,7 +49,7 @@
  * production bundle (dist/) must contain no `__lotusDev`.
  *
  * Then the duel scenes (scripts/smoke/scenes.mjs) run at 390x844 and 360x640 on a
- * smoke build (`vite build --mode smoke` into build/smoke/, made here), which adds
+ * smoke build (`vite build --mode smoke --outDir dist-smoke`, made here), which adds
  * the dev-only `window.__lotusDev` fixture hooks: the Bud scene (cast, enemy Nip
  * through `enemyAction`, Unfurl), Slip in on the enemy's turn, a Spur with a
  * target, Till dawn, Light sleep, the auto-end ring and the decision-beat scene.
@@ -123,7 +123,7 @@ function checkNoDevHooks() {
 
 /** The smoke build: the same app plus the dev-only fixture hooks (`--mode smoke`). */
 function buildSmoke() {
-  log('building the smoke build (vite build --mode smoke) into build/smoke/');
+  log('building the smoke build (vite build --mode smoke --outDir dist-smoke)');
   const res = spawnSync(process.execPath, [VITE_BIN, 'build', '--mode', 'smoke', '--outDir', SMOKE_DIST, '--emptyOutDir', '--logLevel', 'warn'], {
     cwd: ROOT,
     stdio: ['ignore', 'inherit', 'inherit'],
