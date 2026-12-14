@@ -13,7 +13,7 @@ import {
   type TriggerKind,
 } from '../../engine/types';
 import { applyAction, getSpiritView, getValidTargets, needsTarget, opponentOf } from '../../engine';
-import { build, uidIn, type BuildSpec } from '../../engine/testkit';
+import { build, castAndUnfurl, passAll, uidIn, type BuildSpec } from '../../engine/testkit';
 import { CARDS, GAME_DB, describeCard, initGameDb } from '../index';
 import { ECHOES_STONE } from './echoes_stone';
 import { ECHOES_MULTI } from './echoes_multi';
@@ -494,7 +494,7 @@ function castFrom(state: DuelState, id: string, pick?: (s: DuelState) => string)
   const targets = getValidTargets(state, 'player', uid);
   let target = targets[0];
   if (pick) target = { kind: 'spirit', uid: pick(state) };
-  return applyAction(state, { type: 'cast', player: 'player', uid, ...(needsTarget(c) && target ? { target } : {}) });
+  return castAndUnfurl(state, id, needsTarget(c) && target ? target : undefined);
 }
 const cast = (id: string, extra: BuildSpec = {}) =>
   castFrom(board({ ...extra, player: { hand: [id], ...extra.player } }), id);
@@ -502,10 +502,10 @@ const cast = (id: string, extra: BuildSpec = {}) =>
 /** The active player attacks with `attackers`; the defender blocks with [blocker, attacker] pairs (uids). */
 function combat(s: DuelState, attackers: string[], blocks: Array<[string, string]> = []): DuelState {
   const atk = s.active;
-  s = applyAction(s, { type: 'goToCombat', player: atk });
-  s = applyAction(s, { type: 'declareAttackers', player: atk, attackers });
+  s = passAll(applyAction(s, { type: 'goToCombat', player: atk }));
+  s = passAll(applyAction(s, { type: 'declareAttackers', player: atk, attackers }));
   if (s.phase === 'declareBlockers') {
-    s = applyAction(s, { type: 'declareBlockers', player: opponentOf(atk), blocks: Object.fromEntries(blocks) });
+    s = passAll(applyAction(s, { type: 'declareBlockers', player: opponentOf(atk), blocks: Object.fromEntries(blocks) }));
   }
   return s;
 }

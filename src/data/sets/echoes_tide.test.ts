@@ -11,8 +11,8 @@ import {
   type Selector,
   type TriggerKind,
 } from '../../engine/types';
-import { applyAction, getValidTargets, needsTarget } from '../../engine';
-import { build, uidIn } from '../../engine/testkit';
+import { getValidTargets, needsTarget } from '../../engine';
+import { build, castAndUnfurl, uidIn } from '../../engine/testkit';
 import { CARDS, GAME_DB, describeCard, initGameDb } from '../index';
 import { ECHOES_BLOOM } from './echoes_bloom';
 import { ECHOES_TIDE } from './echoes_tide';
@@ -476,7 +476,8 @@ function cast(id: string): DuelState {
   const targets = getValidTargets(state, 'player', uid);
   if (needsTarget(c)) expect(targets.length, id).toBeGreaterThan(0);
   // Rites aimed at enemies take the first enemy spirit; friendly ones take my spirit.
-  return applyAction(state, { type: 'cast', player: 'player', uid, ...(needsTarget(c) ? { target: targets[0] } : {}) });
+  // The cast answers any choice it opens and unfurls (testkit castAndUnfurl).
+  return castAndUnfurl(state, id, needsTarget(c) ? targets[0] : undefined);
 }
 
 describe('Echoes Tide cards in the engine', () => {

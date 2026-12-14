@@ -13,7 +13,7 @@ import {
   type TriggerKind,
 } from '../../engine/types';
 import { applyAction, canAttack, couldBlock, getSpiritView, getValidTargets, needsTarget } from '../../engine';
-import { build, castCard, spiritRef, uidIn } from '../../engine/testkit';
+import { build, castAndUnfurl, passAll, spiritRef, uidIn } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
 import { CARDS, GAME_DB, describeCard, initGameDb } from '../index';
 import { ECHOES_EMBER } from './echoes_ember';
@@ -467,11 +467,14 @@ function duel(spec: BuildSpec): DuelState {
   });
 }
 
-/** The player attacks with `attackers` (defIds); the enemy declares no blocks. */
+/**
+ * The player attacks with `attackers` (defIds); the enemy declares no blocks. Every
+ * window and choice on the way passes with its assumed answer (testkit passAll).
+ */
 function attack(s: DuelState, attackers: string[]): DuelState {
-  s = applyAction(s, { type: 'goToCombat', player: 'player' });
-  s = applyAction(s, { type: 'declareAttackers', player: 'player', attackers: attackers.map((a) => sp(s, 'player', a)) });
-  if (s.phase === 'declareBlockers') s = applyAction(s, { type: 'declareBlockers', player: 'enemy', blocks: {} });
+  s = passAll(applyAction(s, { type: 'goToCombat', player: 'player' }));
+  s = passAll(applyAction(s, { type: 'declareAttackers', player: 'player', attackers: attackers.map((a) => sp(s, 'player', a)) }));
+  if (s.phase === 'declareBlockers') s = passAll(applyAction(s, { type: 'declareBlockers', player: 'enemy', blocks: {} }));
   return s;
 }
 
@@ -490,7 +493,7 @@ describe('Echoes Ember cards in the engine', () => {
     const uid = uidIn(state, 'player', 'hand', c.id);
     const targets = getValidTargets(state, 'player', uid);
     if (needsTarget(c)) expect(targets.length, c.id).toBeGreaterThan(0);
-    state = applyAction(state, { type: 'cast', player: 'player', uid, ...(needsTarget(c) ? { target: targets[0] } : {}) });
+    state = castAndUnfurl(state, c.id, needsTarget(c) ? targets[0] : undefined);
     const me = state.players.player;
     expect(me.hand.some((x) => x.uid === uid), c.id).toBe(false);
     if (c.type === 'rite') expect(me.graveyard.some((x) => x.uid === uid), c.id).toBe(true);
@@ -501,7 +504,7 @@ describe('Echoes Ember cards in the engine', () => {
 
   it('Bonfire-Hearted Oni throws 2 + 2 damage at enemy spirits on arrival', () => {
     let s = duel({ player: { hand: ['ec_em_bonfire_hearted_oni'] }, enemy: { spirits: ['fernback_elk'] } });
-    s = castCard(s, 'ec_em_bonfire_hearted_oni');
+    s = castAndUnfurl(s, 'ec_em_bonfire_hearted_oni');
     // the only enemy spirit (3/4) takes both hits and falls
     expect(spiritIds(s, 'enemy')).toEqual([]);
     expect(s.events.filter((e) => e.type === 'damage' && e.amount === 2)).toHaveLength(2);
@@ -518,7 +521,7 @@ describe('Echoes Ember cards in the engine', () => {
     let s = duel({ player: { hand: ['ec_em_festival_dart'], spirits: ['ec_em_coalknuckle_brawler'] } });
     const dart = uidIn(s, 'player', 'hand', 'ec_em_festival_dart');
     expect(getValidTargets(s, 'player', dart)).toContainEqual({ kind: 'player', player: 'enemy' });
-    s = castCard(s, 'ec_em_festival_dart', { kind: 'player', player: 'enemy' });
+    s = castAndUnfurl(s, 'ec_em_festival_dart', { kind: 'player', player: 'enemy' });
     expect(s.players.enemy.life).toBe(18);
     const view = getSpiritView(s, sp(s, 'player', 'ec_em_coalknuckle_brawler'));
     expect([view.power, view.toughness]).toEqual([3, 3]);
@@ -527,7 +530,7 @@ describe('Echoes Ember cards in the engine', () => {
   it('Hearthbrood Salamander makes a Cinder for each rite; Afterimage of Flame grants Twofold', () => {
     let s = duel({ player: { hand: ['ec_em_afterimage_of_flame'], spirits: ['ec_em_hearthbrood_salamander'] } });
     const sal = sp(s, 'player', 'ec_em_hearthbrood_salamander');
-    s = castCard(s, 'ec_em_afterimage_of_flame', spiritRef(sal));
+    s = castAndUnfurl(s, 'ec_em_afterimage_of_flame', spiritRef(sal));
     expect(spiritIds(s, 'player')).toEqual(['ec_em_hearthbrood_salamander', 'token_cinder']);
     const view = getSpiritView(s, sal);
     expect(view.keywords).toContain('twinstrike');
@@ -539,7 +542,7 @@ describe('Echoes Ember cards in the engine', () => {
       player: { hand: ['ec_em_wildfire_season'], spirits: ['ec_em_twice_born_sunhawk'] },
       enemy: { spirits: ['fernback_elk', 'dewmoss_sprite', 'ec_em_twice_born_sunhawk'] },
     });
-    s = castCard(s, 'ec_em_wildfire_season');
+    s = castAndUnfurl(s, 'ec_em_wildfire_season');
     expect(spiritIds(s, 'enemy')).toEqual(['fernback_elk']);
     expect(spiritIds(s, 'player')).toEqual(['ec_em_twice_born_sunhawk']);
     expect(handIds(s, 'enemy')).toContain('ec_em_twice_born_sunhawk');
@@ -547,7 +550,7 @@ describe('Echoes Ember cards in the engine', () => {
 
   it('Wickmouse Scout fetches a rite from the deck', () => {
     let s = duel({ player: { hand: ['ec_em_wickmouse_scout'], deck: ['shrine_ember', 'kindle_newt', 'cinder_arrow'] } });
-    s = castCard(s, 'ec_em_wickmouse_scout');
+    s = castAndUnfurl(s, 'ec_em_wickmouse_scout');
     expect(handIds(s, 'player')).toEqual(['cinder_arrow']);
   });
 
@@ -560,7 +563,7 @@ describe('Echoes Ember cards in the engine', () => {
     expect(couldBlock(s, sp(s, 'enemy', 'dewmoss_sprite'), tigress)).toBe(false);
     expect(couldBlock(s, sp(s, 'enemy', 'barkclad_ox'), tigress)).toBe(true);
     expect(canAttack(s, tigress)).toBe(false);
-    s = castCard(s, 'ec_em_sunrise_charge');
+    s = castAndUnfurl(s, 'ec_em_sunrise_charge');
     expect(canAttack(s, tigress)).toBe(true);
     expect(getSpiritView(s, tigress).power).toBe(4);
   });
