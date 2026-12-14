@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { initGameDb, OPPONENTS } from '../data';
 import { getCardDef } from '../engine';
 import type { OpponentTier, PlayerId } from '../engine';
+import { metricsLines, rowTimeLines, type DuelMetrics } from './metrics';
 import { playDuel } from './selfplay';
 
 const REPS = Math.max(1, Number(process.env.SIM_REPS ?? 4));
@@ -42,12 +43,15 @@ describe('balance simulation', () => {
     let decisionTotal = 0;
     let decisionMax = 0;
     const allTimes: number[] = [];
+    const allRows: string[] = [];
     let maxActions = 0;
     // Actions per duel (plan 2.5): every engine action either seat sends, `pass` and choice answers included.
     const actionsPerDuel: number[] = [];
     const actionTypes: Record<string, number> = {};
     const bud: Record<string, number> = {};
     let capped = 0;
+    // The 4.5 / round-2 counters of every scored duel (metrics.ts).
+    const metrics: DuelMetrics[] = [];
     const t0 = performance.now();
 
     for (const a of opps) {
@@ -70,6 +74,8 @@ describe('balance simulation', () => {
             continue;
           }
           turns += res.turns;
+          metrics.push(res.metrics);
+          allRows.push(...res.decisionRows);
           for (const t of res.decisionMs) {
             decisions++;
             decisionTotal += t;
@@ -108,6 +114,7 @@ describe('balance simulation', () => {
       }
     }
     const elapsed = performance.now() - t0;
+    const rowLines = rowTimeLines(allRows, allTimes);
     allTimes.sort((x, y) => x - y);
     const median = allTimes[Math.floor(allTimes.length / 2)] ?? 0;
     const p99 = allTimes[Math.floor(allTimes.length * 0.99)] ?? 0;
@@ -132,6 +139,8 @@ describe('balance simulation', () => {
     lines.push(
       `decisions ${decisions}: avg ${(decisionTotal / decisions).toFixed(2)} ms, median ${median.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms, max ${decisionMax.toFixed(1)} ms`,
     );
+    lines.push(...metricsLines(metrics, allTimes));
+    lines.push(...rowLines);
     lines.push(`endings: ${Object.entries(endings).map(([k, v]) => `${k} ${v} (${pct(v, duels).trim()})`).join(', ')}`);
     lines.push(`by AI style: ${[...styleStats.entries()].map(([k, v]) => `${k} ${pct(v.w, v.g).trim()}`).join(', ')}`);
     lines.push('');
@@ -202,6 +211,11 @@ describe('balance simulation', () => {
     expect(capped / duels).toBeLessThanOrEqual(0.01);
     // From P3 on (plan 8.1): real cards never reach the valve.
     expect(bud.triggerFaded ?? 0).toBe(0);
+    // Plan 2.5 / 8.3 (WP-07): self-play stays within 130 actions and 4 ms per decision, abilities
+    // on the Bud; no AI decision ever fell back after an error or an illegal choice.
+    expect(avgActions).toBeLessThanOrEqual(130);
+    expect(decisionTotal / Math.max(1, decisions)).toBeLessThanOrEqual(4);
+    expect(metrics.reduce((x, m) => x + m.faults, 0)).toBe(0);
   });
 });
 

@@ -148,6 +148,7 @@ function candidates(state: DuelState, me: PlayerId, opts: CandOpts): Cand[] {
 const pass = (me: PlayerId): Action => ({ type: 'pass', player: me });
 
 const HELP_KINDS: ReadonlySet<Kind> = new Set(['nip', 'help']);
+const NIP_ONLY: ReadonlySet<Kind> = new Set(['nip']);
 const BRINK_KINDS: ReadonlySet<Kind> = new Set(['help', 'harm']);
 const RUSTLE_DEFEND_KINDS: ReadonlySet<Kind> = new Set(['harm', 'spirit']);
 const RUSTLE_ATTACK_KINDS: ReadonlySet<Kind> = new Set(['harm']);
@@ -197,7 +198,12 @@ function answerTop(state: DuelState, ctx: EvalCtx, lim: Limits, top: BudItem): D
   if (ability && !harmsSide(state, top, me) && !harmsLife(state, top, me)) return { action: pass(me), row: 'harmless-ability' };
   const focus = threatened(state, top, me);
   if (state.phase === 'brink' && !state.resume) for (const uid of combatants(state)) focus.add(uid);
-  return respond(state, ctx, lim, ability ? 'harmful-ability' : 'enemy-item', { allow: HELP_KINDS, nipTop: top, focus }, RESPONSE_MARGIN[ctx.style]);
+  // An enemy spirit or talisman card does its harm through its arrival ability, which buds aimed
+  // at the cast-time target and gets its own say: protect then, when protection makes it drop
+  // (R-D1), not now, when it would only re-aim at another spirit. Now only a Nip answers it.
+  const permanent = top.source.kind === 'card' && getCardDef(top.source.card.defId).type !== 'rite';
+  const allow = permanent ? NIP_ONLY : HELP_KINDS;
+  return respond(state, ctx, lim, ability ? 'harmful-ability' : 'enemy-item', { allow, nipTop: top, focus }, RESPONSE_MARGIN[ctx.style]);
 }
 
 /** My spirits an item aims at or pricks. */
