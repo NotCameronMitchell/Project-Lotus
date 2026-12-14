@@ -290,10 +290,10 @@ export function CodexScreen() {
   const relicsOpen = relics.filter((r) => isUnlocked(meta, r.unlock)).length;
   return (
     <div class="screen screen-fixed codex-screen" data-testid="codex-screen">
-      <TopBar title="Codex" onBack={() => actions.navigate('home')} />
+      <TopBar title="Herbarium" onBack={() => actions.navigate('home')} />
       <div class="codex-tabs">
         <Segmented<Tab>
-          label="Codex sections"
+          label="Herbarium sections"
           value={tab}
           onChange={setTab}
           options={[

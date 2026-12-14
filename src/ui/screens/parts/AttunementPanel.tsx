@@ -152,10 +152,10 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
         <div class="attune-duals">
           <span class="tiny faint">
             {energyTalismans.length === 0
-              ? 'Dual shrines you drafted (count toward the total):'
+              ? 'Dual shrines in your deck (count toward the total):'
               : duals.length === 0
-                ? 'Energy talismans you drafted (extra energy on top of the total):'
-                : 'Dual shrines (count toward the total) and energy talismans (extra energy) you drafted:'}
+                ? 'Energy talismans in your deck (extra energy on top of the total):'
+                : 'Dual shrines (count toward the total) and energy talismans (extra energy) in your deck:'}
           </span>
           <div class="row wrap gap-xs">
             {[...duals, ...energyTalismans].map((d) => (
@@ -173,8 +173,8 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
         <ShareBar label="Shrines" values={shrineShare} />
       </div>
       <p class="tiny faint">
-        Your deck wants max(10, ¾ × spirits, rites &amp; other talismans) shrines; drafted dual shrines count toward
-        it. Energy talismans are extra energy on top.
+        About 3 shrines for every 4 other cards (at least 10). Dual shrines count toward it; energy talismans are
+        extra energy on top.
       </p>
     </section>
   );

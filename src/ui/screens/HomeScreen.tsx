@@ -9,10 +9,10 @@ import { PetalCount } from '../components/TopBar';
 import { APP_VERSION } from '../components/version';
 
 const STAGE_LABEL: Record<RunState['stage'], string> = {
-  draft: 'Drafting',
+  draft: 'Sowing',
   ladder: 'On the path',
   duel: 'Mid-duel',
-  reward: 'Choosing a reward',
+  reward: 'Harvest',
   victory: 'Victory!',
   defeat: 'Run over',
 };
@@ -21,7 +21,7 @@ function runProgress(run: RunState): string {
   const thorn = run.difficulty > 0 ? ` · Thorn ${run.difficulty}` : '';
   if (run.stage === 'draft' && run.draft) {
     const pick = run.draft.totalPicks - run.draft.picksLeft + 1;
-    return `Drafting · pick ${pick}/${run.draft.totalPicks}${thorn}`;
+    return `Sowing · seed ${pick} of ${run.draft.totalPicks}${thorn}`;
   }
   const duel = Math.min(run.position + 1, run.gauntlet.length);
   return `${STAGE_LABEL[run.stage]} · duel ${duel}/${run.gauntlet.length}${thorn}`;
@@ -33,7 +33,7 @@ function thornSummary(level: number): string {
   return `${THORN_RULES[level] ?? ''} +${bonus}% petals.`;
 }
 
-/** Title screen: continue / new run (with Thorn picker), Lotus Tree, Codex, Settings, stats. */
+/** Title screen: continue / new run (with Thorn picker), Lotus Tree, Herbarium, Settings, stats. */
 export function HomeScreen() {
   const meta = useStore((s) => s.meta);
   const run = useStore((s) => s.run);
@@ -113,7 +113,7 @@ export function HomeScreen() {
             Lotus Tree
           </Button>
           <Button variant="secondary" icon="📖" onClick={() => actions.navigate('codex')} data-testid="nav-codex">
-            Codex
+            Herbarium
           </Button>
           <Button variant="secondary" icon="⚙️" onClick={() => actions.navigate('settings')} data-testid="nav-settings">
             Settings

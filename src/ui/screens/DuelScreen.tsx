@@ -501,7 +501,7 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     if (phase === 'mulligan') {
       return {
         title: 'Opening hand',
-        hint: 'Keep it or mulligan',
+        hint: 'Keep it or replant',
         tone: 'mine',
         primary: { label: 'Keep hand', onClick: () => act({ type: 'keepHand', player: me }) },
       };
