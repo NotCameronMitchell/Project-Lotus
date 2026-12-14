@@ -186,7 +186,7 @@ function effectValue(e: Effect, counts: BoardCounts, onSpirit = true): number {
     case 'drain':
       return 1.8 * e.amount;
     case 'loseLife':
-      return -0.8 * e.amount;
+      return e.to === 'opponent' ? 1.0 * e.amount : -0.8 * e.amount;
     case 'rampShrine':
       return 1.5;
     case 'recall':

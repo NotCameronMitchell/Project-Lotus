@@ -176,8 +176,11 @@ export type Effect =
   | { kind: 'summon'; token: string; count: number }
   /** Opponent loses `amount` life and you gain `amount`. */
   | { kind: 'drain'; amount: number }
-  /** You lose life (a cost-like drawback, not damage). */
-  | { kind: 'loseLife'; amount: number }
+  /**
+   * You lose life (a cost-like drawback, not damage). With `to: 'opponent'` your opponent
+   * loses it instead, also not damage (plan 3.2, Silt Settles Over It: "Its caster loses 2 life.").
+   */
+  | { kind: 'loseLife'; amount: number; to?: 'opponent' }
   /** Put a shrine card from your deck onto the battlefield (exhausted unless stated). */
   | { kind: 'rampShrine'; exhausted: boolean }
   /** Return a random spirit card from your Fallen pile (graveyard) to your hand. */

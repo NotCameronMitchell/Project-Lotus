@@ -243,6 +243,7 @@ function effectSentence(effect: Effect, ctx: TextContext): string {
     case 'drain':
       return `Your opponent loses ${effect.amount} life and you gain ${effect.amount} life.`;
     case 'loseLife':
+      if (effect.to === 'opponent') return `${capitalize(objectPhrase('opponent', ctx))} loses ${effect.amount} life.`;
       return `You lose ${effect.amount} life.`;
     case 'rampShrine':
       return `Put a shrine from your deck into play${effect.exhausted ? ' exhausted' : ''}.`;

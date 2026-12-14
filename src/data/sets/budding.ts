@@ -76,7 +76,7 @@ export const SMALL_HOURS_SET: CardDef[] = [
     cost: cost(1, TI, SH),
     rarity: 'uncommon',
     // A Nip only hits the opponent's items (R-N1), so the opponent is always its caster.
-    effects: [nip(), fx.damage(2, 'opponent')],
+    effects: [nip(), fx.loseLife(2, 'opponent')],
     target: tgt.budding(['rite', 'spirit', 'talisman']),
     glyph: '🫙',
     flavor: 'Give the water an hour, and the bottom keeps whatever fell in.',

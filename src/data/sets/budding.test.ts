@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { CardDef, CardType, Element, Rarity } from '../../engine/types';
-import { CARDS, CARD_SET_NAME, CARD_SET_ORDER, GAME_DB, cardSetOf, cardTypeLine, describeCard, formatCost } from '../index';
+import { applyAction } from '../../engine';
+import { build, castCard, passAll, playerRef, uidIn } from '../../engine/testkit';
+import { CARDS, CARD_SET_NAME, CARD_SET_ORDER, GAME_DB, cardSetOf, cardTypeLine, describeCard, formatCost, initGameDb } from '../index';
 import { draftPool } from '../../run/offers';
 import { newMeta } from '../../run/meta';
 import { SMALL_HOURS_SET } from './budding';
@@ -47,10 +49,9 @@ const TABLE: Record<string, Row & { name: string }> = {
     text: ['Nip target budding Spur or ability. Draw a card.'],
   },
   bd_silt_settles_over_it: {
-    // Plan 3.2 reads "Its caster loses 2 life."; the v0.3 Effect type has no opponent life
-    // loss, so the card deals 2 damage to the Nip's target's caster (always the opponent).
+    // Plan 3.2: "Its caster loses 2 life." (loseLife to the opponent, who always cast the Nip's target).
     name: 'Silt Settles Over It', type: 'rite', speed: 'windsown', elements: ['tide', 'shade'], cost: '1🌊🌑', rarity: U,
-    text: ['Nip target budding card. Deal 2 damage to its caster.'],
+    text: ['Nip target budding card. Its caster loses 2 life.'],
   },
   bd_under_the_eaves: {
     name: 'Under the Eaves', type: 'rite', speed: 'windsown', elements: ['stone'], cost: '1🪨', rarity: U,
@@ -178,5 +179,29 @@ describe('Small Hours (plan 3.1, 3.2)', () => {
     // Plan 3.1: 352 + 17 cards, 342 + 17 draftable.
     expect(CARDS).toHaveLength(369);
     expect(CARDS.filter((c) => !c.token && !c.basic)).toHaveLength(359);
+  });
+});
+
+describe('Silt Settles Over It in the engine', () => {
+  beforeAll(() => initGameDb());
+
+  // P2 gate regression: the card used to deal 2 damage (so Kindling Charm made it 3);
+  // plan 3.2 says "Its caster loses 2 life.", which is life loss, not damage.
+  it('nips the budding card and its caster loses exactly 2 life, even with an effect-damage bonus', () => {
+    for (const relics of [[], ['kindling_charm']]) {
+      let s = build({
+        player: { hand: ['cinder_arrow'], shrines: ['shrine_ember', 'shrine_ember'] },
+        enemy: { hand: ['bd_silt_settles_over_it'], shrines: ['shrine_tide', 'shrine_shade', 'shrine_tide'], relics },
+      });
+      s = castCard(s, 'cinder_arrow', playerRef('enemy'));
+      const id = s.bud.at(-1)!.id;
+      s = applyAction(s, { type: 'cast', player: 'enemy', uid: uidIn(s, 'enemy', 'hand', 'bd_silt_settles_over_it'), target: { kind: 'bud', id } });
+      s = passAll(s);
+      expect(s.events.some((e) => e.type === 'damage')).toBe(false);
+      expect(s.players.player.life, relics.join()).toBe(18);
+      expect(s.players.enemy.life, relics.join()).toBe(20); // the Arrow was nipped
+      expect(s.players.player.graveyard.map((c) => c.defId)).toEqual(['cinder_arrow']);
+      expect(s.log.map((l) => l.text)).toContain('You lose 2 life.');
+    }
   });
 });

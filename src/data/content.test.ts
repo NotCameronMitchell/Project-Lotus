@@ -390,8 +390,8 @@ const NIP_TABLE: Record<
   bd_before_it_opens: { budTypes: ['rite'], effects: ['nip'] },
   bd_mouth_of_the_koi: { budTypes: ['rite', 'spirit', 'talisman'], effects: ['nip', 'draw'] },
   bd_the_bell_left_unrung: { budTypes: ['spur', 'trigger'], effects: ['nip', 'draw'] },
-  // "its caster loses 2 life": damage to the opponent, who is always the Nip target's caster (R-N1).
-  bd_silt_settles_over_it: { budTypes: ['rite', 'spirit', 'talisman'], effects: ['nip', 'damage'] },
+  // "Its caster loses 2 life": the opponent loses it (not damage); they are always the Nip target's caster (R-N1).
+  bd_silt_settles_over_it: { budTypes: ['rite', 'spirit', 'talisman'], effects: ['nip', 'loseLife'] },
   bd_under_the_eaves: { budTypes: ['rite'], budAimedAtYours: true, effects: ['nip'] },
 };
 const CARD_TYPES = ['rite', 'spirit', 'talisman'] as const;
@@ -414,7 +414,7 @@ describe('Nips (R-N1, R-N3, R-N6)', () => {
       const n = c.effects!.find((e) => e.kind === 'nip') as Extract<Effect, { kind: 'nip' }>;
       expect(n.stake, id).toBe(row.stake);
     }
-    expect((card('bd_silt_settles_over_it').effects ?? [])[1]).toEqual({ kind: 'damage', amount: 2, to: 'opponent' });
+    expect((card('bd_silt_settles_over_it').effects ?? [])[1]).toEqual({ kind: 'loseLife', amount: 2, to: 'opponent' });
   });
 
   it("every nip sits on a rite aimed at an enemy budding item ('bud' alone, side 'enemy'); stake ≥ 1 when present", () => {

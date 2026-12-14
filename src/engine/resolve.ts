@@ -639,7 +639,7 @@ export function applyEffect(ctx: Ctx, eff: Effect, src: Source): void {
       gainLife(ctx, you, eff.amount);
       return;
     case 'loseLife':
-      loseLife(ctx, you, eff.amount);
+      loseLife(ctx, eff.to === 'opponent' ? opp : you, eff.amount);
       return;
     case 'rampShrine': {
       const ps = st.players[you];

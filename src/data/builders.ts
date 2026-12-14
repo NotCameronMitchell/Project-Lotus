@@ -55,7 +55,8 @@ export const fx = {
   exhaust: (to: Selector): Effect => ({ kind: 'exhaust', to }),
   summon: (tokenId: string, count: number): Effect => ({ kind: 'summon', token: tokenId, count }),
   drain: (amount: number): Effect => ({ kind: 'drain', amount }),
-  loseLife: (amount: number): Effect => ({ kind: 'loseLife', amount }),
+  /** You lose life; `'opponent'`: your opponent loses it (not damage). */
+  loseLife: (amount: number, to?: 'opponent'): Effect => (to ? { kind: 'loseLife', amount, to } : { kind: 'loseLife', amount }),
   ramp: (exhausted: boolean): Effect => ({ kind: 'rampShrine', exhausted }),
   recall: (): Effect => ({ kind: 'recall' }),
   /** Omit element for energy of any element. */

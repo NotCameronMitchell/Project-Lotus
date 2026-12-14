@@ -157,7 +157,7 @@ function effectRating(e: Effect, isRiteTarget: boolean): number {
     case 'drain':
       return 1.6 * e.amount;
     case 'loseLife':
-      return -0.6 * e.amount;
+      return e.to === 'opponent' ? 1.1 * e.amount : -0.6 * e.amount;
     case 'rampShrine':
       return 3;
     case 'recall':
