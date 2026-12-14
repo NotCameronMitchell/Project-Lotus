@@ -1,7 +1,8 @@
 /**
  * The Bud chip and the Bud fan (plan 5.4).
  *
- * - The chip sits in the phase bar's left slot: the closed-bud icon plus `×N`, its ring
+ * - The chip sits in the phase bar's left slot: `Bud` above the closed-bud icon and `×N` (the
+ *   icon and `×N` only when compact, at 360×640), its ring
  *   gold when the top item is yours and violet when it is theirs; it pulses when the enemy
  *   adds, and is hidden while the Bud is empty. Tapping it opens the Bud sheet.
  * - The fan: while you drag or aim a Nip, up to three mini cards fan out above the phase
@@ -53,8 +54,14 @@ export function BudChip({ rows, pulse, compact, target, onOpen }: BudChipProps) 
       title={budCount(rows.length)}
       onClick={onOpen}
     >
-      <BudIcon size={18} />
-      <span class="bud-chip-count">×{rows.length}</span>
+      {/* "Bud ×2" (0b): the word sits above the glyph and count, so the chip is no wider than
+          the compact one and a long Budding title keeps its room (5.2). Glyph and count only
+          when compact, at 360×640 (5.12, P3-PROD-07). */}
+      {!compact && <span class="bud-chip-word">{BUD.chipWord}</span>}
+      <span class="bud-chip-row">
+        <BudIcon size={18} />
+        <span class="bud-chip-count">×{rows.length}</span>
+      </span>
     </button>
   );
 }

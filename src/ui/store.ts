@@ -68,6 +68,19 @@ export function stopsAfter(stops: DuelStops, prev: DuelState, next: DuelState): 
 
 export type Settings = MetaState['settings'];
 
+/** The volume Sound turns back on at (5.10): the default until the player sets one. */
+export const DEFAULT_VOLUME = 0.7;
+
+/** The last non-zero sound volume this session (kept by `setSettings`, used by `setSound`). */
+let lastVolume = DEFAULT_VOLUME;
+
+/** The volume after turning Sound on or off: on keeps a non-zero volume, or restores `last`. */
+export function soundVolume(on: boolean, current: number, last: number): number {
+  if (!on) return 0;
+  if (current > 0) return current;
+  return last > 0 ? last : DEFAULT_VOLUME;
+}
+
 // ---------------------------------------------------------------------------
 // Core store
 // ---------------------------------------------------------------------------
@@ -560,7 +573,18 @@ export const actions = {
 
   setSettings(partial: Partial<Settings>): void {
     const { meta } = getState();
+    if (meta.settings.sfxVolume > 0) lastVolume = meta.settings.sfxVolume;
+    if (partial.sfxVolume !== undefined && partial.sfxVolume > 0) lastVolume = partial.sfxVolume;
     setState({ meta: { ...meta, settings: { ...meta.settings, ...partial } } });
+  },
+
+  /**
+   * Sound on or off (5.10), from the Settings screen or the duel menu: off sets the volume to
+   * 0, on restores the last volume the player chose (P3-PROD-05), else the default.
+   */
+  setSound(on: boolean): void {
+    const cur = getState().meta.settings.sfxVolume;
+    actions.setSettings({ sfxVolume: soundVolume(on, cur, lastVolume) });
   },
 
   showToast(text: string): void {

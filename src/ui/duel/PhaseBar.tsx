@@ -145,14 +145,29 @@ function fitTitle(el: HTMLElement): void {
   }
 }
 
+/**
+ * A hint too long for one line (the slip-in's "Lost Among the Reeds → your Cinder Arrow", the
+ * block how-to at 360) takes two lines while the title takes one, so its end (the target, the
+ * instruction) stays readable; under a two-line title it keeps one line and its ellipsis.
+ */
+function fitHint(hint: HTMLElement, title: HTMLElement): void {
+  hint.classList.remove('is-two-line');
+  if (hint.scrollWidth <= hint.clientWidth + 1) return;
+  const line = parseFloat(getComputedStyle(title).lineHeight) || 18;
+  if (title.getBoundingClientRect().height > line * 1.5) return;
+  hint.classList.add('is-two-line');
+}
+
 export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake }: PhaseBarProps) {
   const titleRef = useRef<HTMLSpanElement>(null);
+  const hintRef = useRef<HTMLDivElement>(null);
   const arrow = title.indexOf(' → ');
   const titleName = arrow >= 0 ? title.slice(0, arrow) : title;
   const titleTarget = arrow >= 0 ? title.slice(arrow) : '';
   useLayoutEffect(() => {
     if (titleRef.current) fitTitle(titleRef.current);
-  }, [title, thinking, wide, badge?.text, primary.label, secondary?.label]);
+    if (hintRef.current && titleRef.current) fitHint(hintRef.current, titleRef.current);
+  }, [title, hint, thinking, wide, badge?.text, primary.label, primary.sub, secondary?.label]);
   return (
     <div class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''}`} data-testid="phase-bar" data-beat={beat ?? undefined}>
       <div class="phase-bud-slot">{budChip}</div>
@@ -182,7 +197,7 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
             </span>
           )}
         </div>
-        <div class="phase-hint" aria-live="polite" data-testid="phase-hint">
+        <div class="phase-hint" aria-live="polite" data-testid="phase-hint" ref={hintRef}>
           {hint}
         </div>
       </div>

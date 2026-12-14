@@ -204,6 +204,8 @@ export const STATIC = {
 /** Bud sheet title and row labels. */
 export const BUD = {
   title: 'The Bud',
+  /** The chip's word before its count ("Bud ×2", 0b); 360×640 shows the glyph and count only (5.12). */
+  chipWord: 'Bud',
   yours: 'Yours',
   theirs: 'Theirs',
   ability: 'ability',
@@ -313,11 +315,14 @@ export const SHIM = {
 
 /** The duel menu sheet and the log (the turn number moved here from the phase bar, 5.2). */
 export const MENU = {
+  /** The sheet's title; the turn number is the line under it, once (P3-PROD-06). */
+  title: 'Duel menu',
   turn: (n: number): string => `Turn ${n}`,
   settings: 'Settings',
   feel: 'Feel',
   duel: 'Duel',
-  wake: 'Pauses',
+  /** The wake setting's one label, on the Settings screen and in the duel menu (P3-PROD-06). */
+  wake: 'Wake me',
   autoEnd: 'Auto-end turn',
   autoEndHint: 'Ends your turn after a short ring when nothing is left to play. Any tap stops it.',
   sound: 'Sound',

@@ -19,6 +19,8 @@ import {
   handLook,
   isWake,
   passLabel,
+  recapStep,
+  RECAP_MS,
   spurGems,
   stepCancelsDrag,
   stepKey,
@@ -181,6 +183,24 @@ describe('End turn (FC-09), auto-end (FC-11) and the step key (5.5)', () => {
     expect(endTurnNeedsArming(done)).toBe(false);
   });
 
+  it('Windsown cards neither arm End turn nor hold back the auto-end ring (P3-PROD-03)', () => {
+    // Only a Windsown Zap castable: the ring is offered, and one tap on End turn ends the turn.
+    const windsown = build({ player: { hand: ['zap'], shrines: lots, deck }, enemy: { deck } });
+    expect([autoEndOffered(windsown), endTurnNeedsArming(windsown)]).toEqual([true, false]);
+    // A Handsown card beside it still arms End turn (and holds back the ring).
+    const both = build({ player: { hand: ['zap', 'moss_bear'], shrines: lots, deck }, enemy: { deck } });
+    expect([autoEndOffered(both), endTurnNeedsArming(both)]).toEqual([false, true]);
+    // The two rules never disagree: whenever the ring is offered, End turn doesn't arm.
+    const states = [
+      windsown,
+      both,
+      build({ player: { hand: ['moss_bear'], deck }, enemy: { deck } }),
+      build({ player: { hand: ['shrine_bloom', 'zap'], shrines: lots, deck }, enemy: { deck } }),
+      build({ phase: 'main2', player: { hand: ['zap', 'ambusher'], shrines: lots, deck, spirits: ['moss_bear'] }, enemy: { deck } }),
+    ];
+    for (const st of states) if (autoEndOffered(st)) expect(endTurnNeedsArming(st)).toBe(false);
+  });
+
   it('auto-end is offered with nothing to do, not while you hold an affordable Handsown play; Windsown cards may wait', () => {
     expect(autoEndOffered(build({ player: { hand: ['moss_bear'], deck }, enemy: { deck } }))).toBe(true);
     expect(autoEndOffered(build({ player: { hand: ['moss_bear'], shrines: lots, deck }, enemy: { deck } }))).toBe(false);
@@ -207,5 +227,21 @@ describe('While you slept (FC-18)', () => {
     expect(whileYouSlept('Old Ruo', log)).toBe('While you slept: Old Ruo cast Zap, you lost 2.');
     const woke = applyAction(s0, { type: 'cast', player: 'enemy', uid: uidIn(s0, 'enemy', 'hand', 'zap'), target: { kind: 'player', player: 'player' } }, { stops: LIGHT });
     expect(addToSlept(EMPTY_SLEPT, s0, woke).woken).toBe(true);
+  });
+
+  it('the recap shows at your Dawn, stays through your actions, and goes when his turn begins or the duel ends (P3-PROD-01)', () => {
+    const s0 = enemyTurn();
+    const s1 = applyAction(s0, { type: 'cast', player: 'enemy', uid: uidIn(s0, 'enemy', 'hand', 'zap'), target: { kind: 'player', player: 'player' } }, { stops: { ...LIGHT, tillDawn: true } });
+    expect(recapStep(s1)).toBe('keep');
+    const dawn = applyAction(s1, { type: 'endTurn', player: 'enemy' }, { stops: { ...LIGHT, tillDawn: true } });
+    expect([dawn.active, recapStep(dawn)]).toEqual(['player', 'show']);
+    // Your own actions keep it (it hides on its own timer, RECAP_MS).
+    const act = applyAction(dawn, { type: 'goToCombat', player: 'player' }, { stops: LIGHT });
+    expect(recapStep(act)).toBe('keep');
+    expect(RECAP_MS).toBe(5000);
+    // His turn begins: it goes.
+    const theirs = applyAction(dawn, { type: 'endTurn', player: 'player' }, { stops: LIGHT });
+    expect([theirs.active, recapStep(theirs)]).toEqual(['enemy', 'hide']);
+    expect(recapStep({ ...dawn, winner: 'enemy' })).toBe('hide');
   });
 });

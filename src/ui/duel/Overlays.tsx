@@ -322,23 +322,63 @@ function measureBand(layer: HTMLElement | null): EnemyBand | null {
 /** Card width for an enemy cast: as large as fits the enemy half (5:7 cards), at most 150 px. */
 const enemyCardWidth = (band: EnemyBand | null): number => (band ? Math.max(72, Math.min(150, Math.floor(((band.height - 4) * 5) / 7))) : 120);
 
+/** Your half of the board, between the phase bar and your energy row (in fx-layer pixels). */
+interface PlayerBand {
+  top: number;
+  height: number;
+}
+
+function measurePlayerBand(layer: HTMLElement | null): PlayerBand | null {
+  if (!layer) return null;
+  const lr = layer.getBoundingClientRect();
+  const phaseBar = document.querySelector('[data-testid="phase-bar"]')?.getBoundingClientRect();
+  const below = (document.querySelector('[data-testid="player-shrines"]') ?? document.querySelector('.player-bar'))?.getBoundingClientRect();
+  if (!phaseBar || !below) return null;
+  const top = phaseBar.bottom - lr.top + 8;
+  const height = below.top - phaseBar.bottom - 16;
+  return height < 60 ? null : { top, height };
+}
+
+/** Card width for your own cast: as large as fits your half, at most 132 px (as before). */
+const ownCardWidth = (band: PlayerBand | null): number => (band ? Math.max(72, Math.min(132, Math.floor(((band.height - 4) * 5) / 7))) : 132);
+
 /**
  * Cast spotlight, the wheel's vortex and notices. Purely visual, except that an enemy cast
  * can be pressed to hold it (AF-03: the hold is extended while you press it). An enemy cast
  * stays in the enemy half, card beside its caption, so it never covers the phase bar while
- * you hold the say (5.12); then it docks in the Bud chip.
+ * you hold the say (5.12); then it docks in the Bud chip. Your own cast mirrors it in your
+ * half, so the bar stays readable while the enemy considers it (P3-PROD-04).
  */
 export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | null; onHold?: (spot: SpotFx | null) => void }) {
   const spots = held && !fx.spots.some((s) => s.id === held.id) ? [...fx.spots, held] : fx.spots;
   const layer = useRef<HTMLDivElement>(null);
   const [band, setBand] = useState<EnemyBand | null>(null);
+  const [mine, setMine] = useState<PlayerBand | null>(null);
   const enemyKey = spots
     .filter((s) => s.owner === 'enemy' && s.hold !== undefined)
+    .map((s) => s.id)
+    .join(',');
+  const ownKey = spots
+    .filter((s) => s.owner === 'player')
     .map((s) => s.id)
     .join(',');
   useLayoutEffect(() => {
     if (enemyKey) setBand(measureBand(layer.current));
   }, [enemyKey]);
+  useLayoutEffect(() => {
+    if (!ownKey) return undefined;
+    // Re-measured while it shows: the bar can grow under it (a two-line hint once he slips in).
+    const measure = () => {
+      const next = measurePlayerBand(layer.current);
+      setMine((cur) => (cur && next && cur.top === next.top && cur.height === next.height ? cur : next));
+    };
+    measure();
+    const bar = document.querySelector('[data-testid="phase-bar"]');
+    if (!bar || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [ownKey]);
   return (
     <div class="fx-layer" aria-hidden="true" ref={layer}>
       {fx.vortex.map((v) => (
@@ -377,11 +417,13 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
                   : {}),
               }
             : {}),
+          ...(s.owner === 'player' && mine ? { '--band-top': `${mine.top}px`, '--band-h': `${mine.height}px` } : {}),
         } as JSX.CSSProperties;
+        const banded = enemy ? !!band : s.owner === 'player' && !!mine;
         return (
           <div
             key={s.id}
-            class={`spot spot-${s.owner} ${enemy ? 'is-budding' : ''} ${enemy && band ? 'has-band' : ''} ${isHeld ? 'is-held' : ''}`}
+            class={`spot spot-${s.owner} ${enemy ? 'is-budding' : ''} ${banded ? 'has-band' : ''} ${isHeld ? 'is-held' : ''}`}
             data-spot-id={s.id}
             data-testid={enemy ? 'enemy-cast' : 'own-cast'}
             style={style}
@@ -393,6 +435,16 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
             {enemy ? (
               <>
                 <CardFace card={s.defId} size="md" width={enemyCardWidth(band)} onLongPress={false} />
+                <div class="spot-side">
+                  <div class="spot-caption">{s.caption}</div>
+                  {s.detail && <div class="spot-detail">{s.detail}</div>}
+                </div>
+              </>
+            ) : mine ? (
+              // Your cast stays in your half, card beside its caption, so the phase bar above
+              // ("Budding · …", "Old Ruo considers…") stays readable (P3-PROD-04).
+              <>
+                <CardFace card={s.defId} size="md" width={ownCardWidth(mine)} onLongPress={false} />
                 <div class="spot-side">
                   <div class="spot-caption">{s.caption}</div>
                   {s.detail && <div class="spot-detail">{s.detail}</div>}

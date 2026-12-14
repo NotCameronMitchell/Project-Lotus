@@ -7,6 +7,7 @@ import { ConfirmModal } from '../components/Sheet';
 import { TopBar } from '../components/TopBar';
 import { APP_VERSION, DOCS_URL } from '../components/version';
 import { audio, buzz, cue, haptics, MUSIC_AVAILABLE, TIPS_AVAILABLE } from '../feel';
+import { MENU } from '../duel/copy';
 import { Segmented } from './parts/Segmented';
 import './screens.css';
 
@@ -109,9 +110,6 @@ function ChoiceRow({ title, sub, children }: { title: string; sub: string; child
   );
 }
 
-/** The last non-zero volume, so turning Sound back on restores it. */
-let lastVolume = 0.7;
-
 /**
  * Settings (plan 5.10, SH-03): Feel (sound, music, haptics, calm motion, fast
  * animations), Duel (wake, auto-end, tips), Data (export, a quiet Reset row
@@ -121,7 +119,6 @@ export function SettingsScreen() {
   const settings = useStore((s) => s.meta.settings);
   const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
   const soundOn = settings.sfxVolume > 0;
-  if (soundOn) lastVolume = settings.sfxVolume;
   const hapticsNote = haptics.note();
 
   return (
@@ -136,9 +133,10 @@ export function SettingsScreen() {
               sub={soundOn ? 'Sound effects for cards, combat and the Bud.' : 'Off.'}
               checked={soundOn}
               onChange={(v) => {
-                const vol = v ? lastVolume || 0.7 : 0;
-                audio.setVolume(vol);
-                setSetting({ sfxVolume: vol });
+                // The store keeps the last volume, shared with the duel menu's toggle (P3-PROD-05).
+                actions.setSound(v);
+                audio.setVolume(getState().meta.settings.sfxVolume);
+                cue('ui.toggle');
               }}
               testId="setting-sound"
             />
@@ -210,9 +208,9 @@ export function SettingsScreen() {
         <section>
           <h2 class="section-label">Duel</h2>
           <div class="list">
-            <ChoiceRow title="Wake me" sub={WAKE_COPY[settings.wake]}>
+            <ChoiceRow title={MENU.wake} sub={WAKE_COPY[settings.wake]}>
               <Segmented
-                label="Wake me"
+                label={MENU.wake}
                 value={settings.wake}
                 onChange={(v) => setSetting({ wake: v })}
                 options={[

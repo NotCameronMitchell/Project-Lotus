@@ -73,3 +73,18 @@ describe('several open copies of the app', () => {
     expect(store.syncFromStorage()).toBe(false);
   });
 });
+
+describe('Sound on and off (5.10)', () => {
+  it('turning Sound back on restores the volume the player chose, from either toggle (P3-PROD-05)', () => {
+    store.actions.setSettings({ sfxVolume: 0.3 });
+    store.actions.setSound(false);
+    expect(store.getState().meta.settings.sfxVolume).toBe(0);
+    store.actions.setSound(true);
+    expect(store.getState().meta.settings.sfxVolume).toBe(0.3);
+    // On while already on keeps the volume; the default only when none was ever chosen.
+    store.actions.setSound(true);
+    expect(store.getState().meta.settings.sfxVolume).toBe(0.3);
+    expect(store.soundVolume(true, 0, 0)).toBe(store.DEFAULT_VOLUME);
+    expect(store.soundVolume(false, 0.5, 0.5)).toBe(0);
+  });
+});

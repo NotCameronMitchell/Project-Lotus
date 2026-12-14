@@ -732,6 +732,21 @@ export function addToSlept(log: SleptLog, prev: DuelState, next: DuelState): Sle
   return out;
 }
 
+/** How long the "While you slept" toast shows (5.3, FC-18), whatever the player does meanwhile. */
+export const RECAP_MS = 5000;
+
+/**
+ * What the action that made `next` does to the recap toast (FC-18): 'show' at your Dawn (the
+ * text, if any, comes from the slept log), 'hide' once the enemy's turn begins or the duel
+ * ends, otherwise 'keep' (it hides on its own after `RECAP_MS`).
+ */
+export function recapStep(next: DuelState): 'show' | 'hide' | 'keep' {
+  if (next.winner || next.phase === 'ended') return 'hide';
+  let step: 'show' | 'hide' | 'keep' = 'keep';
+  for (const e of next.events) if (e.type === 'turnStart') step = e.player === 'player' ? 'show' : 'hide';
+  return step;
+}
+
 // ---------------------------------------------------------------------------
 // The phase bar (plan 5.2)
 // ---------------------------------------------------------------------------
@@ -943,12 +958,22 @@ export function barModel({ state: s, enemyName, slipIn }: BarInput): BarModel {
 /** The Attack primary while choosing attackers (5.1): `Attack ×N`. */
 export const attackLabel = (n: number): string => (n > 0 ? attackN(n) : BUTTON.attack);
 
+/** Castable cards that must be played in your main phase (Handsown): Windsown ones can wait. */
+function castableHandsown(s: DuelState): string[] {
+  return getCastableCards(s, 'player').filter((uid) => {
+    const card = s.players.player.hand.find((c) => c.uid === uid);
+    return !!card && !isWindsown(getCardDef(card.defId));
+  });
+}
+
 /**
  * FC-09: End turn arms ("End turn?") before it ends the turn while the shrine drop is unused
- * (a shrine in hand can still be played) or cards are castable.
+ * (a shrine in hand can still be played) or Handsown cards are castable. Windsown cards don't
+ * arm it: they can still be cast on the enemy's turn, and FC-11's auto-end ring treats them
+ * the same way, so a tap on End turn while the ring runs ends the turn (P3-PROD-03).
  */
 export function endTurnNeedsArming(s: DuelState): boolean {
-  return getPlayableShrines(s, 'player').length > 0 || getCastableCards(s, 'player').length > 0;
+  return getPlayableShrines(s, 'player').length > 0 || castableHandsown(s).length > 0;
 }
 
 /**
@@ -960,7 +985,7 @@ export function autoEndOffered(s: DuelState): boolean {
   if (s.winner || whoMustAct(s) !== 'player' || s.active !== 'player' || !isMainPhase(s.phase)) return false;
   if (s.priority !== null || s.bud.length > 0 || s.choices.length > 0) return false;
   if (getPlayableShrines(s, 'player').length > 0) return false;
-  if (getCastableCards(s, 'player').some((uid) => !isWindsown(getCardDef(s.players.player.hand.find((c) => c.uid === uid)!.defId)))) return false;
+  if (castableHandsown(s).length > 0) return false;
   if (s.phase === 'main1' && readyAttackers(s, 'player').length > 0) return false;
   return spurOptions(s, 'player').length === 0;
 }

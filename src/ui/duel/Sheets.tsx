@@ -104,11 +104,13 @@ export function MenuSheet({ open, onClose, turn }: { open: boolean; onClose: () 
   const set = actions.setSettings;
   return (
     <>
-      <Sheet open={open && !confirm} onClose={onClose} title={turn > 0 ? `Duel menu · ${MENU.turn(turn)}` : 'Duel menu'}>
+      <Sheet open={open && !confirm} onClose={onClose} title={MENU.title}>
         <div class="stack duel-menu">
-          <div class="duel-menu-turn small muted" data-testid="menu-turn">
-            {MENU.turn(turn)}
-          </div>
+          {turn > 0 && (
+            <div class="duel-menu-turn small muted" data-testid="menu-turn">
+              {MENU.turn(turn)}
+            </div>
+          )}
           <section class="duel-menu-group" data-testid="duel-menu-settings">
             <h3 class="section-label">{MENU.duel}</h3>
             <div class="duel-menu-choice">
@@ -126,7 +128,7 @@ export function MenuSheet({ open, onClose, turn }: { open: boolean; onClose: () 
             </div>
             <MenuToggle title={MENU.autoEnd} sub={MENU.autoEndHint} checked={settings.autoEnd} onChange={(v) => set({ autoEnd: v })} testId="menu-auto-end" />
             <h3 class="section-label">{MENU.feel}</h3>
-            <MenuToggle title={MENU.sound} checked={settings.sfxVolume > 0} onChange={(v) => set({ sfxVolume: v ? 0.7 : 0 })} testId="menu-sound" />
+            <MenuToggle title={MENU.sound} checked={settings.sfxVolume > 0} onChange={(v) => actions.setSound(v)} testId="menu-sound" />
             <MenuToggle
               title={MENU.haptics}
               checked={settings.haptics}

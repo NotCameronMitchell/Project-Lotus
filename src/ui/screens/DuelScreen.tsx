@@ -38,6 +38,7 @@ import { useAnimSpeed, useDuelFx, useEnemyDriver, useViewport, wakeStats } from 
 import {
   EMPTY_BLOCK_PLAN,
   EMPTY_SLEPT,
+  RECAP_MS,
   addToSlept,
   attackBlockedReason,
   attackLabel,
@@ -54,6 +55,7 @@ import {
   playAction,
   possibleBlockers,
   readyAttackers,
+  recapStep,
   refKey,
   sanitizeBlocks,
   spurGems,
@@ -248,18 +250,22 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     lastLive.current = live;
     if (prev === live) return undefined;
     slept.current = addToSlept(slept.current, prev, live);
-    if (live.events.some((e) => e.type === 'turnStart' && e.player === 'player')) {
+    const step = recapStep(live);
+    if (step === 'hide') setRecap(null);
+    if (step === 'show') {
       const log = slept.current;
       slept.current = EMPTY_SLEPT;
-      const text = log.woken ? null : whileYouSlept(enemyName, log);
-      if (text) {
-        setRecap(text);
-        const t = setTimeout(() => setRecap((cur) => (cur === text ? null : cur)), 5000);
-        return () => clearTimeout(t);
-      }
+      setRecap(log.woken ? null : whileYouSlept(enemyName, log));
     }
     return undefined;
   }, [live]);
+  // The recap hides RECAP_MS after it shows. Its own effect, so that the player's actions
+  // (each a new `live`) never cancel the timer (P3-PROD-01).
+  useEffect(() => {
+    if (!recap) return undefined;
+    const t = setTimeout(() => setRecap(null), RECAP_MS);
+    return () => clearTimeout(t);
+  }, [recap]);
 
   const showIntro = phase === 'mulligan' && !introDone;
   const detailOpen = useCardDetailOpen();
@@ -766,14 +772,17 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
               ? HINT.blockHow
               : incomingHint(incoming.total, false)
           : HINT.allBlocked;
+    const noBlocks: PhaseButton | null =
+      nBlocks > 0 || blockers.length === 0
+        ? null
+        : { label: BUTTON.noBlocks, onClick: () => act({ type: 'declareBlockers', player: me, blocks: {} }), testId: 'no-blocks' };
     baseBar = {
       title: blockers.length ? TITLE.block : TITLE.incoming,
       hint,
       tone: lethal ? 'alert' : 'mine',
-      secondary:
-        nBlocks > 0 || blockers.length === 0
-          ? null
-          : { label: BUTTON.noBlocks, onClick: () => act({ type: 'declareBlockers', player: me, blocks: {} }), testId: 'no-blocks' },
+      // Two buttons: the compact secondary keeps room for the title and the how-to (P3-PROD-02).
+      wide: noBlocks !== null,
+      secondary: noBlocks,
       primary: {
         label: BUTTON.confirmBlocks,
         icon: '🛡',
@@ -969,7 +978,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       <FxLayer fx={fx} held={heldSpot} onHold={setHeldSpot} />
       <DragLayer drag={drag} ok={ghostOk} reason={ghostReason} />
 
-      {recap && (
+      {recap && !live.winner && (
         <button
           type="button"
           class="slept-recap"

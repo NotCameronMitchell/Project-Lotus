@@ -9,6 +9,7 @@ import { REASONS } from '../../engine/bud';
 import {
   ALLOWED_LONG_LABELS,
   BUTTON,
+  MENU,
   REASON_TEXT,
   RESUME_HINT,
   STATIC,
@@ -81,6 +82,11 @@ describe('the duel copy module (plan 5.9)', () => {
       'While you slept: Old Ruo cast Receding Wave, attacked with 2, you lost 3.',
     );
     expect(whileYouSlept('Old Ruo', { casts: [], attackers: 0, lifeLost: 0 })).toBeNull();
+    // One name for the wake setting (the Settings screen reads MENU.wake too), and the turn
+    // number once in the duel menu: its line, not the title (P3-PROD-06).
+    expect(MENU.wake).toBe('Wake me');
+    expect(MENU.title).toBe('Duel menu');
+    expect(MENU.title).not.toMatch(/Turn/);
   });
 
   it("repeats the engine's validateAction reasons word for word (5.9's table)", () => {
