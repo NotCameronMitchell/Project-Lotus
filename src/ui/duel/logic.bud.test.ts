@@ -1,8 +1,9 @@
 /** WP-01: the duel UI helpers know the v0.3 phases and Bud targets (plan 0b, 5.2). */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { applyAction, whoMustAct } from '../../engine';
 import type { BudItem, DuelState } from '../../engine';
 import { build, uidIn, useTestDb } from '../../engine/testkit';
-import { budItemName, phaseLabel, refKey, targetName } from './logic';
+import { budItemName, enemyActingBar, phaseLabel, refKey, targetName } from './logic';
 
 beforeAll(useTestDb);
 
@@ -31,5 +32,35 @@ describe('v0.3 phases and Bud targets in the UI helpers', () => {
     expect(refKey({ kind: 'bud', id: 'b1' })).toBe('b:b1');
     expect(refKey({ kind: 'spirit', uid: 'b1' })).toBe('s:b1');
     expect(refKey({ kind: 'player', player: 'enemy' })).toBe('p:enemy');
+  });
+});
+
+describe('the phase bar while the enemy holds the say (plan 5.2; P2 review P2-PROD-3)', () => {
+  const lots = ['shrine_ember', 'shrine_bloom', 'shrine_tide', 'shrine_shade', 'shrine_stone', 'shrine_ember'];
+  const deck = ['pebble', 'pebble', 'pebble', 'pebble'];
+  /** The human's turn; the enemy holds a Windsown Zap, so it is woken whenever it gets the say. */
+  const humansTurn = (): DuelState =>
+    build({ player: { hand: ['zap'], shrines: lots, deck }, enemy: { hand: ['zap'], shrines: lots, deck } });
+
+  it("on the human's turn it stays the human's turn: the window or the budding item, and the enemy considers", () => {
+    // End turn: Dusk opens and the enemy (whose turn it isn't) speaks first.
+    const dusk = applyAction(humansTurn(), { type: 'endTurn', player: 'player' });
+    expect([dusk.active, dusk.phase, whoMustAct(dusk)]).toEqual(['player', 'dusk', 'enemy']);
+    expect(enemyActingBar(dusk, 'Old Ruo')).toEqual({ title: 'Dusk', hint: 'Old Ruo considers…', wait: '…' });
+    // The human's Zap buds: the enemy holds the say on it.
+    const s0 = humansTurn();
+    const zap = uidIn(s0, 'player', 'hand', 'zap');
+    const cast = applyAction(s0, { type: 'cast', player: 'player', uid: zap, target: { kind: 'player', player: 'enemy' } });
+    expect([cast.active, whoMustAct(cast)]).toEqual(['player', 'enemy']);
+    expect(enemyActingBar(cast, 'Old Ruo')).toEqual({ title: 'Budding · Zap', hint: 'Old Ruo considers…', wait: '…' });
+    for (const s of [dusk, cast]) expect(enemyActingBar(s, 'Old Ruo').title).not.toMatch(/'s turn/);
+  });
+
+  it("on the enemy's turn it reads as the enemy's turn; defending, the enemy blocks", () => {
+    const s: DuelState = { ...humansTurn(), active: 'enemy', phase: 'declareAttackers' };
+    expect(enemyActingBar(s, 'Old Ruo')).toEqual({ title: "Old Ruo's turn", hint: 'Choosing attackers…', wait: 'Enemy turn…' });
+    expect(enemyActingBar({ ...s, phase: 'main1' }, 'Old Ruo').title).toBe("Old Ruo's turn");
+    const blocks: DuelState = { ...humansTurn(), phase: 'declareBlockers' };
+    expect(enemyActingBar(blocks, 'Old Ruo')).toMatchObject({ title: 'Old Ruo blocks', hint: 'Choosing blockers…' });
   });
 });

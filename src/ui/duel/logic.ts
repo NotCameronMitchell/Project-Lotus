@@ -55,6 +55,38 @@ export function phaseLabel(phase: Phase): string {
   }
 }
 
+/** The phase bar while the enemy must act (plan 5.2): its title, hint and disabled button label. */
+export interface EnemyActingBar {
+  title: string;
+  hint: string;
+  wait: string;
+}
+
+/**
+ * The phase bar while the enemy must act (plan 5.2, 5.3). On its own turn: "<Enemy>'s turn"
+ * with what it is doing. When it holds the say on the human's turn (a window it speaks
+ * first in, or after the human's cast), it is still the human's turn: the title stays the
+ * human's ("Budding · <item>" or the window) and the hint is the decision beat's
+ * "<Enemy> considers…". Defending against the human's attack: "<Enemy> blocks".
+ */
+export function enemyActingBar(state: DuelState, enemyName: string): EnemyActingBar {
+  const considers = `${enemyName} considers…`;
+  if (state.active === 'player') {
+    if (state.phase === 'declareBlockers') return { title: `${enemyName} blocks`, hint: 'Choosing blockers…', wait: '…' };
+    const top = state.bud[state.bud.length - 1];
+    if (top) return { title: `Budding · ${budItemName(top)}`, hint: considers, wait: '…' };
+    const window = state.phase === 'rustle' || state.phase === 'brink' || state.phase === 'dusk';
+    return { title: window ? phaseLabel(state.phase) : 'Your turn', hint: considers, wait: '…' };
+  }
+  const top = state.bud[state.bud.length - 1];
+  if (top) return { title: `Budding · ${budItemName(top)}`, hint: considers, wait: 'Enemy turn…' };
+  return {
+    title: `${enemyName}'s turn`,
+    hint: state.phase === 'declareAttackers' ? 'Choosing attackers…' : phaseLabel(state.phase),
+    wait: 'Enemy turn…',
+  };
+}
+
 /**
  * Short, player-facing name of a target ("you", "the enemy", "your Fernback Elk";
  * a budding item: "the enemy's Cinder Arrow", "your Standing Order's Spur", "the enemy's The Gleaner's ability").

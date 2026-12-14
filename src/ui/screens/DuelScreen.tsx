@@ -44,6 +44,7 @@ import {
   checkPlay,
   decideDrop,
   dragTargets,
+  enemyActingBar,
   incomingDamage,
   pairColor,
   phaseLabel,
@@ -546,16 +547,10 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
       };
     }
     if (actor === 'enemy') {
-      if (phase === 'declareBlockers') {
-        return { title: `${enemyName} blocks`, hint: 'Choosing blockers…', tone: 'theirs', primary: wait, thinking: true };
-      }
-      return {
-        title: `${enemyName}'s turn`,
-        hint: phase === 'declareAttackers' ? 'Choosing attackers…' : phaseLabel(phase),
-        tone: 'theirs',
-        primary: wait,
-        thinking: true,
-      };
+      // On the human's turn the enemy can hold the say too (a window, or after a cast): the
+      // bar keeps it the human's turn and shows the enemy considering (plan 5.2).
+      const bar = enemyActingBar(duel, enemyName);
+      return { title: bar.title, hint: bar.hint, tone: 'theirs', primary: { ...wait, label: bar.wait }, thinking: true };
     }
     if (attackMode) {
       const n = liveAttackers.length;
