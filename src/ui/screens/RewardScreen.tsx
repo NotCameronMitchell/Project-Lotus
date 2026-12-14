@@ -125,6 +125,7 @@ export function RewardScreen() {
   const gift = plan?.gift ?? [];
   const play = !!plan?.play && !motion.calm && offer !== null;
   const firstOffer = useRef(offer);
+  const firstDeal = useRef(dealKey);
   const beats = useMemo(() => revealBeats(firstOffer.current?.length ?? 0, gift.length > 0, motion.fast ? 0.5 : 1), []);
 
   const onBeat = (b: RevealBeat) => {
@@ -317,6 +318,7 @@ export function RewardScreen() {
                     cols={layout.cols}
                     shown={play ? (revealing && beat.phase !== 'deal' ? 0 : revealing ? beat.shown : offer.length) : undefined}
                     locked={revealing}
+                    glint={play || dealKey !== firstDeal.current}
                   />
                   <OfferPreview
                     id={selected}

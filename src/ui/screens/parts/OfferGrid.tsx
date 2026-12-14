@@ -22,8 +22,10 @@ export interface OfferGridProps {
   cols: number;
   /** How many cards are face-up, from the left (the Harvest reveal). Default: all. */
   shown?: number;
-  /** No taps (e.g. while a take is waiting out its Undo). */
+  /** No taps (e.g. while the reveal plays). */
   locked?: boolean;
+  /** Glint as the cards are dealt (default true; off when coming back to an offer already dealt). */
+  glint?: boolean;
 }
 
 /** A face-down card (the Harvest deal, before its flip). */
@@ -69,7 +71,7 @@ export function openOfferDetail(id: string, onTake: (id: string) => void) {
  * (FC-14), hold for details. Each card glints as it is dealt: gold for a rare, an
  * iridescent burst for a mythic (AF-12).
  */
-export function OfferGrid({ offer, selected, onSelect, onTake, testId, owned, dealKey, cardW, cols, shown, locked }: OfferGridProps) {
+export function OfferGrid({ offer, selected, onSelect, onTake, testId, owned, dealKey, cardW, cols, shown, locked, glint = true }: OfferGridProps) {
   const upTo = shown ?? offer.length;
   return (
     <div
@@ -104,7 +106,7 @@ export function OfferGrid({ offer, selected, onSelect, onTake, testId, owned, de
                   onClick={locked ? undefined : () => (isSel ? onTake(id) : onSelect(id))}
                   onLongPress={() => openOfferDetail(id, onTake)}
                 />
-                <span class={`offer-glint glint-${rarity}`} aria-hidden="true" />
+                {glint && <span class={`offer-glint glint-${rarity}`} aria-hidden="true" />}
               </div>
             ) : (
               <div class="offer-face" key="down">
