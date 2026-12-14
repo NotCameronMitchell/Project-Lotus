@@ -567,10 +567,19 @@ export const DuelBots = (Base) =>
       }
       const state = await gem.getAttribute('data-state');
       if (state !== 'ready') fail(`the AI chose a Spur of ${action.uid}, but its gem is "${state}"`);
-      // The log, not `duelSig`: a harmless Spur can bud and unfurl (he passes at once) between
-      // two polls, which leaves the signature as it was.
-      const logLength = () => page.evaluate(() => window.__lotus.store.getState().run?.duel?.log.length ?? 0);
-      const before = await logLength();
+      // A sent Spur exhausts its card at once (engine `spurToBud`), and its gem only shows while
+      // the card is ready, so an exhausted card means the Spur went out. Not `duelSig`: a harmless Spur can bud and unfurl (he passes
+      // at once) between two polls, which leaves the signature as it was. Not `log.length`
+      // either: the engine keeps the last 200 lines (LOG_CAP), so in a long duel the length
+      // stops changing and a sent Spur looked dropped (fix-p4: the gem was gone on the re-tap).
+      const spurSent = (u) => {
+        const d = window.__lotus.store.getState().run?.duel;
+        if (!d || d.winner) return true;
+        const perms = ['player', 'enemy'].flatMap((p) => [...d.players[p].spirits, ...d.players[p].talismans]);
+        const card = perms.find((c) => c.uid === u);
+        return !card || !!card.exhausted;
+      };
+      const sent = () => page.evaluate(spurSent, action.uid);
       // The screen drops a play while the board is staged for a beat (DuelScreen's `act`), and a
       // beat can start just after the check: then the popover and the aim close with nothing
       // sent, and the gem is tapped again.
@@ -587,17 +596,10 @@ export const DuelBots = (Base) =>
           await this.tap(page.locator(glowingTarget(action.target)).first());
         }
         try {
-          await this.waitUntil(
-            (n) => {
-              const d = window.__lotus.store.getState().run?.duel;
-              return !d || !!d.winner || d.log.length !== n;
-            },
-            before,
-            attempt < 3 ? 3_000 : 15_000,
-          );
+          await this.waitUntil(spurSent, action.uid, attempt < 3 ? 3_000 : 15_000);
           break;
         } catch (err) {
-          if (attempt >= 3 || (await logLength()) !== before) throw err;
+          if (attempt >= 3 || (await sent())) throw err;
           log(`  the Spur of ${action.uid} was not sent (attempt ${attempt}); tapping its gem again`);
         }
       }
