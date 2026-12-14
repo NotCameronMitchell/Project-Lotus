@@ -38,6 +38,10 @@ export interface FloatFx {
   text: string;
   cls: 'dmg' | 'heal' | 'buff' | 'info';
   delay: number;
+  /** Several pops on one spirit in one beat (a Thicket's blockers on their attacker): side by side. */
+  slot?: number;
+  /** A combat damage pop (6.8): scale 0.6 → 1.15 → 1, then the 32 px float. */
+  pop?: boolean;
 }
 
 /** A spirit that just left the battlefield, still drawn while it fades out. */
@@ -498,8 +502,12 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
     add('rolls', { id: nextId(), player: p, from, to: life[p], delay: at, duration: calm ? 0 : ms(ROLL_MS) }, ms(ROLL_MS) + 50);
   };
   /** A damage pop on a spirit (6.8: scale 0.6 → 1.15 → 1, then a 32 px float). */
-  const popOn = (uid: string, text: string, at: number) => {
-    add('floats', { id: nextId(), at: `s:${uid}`, text, cls: 'dmg', delay: at }, DAMAGE_POP.popMs + DAMAGE_POP.floatMs + 50);
+  const popOn = (uid: string, text: string, at: number, slot?: number) => {
+    add(
+      'floats',
+      { id: nextId(), at: `s:${uid}`, text, cls: 'dmg', delay: at, pop: true, ...(slot !== undefined ? { slot } : {}) },
+      DAMAGE_POP.popMs + DAMAGE_POP.floatMs + 50,
+    );
   };
 
   /** One combat damage step as one beat (AF-01). */
@@ -517,10 +525,11 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
       );
     }
     const at = t0 + plan.impact;
-    for (const [uid, n] of plan.spiritDamage) {
+    for (const uid of plan.spiritDamage.keys()) {
       struck.add(uid);
-      const prick = step.hits.some((h) => pricks.has(h.ei) && h.target.kind === 'spirit' && h.target.uid === uid);
-      popOn(uid, prick ? `-${n} 🌵` : `-${n}`, at);
+      // Each hit pops on its own: a Thicket's blockers each pop on their attacker (AF-01).
+      const hits = step.hits.filter((h) => h.target.kind === 'spirit' && h.target.uid === uid);
+      hits.forEach((h, k) => popOn(uid, pricks.has(h.ei) ? `-${h.amount} 🌵` : `-${h.amount}`, at, hits.length > 1 ? k - (hits.length - 1) / 2 : undefined));
       add('marks', { id: nextId(), uid, cls: 'hit', delay: at }, ms(450));
     }
     for (const [p, n] of plan.playerDamage) {

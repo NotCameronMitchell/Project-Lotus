@@ -1,5 +1,5 @@
 /** Enemy bar, player bar, shrine row and the player portraits (life + target). */
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren, JSX } from 'preact';
 import { ELEMENTS, ELEMENT_INFO, getCardDef, getEnergy, getGameDb } from '../../engine';
 import type { DuelState, Element, OpponentDef, PlayerId, RelicDef } from '../../engine';
@@ -9,7 +9,7 @@ import { RelicChip, RelicInfo } from '../components/RelicChip';
 import { Modal } from '../components/Sheet';
 import { useLongPress } from '../components/useLongPress';
 import { BUTTON, GLIMPSE, STATIC } from './copy';
-import type { FlashFx, FloatFx } from './fx';
+import type { FinishFx, FlashFx, FloatFx, RollFx } from './fx';
 import { groupShrines } from './logic';
 import type { ShrineGroup } from './logic';
 
@@ -31,6 +31,51 @@ function Floats({ floats, at }: { floats: FloatFx[]; at: string }) {
   );
 }
 
+const easeOut = (k: number) => 1 - (1 - k) * (1 - k);
+
+/**
+ * AF-02: the life counter rolls from the old value to the new one as each change lands, and
+ * never shows below 0 (AF-08). Of `rolls`, this player's count: until a roll starts the
+ * counter keeps its `from`; afterwards it counts to `to` over the roll's duration.
+ */
+export function useRolledLife(life: number, player: PlayerId, allRolls: readonly RollFx[]): number {
+  const [shown, setShown] = useState(life);
+  const starts = useRef(new Map<number, number>());
+  useLayoutEffect(() => {
+    const rolls = allRolls.filter((r) => r.player === player);
+    if (rolls.length === 0 || typeof requestAnimationFrame !== 'function') {
+      starts.current.clear();
+      setShown(life);
+      return undefined;
+    }
+    const now = performance.now();
+    for (const r of rolls) if (!starts.current.has(r.id)) starts.current.set(r.id, now + r.delay);
+    const list = rolls.slice().sort((a, b) => (starts.current.get(a.id) ?? 0) - (starts.current.get(b.id) ?? 0));
+    let raf = 0;
+    const tick = () => {
+      const t = performance.now();
+      let value: number | null = null;
+      let done = true;
+      for (const r of list) {
+        const start = starts.current.get(r.id) ?? t;
+        if (t < start) {
+          if (value === null) value = r.from;
+          done = false;
+          break;
+        }
+        const k = r.duration > 0 ? Math.min(1, (t - start) / r.duration) : 1;
+        if (k < 1) done = false;
+        value = Math.round(r.from + (r.to - r.from) * easeOut(k));
+      }
+      setShown(done ? life : (value ?? life));
+      if (!done) raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [life, allRolls]);
+  return Math.max(0, shown);
+}
+
 export interface PortraitProps {
   player: PlayerId;
   glyph: string;
@@ -47,21 +92,36 @@ export interface PortraitProps {
   lethal?: boolean;
   floats: FloatFx[];
   flashes: FlashFx[];
+  /** AF-02: the life counters' rolls (this portrait's player's play). */
+  rolls?: readonly RollFx[];
+  /** AF-09: the finisher on this portrait (the enemy bursts into petals; your lotus wilts). */
+  finish?: FinishFx | null;
   onClick?: () => void;
   label: string;
 }
 
 /** Round glyph portrait with a life pill; also the player's target button. */
-export function Portrait({ player, glyph, life, maxLife, elements, target, hot, glimpse, lethal, floats, flashes, onClick, label }: PortraitProps) {
+const NO_ROLLS: readonly RollFx[] = [];
+const PETALS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+
+export function Portrait({ player, glyph, life: rawLife, maxLife, elements, target, hot, glimpse, lethal, floats, flashes, rolls = NO_ROLLS, finish, onClick, label }: PortraitProps) {
   const flash = flashes.find((f) => f.player === player);
+  // AF-08: never below 0 on screen.
+  const life = useRolledLife(rawLife, player, rolls);
   const low = life <= Math.max(5, Math.round(maxLife * 0.25));
+  const fin = finish && ((finish.kind === 'win' && player === 'enemy') || (finish.kind === 'loss' && player === 'player')) ? finish : null;
+  const style = {
+    ...(flash ? { '--fx-delay': `${flash.delay}ms` } : {}),
+    ...(fin ? { '--fin-delay': `${fin.delay}ms`, '--fin-dur': `${fin.duration}ms` } : {}),
+  } as JSX.CSSProperties;
   return (
     <button
       type="button"
-      class={`portrait portrait-${player} ${target ? 'is-target' : ''} ${target && hot ? 'is-drop-hover' : ''} ${flash ? `flash-${flash.cls}` : ''}`}
-      style={flash ? ({ '--fx-delay': `${flash.delay}ms` } as JSX.CSSProperties) : undefined}
+      class={`portrait portrait-${player} ${target ? 'is-target' : ''} ${target && hot ? 'is-drop-hover' : ''} ${flash ? `flash-${flash.cls}` : ''} ${fin ? (fin.kind === 'win' ? 'is-bursting' : 'is-wilting') : ''}`}
+      style={style}
       data-testid={player === 'player' ? 'player-portrait' : 'enemy-portrait'}
-      aria-label={`${label}: ${life} life${target ? ' (tap to target)' : ''}`}
+      data-finish={fin ? fin.kind : undefined}
+      aria-label={`${label}: ${Math.max(0, rawLife)} life${target ? ' (tap to target)' : ''}`}
       onClick={onClick}
     >
       <span class={`portrait-ring ${elementClasses(elements)}`}>
@@ -87,16 +147,25 @@ export function Portrait({ player, glyph, life, maxLife, elements, target, hot, 
           {GLIMPSE.lethal}
         </span>
       )}
+      {fin?.kind === 'win' && (
+        <span class="portrait-petals" aria-hidden="true">
+          {PETALS.map((i) => (
+            <span key={i} style={{ '--a': `${i * 40}deg` } as JSX.CSSProperties} />
+          ))}
+        </span>
+      )}
       <Floats floats={floats} at={`p:${player}`} />
     </button>
   );
 }
 
 /** Small counter: CSS icon + number. */
-function Counter({ icon, value, label, onClick, children }: {
+function Counter({ icon, value, label, at, onClick, children }: {
   icon: 'hand' | 'deck' | 'fallen';
   value: number;
   label: string;
+  /** Where motion lands (`fallen:player`, `hand:enemy`, `deck:player`…): motes, draws, pulses. */
+  at?: string;
   onClick?: () => void;
   children?: ComponentChildren;
 }) {
@@ -111,13 +180,13 @@ function Counter({ icon, value, label, onClick, children }: {
   );
   if (onClick) {
     return (
-      <button type="button" class="counter is-button" aria-label={`${label}: ${value}`} title={label} onClick={onClick}>
+      <button type="button" class="counter is-button" aria-label={`${label}: ${value}`} title={label} data-counter={at} onClick={onClick}>
         {content}
       </button>
     );
   }
   return (
-    <span class="counter" aria-label={`${label}: ${value}`} title={label}>
+    <span class="counter" aria-label={`${label}: ${value}`} title={label} data-counter={at}>
       {content}
     </span>
   );
@@ -227,9 +296,12 @@ export interface EnemyBarProps {
   tillDawn?: { on: boolean; onTap: () => void } | null;
   /** The Glimpse's life delta of the enemy (5.6). */
   glimpse?: string;
+  /** AF-02 life rolls and the AF-09 finisher. */
+  rolls?: readonly RollFx[];
+  finish?: FinishFx | null;
 }
 
-export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onFallen, tillDawn, glimpse }: EnemyBarProps) {
+export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onFallen, tillDawn, glimpse, rolls, finish }: EnemyBarProps) {
   const ps = duel.players.enemy;
   return (
     <header class="duel-bar enemy-bar">
@@ -244,6 +316,8 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
         glimpse={glimpse}
         floats={floats}
         flashes={flashes}
+        rolls={rolls}
+        finish={finish}
         onClick={onPortrait}
         label={opponent.name}
       />
@@ -262,11 +336,11 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
         </div>
         <div class="bar-stats">
           <span class="counter-wrap">
-            <Counter icon="hand" value={ps.hand.length} label="Cards in hand" />
+            <Counter icon="hand" value={ps.hand.length} label="Cards in hand" at="hand:enemy" />
             <Floats floats={floats} at="h:enemy" />
           </span>
-          <Counter icon="deck" value={ps.deck.length} label="Cards in deck" />
-          <Counter icon="fallen" value={ps.graveyard.length} label="Fallen pile" onClick={onFallen} />
+          <Counter icon="deck" value={ps.deck.length} label="Cards in deck" at="deck:enemy" />
+          <Counter icon="fallen" value={ps.graveyard.length} label="Fallen pile" at="fallen:enemy" onClick={onFallen} />
           <span class="counter-wrap">
             <PoolChips pool={ps.pool} small />
             <Floats floats={floats} at="e:enemy" />
@@ -295,9 +369,12 @@ export interface PlayerBarProps {
   onFallen: () => void;
   onLog: () => void;
   onMenu: () => void;
+  /** AF-02 life rolls and the AF-09 finisher. */
+  rolls?: readonly RollFx[];
+  finish?: FinishFx | null;
 }
 
-export function PlayerBar({ duel, target, hot, glimpse, lethal, floats, flashes, onPortrait, onFallen, onLog, onMenu }: PlayerBarProps) {
+export function PlayerBar({ duel, target, hot, glimpse, lethal, floats, flashes, onPortrait, onFallen, onLog, onMenu, rolls, finish }: PlayerBarProps) {
   const ps = duel.players.player;
   return (
     <div class="duel-bar player-bar">
@@ -313,12 +390,14 @@ export function PlayerBar({ duel, target, hot, glimpse, lethal, floats, flashes,
         lethal={lethal}
         floats={floats}
         flashes={flashes}
+        rolls={rolls}
+        finish={finish}
         onClick={onPortrait}
         label="You"
       />
       <div class="bar-counters">
-        <Counter icon="deck" value={ps.deck.length} label="Cards in your deck" />
-        <Counter icon="fallen" value={ps.graveyard.length} label="Your Fallen pile" onClick={onFallen} />
+        <Counter icon="deck" value={ps.deck.length} label="Cards in your deck" at="deck:player" />
+        <Counter icon="fallen" value={ps.graveyard.length} label="Your Fallen pile" at="fallen:player" onClick={onFallen} />
       </div>
       <span class="bar-spacer" />
       {ps.relics.length > 0 && <RelicsButton relics={ps.relics} />}
