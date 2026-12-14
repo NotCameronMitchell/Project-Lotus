@@ -371,7 +371,7 @@ describe('card rules', () => {
     const allKinds: Effect['kind'][] = [
       'damage', 'heal', 'draw', 'discard', 'buff', 'grantKeyword', 'destroy',
       'bounce', 'exhaust', 'summon', 'drain', 'loseLife', 'rampShrine', 'recall',
-      'addEnergy', 'extraTurn', 'wheel', 'sacrifice', 'search',
+      'addEnergy', 'extraTurn', 'wheel', 'sacrifice', 'search', 'nip',
     ];
     const allSelectors: Selector[] = [
       'target', 'self', 'you', 'opponent', 'allFriendlySpirits', 'otherFriendlySpirits',
@@ -381,8 +381,8 @@ describe('card rules', () => {
     for (const k of allKinds) expect(kinds.has(k), k).toBe(true);
     for (const s of allSelectors) expect(selectors.has(s), s).toBe(true);
     for (const t of allTriggers) expect(triggers.has(t), t).toBe(true);
-    // Windsown arrives in the type contract with WP-01; WP-04 puts it on cards (plan 0b/4.8).
-    for (const k of KEYWORDS) if (k !== 'windsown') expect(keywords.has(k), k).toBe(true);
+    // Windsown is printed on the 12 spirits of plan R-W4.
+    for (const k of KEYWORDS) expect(keywords.has(k), k).toBe(true);
     // Talismans: at least one energy talisman and one with abilities.
     const talismans = CARDS.filter((c) => c.type === 'talisman');
     expect(talismans.some((c) => c.produces?.length), 'energy talisman').toBe(true);
@@ -406,6 +406,7 @@ describe('card rules', () => {
     }
   });
 
+  // The v0.3 additions of plan 3.5 (counter, the stack, priority, trigger…) are in content.test.ts.
   it('player-facing card text avoids other games’ terminology', () => {
     const banned =
       /\b(mana|tap|taps|tapped|untap|graveyard|creature|creatures|sorcery|instant|planeswalker|trample|flying|haste|deathtouch|lifelink|first strike|hexproof|mox|moxen|timetwister|ancestral recall|time walk|black lotus|power nine)\b/i;
@@ -430,7 +431,7 @@ describe('card rules', () => {
     // Retired names (v0.2 renamed them): Ward is another game's keyword; Twinstrike,
     // Kindle, Venom and Dread are other games' card names. Plus common keyword names.
     const otherGames =
-      /\b(ward|twinstrike|kindle|venom|dread|vigilance|flash|reach|trample|menace|defender|deathtouch|lifelink|hexproof|indestructible|flying|haste|prowess|toxic|wither|infect|fear|shroud|flanking|bushido|ninjutsu|cascade|convoke|delve|evoke|kicker|landfall|morph|cycling|storm|affinity|exalted|annihilator|undying|persist|rampage|banding|horsemanship|phasing|first strike|double strike)\b/i;
+      /\b(ward|twinstrike|kindle|venom|dread|vigilance|flash|burst|fast|slow|focus|reach|trample|menace|defender|deathtouch|lifelink|hexproof|indestructible|flying|haste|prowess|toxic|wither|infect|fear|shroud|flanking|bushido|ninjutsu|cascade|convoke|delve|evoke|kicker|landfall|morph|cycling|storm|affinity|exalted|annihilator|undying|persist|rampage|banding|horsemanship|phasing|first strike|double strike)\b/i;
     for (const k of KEYWORDS) expect(otherGames.test(KEYWORD_INFO[k].name), `${k}: ${KEYWORD_INFO[k].name}`).toBe(false);
     for (const c of CARDS) {
       const rules = describeCard(c).join(' ');

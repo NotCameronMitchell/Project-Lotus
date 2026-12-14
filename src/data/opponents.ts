@@ -56,7 +56,7 @@ export const OPPONENTS: OpponentDef[] = [
     taunt: 'Patience, little one. The water always wins.',
     deck: deck({
       shrine_tide: 10,
-      ripple_mote: 3,
+      ripple_mote: 2,
       mistveil_swan: 2,
       tidepool_oracle: 1,
       ti_coralward_crab: 2,
@@ -64,6 +64,8 @@ export const OPPONENTS: OpponentDef[] = [
       slack_tide: 2,
       receding_wave: 2,
       moonpool_reverie: 1,
+      // v0.3 swap (plan 3.4): ripple_mote x1 out
+      bd_what_the_heron_asks: 1,
     }),
   },
   {
@@ -194,12 +196,13 @@ export const OPPONENTS: OpponentDef[] = [
       tidepool_oracle: 1,
       nightshade_stalker: 2,
       skyfin_koi: 1,
-      ripple_mote: 1,
       mire_of_forgetting: 1,
       petal_rot: 1,
       whispered_bargain: 1,
       moonpool_reverie: 1,
       shroud_of_ending: 1,
+      // v0.3 swap (plan 3.4): ripple_mote out
+      bd_silt_settles_over_it: 1,
     }),
   },
   {
@@ -315,13 +318,14 @@ export const OPPONENTS: OpponentDef[] = [
       lanternbearer_ghost: 1,
       sh_duskstinger_scorpion: 1,
       sh_mournscarab: 1,
-      nightshade_stalker: 1,
-      ti_wavecrest_seal: 1,
       mire_of_forgetting: 1,
       petal_rot: 1,
       moonpool_reverie: 1,
       ti_pearl_compass: 1,
       sh_pale_lantern_drinker: 1,
+      // v0.3 swap (plan 3.4): ti_wavecrest_seal and nightshade_stalker out
+      bd_before_it_opens: 1,
+      bd_silt_settles_over_it: 1,
     }),
   },
   {
@@ -438,19 +442,21 @@ export const OPPONENTS: OpponentDef[] = [
       shrine_tide: 5,
       shrine_bloom: 4,
       shrine_bloom_tide: 2,
-      ripple_mote: 1,
       mistveil_swan: 2,
       lilypad_sage: 2,
       tidepool_oracle: 1,
       undertow_eel: 1,
       riverborn_trickster: 1,
-      skyfin_koi: 2,
+      skyfin_koi: 1,
       mirrorlake_sovereign: 1,
       ancient_lilyback: 1,
       tidecrown_serpent: 1,
       receding_wave: 1,
       moonpool_reverie: 1,
       pr_second_moonrise: 1,
+      // v0.3 swap (plan 3.4): ripple_mote and skyfin_koi x1 out
+      bd_before_it_opens: 1,
+      bd_mouth_of_the_koi: 1,
     }),
   },
   {
