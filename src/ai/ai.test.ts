@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARDS, initGameDb, OPPONENTS } from '../data';
 import { applyAction, createDuel, ELEMENTS, validateAction, whoMustAct } from '../engine';
-import type { Action, AiStyle, CardDef, DuelState, Element, PlayerId } from '../engine';
+import type { Action, AiStyle, ApplyOptions, CardDef, DuelState, Element, PlayerId } from '../engine';
 import { Rng } from '../engine/rng';
 import { build, uidIn, type BuildSpec } from '../engine/testkit';
 import { clash, type Unit } from './combat';
@@ -22,6 +22,9 @@ function setup(spec: BuildSpec): DuelState {
 const sp = (s: DuelState, p: PlayerId, defId: string, n = 0) => uidIn(s, p, 'spirits', defId, n);
 /** Printed power of a card (tests below derive life totals from it so stat tuning does not break them). */
 const powerOf = (defId: string) => CARDS.find((c) => c.id === defId)!.power!;
+
+/** Both seats pass without being asked (plan R-A5), so a test can step through the windows to the decision it checks. */
+const QUIET: ApplyOptions = { assumePass: 'both' };
 
 function act(s: DuelState, p: PlayerId, style: AiStyle): Action {
   const a = chooseAiAction(s, p, style);
@@ -259,15 +262,16 @@ describe('AI scenarios', () => {
   it('finds a survivable block that needs two changes at once (Canopy blocker on the Drift attacker)', () => {
     for (const style of STYLES) {
       let s = setup({ player: { spirits: ['token_wisp', 'ashtail_fox'] }, enemy: { life: 1, spirits: ['lilypad_sage', 'shrinegate_golem'] } });
-      s = applyAction(s, { type: 'goToCombat', player: 'player' });
-      s = applyAction(s, { type: 'declareAttackers', player: 'player', attackers: [sp(s, 'player', 'token_wisp'), sp(s, 'player', 'ashtail_fox')] });
+      // Both sides pass through the windows (plan R-A5): this test is about the block.
+      s = applyAction(s, { type: 'goToCombat', player: 'player' }, QUIET);
+      s = applyAction(s, { type: 'declareAttackers', player: 'player', attackers: [sp(s, 'player', 'token_wisp'), sp(s, 'player', 'ashtail_fox')] }, QUIET);
       const a = act(s, 'enemy', style);
       expect(a).toEqual({
         type: 'declareBlockers',
         player: 'enemy',
         blocks: { [sp(s, 'enemy', 'lilypad_sage')]: sp(s, 'player', 'token_wisp'), [sp(s, 'enemy', 'shrinegate_golem')]: sp(s, 'player', 'ashtail_fox') },
       });
-      expect(applyAction(s, a).winner).toBeNull();
+      expect(applyAction(s, a, QUIET).winner).toBeNull();
     }
   });
 
@@ -278,7 +282,7 @@ describe('AI scenarios', () => {
         enemy: { life: 3, spirits: ['token_wisp', 'ashtail_fox'] },
         player: { life: 1, spirits: ['lilypad_sage', 'shrinegate_golem', { defId: 'barkclad_ox', exhausted: true }] },
       });
-      s = applyAction(s, { type: 'goToCombat', player: 'enemy' });
+      s = applyAction(s, { type: 'goToCombat', player: 'enemy' }, QUIET);
       const a = act(s, 'enemy', style);
       expect(a.type).toBe('declareAttackers');
       if (a.type === 'declareAttackers') expect(a.attackers.length).toBeLessThan(2);
@@ -610,10 +614,10 @@ describe('AI performance', () => {
     };
     const times: number[] = [];
     for (const style of STYLES) times.push(timed(s, 'enemy', style));
-    const c = applyAction(s, { type: 'goToCombat', player: 'enemy' });
+    const c = applyAction(s, { type: 'goToCombat', player: 'enemy' }, QUIET);
     for (const style of STYLES) times.push(timed(c, 'enemy', style));
     const attackers = c.players.enemy.spirits.filter((x) => !x.defId.includes('pebble')).map((x) => x.uid);
-    const b = applyAction(c, { type: 'declareAttackers', player: 'enemy', attackers });
+    const b = applyAction(c, { type: 'declareAttackers', player: 'enemy', attackers }, QUIET);
     for (const style of STYLES) times.push(timed(b, 'player', style));
     console.log(`[ai perf] huge board decisions: ${times.map((t) => t.toFixed(1)).join(', ')} ms`);
     for (const t of times) expect(t).toBeLessThan(250);

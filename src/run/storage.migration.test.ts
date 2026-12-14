@@ -145,9 +145,10 @@ describe('save migration (v0.2 duels, version 1 -> 2)', () => {
   it('a v1 duel saved in each phase loads as v2, losslessly, and plays on to the same end', () => {
     const run = duelRun(4242);
     const phases = statesByPhase(run.duel!);
-    // v0.2 had exactly these phases; the AI duel visits every one of them.
+    // v0.2 had exactly these phases; the AI duel visits every one of them (and, with
+    // Windsown cards or Spurs in hand, the v0.3 windows too, which v1 never saved).
     const v1Phases: Phase[] = ['mulligan', 'main1', 'declareAttackers', 'declareBlockers', 'main2', 'ended'];
-    expect([...phases.keys()].sort()).toEqual([...v1Phases].sort());
+    for (const p of v1Phases) expect(phases.has(p), p).toBe(true);
     for (const phase of v1Phases) {
       const duel = phases.get(phase)!;
       const v1 = asV1(duel);
