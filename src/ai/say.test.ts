@@ -1,7 +1,7 @@
 /**
- * WP-01: the AI with the v0.3 say and choices (plan 4.1). Until WP-07's response
- * policy exists, the AI passes whenever it holds the say, and its fallback only
- * ever looks at its own seat's legal actions.
+ * The AI with the v0.3 say and choices (plan 4.1, 4.2b): with nothing worth answering it passes
+ * in every window, and its fallback only ever looks at its own seat's legal actions. The answer
+ * tests of 4.5 are in respond.test.ts.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initGameDb } from '../data';
@@ -30,7 +30,7 @@ function window(phase: 'rustle' | 'brink' | 'dusk'): DuelState {
 }
 
 describe('AI with the say', () => {
-  it('passes in every window, in every style', () => {
+  it('passes in every window when nothing is worth answering, in every style', () => {
     for (const phase of ['rustle', 'brink', 'dusk'] as const) {
       for (const style of STYLES) {
         expect(chooseAiAction(window(phase), 'enemy', style), `${phase} ${style}`).toEqual({ type: 'pass', player: 'enemy' });
@@ -56,7 +56,7 @@ describe('AI with the say', () => {
   });
 });
 
-describe('AI with a choice (WP-03 shim: the assumed answer until WP-07)', () => {
+describe('AI with a Stake choice (plan 4.2b)', () => {
   /** The enemy's Cinder Arrow budding, facing the player's Nip with a Stake of 2. */
   function staking(enemyShrines: string[]): DuelState {
     const s = build({
@@ -74,7 +74,7 @@ describe('AI with a choice (WP-03 shim: the assumed answer until WP-07)', () => 
     };
   }
 
-  it('pays its Stake iff it can, in every style', () => {
+  it("pays a worthwhile Stake when it can, and declines when it can't, in every style", () => {
     for (const style of STYLES) {
       const rich = staking(['shrine_ember', 'shrine_ember']);
       expect(chooseAiAction(rich, 'enemy', style)).toEqual({ type: 'stake', player: 'enemy', pay: true });
