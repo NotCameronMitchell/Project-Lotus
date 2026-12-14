@@ -1,4 +1,5 @@
 /** Full-board overlays: opponent intro, opening hand (mulligan), game over, and the effects layer. */
+import { useLayoutEffect, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import { getCardDef, getGameDb } from '../../engine';
 import type { CardInstance, DuelState, OpponentDef, RelicDef } from '../../engine';
@@ -9,7 +10,7 @@ import { ElementBadge } from '../components/ElementBadge';
 import { elementClasses } from '../components/elements';
 import { LotusEmblem } from '../components/LotusEmblem';
 import { RelicInfo } from '../components/RelicChip';
-import type { FxState } from './fx';
+import type { BudFx, CalloutFx, FxState, SpotFx } from './fx';
 import { mulliganDrawCount, mulligansLeft } from './logic';
 
 const TIER_LABEL: Record<OpponentDef['tier'], string> = { normal: 'Duel', elite: 'Elite duel', boss: 'Boss duel' };
@@ -204,12 +205,89 @@ export function TurnBanners({ fx }: { fx: FxState }) {
           {b.sub && <span class="turn-banner-sub">{b.sub}</span>}
         </div>
       ))}
+      <Callouts callouts={fx.callouts} />
     </>
   );
 }
 
-/** Cast spotlight, the wheel's vortex and notices. Purely visual (never blocks taps). */
-export function FxLayer({ fx }: { fx: FxState }) {
+/** The queued banners of 5.3 ("Old Ruo slips in!", "Blown in!", "X drops"): 900 ms each, one at a time. */
+export function Callouts({ callouts }: { callouts: readonly CalloutFx[] }) {
+  return (
+    <>
+      {callouts.map((c) => (
+        <div
+          key={c.id}
+          class={`callout is-${c.tone}`}
+          data-testid="callout"
+          role="status"
+          style={{ '--fx-delay': `${c.delay}ms` } as JSX.CSSProperties}
+        >
+          <span class="callout-text">{c.text}</span>
+          {c.sub && <span class="callout-sub">{c.sub}</span>}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** The Bud animations over the Bud chip (5.4): peel, pinch, sink, pulse. */
+export function BudFxLayer({ buds }: { buds: readonly BudFx[] }) {
+  return (
+    <span class="bud-fx-layer" aria-hidden="true">
+      {buds
+        .filter((b) => b.kind !== 'spark')
+        .map((b) => (
+          <span
+            key={b.id}
+            class={`bud-fx bud-fx-${b.kind} is-${b.owner === 'player' ? 'yours' : 'theirs'}`}
+            data-testid={`bud-fx-${b.kind}`}
+            style={{ '--fx-delay': `${b.delay}ms`, '--fx-dur': `${b.duration}ms` } as JSX.CSSProperties}
+          >
+            <CardFace card={b.defId} size="sm" width={34} onLongPress={false} />
+          </span>
+        ))}
+    </span>
+  );
+}
+
+function centerOfSel(sel: string): { x: number; y: number } | null {
+  const el = document.querySelector(sel);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0) return null;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+/** The dashed line from an enemy cast to its target (AF-03), for the whole rise, hold and dock. */
+function TargetLine({ spot }: { spot: SpotFx }) {
+  const [pts, setPts] = useState<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(null);
+  useLayoutEffect(() => {
+    if (!spot.target) return;
+    const key = spot.target;
+    const sel = key.startsWith('p:')
+      ? `[data-testid="${key.slice(2)}-portrait"]`
+      : key.startsWith('s:')
+        ? `[data-testid="spirit"][data-uid="${key.slice(2)}"]`
+        : '[data-testid="bud-chip"]';
+    const a = centerOfSel(`[data-spot-id="${spot.id}"] .card-face`) ?? centerOfSel(`[data-spot-id="${spot.id}"]`);
+    const b = centerOfSel(sel);
+    if (a && b) setPts({ a, b });
+  }, [spot.id, spot.target]);
+  if (!pts) return null;
+  return (
+    <svg class="target-line" style={{ '--fx-delay': `${spot.delay}ms`, '--spot-dur': `${spot.duration}ms` } as JSX.CSSProperties} data-testid="target-line">
+      <line x1={pts.a.x} y1={pts.a.y} x2={pts.b.x} y2={pts.b.y} />
+      <circle cx={pts.b.x} cy={pts.b.y} r="9" />
+    </svg>
+  );
+}
+
+/**
+ * Cast spotlight, the wheel's vortex and notices. Purely visual, except that an enemy cast
+ * can be pressed to hold it (AF-03: the hold is extended while you press it).
+ */
+export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | null; onHold?: (spot: SpotFx | null) => void }) {
+  const spots = held && !fx.spots.some((s) => s.id === held.id) ? [...fx.spots, held] : fx.spots;
   return (
     <div class="fx-layer" aria-hidden="true">
       {fx.vortex.map((v) => (
@@ -224,16 +302,34 @@ export function FxLayer({ fx }: { fx: FxState }) {
           <span class="vortex-core">🌀</span>
         </div>
       ))}
-      {fx.spots.map((s) => (
-        <div
-          key={s.id}
-          class={`spot spot-${s.owner}`}
-          style={{ '--fx-delay': `${s.delay}ms`, '--spot-dur': `${s.duration}ms` } as JSX.CSSProperties}
-        >
-          <div class="spot-caption">{s.caption}</div>
-          <CardFace card={s.defId} size="md" width={s.owner === 'enemy' ? 168 : 132} onLongPress={false} />
-          {s.detail && <div class="spot-detail">{s.detail}</div>}
-        </div>
+      {spots.map((s) => {
+        const enemy = s.owner === 'enemy' && s.hold !== undefined;
+        const isHeld = held?.id === s.id;
+        const style = {
+          '--fx-delay': `${s.delay}ms`,
+          '--spot-dur': `${s.duration}ms`,
+          ...(enemy ? { '--rise': `${s.rise}ms`, '--hold': `${s.hold}ms`, '--dock': `${s.dock}ms` } : {}),
+        } as JSX.CSSProperties;
+        return (
+          <div
+            key={s.id}
+            class={`spot spot-${s.owner} ${enemy ? 'is-budding' : ''} ${isHeld ? 'is-held' : ''}`}
+            data-spot-id={s.id}
+            data-testid={enemy ? 'enemy-cast' : 'own-cast'}
+            style={style}
+            onPointerDown={enemy && onHold ? () => onHold(s) : undefined}
+            onPointerUp={enemy && onHold ? () => onHold(null) : undefined}
+            onPointerCancel={enemy && onHold ? () => onHold(null) : undefined}
+            onPointerLeave={enemy && onHold ? () => onHold(null) : undefined}
+          >
+            <div class="spot-caption">{s.caption}</div>
+            <CardFace card={s.defId} size="md" width={s.owner === 'enemy' ? 150 : 132} onLongPress={false} />
+            {s.detail && <div class="spot-detail">{s.detail}</div>}
+          </div>
+        );
+      })}
+      {spots.filter((s) => s.target).map((s) => (
+        <TargetLine key={`line-${s.id}`} spot={s} />
       ))}
       {fx.notices.length > 0 && (
         <div class="notices">

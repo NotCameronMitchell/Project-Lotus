@@ -1,32 +1,30 @@
 /**
- * The duel screen (DESIGN.md §9). Portrait, top → bottom: enemy bar, enemy
- * battlefield, phase bar (+ the one big contextual button), your battlefield,
- * your shrines, your bar, your hand.
+ * The duel screen (DESIGN.md §9, plan 5.2–5.8). Portrait, top → bottom: enemy bar (with
+ * the Till dawn pill), enemy battlefield, phase bar (the Bud chip, the day track and the
+ * one big "go on" button), your battlefield, your shrines, your bar, your hand.
  *
- * All game changes go through actions.duelAction (engine actions). Local UI
- * state covers selection modes only (selected card, targeting, attackers,
- * block plan), so a reload mid-duel resumes from the saved run — including
+ * All game changes go through actions.duelAction (engine actions, with the stop settings).
+ * Local UI state covers selection modes only (selected card, targeting, Spur aim,
+ * attackers, block plan), so a reload mid-duel resumes from the saved run — including
  * mid enemy turn (the AI driver picks up) and mid blocking.
+ *
+ * While the first decision beat of an action plays, the board shows the staged state of
+ * that moment (`useDuelFx().stage`, 5.3 and K4), and nothing can be played.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import {
-  canAttack,
-  getCardDef,
-  getCastableCards,
-  getEnergy,
-  getLegalActions,
-  getOpponentDef,
-  getPlayableShrines,
-  getSpiritViews,
-  whoMustAct,
-} from '../../engine';
-import type { Action, DuelState, OpponentDef, PlayerId, RunState, SpiritView, TargetRef } from '../../engine';
+import { REASONS, budView, canAttack, getCardDef, getEnergy, getLegalActions, getOpponentDef, getSpiritViews, whoMustAct } from '../../engine';
+import type { Action, DuelState, OpponentDef, PlayerId, RunState, SpiritView, SpurOption, TargetRef } from '../../engine';
 import { actions, getState, useStore } from '../store';
+import { buzzFor, cue, haptics } from '../feel';
 import { Button } from '../components/Button';
 import { CardDetailSheet, showCardDetail, useCardDetailOpen } from '../components/CardDetailSheet';
 import { useBackLayer } from '../backNav';
 import { CostPips } from '../components/CostPips';
 import { EnemyBar, PlayerBar, ShrineRow } from '../duel/Bars';
+import { BudChip, BudFan } from '../duel/BudChip';
+import { BudSheet } from '../duel/BudSheet';
+import { BUTTON, DROP_LABEL, HINT, REASON_TEXT, SHORT, TITLE, blocksSub, incomingHint, lethalHowTo, powerHint, releaseToCast, tapATarget, targetTitle, whileYouSlept } from '../duel/copy';
+import { SpurPopover } from '../duel/SpurPopover';
 import { BlockLines } from '../duel/BlockLines';
 import type { Pair } from '../duel/BlockLines';
 import { useHandDrag } from '../duel/drag';
@@ -39,32 +37,44 @@ import { TalismanRow } from '../duel/Talismans';
 import { useAnimSpeed, useDuelFx, useEnemyDriver, useViewport } from '../duel/hooks';
 import {
   EMPTY_BLOCK_PLAN,
+  EMPTY_SLEPT,
+  addToSlept,
   attackBlockedReason,
-  budItemName,
+  attackLabel,
+  autoEndOffered,
+  barModel,
   checkPlay,
   decideDrop,
   dragTargets,
-  enemyActingBar,
+  endTurnNeedsArming,
+  handLook,
   incomingDamage,
+  isWake,
   pairColor,
-  phaseLabel,
   playAction,
   possibleBlockers,
   readyAttackers,
   refKey,
   sanitizeBlocks,
+  spurGems,
+  spurSource,
+  spursOf,
+  stepCancelsDrag,
+  stepKey as stepKeyOf,
   tapForBlock,
   targetName,
   targetPolarity,
 } from '../duel/logic';
-import type { BlockPlan, DropSpot } from '../duel/logic';
-import { FxLayer, GameOverOverlay, IntroOverlay, MulliganOverlay, TurnBanners } from '../duel/Overlays';
+import type { BarButton, BlockPlan, DropSpot, HandLook, SleptLog } from '../duel/logic';
+import { AUTO_END_MS, END_TURN_ARM_MS, enemyMoment } from '../duel/pacing';
+import type { SpotFx } from '../duel/fx';
+import { BudFxLayer, FxLayer, GameOverOverlay, IntroOverlay, MulliganOverlay, TurnBanners } from '../duel/Overlays';
 import { PhaseBar } from '../duel/PhaseBar';
 import type { PhaseBarProps, PhaseButton } from '../duel/PhaseBar';
 import { LogSheet, MenuSheet, OpponentSheet, PileSheet } from '../duel/Sheets';
 import '../duel/duel.css';
 
-type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | null;
+type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | 'bud' | null;
 
 const FALLBACK_OPPONENT: OpponentDef = {
   id: 'unknown',
@@ -97,8 +107,8 @@ function centerOf(el: Element | null | undefined): { x: number; y: number } | nu
 /** The element showing a target (spirit tile or portrait). */
 function targetEl(board: HTMLElement | null, ref: TargetRef): HTMLElement | null {
   if (ref.kind === 'player') return document.querySelector<HTMLElement>(`[data-testid="${ref.player}-portrait"]`);
-  // Budding items get a tile with the Bud UI (WP-06); until then they have none.
-  if (ref.kind === 'bud') return null;
+  // A budding item: its mini card on the Bud fan (laid out whenever something buds).
+  if (ref.kind === 'bud') return document.querySelector<HTMLElement>(`[data-testid="bud-fan-item"][data-bud-id="${ref.id}"]`);
   return (board ?? document).querySelector<HTMLElement>(`[data-testid="spirit"][data-uid="${ref.uid}"]`);
 }
 
@@ -116,13 +126,6 @@ function targetRect(el: HTMLElement): Rect | null {
   const pad = 6;
   return { left: left - pad, top: top - pad, right: right + pad, bottom: bottom + pad };
 }
-
-const DROP_LABEL: Record<string, string> = {
-  spirit: 'Release to summon',
-  talisman: 'Release to place',
-  shrine: 'Release to play the shrine',
-  rite: 'Release to cast',
-};
 
 function opponentFor(run: RunState): OpponentDef {
   const slot = run.gauntlet[run.position];
@@ -151,8 +154,10 @@ export function DuelScreen() {
   return <DuelBoard run={run} duel={run.duel} />;
 }
 
-function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
-  const fast = useStore((s) => s.meta.settings.fastAnimations);
+function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
+  const settings = useStore((s) => s.meta.settings);
+  const stops = useStore((s) => s.stops);
+  const fast = settings.fastAnimations;
   const screen = useStore((s) => s.screen);
   const opponent = useMemo(() => opponentFor(run), [run.gauntlet, run.position]);
   const enemyName = opponent.name;
@@ -164,42 +169,69 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
   const [introDone, setIntroDone] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [targeting, setTargeting] = useState<string | null>(null);
+  /** A targeted Spur waiting for its target (5.7). */
+  const [spurAim, setSpurAim] = useState<{ uid: string; index: number; targets: TargetRef[] } | null>(null);
+  /** The Spur popover (5.7). */
+  const [popover, setPopover] = useState<{ uid: string; option: SpurOption; anchor: { x: number; y: number } } | null>(null);
   const [attackers, setAttackers] = useState<string[]>([]);
   const [plan, setPlan] = useState<BlockPlan>(EMPTY_BLOCK_PLAN);
   const [panel, setPanel] = useState<Panel>(null);
-  const [showOver, setShowOver] = useState(!!duel.winner);
+  const [showOver, setShowOver] = useState(!!live.winner);
+  /** FC-09: End turn armed until this time. */
+  const [armedUntil, setArmedUntil] = useState(0);
+  /** FC-04: hold-to-fast-forward on the enemy-turn button. */
+  const [ff, setFf] = useState(false);
+  const ffRef = useRef(false);
+  ffRef.current = ff;
+  /** AF-03: an enemy cast held by pressing it. */
+  const [heldSpot, setHeldSpot] = useState<SpotFx | null>(null);
+  /** The visual wake pulse (5.1). */
+  const [wake, setWake] = useState(false);
+  /** FC-18: the "While you slept" recap toast. */
+  const [recap, setRecap] = useState<string | null>(null);
+  const slept = useRef<SleptLog>(EMPTY_SLEPT);
 
   // Set right before a card dragged onto the board is played: no spotlight for it (it lands visibly).
   const quietFx = useRef(false);
-  const { fx, busyUntil, gameOverAt } = useDuelFx(duel, speed, enemyName, quietFx);
+  const { fx, busyUntil, gameOverAt, stage } = useDuelFx(live, ff ? speed / 3 : speed, enemyName, quietFx);
+  /** What the board shows: the staged moment while its beat plays (5.3, K4), else the live state. */
+  const duel = stage ?? live;
+  const staged = stage !== null;
+  const stagedRef = useRef(staged);
+  stagedRef.current = staged;
 
   const actor = whoMustAct(duel);
   const phase = duel.phase;
   const me: PlayerId = 'player';
-  const myMain = actor === me && duel.active === me && (phase === 'main1' || phase === 'main2');
-  const attackMode = actor === me && duel.active === me && phase === 'declareAttackers';
-  const blockMode = actor === me && duel.active === 'enemy' && phase === 'declareBlockers';
+  const attackMode = actor === me && duel.active === me && phase === 'declareAttackers' && duel.priority === null;
+  const blockMode = actor === me && duel.active === 'enemy' && phase === 'declareBlockers' && duel.priority === null;
   const hand = duel.players.player.hand;
   const inHand = (uid: string | null) => !!uid && hand.some((c) => c.uid === uid);
   const sel = inHand(selected) ? selected : null;
-  const targetUid = myMain && inHand(targeting) ? targeting : null;
+  const targetUid = inHand(targeting) ? targeting : null;
   const targetCheck = targetUid ? checkPlay(duel, targetUid) : null;
-  const targetKeys = new Set(targetCheck?.ok ? targetCheck.targets.map(refKey) : []);
-  const targetMode = !!targetUid && targetKeys.size > 0;
+  const cardTargetKeys = targetCheck?.ok ? targetCheck.targets.map(refKey) : [];
+  const targetKeys = new Set(spurAim ? spurAim.targets.map(refKey) : cardTargetKeys);
+  const targetMode = (!!targetUid || !!spurAim) && targetKeys.size > 0;
 
-  // Reset selection modes whenever the turn/phase moves on.
-  const stepKey = `${duel.turn}:${duel.active}:${phase}`;
+  // Reset selection modes when the step moves on; a drag or aim is cancelled only when
+  // the player isn't the one acting (5.5), or a choice of theirs opened.
+  const stepKey = stepKeyOf(duel);
   useEffect(() => {
     setAttackers([]);
     setPlan(EMPTY_BLOCK_PLAN);
-    if (phase !== 'main1' && phase !== 'main2') setTargeting(null);
-    // A new step (e.g. the enemy's turn begins): drop whatever card is held.
-    drag.cancel();
+    setArmedUntil(0);
+    if (stepCancelsDrag(duel)) {
+      setTargeting(null);
+      setSpurAim(null);
+      setPopover(null);
+      drag.cancel();
+    }
   }, [stepKey]);
 
   // Game over: let the final effects play, then show the overlay.
   useEffect(() => {
-    if (!duel.winner) {
+    if (!live.winner) {
       setShowOver(false);
       return undefined;
     }
@@ -207,38 +239,68 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     const wait = gameOverAt !== null ? Math.max(0, gameOverAt - Date.now()) : Math.round(500 * speed);
     const t = setTimeout(() => setShowOver(true), wait);
     return () => clearTimeout(t);
-  }, [duel.winner, gameOverAt]);
+  }, [live.winner, gameOverAt]);
 
-  // Enemy turns: the AI acts one step at a time.
-  const stepMs = Math.round((fast ? 250 : 700) * (speed < 0.5 ? 0.6 : 1));
+  // FC-18: "While you slept" at your Dawn after an enemy turn you slept through.
+  const lastLive = useRef(live);
+  useEffect(() => {
+    const prev = lastLive.current;
+    lastLive.current = live;
+    if (prev === live) return undefined;
+    slept.current = addToSlept(slept.current, prev, live);
+    if (live.events.some((e) => e.type === 'turnStart' && e.player === 'player')) {
+      const log = slept.current;
+      slept.current = EMPTY_SLEPT;
+      const text = log.woken ? null : whileYouSlept(enemyName, log);
+      if (text) {
+        setRecap(text);
+        const t = setTimeout(() => setRecap((cur) => (cur === text ? null : cur)), 5000);
+        return () => clearTimeout(t);
+      }
+    }
+    return undefined;
+  }, [live]);
+
   const showIntro = phase === 'mulligan' && !introDone;
   const detailOpen = useCardDetailOpen();
   // The enemy waits while the player reads something (any sheet or menu is open),
   // so nothing happens unseen behind it.
-  const anySheet = panel !== null || detailOpen || (inHand(selected) && !targetUid);
+  const anySheet = panel !== null || detailOpen || (inHand(selected) && !targetUid) || popover !== null;
   useEnemyDriver({
-    duel,
+    duel: live,
     style: opponent.aiStyle,
-    stepMs,
+    fast,
+    fastForward: ffRef,
     busyUntil,
-    paused: screen !== 'run' || anySheet || showIntro,
+    paused: screen !== 'run' || anySheet || showIntro || heldSpot !== null,
+    onApplied: (prev, next) => {
+      // A wake (5.1): a title saying why (the bar), `budding.alert`, an Android haptic, and a
+      // visual pulse (an iPhone allows haptics only inside your own tap). Never under Till dawn.
+      if (!isWake(prev, next) || getState().stops.tillDawn) return;
+      cue('budding.alert');
+      if (haptics.path() === 'vibrate') buzzFor('budding.wake');
+      setWake(true);
+      setTimeout(() => setWake(false), 900);
+    },
   });
 
   // Android back / browser Back (when no sheet is open): cancel targeting, else open the menu.
   useBackLayer(true, () => {
-    if (targetUid) {
+    if (targetUid || spurAim) {
       setTargeting(null);
+      setSpurAim(null);
       return;
     }
-    if (duel.winner) return;
+    if (live.winner) return;
     setPanel('menu');
   });
 
   // ---- actions -------------------------------------------------------------
-  // Ignore stray taps once it is no longer the player's move (e.g. a double tap on End turn).
+  // Ignore stray taps once it is no longer the player's move (e.g. a double tap on End turn),
+  // and while a beat plays the staged moment.
   const act = (a: Action): DuelState | null => {
     const cur = getState().run?.duel;
-    if (!cur || cur.winner || whoMustAct(cur) !== me) return null;
+    if (stagedRef.current || !cur || cur.winner || whoMustAct(cur) !== me) return null;
     return actions.duelAction(a);
   };
 
@@ -247,6 +309,46 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     setTargeting(null);
     setSelected(null);
     return res;
+  };
+
+  const doSpur = (uid: string, index: number, target?: TargetRef) => {
+    const res = act(target ? { type: 'spur', player: me, uid, index, target } : { type: 'spur', player: me, uid, index });
+    setSpurAim(null);
+    setPopover(null);
+    return res;
+  };
+
+  /** The `Spur` button (popover or details): use it, or aim it (5.7). */
+  const startSpur = (uid: string, option: SpurOption) => {
+    setPopover(null);
+    setSelected(null);
+    setTargeting(null);
+    if (option.targets.length === 0) {
+      doSpur(uid, option.index);
+      return;
+    }
+    setSpurAim({ uid, index: option.index, targets: option.targets });
+  };
+
+  const gems = spurGems(duel);
+  const spurButton = (uid: string) => {
+    const gem = gems.get(uid);
+    const src = spurSource(duel, uid);
+    if (!gem || gem.state !== 'ready' || !src) return undefined;
+    const option = gem.options[0];
+    const info = spursOf(src.def).find((x) => x.index === option.index);
+    return { label: BUTTON.spur, text: info?.text ?? '', onSpur: () => startSpur(uid, option) };
+  };
+
+  const onGem = (uid: string, el: HTMLElement) => {
+    const gem = gems.get(uid);
+    if (!gem) return;
+    if (gem.state === 'sick') {
+      actions.showToast(REASONS.sick);
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    setPopover({ uid, option: gem.options[0], anchor: { x: r.left + r.width / 2, y: r.top } });
   };
 
   const onPlay = () => {
@@ -269,8 +371,9 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
   };
 
   const onHandSelect = (uid: string) => {
-    if (targetUid) {
+    if (targetUid || spurAim) {
       setTargeting(null);
+      setSpurAim(null);
       if (uid === targetUid) {
         setSelected(null);
         return;
@@ -280,12 +383,14 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
   };
 
   const tryTarget = (ref: TargetRef): boolean => {
-    if (!targetUid) return false;
-    if (targetKeys.has(refKey(ref))) {
-      castAt(targetUid, ref);
-    } else {
-      actions.showToast('Not a valid target: tap a glowing one, or Cancel.');
+    if (!targetMode) return false;
+    if (!targetKeys.has(refKey(ref))) {
+      actions.showToast(SHORT.invalidTarget);
+      return true;
     }
+    if (spurAim) doSpur(spurAim.uid, spurAim.index, ref);
+    else if (targetUid) castAt(targetUid, ref);
+    if (panel === 'bud') setPanel(null);
     return true;
   };
 
@@ -296,7 +401,7 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     }
     if (attackMode) {
       if (owner !== me) {
-        actions.showToast('Tap your own spirits to choose attackers.');
+        actions.showToast(SHORT.ownAttackers);
         return;
       }
       if (attackers.includes(uid)) {
@@ -314,9 +419,19 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
       setPlan(res.plan);
       return;
     }
-    // No mode: tap shows the spirit's details.
+    // No mode: tap shows the spirit's details (with the Spur button when it can Spur now).
     const v = getSpiritViews(duel, owner).find((s) => s.uid === uid);
-    if (v) showCardDetail(v.def, { power: v.power, toughness: v.toughness, damage: v.damage, keywords: v.keywords });
+    if (v) {
+      const spur = owner === me ? spurButton(uid) : undefined;
+      showCardDetail(v.def, { power: v.power, toughness: v.toughness, damage: v.damage, keywords: v.keywords, ...(spur ? { spur } : {}) });
+    }
+  };
+
+  const onTalismanOpen = (uid: string) => {
+    const src = spurSource(duel, uid);
+    if (!src) return;
+    const spur = src.owner === me ? spurButton(uid) : undefined;
+    showCardDetail(src.def, spur ? { spur } : {});
   };
 
   const onPortrait = (p: PlayerId) => {
@@ -356,15 +471,22 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     const cur = getState().run?.duel;
     const card = cur?.players.player.hand.find((c) => c.uid === uid);
     if (!cur || !card) return back;
+    if (stagedRef.current) {
+      actions.showToast(SHORT.notNow);
+      return back;
+    }
     const spot: DropSpot =
       hover.kind === 'hand' ? { kind: 'hand' } : hover.kind === 'target' ? { kind: 'target', ref: refFromKey(hover.key) } : { kind: 'board' };
     const d = decideDrop(cur, uid, spot);
     switch (d.kind) {
       case 'cancel':
         return back;
-      case 'reject':
-        actions.showToast(d.reason);
+      case 'reject': {
+        // Outside your say the card snaps back with the Slip in hint (5.5).
+        const check = checkPlay(cur, uid);
+        actions.showToast(check.reason === REASON_TEXT.notYourSay ? REASON_TEXT.notYourSay : d.reason);
         return back;
+      }
       case 'choose':
         // Dropped away from a target: pick one by tapping (or Cancel).
         setSelected(uid);
@@ -400,14 +522,16 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     measure: measureDropZones,
     onStart: () => {
       setTargeting(null);
+      setSpurAim(null);
       setSelected(null);
+      setPopover(null);
     },
     onDrop: dropCard,
   });
   const dragView = drag.view;
   // The held card left the hand some other way (or the duel ended): let go of it.
   useEffect(() => {
-    if (dragView?.phase === 'drag' && (!inHand(dragView.uid) || duel.winner)) drag.cancel();
+    if (dragView?.phase === 'drag' && (!inHand(dragView.uid) || live.winner)) drag.cancel();
   });
   const dragCheck = dragView && dragView.phase === 'drag' && inHand(dragView.uid) ? checkPlay(duel, dragView.uid) : null;
   /** A playable targeted card is held: its targets glow. */
@@ -422,21 +546,20 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     dragCheck?.ok && dragDef
       ? dragAim
         ? overBoard
-          ? { label: dragCheck.autoTarget ? 'Release to cast' : 'Release, then tap a target', hot: true }
+          ? { label: dragCheck.autoTarget ? DROP_LABEL.rite : HINT.releaseThenTap, hot: true }
           : null
-        : { label: DROP_LABEL[dragDef.type] ?? 'Release to play', hot: overBoard }
+        : { label: DROP_LABEL[dragDef.type] ?? DROP_LABEL.rite, hot: overBoard }
       : null;
+  const budTargets = new Set([...aimKeys].filter((k) => k.startsWith('b:')));
 
   // ---- derived view data -----------------------------------------------------
-  const castable = myMain ? getCastableCards(duel, me) : [];
-  const shrinesPlayable = myMain ? getPlayableShrines(duel, me) : [];
-  const playable = new Set([...castable, ...shrinesPlayable]);
-  const ready = actor === me && duel.active === me && phase === 'main1' ? readyAttackers(duel, me) : [];
+  const looks = new Map<string, HandLook>(hand.map((c) => [c.uid, handLook(duel, c.uid)]));
   const liveAttackers = attackMode ? attackers.filter((u) => canAttack(duel, u)) : [];
   const blocks = blockMode ? sanitizeBlocks(duel, plan.blocks) : {};
   const blockers = blockMode ? possibleBlockers(duel) : [];
   const incoming = blockMode ? incomingDamage(duel, blocks) : null;
   const combatAttackers = duel.combat?.attackers ?? [];
+  const budRows = budView(duel);
 
   const enemyViews = getSpiritViews(duel, 'enemy');
   const playerViews = getSpiritViews(duel, me);
@@ -446,9 +569,13 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     const ui: SpiritUi = {};
     ui.sleepy = v.arrivedThisTurn && !v.keywords.includes('swift') && v.owner === duel.active && phase !== 'ended';
     const atkIdx = combatAttackers.indexOf(v.uid);
-    if (atkIdx >= 0 && (phase === 'declareBlockers' || phase === 'declareAttackers')) {
+    if (atkIdx >= 0 && (phase === 'declareBlockers' || phase === 'declareAttackers' || phase === 'brink')) {
       ui.attacking = true;
       ui.pair = { n: atkIdx + 1, color: pairColor(atkIdx), role: 'attacker' };
+    }
+    if (v.owner === me && !aiming && !attackMode && !blockMode) {
+      const gem = gems.get(v.uid);
+      if (gem) ui.gem = gem.state;
     }
     if (aiming) {
       ui.target = aimKeys.has(`s:${v.uid}`);
@@ -487,152 +614,176 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
     ? Object.entries(blocks).map(([b, a]) => ({ attacker: a, blocker: b, color: pairColor(combatAttackers.indexOf(a)) }))
     : [];
 
-  // ---- phase bar -------------------------------------------------------------
-  const baseBar = ((): Omit<PhaseBarProps, 'turn'> => {
-    const wait: PhaseButton = { label: 'Enemy turn…', disabled: true, variant: 'secondary' };
-    if (duel.winner || phase === 'ended') {
-      const won = duel.winner === 'player';
-      return {
-        title: won ? 'Victory!' : 'Defeat',
-        hint: won ? `${enemyName} is beaten` : 'The duel is lost',
-        tone: won ? 'mine' : 'alert',
-        primary: { label: 'Continue', onClick: () => (showOver ? actions.finishDuel() : setShowOver(true)) },
-      };
+  // ---- End turn (FC-09) and auto-end (FC-11) -------------------------------------
+  const armed = armedUntil > Date.now();
+  useEffect(() => {
+    if (!armed) return undefined;
+    const t = setTimeout(() => setArmedUntil(0), Math.max(0, armedUntil - Date.now()));
+    return () => clearTimeout(t);
+  }, [armedUntil]);
+  const endTurn = () => {
+    const cur = getState().run?.duel;
+    if (!cur) return;
+    if (!armed && endTurnNeedsArming(cur)) {
+      setArmedUntil(Date.now() + END_TURN_ARM_MS);
+      return;
     }
-    if (phase === 'mulligan') {
-      return {
-        title: 'Opening hand',
-        hint: 'Keep it or replant',
-        tone: 'mine',
-        primary: { label: 'Keep hand', onClick: () => act({ type: 'keepHand', player: me }) },
-      };
-    }
-    // Minimal surfaces (WP-01) until WP-06 and WP-08 build the real ones. Both use the
-    // primary button (testid `main-action`), which the smoke bots tap: `Continue` sends a
-    // choice's "nothing new" answer (the last legal action, R-P10), `Unfurl` passes.
-    const choice = duel.choices[0];
-    if (choice?.player === me) {
-      const legal = getLegalActions(duel, me);
-      const last = legal.length > 0 ? legal[legal.length - 1] : null;
-      return {
-        title: choice.kind === 'order' ? 'Which unfurls first?' : choice.kind === 'aim' ? 'Its target is gone' : `Stake ${choice.amount}?`,
-        hint: choice.kind === 'stake' ? "Continue: don't stake" : 'Continue keeps the suggested choice',
-        tone: 'mine',
-        primary: { label: 'Continue', disabled: !last, onClick: () => last && act(last) },
-      };
-    }
-    if (!choice && duel.priority === me) {
-      const top = duel.bud[duel.bud.length - 1];
-      return {
-        title: top ? `Budding · ${budItemName(top)}` : phaseLabel(phase),
-        hint: top ? 'Unfurl to let it happen' : 'Your say',
-        tone: 'mine',
-        primary: { label: 'Unfurl', onClick: () => act({ type: 'pass', player: me }) },
-      };
-    }
-    if (targetMode && targetUid) {
-      const name = getCardDef(hand.find((c) => c.uid === targetUid)!.defId).name;
-      return {
-        title: 'Choose a target',
-        hint: `${name}: tap a target`,
-        tone: 'target',
-        primary: {
-          label: 'Cancel',
-          variant: 'secondary',
-          onClick: () => {
-            setTargeting(null);
-            setSelected(null);
-          },
-        },
-      };
-    }
-    if (actor === 'enemy') {
-      // On the human's turn the enemy can hold the say too (a window, or after a cast): the
-      // bar keeps it the human's turn and shows the enemy considering (plan 5.2).
-      const bar = enemyActingBar(duel, enemyName);
-      return { title: bar.title, hint: bar.hint, tone: 'theirs', primary: { ...wait, label: bar.wait }, thinking: true };
-    }
-    if (attackMode) {
-      const n = liveAttackers.length;
-      const all = readyAttackers(duel, me);
-      return {
-        title: 'Attack',
-        hint: n > 0 ? `${attackPower} power` : all.length ? 'Tap ready spirits' : 'No spirit can attack',
-        tone: 'mine',
-        wide: true,
-        secondary: { label: 'Skip', onClick: () => act({ type: 'declareAttackers', player: me, attackers: [] }), testId: 'skip-attack' },
-        primary: {
-          label: `Confirm attack (${n})`,
-          disabled: n === 0,
-          onClick: () => act({ type: 'declareAttackers', player: me, attackers: liveAttackers }),
-        },
-      };
-    }
-    if (blockMode && incoming) {
-      const life = duel.players.player.life;
-      const nBlocks = Object.keys(blocks).length;
-      const lethal = incoming.total >= life;
-      // Before the first block, say how to block (the damage is on the button: "take N").
-      const howTo = nBlocks === 0 && blockers.length > 0;
-      const hint = plan.pendingBlocker
-        ? 'Now tap an attacker to block'
-        : plan.pendingAttacker
-          ? 'Now tap your spirit to block it'
-          : incoming.total > 0
-            ? lethal
-              ? howTo
-                ? 'Lethal! Tap your spirit, then an attacker'
-                : `Lethal! ${incoming.total} incoming`
-              : howTo
-                ? 'Tap your spirit, then an attacker'
-                : `${incoming.total} damage incoming`
-            : 'All damage blocked';
-      return {
-        title: blockers.length ? 'Block' : 'Incoming attack',
-        hint,
-        tone: lethal ? 'alert' : 'mine',
-        primary: {
-          label: 'Confirm blocks',
-          icon: '🛡',
-          sub: `${nBlocks} block${nBlocks === 1 ? '' : 's'} · take ${incoming.total}`,
-          onClick: () => act({ type: 'declareBlockers', player: me, blocks }),
-        },
-      };
-    }
-    // My main phases.
-    const hint =
-      shrinesPlayable.length > 0
-        ? castable.length > 0
-          ? 'Play a shrine and cast'
-          : 'You can play a shrine'
-        : castable.length > 0
-          ? `${castable.length} card${castable.length === 1 ? '' : 's'} ready to cast`
-          : ready.length > 0
-            ? 'Attack or end your turn'
-            : 'Nothing left to play';
-    const endTurn: PhaseButton = { label: 'End turn', onClick: () => act({ type: 'endTurn', player: me }) };
-    if (phase === 'main1' && ready.length > 0) {
-      const n = castable.length + shrinesPlayable.length;
-      return {
-        title: 'Your turn',
-        hint: n > 0 ? `${n} card${n === 1 ? '' : 's'} playable` : 'Attack or end turn',
-        tone: 'mine',
-        secondary: { ...endTurn, testId: 'end-turn' },
-        primary: { label: 'Attack', icon: '⚔', onClick: () => act({ type: 'goToCombat', player: me }) },
-      };
-    }
-    return {
-      title: phase === 'main2' ? 'Your turn · after combat' : 'Your turn',
-      hint,
-      tone: 'mine',
-      primary: { ...endTurn, variant: castable.length || shrinesPlayable.length ? 'secondary' : 'primary' },
+    setArmedUntil(0);
+    act({ type: 'endTurn', player: me });
+  };
+  const [autoEndStopped, setAutoEndStopped] = useState<string | null>(null);
+  const ringOn =
+    settings.autoEnd &&
+    !staged &&
+    !anySheet &&
+    !dragView &&
+    !targetMode &&
+    !showIntro &&
+    autoEndStopped !== stepKey &&
+    autoEndOffered(duel) &&
+    fx.spots.length === 0;
+  useEffect(() => {
+    if (!ringOn) return undefined;
+    // Any tap stops the ring (FC-11).
+    const stop = () => setAutoEndStopped(stepKey);
+    document.addEventListener('pointerdown', stop, true);
+    const t = setTimeout(() => {
+      document.removeEventListener('pointerdown', stop, true);
+      const cur = getState().run?.duel;
+      if (cur && autoEndOffered(cur)) act({ type: 'endTurn', player: me });
+    }, AUTO_END_MS);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('pointerdown', stop, true);
     };
-  })();
+  }, [ringOn, stepKey]);
+
+  // ---- phase bar -------------------------------------------------------------
+  const model = barModel({ state: duel, enemyName, slipIn: stops.slipIn });
+  const toButton = (b: BarButton, main: boolean): PhaseButton => {
+    switch (b.action) {
+      case 'pass':
+        return { label: b.label, onClick: () => act({ type: 'pass', player: me }) };
+      case 'goToCombat':
+        return { label: b.label, icon: '⚔', onClick: () => act({ type: 'goToCombat', player: me }) };
+      case 'endTurn':
+        return {
+          label: armed ? BUTTON.endTurnArmed : b.label,
+          onClick: endTurn,
+          armed,
+          ring: ringOn,
+          testId: main ? undefined : 'end-turn',
+          variant: main ? (looks.size > 0 && [...looks.values()].some((l) => l.glow) ? 'secondary' : 'primary') : 'ghost',
+        };
+      case 'slipIn':
+        return { label: b.label, icon: '✋', pressed: b.pressed, onClick: () => actions.slipIn(!getState().stops.slipIn), testId: 'slip-in' };
+      case 'keepHand':
+        return { label: b.label, onClick: () => act({ type: 'keepHand', player: me }) };
+      case 'finish':
+        return { label: b.label, onClick: () => (showOver ? actions.finishDuel() : setShowOver(true)) };
+      case 'choice': {
+        // WP-01's shim (until WP-08): Continue sends the choice's "nothing new" answer (R-P10).
+        const legal = getLegalActions(live, me);
+        const last = legal.length > 0 ? legal[legal.length - 1] : null;
+        return { label: b.label, disabled: !last || staged, onClick: () => last && act(last) };
+      }
+      case 'wait':
+        return {
+          label: b.label,
+          disabled: true,
+          variant: 'secondary',
+          ...(b.fastForward
+            ? {
+                onHold: (on: boolean) => {
+                  ffRef.current = on;
+                  setFf(on);
+                },
+              }
+            : {}),
+        };
+    }
+  };
+  let baseBar: Omit<PhaseBarProps, 'budChip' | 'dayDot'> = {
+    title: model.title,
+    hint: armed ? HINT.endTurnArmed : ringOn ? HINT.autoEnd : model.hint,
+    tone: model.tone,
+    primary: toButton(model.primary, true),
+    secondary: model.secondary ? toButton(model.secondary, false) : null,
+    thinking: model.thinking,
+  };
+  if (!staged && targetMode) {
+    const name = spurAim ? `${spurSource(duel, spurAim.uid)?.def.name ?? ''}'s Spur` : getCardDef(hand.find((c) => c.uid === targetUid)!.defId).name;
+    baseBar = {
+      title: TITLE.chooseTarget,
+      hint: tapATarget(name),
+      tone: 'target',
+      primary: {
+        label: BUTTON.cancel,
+        variant: 'secondary',
+        onClick: () => {
+          setTargeting(null);
+          setSpurAim(null);
+          setSelected(null);
+        },
+      },
+    };
+  } else if (!staged && attackMode) {
+    const n = liveAttackers.length;
+    const all = readyAttackers(duel, me);
+    baseBar = {
+      title: TITLE.attack,
+      hint: n > 0 ? powerHint(attackPower) : all.length ? HINT.tapReady : HINT.noAttacker,
+      tone: 'mine',
+      wide: true,
+      secondary: { label: BUTTON.skip, onClick: () => act({ type: 'declareAttackers', player: me, attackers: [] }), testId: 'skip-attack' },
+      primary: {
+        label: attackLabel(n),
+        disabled: n === 0,
+        testId: 'confirm-attack',
+        onClick: () => act({ type: 'declareAttackers', player: me, attackers: liveAttackers }),
+      },
+    };
+  } else if (!staged && blockMode && incoming) {
+    const life = duel.players.player.life;
+    const nBlocks = Object.keys(blocks).length;
+    const lethal = incoming.total >= life;
+    // Before the first block, say how to block (the damage is on the button: "take N").
+    const howTo = nBlocks === 0 && blockers.length > 0;
+    const hint = plan.pendingBlocker
+      ? HINT.blockNow
+      : plan.pendingAttacker
+        ? HINT.blockPick
+        : incoming.total > 0
+          ? lethal
+            ? howTo
+              ? lethalHowTo
+              : incomingHint(incoming.total, true)
+            : howTo
+              ? HINT.blockHow
+              : incomingHint(incoming.total, false)
+          : HINT.allBlocked;
+    baseBar = {
+      title: blockers.length ? TITLE.block : TITLE.incoming,
+      hint,
+      tone: lethal ? 'alert' : 'mine',
+      secondary:
+        nBlocks > 0 || blockers.length === 0
+          ? null
+          : { label: BUTTON.noBlocks, onClick: () => act({ type: 'declareBlockers', player: me, blocks: {} }), testId: 'no-blocks' },
+      primary: {
+        label: BUTTON.confirmBlocks,
+        icon: '🛡',
+        sub: blocksSub(nBlocks, incoming.total),
+        testId: 'confirm-blocks',
+        onClick: () => act({ type: 'declareBlockers', player: me, blocks }),
+      },
+    };
+  }
 
   // While a card is held, the phase bar says what releasing it will do.
   let bar = baseBar;
   if (dragCheck && dragDef) {
-    if (!dragCheck.ok) bar = { ...baseBar, title: "Can't play", hint: dragCheck.short ?? dragCheck.reason ?? '', tone: 'alert' };
+    if (!dragCheck.ok) bar = { ...baseBar, title: TITLE.cantPlay, hint: dragCheck.short ?? dragCheck.reason ?? '', tone: 'alert' };
     else if (dragAim) {
       // Name what is under the finger; alert when a harmful card is aimed at your own side.
       const hot = hotKey ? refFromKey(hotKey) : null;
@@ -646,21 +797,31 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
       const alarm = yours && targetPolarity(dragDef) !== 'helpful';
       bar = {
         ...baseBar,
-        title: hot ? `${alarm ? '⚠ ' : ''}Target: ${hot.kind === 'player' && hot.player === me ? 'YOU' : targetName(duel, hot, enemyName)}` : 'Pick a target',
-        hint: hot ? `Release to cast ${dragDef.name}` : dragAimTargets.length > 0 ? 'Drop it on a glowing target' : 'Release, then tap a target',
+        title: hot ? targetTitle(hot.kind === 'player' && hot.player === me ? 'YOU' : targetName(duel, hot, enemyName), alarm) : TITLE.pickTarget,
+        hint: hot ? releaseToCast(dragDef.name) : dragAimTargets.length > 0 ? HINT.dropOnTarget : HINT.releaseThenTap,
         tone: alarm ? 'alert' : 'target',
       };
     } else {
       bar = {
         ...baseBar,
         title: dragDef.name,
-        hint: dragView?.hover.kind === 'hand' ? 'Drag it up onto the board' : (DROP_LABEL[dragDef.type] ?? 'Release to play'),
+        hint: dragView?.hover.kind === 'hand' ? HINT.dragUp : (DROP_LABEL[dragDef.type] ?? DROP_LABEL.rite),
         tone: 'mine',
       };
     }
   }
   const myExtra = duel.players.player.extraTurns;
   const badge = myExtra > 0 && !duel.winner ? { text: `⏳+${myExtra}`, label: `You will take ${myExtra === 1 ? 'an extra turn' : `${myExtra} extra turns`}` } : null;
+  const liveMoment = enemyMoment(live);
+  const beat = fx.beats.length > 0 ? fx.beats[0].kind : liveMoment && liveMoment !== 'step' ? liveMoment : null;
+  const narrow = viewport.width <= 360;
+  const enemyAdded = fx.buds.some((b) => b.kind === 'pulse');
+  const budChip = (
+    <>
+      <BudChip rows={budRows} pulse={enemyAdded} compact={narrow} target={budTargets.size > 0} onOpen={() => setPanel('bud')} />
+      <BudFxLayer buds={fx.buds} />
+    </>
+  );
 
   // ---- sizes -----------------------------------------------------------------
   const vh = viewport.height;
@@ -685,10 +846,10 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
       {!selCheck.ok && selCheck.reason && <div class="play-reason">{selCheck.reason}</div>}
       <div class="row gap-sm">
         <Button variant="ghost" onClick={() => setSelected(null)}>
-          Close
+          {BUTTON.close}
         </Button>
-        <Button variant="primary" block disabled={!selCheck.ok} onClick={onPlay} data-testid="play-card">
-          {selCheck.kind === 'shrine' ? 'Play shrine' : selCheck.needsChoice && !selCheck.autoTarget ? 'Play · choose target' : 'Play'}
+        <Button variant="primary" block disabled={!selCheck.ok || staged} onClick={onPlay} data-testid="play-card">
+          {selCheck.kind === 'shrine' ? 'Play shrine' : selCheck.needsChoice && !selCheck.autoTarget ? 'Play · choose target' : BUTTON.play}
         </Button>
       </div>
     </div>
@@ -702,13 +863,19 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
   if (wheelNow > lastWheel.current) lastWheel.current = wheelNow;
   const ghostOk = dragView?.phase === 'land' ? true : !!(dragView && inHand(dragView.uid) && checkPlay(duel, dragView.uid).ok);
   const ghostReason = dragView && !ghostOk && inHand(dragView.uid) ? checkPlay(duel, dragView.uid).short : undefined;
+  const enemyTurn = live.active === 'enemy' && !live.winner && live.phase !== 'mulligan';
+  const popSrc = popover ? spurSource(duel, popover.uid) : null;
+  const popInfo = popover && popSrc ? spursOf(popSrc.def).find((x) => x.index === popover.option.index) : undefined;
 
   return (
     <div
-      class={`screen screen-fixed duel-screen ${targetMode ? 'is-targeting' : ''} ${blockMode ? 'is-blocking' : ''} ${attackMode ? 'is-choosing-attack' : ''} ${dragView ? 'is-dragging-card' : ''} ${dragAim ? 'is-drag-aiming' : ''}`}
+      class={`screen screen-fixed duel-screen ${targetMode ? 'is-targeting' : ''} ${blockMode ? 'is-blocking' : ''} ${attackMode ? 'is-choosing-attack' : ''} ${dragView ? 'is-dragging-card' : ''} ${dragAim ? 'is-drag-aiming' : ''} ${staged ? 'is-staged' : ''} ${ff ? 'is-fast-forward' : ''}`}
       data-phase={phase}
       data-actor={actor ?? 'none'}
       data-anim-speed={speed}
+      data-staged={staged ? 'true' : undefined}
+      data-slip-in={stops.slipIn ? 'true' : undefined}
+      data-till-dawn={stops.tillDawn ? 'true' : undefined}
       data-testid="duel-screen"
     >
       {/* Shown only in short landscape windows (CSS), where the board can't fit. */}
@@ -727,9 +894,10 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
         flashes={fx.flashes}
         onPortrait={() => onPortrait('enemy')}
         onFallen={() => setPanel('pile-enemy')}
+        tillDawn={enemyTurn ? { on: stops.tillDawn, onTap: () => actions.tillDawn() } : null}
       />
       <div class="board" ref={boardRef}>
-        <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} />
+        <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} />
         <Field
           owner="enemy"
           views={enemyViews}
@@ -740,7 +908,8 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
           onTap={onSpiritTap}
           emptyText={`${enemyName} has no spirits yet`}
         />
-        <PhaseBar turn={duel.turn} {...bar} badge={badge} />
+        <BudFan rows={budRows} open={budTargets.size > 0} targets={budTargets} hot={hotKey} onTap={(id) => tryTarget({ kind: 'bud', id })} />
+        <PhaseBar budChip={budChip} dayDot={duel.phase === 'mulligan' ? null : model.dayDot} {...bar} badge={badge} beat={beat} wake={wake} />
         <Field
           owner="player"
           views={playerViews}
@@ -751,8 +920,16 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
           onTap={onSpiritTap}
           emptyText="Your spirits arrive here"
           drop={fieldDrop}
+          onGem={onGem}
         />
-        <TalismanRow owner="player" talismans={duel.players.player.talismans} marks={fx.marks} />
+        <TalismanRow
+          owner="player"
+          talismans={duel.players.player.talismans}
+          marks={fx.marks}
+          gems={aiming || attackMode || blockMode ? undefined : gems}
+          onGem={onGem}
+          onOpen={onTalismanOpen}
+        />
         <BlockLines boardRef={boardRef} pairs={pairs} attackerSide="enemy" />
         <TurnBanners fx={fx} />
       </div>
@@ -774,7 +951,7 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
         cards={hand}
         cardWidth={handW}
         selected={sel}
-        playable={playable}
+        looks={looks}
         dimOthers={targetMode}
         onSelect={onHandSelect}
         dragUid={dragView && dragView.phase !== 'land' ? dragView.uid : null}
@@ -783,8 +960,31 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
         redeal={lastWheel.current > 0}
       />
 
-      <FxLayer fx={fx} />
+      <FxLayer fx={fx} held={heldSpot} onHold={setHeldSpot} />
       <DragLayer drag={drag} ok={ghostOk} reason={ghostReason} />
+
+      {recap && (
+        <button
+          type="button"
+          class="slept-recap"
+          data-testid="slept-recap"
+          onClick={() => {
+            setRecap(null);
+            setPanel('log');
+          }}
+        >
+          🌙 {recap}
+        </button>
+      )}
+      {popover && popSrc && (
+        <SpurPopover
+          def={popSrc.def}
+          text={popInfo?.text ?? ''}
+          anchor={popover.anchor}
+          onClose={() => setPopover(null)}
+          onSpur={() => startSpur(popover.uid, popover.option)}
+        />
+      )}
 
       {showIntro && (
         <IntroOverlay opponent={opponent} duel={duel} position={run.position} total={gauntletTotal} onBegin={() => setIntroDone(true)} />
@@ -797,8 +997,8 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
           onMulligan={() => act({ type: 'mulligan', player: me })}
         />
       )}
-      {duel.winner && showOver && (
-        <GameOverOverlay won={duel.winner === 'player'} opponent={opponent} rebirths={run.rebirths} onContinue={() => actions.finishDuel()} />
+      {live.winner && showOver && (
+        <GameOverOverlay won={live.winner === 'player'} opponent={opponent} rebirths={run.rebirths} onContinue={() => actions.finishDuel()} />
       )}
 
       <CardDetailSheet
@@ -809,8 +1009,15 @@ function DuelBoard({ run, duel }: { run: RunState; duel: DuelState }) {
         compact
         cardWidth={Math.max(150, Math.min(220, Math.round(vh * 0.28)))}
       />
-      <LogSheet open={panel === 'log'} log={duel.log} onClose={() => setPanel(null)} enemyName={enemyName} />
-      <MenuSheet open={panel === 'menu'} onClose={() => setPanel(null)} />
+      <BudSheet
+        open={panel === 'bud'}
+        rows={budRows}
+        targets={budTargets}
+        onTarget={(id) => tryTarget({ kind: 'bud', id })}
+        onClose={() => setPanel(null)}
+      />
+      <LogSheet open={panel === 'log'} log={duel.log} onClose={() => setPanel(null)} enemyName={enemyName} turn={duel.turn} />
+      <MenuSheet open={panel === 'menu'} onClose={() => setPanel(null)} turn={duel.turn} />
       <PileSheet open={panel === 'pile-player'} title="Your Fallen pile" cards={duel.players.player.graveyard} onClose={() => setPanel(null)} />
       <PileSheet
         open={panel === 'pile-enemy'}

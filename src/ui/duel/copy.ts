@@ -296,6 +296,35 @@ export const SHORT = {
   invalidTarget: 'Not a valid target: tap a glowing one, or Cancel.',
   ownAttackers: 'Tap your own spirits to choose attackers.',
   spurNoTarget: 'No target for this Spur right now.',
+  /** A dragged card snaps back outside your say (5.5), in a few words. */
+  notNowSlipIn: 'Not now: tap Slip in',
+  notNow: 'Not now',
+  budFull: 'The Bud is full',
+  chooseFirst: 'Choose first',
+} as const;
+
+/** WP-01's minimal choice surface (the shim), until WP-08's order sheet, re-aim and stake prompt. */
+export const SHIM = {
+  targetGone: 'Its target is gone',
+  stakeQ: (n: number): string => `Stake ${n}?`,
+  keepsSuggested: 'Continue keeps the suggested choice',
+  continueNoStake: "Continue: don't stake",
+} as const;
+
+/** The duel menu sheet and the log (the turn number moved here from the phase bar, 5.2). */
+export const MENU = {
+  turn: (n: number): string => `Turn ${n}`,
+  settings: 'Settings',
+  feel: 'Feel',
+  duel: 'Duel',
+  wake: 'Pauses',
+  autoEnd: 'Auto-end turn',
+  autoEndHint: 'Ends your turn after a short ring when nothing is left to play. Any tap stops it.',
+  sound: 'Sound',
+  haptics: 'Haptics',
+  calm: 'Calm motion',
+  fast: 'Fast animations',
+  logTitle: (n: number): string => `Duel log · Turn ${n}`,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -391,6 +420,22 @@ export function allCopy(): string[] {
     ...Object.values(REASON_GLYPH),
     ...Object.values(REASON_LABEL),
     ...Object.values(SHORT),
+    SHIM.targetGone,
+    SHIM.stakeQ(2),
+    SHIM.keepsSuggested,
+    SHIM.continueNoStake,
+    MENU.turn(12),
+    MENU.settings,
+    MENU.feel,
+    MENU.duel,
+    MENU.wake,
+    MENU.autoEnd,
+    MENU.autoEndHint,
+    MENU.sound,
+    MENU.haptics,
+    MENU.calm,
+    MENU.fast,
+    MENU.logTitle(12),
     BUD.title,
     BUD.yours,
     BUD.theirs,

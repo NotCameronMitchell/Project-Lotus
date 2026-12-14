@@ -5,9 +5,13 @@
  * notices. Pure: `buildFx` only reads the previous and next states; the hook in
  * hooks.ts (useDuelFx) schedules/removes items.
  */
-import { ELEMENT_INFO, getCardDef, getSpiritViews } from '../../engine';
-import type { DuelState, GameEvent, PlayerId, SpiritView, TargetRef } from '../../engine';
+import { ELEMENT_INFO, getCardDef, getSpiritViews, isWindsown } from '../../engine';
+import type { BudItem, DuelState, GameEvent, Phase, PlayerId, SpiritView, TargetRef } from '../../engine';
+import type { CueId } from '../feel';
+import { BANNER, slipsIn } from './copy';
 import { refKey, targetName } from './logic';
+import { BANNER_MS, BLOCK_BEAT_MS, DECISION_BEAT_MS, isDecisionPoint, stageAt } from './pacing';
+import type { Beat } from './pacing';
 
 const TYPE_NAME: Record<string, string> = { spirit: 'spirit', rite: 'rite', shrine: 'shrine', talisman: 'talisman' };
 
@@ -54,6 +58,44 @@ export interface SpotFx {
   detail?: string;
   delay: number;
   duration: number;
+  /**
+   * An enemy cast (AF-03, 5.3): it rises from the enemy hand, holds large in the centre
+   * (never shortened; extended while pressed) and docks in the Bud chip, with a dashed
+   * line to its target (`target`, a refKey) throughout. Phase lengths in ms.
+   */
+  rise?: number;
+  hold?: number;
+  dock?: number;
+  target?: string;
+}
+
+/** A Bud animation (5.4): peel (unfurl), pinch (nip), sink (drop), spark (a Spur use, from its source). */
+export interface BudFx {
+  id: number;
+  kind: 'peel' | 'pinch' | 'sink' | 'spark' | 'pulse';
+  defId: string;
+  owner: PlayerId;
+  /** spark: the source permanent's uid. */
+  from?: string;
+  delay: number;
+  duration: number;
+}
+
+/** A queued banner over the board (5.3): 900 ms each, one at a time. */
+export interface CalloutFx {
+  id: number;
+  text: string;
+  sub?: string;
+  tone: 'theirs' | 'mine' | 'neutral';
+  delay: number;
+}
+
+/** A decision beat in the timeline (for the phase bar's data-beat and the pacing test). */
+export interface BeatFx {
+  id: number;
+  kind: Beat['kind'];
+  delay: number;
+  duration: number;
 }
 
 export interface BannerFx {
@@ -92,9 +134,24 @@ export interface FxState {
   banners: BannerFx[];
   notices: NoticeFx[];
   vortex: VortexFx[];
+  buds: BudFx[];
+  callouts: CalloutFx[];
+  beats: BeatFx[];
 }
 
-export const EMPTY_FX: FxState = { floats: [], ghosts: [], marks: [], flashes: [], spots: [], banners: [], notices: [], vortex: [] };
+export const EMPTY_FX: FxState = {
+  floats: [],
+  ghosts: [],
+  marks: [],
+  flashes: [],
+  spots: [],
+  banners: [],
+  notices: [],
+  vortex: [],
+  buds: [],
+  callouts: [],
+  beats: [],
+};
 
 export type FxKind = keyof FxState;
 
@@ -111,6 +168,17 @@ export interface FxBatch {
   total: number;
   /** ms after which a game-over overlay may appear (when the duel ended). */
   gameOverAt: number | null;
+  /** The decision, considers and block beats of this action (5.3), in order. */
+  beats: Beat[];
+  /** When each event's effects start (ms), index for index with `next.events`. */
+  times: number[];
+  /**
+   * The board to show until the first beat ends (5.3, K4): the state at the first decision
+   * point inside the action, as if the engine had stopped there; null to show `next`.
+   */
+  stage: { state: DuelState; until: number } | null;
+  /** Sound cues to play, ms after the batch starts. */
+  cues: Array<{ id: CueId; at: number }>;
 }
 
 export interface FxOptions {
@@ -123,6 +191,11 @@ export interface FxOptions {
    * skip their "You cast" spotlight for it.
    */
   quietOwnCast?: boolean;
+  /**
+   * The action is the AI's, applied by the driver at a say after it played the decision
+   * beat there: the batch's leading `passed` (the AI's own pass) plays no second beat.
+   */
+  driverBeat?: boolean;
 }
 
 function spiritIndex(state: DuelState, uid: string): { owner: PlayerId; index: number } | null {
@@ -218,9 +291,115 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
   }
   const pricked: Array<{ thorny: string; victim: string }> = [];
 
+  // Pacing (5.3): the Bud as it stands at each event, whether the turn changed (for the
+  // public `couldAct` test), a pending considers beat and a pending block beat.
+  const bud: BudItem[] = prev.bud.slice();
+  let turnSeen = false;
+  let phaseNow: Phase = prev.phase;
+  let considersPending = false;
+  let blockBeatPending = false;
+  const beats: Beat[] = [];
+  const times: number[] = [];
+  const cues: Array<{ id: CueId; at: number }> = [];
+  let stage: FxBatch['stage'] = null;
+  let calloutEnd = 0;
+  const playBeat = (kind: Beat['kind'], len: number, before: number) => {
+    t = Math.max(t, total);
+    beats.push({ kind, start: t, end: t + len, before });
+    add('beats', { id: nextId(), kind, delay: t, duration: len }, len);
+    if (beats.length === 1) {
+      const st = stageAt(prev, events, before);
+      if (st) stage = { state: st, until: t + len };
+    }
+    t += len;
+    bump(t);
+  };
+  const callout = (text: string, tone: CalloutFx['tone'], sub?: string) => {
+    const at = Math.max(t, calloutEnd);
+    calloutEnd = at + BANNER_MS;
+    add('callouts', { id: nextId(), text, tone, ...(sub ? { sub } : {}), delay: at }, BANNER_MS);
+    bump(at + BANNER_MS);
+  };
+  const budName = (defId: string, kind: BudItem['source']['kind']) => {
+    const n = getCardDef(defId).name;
+    return kind === 'spur' ? `${n}'s Spur` : kind === 'trigger' ? `${n}'s ability` : n;
+  };
+  const removeFromBud = (id: string): BudItem | undefined => {
+    const at = bud.findIndex((b) => b.id === id);
+    return at >= 0 ? bud.splice(at, 1)[0] : undefined;
+  };
+
   events.forEach((e, ei) => {
+    // The beats that play before this event.
+    if (e.type === 'passed' && e.player === 'enemy') {
+      const driverPlayed = ei === 0 && !!opts.driverBeat;
+      const top = bud[bud.length - 1];
+      if (!driverPlayed && (considersPending || isDecisionPoint(turnSeen ? next : prev, top))) {
+        playBeat(considersPending ? 'considers' : 'decision', DECISION_BEAT_MS, ei);
+      }
+      considersPending = false;
+    }
+    if (blockBeatPending && (e.type === 'windowOpened' || e.type === 'turnStart')) {
+      blockBeatPending = false;
+      playBeat('blocks', BLOCK_BEAT_MS, ei);
+    }
+    times.push(t);
     switch (e.type) {
+      case 'budAdded': {
+        const item = e.item;
+        const kind = item.source.kind;
+        const defId = kind === 'card' ? item.source.card.defId : item.source.defId;
+        const top = bud[bud.length - 1];
+        bud.push(item);
+        if (item.controller === 'player' && kind !== 'trigger') considersPending = true;
+        if (kind === 'spur') {
+          add('buds', { id: nextId(), kind: 'spark', defId, owner: item.controller, from: item.source.uid, delay: t, duration: ms(450) }, ms(450));
+          cues.push({ id: 'spur.use', at: t });
+          bump(t + ms(450));
+          t += ms(250);
+        }
+        if (item.controller === 'enemy') {
+          add('buds', { id: nextId(), kind: 'pulse', defId, owner: 'enemy', delay: t, duration: ms(600) }, ms(600));
+          // The enemy answers your item: "Old Ruo slips in!" (5.3).
+          if (top && top.controller === 'player' && kind !== 'trigger') {
+            callout(slipsIn(opts.enemyName), 'theirs');
+            cues.push({ id: 'bud.slipin', at: t });
+          }
+        }
+        break;
+      }
+      case 'unfurled': {
+        removeFromBud(e.id);
+        add('buds', { id: nextId(), kind: 'peel', defId: e.defId, owner: e.player, delay: t, duration: ms(250) }, ms(250));
+        cues.push({ id: 'bud.unfurl', at: t });
+        bump(t + ms(250));
+        t += ms(250);
+        break;
+      }
+      case 'nipped': {
+        removeFromBud(e.id);
+        const owner: PlayerId = e.by === 'player' ? 'enemy' : 'player';
+        add('buds', { id: nextId(), kind: 'pinch', defId: e.defId, owner, delay: t, duration: ms(300) }, ms(300));
+        cues.push({ id: 'bud.nip', at: t });
+        bump(t + ms(300));
+        t += ms(300);
+        break;
+      }
+      case 'dropped': {
+        const item = removeFromBud(e.id);
+        add('buds', { id: nextId(), kind: 'sink', defId: e.defId, owner: e.player, delay: t, duration: ms(250) }, ms(250));
+        cues.push({ id: 'bud.drop', at: t });
+        callout(BANNER.drops(budName(e.defId, item?.source.kind ?? 'card')), 'neutral');
+        bump(t + ms(250));
+        t += ms(250);
+        break;
+      }
+      case 'windowOpened':
+        phaseNow = e.phase;
+        break;
       case 'turnStart': {
+        turnSeen = true;
+        phaseNow = 'main1';
         const mine = e.player === 'player';
         // Same player again (not the first turn after the opening hands): an extra turn.
         const extra = prev.phase !== 'mulligan' && prev.active === e.player && prev.turn >= 1;
@@ -235,15 +414,38 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         const mine = e.player === 'player';
         const type = getCardDef(e.defId).type;
         if (mine && opts.quietOwnCast && (type === 'spirit' || type === 'talisman')) break;
-        const dur = mine ? ms(650) : ms(1300);
         const detail = e.target ? `→ ${targetName(prev, e.target, opts.enemyName)}` : undefined;
+        if (mine) {
+          const dur = ms(650);
+          add('spots', { id: nextId(), defId: e.defId, owner: e.player, caption: `You cast`, detail, delay: t, duration: dur }, dur);
+          bump(t + dur);
+          t += ms(220);
+          break;
+        }
+        // AF-03: rise 350, hold 800 (never shortened), dock 250; a dashed line to the target.
+        const rise = ms(350);
+        const hold = 800;
+        const dock = ms(250);
+        const dur = rise + hold + dock;
         add(
           'spots',
-          { id: nextId(), defId: e.defId, owner: e.player, caption: mine ? `You cast` : `${opts.enemyName} casts`, detail, delay: t, duration: dur },
+          {
+            id: nextId(),
+            defId: e.defId,
+            owner: e.player,
+            caption: `${opts.enemyName} casts`,
+            detail,
+            delay: t,
+            duration: dur,
+            rise,
+            hold,
+            dock,
+            ...(e.target ? { target: refKey(e.target) } : {}),
+          },
           dur,
         );
         bump(t + dur);
-        t += mine ? ms(220) : ms(700);
+        t += dur;
         break;
       }
       case 'talismanArrived':
@@ -274,10 +476,14 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         else notice(`${opts.enemyName} searches its deck for a ${TYPE_NAME[def.type] ?? 'card'}`, '🔍');
         break;
       }
-      case 'spiritArrived':
+      case 'spiritArrived': {
         add('marks', { id: nextId(), uid: e.uid, cls: 'arrive', delay: t }, ms(600));
         bump(t + ms(400));
+        // "Blown in!": a Windsown spirit arrives outside its owner's main phase (5.3).
+        const ownMain = (phaseNow === 'main1' || phaseNow === 'main2') && (turnSeen ? next.active : prev.active) === e.player;
+        if (!ownMain && isWindsown(getCardDef(e.defId))) callout(BANNER.blownIn, e.player === 'player' ? 'mine' : 'theirs');
         break;
+      }
       case 'shrinePlayed': {
         add('marks', { id: nextId(), uid: e.uid, cls: 'arrive', delay: t }, ms(900));
         if (e.player === 'enemy') {
@@ -291,6 +497,8 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         bump(t + ms(700));
         t += ms(380);
         combatBeat = true;
+        // "Old Ruo considers blocks…" plays whether its block step happens or not (5.3).
+        if (e.player === 'player' && e.attackers.length > 0) blockBeatPending = true;
         break;
       case 'block':
         for (const uid of Object.keys(e.blocks)) add('marks', { id: nextId(), uid, cls: 'block', delay: t }, ms(800));
@@ -398,7 +606,7 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
     add('notices', { id: nextId(), text: `${who} ${m[2]}`, icon: '🩸', delay: t }, ms(1800));
     bump(t + ms(700));
   }
-  return { entries, total, gameOverAt };
+  return { entries, total, gameOverAt, beats, times, stage, cues };
 }
 
 /** Insert fading ghosts back into a row of current spirit views (by their old index). */

@@ -22,6 +22,11 @@ export interface CardDetailOptions {
    */
   compact?: boolean;
   cardWidth?: number;
+  /**
+   * The duel's `Spur` button (plan 5.7): shown when the card's Spur can be used now. Its tap
+   * closes the sheet, then runs `onSpur` (which enters target mode for a targeted Spur).
+   */
+  spur?: { label: string; text: string; onSpur: () => void };
 }
 
 interface DetailRequest extends CardDetailOptions {
@@ -201,14 +206,33 @@ export interface CardDetailSheetProps extends CardDetailOptions {
 }
 
 /** Controlled card detail sheet (most screens can just use showCardDetail instead). */
-export function CardDetailSheet({ card, open, onClose, actions, ...options }: CardDetailSheetProps) {
+export function CardDetailSheet({ card, open, onClose, actions, spur, ...options }: CardDetailSheetProps) {
   const def = card === null ? undefined : typeof card === 'string' ? lookup(card) : card;
+  const footer = spur ? (
+    <div class="detail-spur" data-testid="detail-spur">
+      <div class="detail-spur-text small">{spur.text}</div>
+      <button
+        type="button"
+        class="btn btn-primary btn-md btn-block"
+        data-testid="detail-spur-button"
+        onClick={() => {
+          onClose();
+          spur.onSpur();
+        }}
+      >
+        ✴️ {spur.label}
+      </button>
+      {actions}
+    </div>
+  ) : (
+    actions
+  );
   return (
     <Sheet
       open={open && !!def}
       onClose={onClose}
       title={def?.name}
-      footer={actions}
+      footer={footer}
       class={`card-detail-sheet${options.compact ? ' is-compact' : ''}`}
     >
       {def && <CardDetailBody def={def} options={options} />}

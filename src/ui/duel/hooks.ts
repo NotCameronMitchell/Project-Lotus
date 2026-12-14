@@ -2,12 +2,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import { chooseAiAction } from '../../ai';
-import { getLegalActions, whoMustAct } from '../../engine';
+import { getLegalActions } from '../../engine';
 import type { Action, AiStyle, DuelState } from '../../engine';
-import { animSpeed, useFeel } from '../feel';
+import { animSpeed, cue, useFeel } from '../feel';
 import { actions, getState } from '../store';
 import { buildFx, EMPTY_FX } from './fx';
 import type { FxEntry, FxKind, FxState } from './fx';
+import { driverTiming, enemyMoment } from './pacing';
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -83,6 +84,11 @@ export interface DuelFx {
   busyUntil: { current: number };
   /** Date.now() after which the game-over overlay may show (null: not ended in this session). */
   gameOverAt: number | null;
+  /**
+   * The board to show instead of the live state while the first decision beat of the last
+   * action plays (5.3, K4; see `stageAt`); null to show the live state.
+   */
+  stage: DuelState | null;
 }
 
 function removeIds(fx: FxState, ids: Set<number>): FxState {
@@ -105,6 +111,13 @@ function addEntries(fx: FxState, entries: FxEntry[]): FxState {
 }
 
 /**
+ * Who applied the duel's latest action, and whether the driver played the decision beat
+ * before it (set by the driver right before it applies the AI's action; read and cleared
+ * by useDuelFx with the next state).
+ */
+export const lastApplied: { driverBeat: boolean } = { driverBeat: false };
+
+/**
  * Watches the duel state; whenever it changes (one engine action), turns its
  * events into effects and removes each one when it has played. The state the
  * screen mounts with is never animated (resume after reload).
@@ -114,21 +127,32 @@ function addEntries(fx: FxState, entries: FxEntry[]): FxState {
 export function useDuelFx(duel: DuelState | null, speed: number, enemyName: string, quiet?: { current: boolean }): DuelFx {
   const [fx, setFx] = useState<FxState>(EMPTY_FX);
   const [gameOverAt, setGameOverAt] = useState<number | null>(null);
+  const [stage, setStage] = useState<DuelState | null>(null);
   const prev = useRef<DuelState | null>(duel);
   const busyUntil = useRef(0);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const ids = useRef(1);
 
+  const later = (fn: () => void, ms: number) => {
+    const tm = setTimeout(() => {
+      timers.current.delete(tm);
+      fn();
+    }, ms);
+    timers.current.add(tm);
+  };
+
   useLayoutEffect(() => {
     const p = prev.current;
     prev.current = duel;
+    const driverBeat = lastApplied.driverBeat;
+    lastApplied.driverBeat = false;
     if (!duel || !p || p === duel) return;
     const quietOwnCast = !!quiet?.current;
     if (quiet) quiet.current = false;
     if (!duel.events?.length) return;
     let batch;
     try {
-      batch = buildFx(p, duel, { speed, enemyName, nextId: () => ids.current++, quietOwnCast });
+      batch = buildFx(p, duel, { speed, enemyName, nextId: () => ids.current++, quietOwnCast, driverBeat });
     } catch (err) {
       console.error('[lotus] duel fx failed', err);
       return;
@@ -136,6 +160,10 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
     const now = Date.now();
     busyUntil.current = Math.max(busyUntil.current, now + batch.total);
     if (batch.gameOverAt !== null) setGameOverAt(now + batch.gameOverAt);
+    const st = batch.stage;
+    setStage(st ? st.state : null);
+    if (st) later(() => setStage((cur) => (cur === st.state ? null : cur)), st.until);
+    for (const c of batch.cues) later(() => cue(c.id), c.at);
     if (batch.entries.length === 0) return;
     setFx((cur) => addEntries(cur, batch.entries));
     // Group removals by end time.
@@ -145,13 +173,7 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
       if (!byEnd.has(end)) byEnd.set(end, new Set());
       byEnd.get(end)!.add(e.item.id);
     }
-    for (const [end, set] of byEnd) {
-      const tm = setTimeout(() => {
-        timers.current.delete(tm);
-        setFx((cur) => removeIds(cur, set));
-      }, end);
-      timers.current.add(tm);
-    }
+    for (const [end, set] of byEnd) later(() => setFx((cur) => removeIds(cur, set)), end);
   }, [duel]);
 
   useEffect(
@@ -162,7 +184,7 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
     [],
   );
 
-  return { fx, busyUntil, gameOverAt };
+  return { fx, busyUntil, gameOverAt, stage };
 }
 
 // ---------------------------------------------------------------------------
@@ -172,66 +194,106 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
 function safeFallback(state: DuelState): Action | null {
   try {
     const legal = getLegalActions(state, 'enemy');
-    // Last legal action in a main phase is endTurn; combat phases return the empty declaration.
+    // The "nothing new" action is last: pass with the say, endTurn in a main phase, the empty declaration.
     return legal.length ? legal[legal.length - 1] : null;
   } catch {
     return null;
   }
 }
 
-/**
- * When the enemy must act, ask the AI for one action and apply it, one step at
- * a time with a pause between steps (and after effects finish playing). Only
- * one timer is ever pending; it is cleared on unmount or when paused.
- */
-export function useEnemyDriver(opts: {
+/** Dev counters read by smoke (`__lotusDev.pacing`): decisions that overran their beat. */
+export const pacingStats = { decisions: 0, overruns: 0, maxComputeMs: 0 };
+
+export interface EnemyDriverOptions {
   duel: DuelState | null;
   style: AiStyle;
-  /** Base pause between enemy steps (ms). */
-  stepMs: number;
+  /** Fast animations (step pauses ×0.5; beats are never shortened). */
+  fast: boolean;
+  /** Hold-to-fast-forward (FC-04): step pauses ÷3; beats are never shortened. */
+  fastForward: { current: boolean };
   /** Date.now() until which effects are playing. */
   busyUntil: { current: number };
   paused: boolean;
-}): void {
-  const { duel, style, stepMs, busyUntil, paused } = opts;
+  /** The AI (a parameter for tests); default `chooseAiAction`. */
+  decide?: (state: DuelState) => Action | null;
+  /** After the AI's action was applied (the wake cue hook). */
+  onApplied?: (prev: DuelState, next: DuelState) => void;
+}
+
+/**
+ * The enemy driver (plan 5.3). When the enemy must act it waits for the effects playing
+ * now, then:
+ * - at a say or a choice (a decision point: the engine stopped for the AI), plays the
+ *   fixed 300 ms decision beat; at its block step, the 450 ms block beat; the AI computes
+ *   when the beat starts and its action is applied when the beat ends, never earlier;
+ * - in a free step, computes, then applies after the step pause of that action's weight.
+ * An AI `pass` therefore costs exactly the decision beat. Only one timer is ever pending;
+ * it is cleared on unmount or when paused.
+ */
+export function useEnemyDriver(opts: EnemyDriverOptions): void {
+  const { duel, fast, busyUntil, paused } = opts;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const running = useRef(false);
-  const styleRef = useRef(style);
-  styleRef.current = style;
+  const latest = useRef(opts);
+  latest.current = opts;
 
   useEffect(() => {
     const clear = () => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
     };
-    if (paused || !duel || duel.winner || whoMustAct(duel) !== 'enemy') {
+    const moment = duel ? enemyMoment(duel) : null;
+    if (paused || !duel || !moment) {
       clear();
       return undefined;
     }
     clear();
-    const wait = Math.max(stepMs, busyUntil.current - Date.now() + Math.round(stepMs * 0.35));
+    const startIn = Math.max(0, busyUntil.current - Date.now());
     timer.current = setTimeout(() => {
       timer.current = null;
       if (running.current) return;
       const cur = getState().run?.duel;
-      if (!cur || cur !== duel || cur.winner || whoMustAct(cur) !== 'enemy') return;
-      running.current = true;
+      if (!cur || cur !== duel || enemyMoment(cur) !== moment) return;
+      const o = latest.current;
+      const t0 = Date.now();
+      let action: Action | null = null;
       try {
-        let action: Action | null = null;
-        try {
-          action = chooseAiAction(cur, 'enemy', styleRef.current);
-        } catch (err) {
-          console.error('[lotus] AI failed', err);
-        }
-        let res = action ? actions.duelAction(action) : null;
-        if (!res) {
-          const fb = safeFallback(cur);
-          if (fb) res = actions.duelAction(fb);
-        }
-      } finally {
-        running.current = false;
+        action = o.decide ? o.decide(cur) : chooseAiAction(cur, 'enemy', o.style);
+      } catch (err) {
+        console.error('[lotus] AI failed', err);
       }
-    }, wait);
+      if (!action) action = safeFallback(cur);
+      if (!action) return;
+      const computeMs = Date.now() - t0;
+      const t = driverTiming(moment, action, { busyMs: 0, computeMs, fast: o.fast, fastForward: o.fastForward.current });
+      if (moment !== 'step') {
+        pacingStats.decisions++;
+        pacingStats.maxComputeMs = Math.max(pacingStats.maxComputeMs, computeMs);
+        if (t.overrun) {
+          pacingStats.overruns++;
+          if (import.meta.env.DEV) console.warn(`[lotus] AI decision overran the ${moment} beat: ${computeMs} ms`);
+        }
+      }
+      const chosen = action;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        const now = getState().run?.duel;
+        if (!now || now !== cur || running.current) return;
+        running.current = true;
+        try {
+          lastApplied.driverBeat = moment === 'say' || moment === 'choice';
+          let res = actions.duelAction(chosen);
+          if (!res) {
+            const fb = safeFallback(cur);
+            if (fb) res = actions.duelAction(fb);
+          }
+          if (res) latest.current.onApplied?.(cur, res);
+          else lastApplied.driverBeat = false;
+        } finally {
+          running.current = false;
+        }
+      }, Math.max(0, t.applyAt - computeMs));
+    }, startIn);
     return clear;
-  }, [duel, paused, stepMs, busyUntil]);
+  }, [duel, paused, fast, busyUntil]);
 }

@@ -93,7 +93,8 @@ describe('checkPlay', () => {
     const mull = setup({ phase: 'mulligan', player: { hand: ['shrine_bloom'] } });
     expect(checkPlay(mull, uidIn(mull, 'player', 'hand', 'shrine_bloom')).reason).toBe('Keep your hand first.');
     const theirs = setup({ active: 'enemy', player: { hand: ['shrine_bloom'] } });
-    expect(checkPlay(theirs, uidIn(theirs, 'player', 'hand', 'shrine_bloom')).reason).toBe('Wait for your turn.');
+    // 5.9: a shrine waits for your own main phase.
+    expect(checkPlay(theirs, uidIn(theirs, 'player', 'hand', 'shrine_bloom')).reason).toBe('This waits for your main phase, with nothing budding.');
   });
 
   it('lists targets for targeted cards', () => {
@@ -250,7 +251,7 @@ describe('energy shortfall (drag snap-back reasons)', () => {
     expect(checkPlay(s, uidIn(s, 'player', 'hand', 'shrine_bloom')).short).toBe('One shrine per turn');
     expect(checkPlay(s, 'nope').short).toBe('Not in your hand');
     const theirs = setup({ active: 'enemy', player: { hand: ['shrine_bloom'] } });
-    expect(checkPlay(theirs, uidIn(theirs, 'player', 'hand', 'shrine_bloom')).short).toBe('Wait for your turn');
+    expect(checkPlay(theirs, uidIn(theirs, 'player', 'hand', 'shrine_bloom')).short).toBe('Only in your main phase');
   });
 });
 

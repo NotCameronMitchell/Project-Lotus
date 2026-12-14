@@ -8,16 +8,22 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { CardInstance } from '../../engine';
 import { CardFace } from '../components/CardFace';
+import { BudIcon } from './BudChip';
+import { REASON_GLYPH, REASON_LABEL } from './copy';
 import { useNoScrollWhileDragging } from './drag';
 import { useElementSize } from './hooks';
+import type { HandLook } from './logic';
 
 export interface HandProps {
   cards: CardInstance[];
   /** Card width in px (height follows 5:7). */
   cardWidth: number;
   selected: string | null;
-  /** Hand uids that can be played right now (glow: they can be dragged onto the board). */
-  playable: Set<string>;
+  /**
+   * How each card shows (5.5, FC-06): it glows when castable with your say, else dims by
+   * 20% with a reason glyph; Windsown cards carry the 🌬️ corner glyph.
+   */
+  looks: ReadonlyMap<string, HandLook>;
   /** Dim everything (e.g. while choosing a target). */
   dimOthers?: boolean;
   onSelect: (uid: string) => void;
@@ -34,7 +40,7 @@ export interface HandProps {
 const GAP = 5;
 const NEVER = () => false;
 
-export function Hand({ cards, cardWidth, selected, playable, dimOthers, onSelect, dragUid, onCardPointerDown, isDragging, redeal }: HandProps) {
+export function Hand({ cards, cardWidth, selected, looks, dimOthers, onSelect, dragUid, onCardPointerDown, isDragging, redeal }: HandProps) {
   const ref = useRef<HTMLDivElement>(null);
   const size = useElementSize(ref);
   useNoScrollWhileDragging(ref, isDragging ?? NEVER);
@@ -50,7 +56,8 @@ export function Hand({ cards, cardWidth, selected, playable, dimOthers, onSelect
   let step = cardWidth + GAP;
   if (n > 1 && avail > 0 && n * cardWidth + (n - 1) * GAP > avail) {
     // Overlap so everything fits, but never hide more than ~45% of a card; scroll beyond that.
-    step = Math.max(cardWidth * 0.55, (avail - cardWidth) / (n - 1));
+    // At 360 px wide the cards peek by 40% (5.12).
+    step = Math.max(cardWidth * (size.width <= 360 ? 0.4 : 0.55), (avail - cardWidth) / (n - 1));
   }
   const overlap = step - cardWidth; // negative when overlapping
   const scrolls = n > 1 && cardWidth + step * (n - 1) > avail + 1;
@@ -61,15 +68,19 @@ export function Hand({ cards, cardWidth, selected, playable, dimOthers, onSelect
         {n === 0 && <div class="hand-empty faint">Your hand is empty</div>}
         {cards.map((c, i) => {
           const isSel = selected === c.uid;
-          const canPlay = playable.has(c.uid);
+          const look = looks.get(c.uid);
+          const canPlay = !!look?.glow;
+          const reason = look && !look.glow ? look.reason : null;
           const isDrag = dragUid === c.uid;
           return (
             <div
               key={c.uid}
-              class={`hand-slot ${isSel ? 'is-selected' : ''} ${canPlay ? 'is-playable' : ''} ${isDrag ? 'is-drag-source' : ''}`}
+              class={`hand-slot ${isSel ? 'is-selected' : ''} ${canPlay ? 'is-playable' : ''} ${reason ? 'is-reason-dim' : ''} ${isDrag ? 'is-drag-source' : ''}`}
               data-testid="hand-card"
               data-uid={c.uid}
               data-playable={canPlay ? 'true' : 'false'}
+              data-reason={reason ?? undefined}
+              data-windsown={look?.windsown ? 'true' : undefined}
               style={{ marginLeft: i === 0 ? 0 : `${overlap}px`, zIndex: isSel ? 30 : i + 1, '--deal-i': i } as JSX.CSSProperties}
               onPointerDown={onCardPointerDown ? (e) => onCardPointerDown(e as PointerEvent, c.uid, c.defId) : undefined}
             >
@@ -82,6 +93,16 @@ export function Hand({ cards, cardWidth, selected, playable, dimOthers, onSelect
                 class={dimOthers && !isSel ? 'is-muted' : ''}
                 onClick={() => onSelect(c.uid)}
               />
+              {look?.windsown && (
+                <span class="hand-windsown" aria-hidden="true" title="Windsown">
+                  🌬️
+                </span>
+              )}
+              {reason && (
+                <span class={`hand-reason reason-${reason}`} title={REASON_LABEL[reason]} aria-label={REASON_LABEL[reason]} data-testid="hand-reason">
+                  {reason === 'budFull' ? <BudIcon size={12} /> : REASON_GLYPH[reason]}
+                </span>
+              )}
             </div>
           );
         })}
