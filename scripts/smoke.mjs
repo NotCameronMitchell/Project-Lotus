@@ -5,11 +5,17 @@
  *   npm run build && npm run smoke
  *
  * Serves the built app (dist/) with `vite preview` on a free port, then plays it
- * through real taps: Settings (fast animations) → New run → 14 draft picks →
- * ladder → duels played by a simple tap-bot (shrine, affordable casts with
- * targets, attack with everything, no blocks, end turn) → Continue → reward
+ * through real taps: Settings (fast animations) → New run → 14 Sowing picks →
+ * The Moonpath → duels played by a simple tap-bot (shrine, affordable casts with
+ * targets, attack with everything, no blocks, end turn) → Continue → Harvest
  * (card, relic if offered, continue) → another duel. A reload mid-duel must
- * restore the duel screen.
+ * restore the duel screen. The meta screens must carry 0b's labels (Sowing,
+ * The Moonpath, Harvest, Herbarium, Replant).
+ *
+ * Windows and choices (v0.3): whenever the player holds the say (`priority`) or
+ * must answer a choice (`choices[0].player`), both bots tap the duel's pinned
+ * primary button (`main-action`, reading `Unfurl` or `Continue`): the simple bot
+ * always, the AI-guided bot when the AI answers `pass` or a choice.
  *
  * Hand cards are played with real drag gestures (pointer down → move up onto the
  * board or onto a glowing target → up), sent as touch events through CDP
@@ -22,7 +28,7 @@
  * run ends before a reward, a new run is started through the UI.
  *
  * The rest of the run is fast-forwarded through the debug hook (AI on both
- * seats), then RunEnd → Home → Lotus Tree → Codex. If no upgrade is affordable,
+ * seats), then RunEnd → Home → Lotus Tree → Herbarium. If no upgrade is affordable,
  * extra runs are fast-forwarded until one is, and it is bought with a tap.
  *
  * It also visits the `?sfx` sound board (plan 6.9): every cue renders inside
@@ -375,6 +381,10 @@ class Smoke {
           active: d.active,
           actor: L.engine.whoMustAct(d),
           winner: d.winner,
+          priority: d.priority ?? null,
+          choice: d.choices?.[0] ? { player: d.choices[0].player, kind: d.choices[0].kind } : null,
+          choices: d.choices?.length ?? 0,
+          bud: d.bud?.length ?? 0,
           hand: d.players.player.hand.map((c) => c.uid),
           playerLife: d.players.player.life,
           enemyLife: d.players.enemy.life,
@@ -401,14 +411,19 @@ class Smoke {
     );
   }
 
-  /** Wait until the duel state moved on from `sig` (turn/phase/actor/hand). */
+  /**
+   * Wait until the duel state moved on from `sig` (turn/phase/actor/hand, and the say,
+   * the Bud and the open choices, so a pass or an answer counts as a change).
+   */
   async waitDuelChange(prev, timeout = 15_000) {
     await this.waitUntil(
       (p) => {
         const L = window.__lotus;
         const d = L.store.getState().run?.duel;
         if (!d || d.winner) return true;
-        const sig = `${d.turn}|${d.phase}|${L.engine.whoMustAct(d)}|${d.players.player.hand.length}`;
+        const sig =
+          `${d.turn}|${d.phase}|${L.engine.whoMustAct(d)}|${d.players.player.hand.length}` +
+          `|${d.priority ?? null}|${d.bud?.length ?? 0}|${d.choices?.length ?? 0}`;
         return sig !== p;
       },
       prev,
@@ -417,7 +432,36 @@ class Smoke {
   }
 
   duelSig(d) {
-    return `${d.turn}|${d.phase}|${d.actor}|${d.hand.length}`;
+    return `${d.turn}|${d.phase}|${d.actor}|${d.hand.length}|${d.priority}|${d.bud}|${d.choices}`;
+  }
+
+  /** The player holds the say (a window or the Bud) or must answer a choice. */
+  sayOrChoice(d) {
+    return d.priority === 'player' || d.choice?.player === 'player';
+  }
+
+  /**
+   * With the say or a choice open: tap the pinned primary (`main-action`), which reads
+   * `Unfurl` (pass) or `Continue` (the choice's suggested answer).
+   */
+  async unfurlOrContinue(duel) {
+    const main = this.byTestId('main-action');
+    await main.waitFor();
+    const label = (await main.innerText()).trim();
+    const what = duel.choice ? `a ${duel.choice.kind} choice` : `the say (Bud ${duel.bud})`;
+    if (!/unfurl|continue/i.test(label)) fail(`expected Unfurl or Continue with ${what} open, found "${label}"`);
+    if (await main.isDisabled()) fail(`"${label}" is disabled with ${what} open`);
+    await this.shotFirst(duel.choice ? 'duel-choice' : 'duel-say');
+    await this.tap(main);
+    await this.waitDuelChange(this.duelSig(duel));
+  }
+
+  /** The screen's top-bar title must match `re` (0b's meta labels, FC-28). */
+  async expectTitle(screenTestId, re) {
+    const title = this.page.locator(`[data-testid="${screenTestId}"] .topbar-title`).first();
+    await title.waitFor();
+    const text = (await title.innerText()).trim();
+    if (!re.test(text)) fail(`${screenTestId}: title "${text}" does not match ${re}`);
   }
 
   // ---- flow ------------------------------------------------------------------
@@ -647,7 +691,8 @@ class Smoke {
       else await this.page.waitForTimeout(150);
     }
     await this.byTestId('draft-screen').waitFor();
-    log(`run ${this.runs}: drafting`);
+    await this.expectTitle('draft-screen', /^Sowing · seed 1 of \d+$/);
+    log(`run ${this.runs}: sowing (the draft)`);
     await this.draftUI();
   }
 
@@ -707,6 +752,7 @@ class Smoke {
 
   async ladderToDuel() {
     await this.byTestId('ladder-screen').waitFor();
+    await this.expectTitle('ladder-screen', /^The Moonpath$/);
     await this.shotFirst('ladder');
     if (!this.calmChecked.has('the ladder')) await this.calmLoops('the ladder');
     await this.tap(this.byTestId('begin-duel-ladder'));
@@ -715,6 +761,7 @@ class Smoke {
 
   async rewardUI() {
     await this.byTestId('reward-screen').waitFor();
+    await this.expectTitle('reward-screen', /^Harvest$/);
     await this.shot('reward');
     if ((await this.byTestId('reward-card').count()) > 0) {
       await this.tapCard(this.byTestId('reward-card').first());
@@ -732,7 +779,7 @@ class Smoke {
     await this.tap(cont);
     await this.waitUntil(() => window.__lotus.store.getState().run?.stage !== 'reward');
     this.rewards += 1;
-    log('reward taken');
+    log('harvest taken');
   }
 
   // ---- the duel tap-bots -----------------------------------------------------------
@@ -756,6 +803,8 @@ class Smoke {
     const first = await this.info();
     if (first.duel?.phase === 'mulligan') {
       await keep.waitFor();
+      const replant = (await this.byTestId('mulligan').innerText()).trim();
+      if (!/^Replant/.test(replant)) fail(`the opening hand's redraw button reads "${replant}", expected Replant`);
       await this.shotFirst('duel-mulligan');
       await this.tap(keep);
       await this.waitUntil(() => window.__lotus.store.getState().run?.duel?.phase !== 'mulligan');
@@ -788,10 +837,11 @@ class Smoke {
         await this.tap(keep);
         await this.waitDuelChange(this.duelSig(duel));
       } else if (mode === 'ai') await this.aiGuidedStep(duel);
+      else if (this.sayOrChoice(duel)) await this.unfurlOrContinue(duel);
       else if (MAIN_PHASES.has(duel.phase)) await this.playMainPhase();
       else if (duel.phase === 'declareAttackers') await this.attackWith(null);
       else if (duel.phase === 'declareBlockers') await this.confirmBlocks({});
-      else fail(`unexpected phase ${duel.phase}`);
+      else fail(`unexpected phase ${duel.phase} (say ${duel.priority}, choice ${duel.choice?.kind ?? 'none'})`);
     }
 
     const end = await this.info();
@@ -818,7 +868,7 @@ class Smoke {
     const tried = new Set();
     for (let guard = 0; guard < 40; guard++) {
       const { duel } = await this.info();
-      if (!duel || duel.winner || duel.actor !== 'player' || !MAIN_PHASES.has(duel.phase)) return;
+      if (!duel || duel.winner || duel.actor !== 'player' || !MAIN_PHASES.has(duel.phase) || this.sayOrChoice(duel)) return;
 
       const playable = await page.$$eval('[data-testid="hand-card"][data-playable="true"]', (els) => els.map((e) => e.dataset.uid));
       const candidates = playable.filter((u) => !tried.has(u));
@@ -876,6 +926,14 @@ class Smoke {
         return;
       case 'declareBlockers':
         await this.confirmBlocks(action.blocks);
+        return;
+      // The say and choices (v0.3): passing is `Unfurl`; a choice's answer is `Continue`.
+      case 'pass':
+      case 'orderTriggers':
+      case 'aim':
+      case 'stake':
+        if (!this.sayOrChoice(duel)) fail(`AI answered ${action.type} with no say or choice open`);
+        await this.unfurlOrContinue(duel);
         return;
       default:
         fail(`AI suggested an unexpected action ${JSON.stringify(action)}`);
@@ -1301,9 +1359,11 @@ class Smoke {
     await this.tap(this.byTestId('topbar-back'));
     await this.byTestId('home-screen').waitFor();
 
-    // Codex: cards, then relics.
+    // The Herbarium (the Codex screen): cards, then relics.
+    if (!/Herbarium/.test(await this.byTestId('nav-codex').innerText())) fail('the Home button does not read Herbarium');
     await this.tap(this.byTestId('nav-codex'));
     await this.byTestId('codex-screen').waitFor();
+    await this.expectTitle('codex-screen', /^Herbarium$/);
     await this.byTestId('codex-card').first().waitFor();
     await this.shot('codex-cards');
     await this.tap(this.byTestId('codex-tab-relics'));
