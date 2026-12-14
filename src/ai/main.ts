@@ -1,11 +1,12 @@
 /**
- * Main-phase decisions: which shrine to play and which card (and target) to cast.
+ * Main-phase decisions: which shrine to play and which card (and target) to cast, or which
+ * Spur to use (v0.3: main phases are free steps where Spurs can be used too, plan 4.1).
  */
-import { ELEMENTS, getCardDef, getLegalActions, getPlayableShrines, getSpiritView, sourceElements } from '../engine';
+import { canPayCost, ELEMENTS, findSpirit, findTalisman, getCardDef, getLegalActions, getPlayableShrines, getSpiritView, isWindsown, sourceElements } from '../engine';
 import type { Action, CardDef, Cost, DuelState, Effect, Element, PlayerId, TargetRef } from '../engine';
 import { hasPotentialAttacker, planAttackFromMain } from './combat';
-import { evaluate, totalCost, type EvalCtx } from './eval';
-import type { Limits } from './limits';
+import { evaluate, holdValue, totalCost, type EvalCtx } from './eval';
+import { HOLD_BIAS, type Limits } from './limits';
 import { Budget, sim } from './sim';
 
 // ---------------------------------------------------------------------------
@@ -162,7 +163,7 @@ function effectIsCombat(e: Effect): boolean {
 }
 
 /** All effects a card produces when cast (rite effects, or a spirit's/talisman's arrival triggers). */
-function castEffects(def: CardDef): Effect[] {
+export function castEffects(def: CardDef): Effect[] {
   if (def.type === 'rite') return def.effects ?? [];
   const out: Effect[] = [];
   for (const ab of def.abilities ?? []) if (ab.kind === 'trigger' && ab.on === 'arrive') out.push(...ab.effects);
@@ -185,7 +186,7 @@ function targetEffects(def: CardDef): Effect[] {
   return castEffects(def).filter((e) => 'to' in e && e.to === 'target');
 }
 
-function isHarmful(e: Effect): boolean {
+export function isHarmful(e: Effect): boolean {
   switch (e.kind) {
     case 'damage':
     case 'destroy':
@@ -199,10 +200,14 @@ function isHarmful(e: Effect): boolean {
   }
 }
 
-/** Cheap pre-simulation ranking of a target (higher = try first). */
-function targetRank(state: DuelState, me: PlayerId, def: CardDef, t: TargetRef | undefined): number {
+/**
+ * Cheap pre-simulation ranking of a target (higher = try first): the target scorer of
+ * `chooseCast`, for any list of effects that use the target (a card's, a Spur's or an
+ * ability's). Harmful effects prefer enemy spirits they kill, helpful ones the biggest
+ * friendly spirit; Everlasting shrugs off damage and destroy.
+ */
+export function rankTarget(state: DuelState, me: PlayerId, effs: readonly Effect[], t: TargetRef | undefined): number {
   if (!t) return 0;
-  const effs = targetEffects(def);
   const harmful = effs.some(isHarmful);
   if (t.kind === 'player') return (t.player === me) === harmful ? -1000 : 1000;
   if (t.kind === 'bud') return 0;
@@ -224,28 +229,77 @@ function targetRank(state: DuelState, me: PlayerId, def: CardDef, t: TargetRef |
   return k;
 }
 
+/** A Spur's ability (the `index`-th ability of its permanent's card), or null. */
+export function spurAbility(state: DuelState, uid: string, index: number): Extract<NonNullable<CardDef['abilities']>[number], { kind: 'spur' }> | null {
+  const perm = findSpirit(state, uid) ?? findTalisman(state, uid);
+  if (!perm) return null;
+  const ab = getCardDef(perm.defId).abilities?.[index];
+  return ab && ab.kind === 'spur' ? ab : null;
+}
+
+/** What a cast or Spur action plays: the card (or the Spur's card), its effects, and whether it is a Spur. */
+export interface PlayInfo {
+  def: CardDef;
+  /** A rite's effects, a spirit's or talisman's arrival effects, or the Spur's effects. */
+  effects: Effect[];
+  spur: boolean;
+  /** A Windsown card (never a Spur). */
+  windsown: boolean;
+}
+
+export function playInfo(state: DuelState, me: PlayerId, a: Action): PlayInfo | null {
+  if (a.type === 'cast') {
+    const card = state.players[me].hand.find((c) => c.uid === a.uid);
+    if (!card) return null;
+    const def = getCardDef(card.defId);
+    return { def, effects: castEffects(def), spur: false, windsown: isWindsown(def) };
+  }
+  if (a.type === 'spur') {
+    const perm = findSpirit(state, a.uid) ?? findTalisman(state, a.uid);
+    const ab = spurAbility(state, a.uid, a.index);
+    if (!perm || !ab) return null;
+    return { def: getCardDef(perm.defId), effects: ab.effects, spur: true, windsown: false };
+  }
+  return null;
+}
+
 /**
- * Legal casts in the order to simulate them: copies of the same card are
- * dropped (they have the same outcomes), each card's targets are ranked
- * most-promising first, and cards are interleaved round-robin (every card's
- * best target, then every card's second target, ...). So on a crowded board a
- * limited budget still scores every card instead of only the first ones in hand.
+ * Legal casts and Spurs in the order to simulate them: copies of the same card (or the same
+ * Spur on two copies of a card) are dropped (they have the same outcomes), each one's targets
+ * are ranked most-promising first, and they are interleaved round-robin (every card's best
+ * target, then every card's second target, ...). So on a crowded board a limited budget
+ * still scores every card instead of only the first ones in hand.
  */
 export function castOrder(state: DuelState, me: PlayerId): Action[] {
   const groups = new Map<string, Array<{ a: Action; rank: number }>>();
   const firstUid = new Map<string, string>();
   const hand = state.players[me].hand;
   for (const a of getLegalActions(state, me)) {
-    if (a.type !== 'cast') continue;
-    const card = hand.find((c) => c.uid === a.uid);
-    if (!card) continue;
-    const uid0 = firstUid.get(card.defId);
-    if (uid0 === undefined) firstUid.set(card.defId, a.uid);
+    let key: string;
+    let effs: Effect[];
+    let target: TargetRef | undefined;
+    if (a.type === 'cast') {
+      const card = hand.find((c) => c.uid === a.uid);
+      if (!card) continue;
+      key = card.defId;
+      effs = targetEffects(getCardDef(card.defId));
+      target = a.target;
+    } else if (a.type === 'spur') {
+      const perm = findSpirit(state, a.uid) ?? findTalisman(state, a.uid);
+      const ab = spurAbility(state, a.uid, a.index);
+      if (!perm || !ab) continue;
+      key = `spur:${perm.defId}:${a.index}`;
+      effs = ab.effects.filter((e) => 'to' in e && e.to === 'target');
+      target = a.target;
+    } else {
+      continue;
+    }
+    const uid0 = firstUid.get(key);
+    if (uid0 === undefined) firstUid.set(key, a.uid);
     else if (uid0 !== a.uid) continue;
-    const def = getCardDef(card.defId);
-    let g = groups.get(card.defId);
-    if (!g) groups.set(card.defId, (g = []));
-    g.push({ a, rank: targetRank(state, me, def, a.target) });
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = []));
+    g.push({ a, rank: rankTarget(state, me, effs, target) });
   }
   const lists = [...groups.values()].map((g) => g.sort((x, y) => y.rank - x.rank).map((x) => x.a));
   const out: Action[] = [];
@@ -266,20 +320,36 @@ export function castOrder(state: DuelState, me: PlayerId): Action[] {
  * Energy spent since `state` (the tempo term): ready energy sources that are now
  * exhausted, plus floating energy used up (energy added to the pool and left
  * unspent counts against it: it empties at end of turn).
+ * v0.3 (plan 4.3): energy left up for a Windsown card in hand counts as used, so keeping
+ * energy for an answer on the opponent's turn is never scored as wasted tempo.
  */
-function energySpender(state: DuelState, me: PlayerId): (s: DuelState) => number {
+function energySpender(state: DuelState, me: PlayerId, ctx: EvalCtx): (s: DuelState) => number {
   const ps0 = state.players[me];
   const ready = new Set<string>();
   for (const x of ps0.shrines) if (!x.exhausted) ready.add(x.uid);
   for (const x of ps0.talismans) if (!x.exhausted) ready.add(x.uid);
   const pool0 = ps0.pool.length;
+  const cap = ready.size + pool0;
   return (s) => {
     const ps = s.players[me];
     let n = pool0 - ps.pool.length;
     for (const x of ps.shrines) if (x.exhausted && ready.has(x.uid)) n++;
     for (const x of ps.talismans) if (x.exhausted && ready.has(x.uid)) n++;
-    return n;
+    return Math.min(cap, n + heldForWindsown(s, me, ctx));
   };
+}
+
+/** The most energy a Windsown card in my (known) hand still castable in `s` needs: energy held for it. */
+function heldForWindsown(s: DuelState, me: PlayerId, ctx: EvalCtx): number {
+  let held = 0;
+  for (const c of s.players[me].hand) {
+    if (!ctx.knownHand.has(c.uid)) continue;
+    const def = getCardDef(c.defId);
+    if (!isWindsown(def)) continue;
+    const n = totalCost(def);
+    if (n > held && canPayCost(s, me, def.cost)) held = n;
+  }
+  return held;
 }
 
 /**
@@ -295,7 +365,7 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
   const distinct = new Set(casts.map((a) => (a as { uid: string }).uid)).size;
   // Keep part of the budget for the look-ahead once every card has been scored once.
   const reserve = Math.max(30, Math.round(budget.limit * 0.35));
-  const spent = energySpender(state, me);
+  const spent = energySpender(state, me, ctx);
   const score = (s: DuelState): number => evaluate(s, ctx) + ctx.w.tempo * spent(s);
   const base = score(state);
 
@@ -304,19 +374,19 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
     state: DuelState;
     s1: number;
     best: number;
-    def: CardDef;
+    info: PlayInfo;
   }
   const cands: Cand[] = [];
   for (let i = 0; i < casts.length; i++) {
     const a = casts[i];
     if (budget.exhausted) break;
     if (i >= distinct && budget.left <= reserve) break;
+    const info = playInfo(state, me, a);
+    if (!info) continue;
     const s = sim(state, a, budget);
     if (!s) continue;
-    const uid = (a as { uid: string }).uid;
-    const def = getCardDef(state.players[me].hand.find((c) => c.uid === uid)!.defId);
     const v = score(s);
-    cands.push({ action: a, state: s, s1: v, best: v, def });
+    cands.push({ action: a, state: s, s1: v, best: v, info });
   }
   if (cands.length === 0) return null;
   // Winning immediately beats everything.
@@ -326,7 +396,7 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
   // after an energy card (floating energy is only worth the cast it enables).
   const order = cands.map((_, i) => i).sort((x, y) => cands[y].s1 - cands[x].s1 || x - y);
   const topK = order.slice(0, 6);
-  const ahead = order.filter((i) => enablesCasts(cands[i].def));
+  const ahead = order.filter((i) => !cands[i].info.spur && enablesCasts(cands[i].info.def));
   for (const i of topK) if (!ahead.includes(i)) ahead.push(i);
   for (const i of ahead) {
     const c = cands[i];
@@ -356,7 +426,9 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
       return v.keywords.includes('kindle') || (v.def.abilities ?? []).some((ab) => ab.kind === 'trigger' && ab.on === 'riteCast');
     });
     order.forEach((i) => {
-      if (rescore.size < limits.rescore && combatRelevant(cands[i].def, riteBoost)) rescore.add(i);
+      const info = cands[i].info;
+      const relevant = info.spur ? info.effects.some((e) => effectIsCombat(e) || e.kind === 'damage' || e.kind === 'destroy') : combatRelevant(info.def, riteBoost);
+      if (rescore.size < limits.rescore && relevant) rescore.add(i);
     });
     const anyAttacker = hasPotentialAttacker(state, me) || [...rescore].some((i) => hasPotentialAttacker(cands[i].state, me));
     if (anyAttacker) {
@@ -372,11 +444,14 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
     }
   }
 
+  // Hold bias (plan 4.2): a Windsown card is cast in the main phase only if it beats holding
+  // it by more than 15% of its value; otherwise it is kept for a window on the opponent's turn.
+  const net = (c: Cand): number => c.best - (c.info.windsown ? HOLD_BIAS * holdValue(c.info.def) : 0);
   let best: Cand | null = null;
   for (const i of order) {
     const c = cands[i];
-    if (!best || c.best > best.best + 1e-9) best = c;
+    if (!best || net(c) > net(best) + 1e-9) best = c;
   }
-  if (!best || best.best <= base + MIN_GAIN) return null;
+  if (!best || net(best) <= base + MIN_GAIN) return null;
   return best.action;
 }

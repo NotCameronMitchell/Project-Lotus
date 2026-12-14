@@ -1,10 +1,12 @@
 /**
  * AI-vs-AI duel runner (used by the AI tests and the balance simulation).
- * Not used by the game itself.
+ * Not used by the game itself. Its timing log (`decisionMs`) is the only clock `src/ai/**`
+ * reads (plan 8.3); no decision depends on it.
  */
 import { applyAction, createDuel, getOpponentDef, TURN_CAP, validateAction, whoMustAct } from '../engine';
 import type { Action, AiStyle, DuelState, PlayerId } from '../engine';
-import { chooseAiAction } from './index';
+import { chooseAiActionTraced } from './index';
+import { DuelMeter, type DuelMetrics } from './metrics';
 
 export interface SelfPlayOptions {
   seed: number;
@@ -33,6 +35,8 @@ export interface SelfPlayResult {
   actionCounts: Record<string, number>;
   /** Decision times in ms, one per AI call. */
   decisionMs: number[];
+  /** The rule that decided each call (the decision trace's row), parallel to decisionMs. */
+  decisionRows: string[];
   /** The first illegal action produced, if any. */
   illegal: { action: Action; reason: string } | null;
   endedBy: 'life' | 'wilting' | 'turnCap' | 'actionCap' | 'illegal';
@@ -40,6 +44,8 @@ export interface SelfPlayResult {
   casts: Record<PlayerId, string[]>;
   /** How often each event type happened (e.g. extraTurn, wheel, search, energyAdded, talismanArrived). */
   eventCounts: Record<string, number>;
+  /** The 4.5 / round-2 counters (metrics.ts), the decision trace's sims and faults included. */
+  metrics: DuelMetrics;
   final: DuelState;
 }
 
@@ -65,11 +71,15 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
   const actionCounts: Record<string, number> = {};
   const maxActions = opts.maxActions ?? 6000;
   const decisionMs: number[] = [];
+  const decisionRows: string[] = [];
   let actions = 0;
   let illegal: SelfPlayResult['illegal'] = null;
   let endedBy: SelfPlayResult['endedBy'] = 'life';
   let lastWilt = false;
   const casts: Record<PlayerId, string[]> = { player: [], enemy: [] };
+  const meter = new DuelMeter();
+  // onSay only lets the meter see the says inside an action; it decides nothing (2.3).
+  const applyOpts = { onSay: meter.onSay };
   while (s.phase !== 'ended') {
     if (actions >= maxActions) {
       endedBy = 'actionCap';
@@ -77,15 +87,19 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
     }
     const who = whoMustAct(s)!;
     const t0 = now();
-    const a = chooseAiAction(s, who, styles[who]);
+    const trace = chooseAiActionTraced(s, who, styles[who]);
     decisionMs.push(now() - t0);
+    decisionRows.push(trace.row);
+    const a = trace.action;
     const reason = validateAction(s, a);
     if (reason) {
       illegal = { action: a, reason };
       endedBy = 'illegal';
       break;
     }
-    s = applyAction(s, a);
+    const before = s;
+    s = applyAction(s, a, applyOpts);
+    meter.record(before, who, a, s, trace);
     actions++;
     actionCounts[a.type] = (actionCounts[a.type] ?? 0) + 1;
     lastWilt = s.events.some((ev) => ev.type === 'wilt');
@@ -100,5 +114,5 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
     else if (lastWilt) endedBy = 'wilting';
     else endedBy = 'life';
   }
-  return { winner: s.winner, turns: s.turn, actions, actionCounts, decisionMs, illegal, endedBy, casts, eventCounts, final: s };
+  return { winner: s.winner, turns: s.turn, actions, actionCounts, decisionMs, decisionRows, illegal, endedBy, casts, eventCounts, metrics: meter.m, final: s };
 }

@@ -3,7 +3,11 @@
  *
  * Blocks: a fast heuristic (good blocks, value trades, chumps only against
  * lethal) used both for real decisions (as a seed for a simulated search) and
- * as the model of the defender when planning attacks.
+ * as the model of the defender when planning attacks. v0.3 (plan 4.4): the real block
+ * search then tries Thickets (join moves: up to 3 more blockers on an attacker the
+ * assignment doesn't kill), scored by simulation; the attack planner's defender model stays
+ * one-to-one for speed. The combat model splits an attacker's damage like the engine's
+ * default Rake (R-K7). The AI never sets a Rake itself.
  *
  * Attacks: evaluate candidate attacker subsets by simulating the declaration,
  * the defender's modelled blocks and the combat through the engine, then
@@ -11,7 +15,9 @@
  */
 import { canAttack, canBlock, couldBlock, findSpirit, getSpiritView, opponentOf } from '../engine';
 import type { Action, DuelState, PlayerId } from '../engine';
+import { TRICK_RISK } from './limits';
 import {
+  readyEnergy,
   evaluate,
   guaranteedDamage,
   lasting,
@@ -44,13 +50,15 @@ export interface Unit {
   ever: boolean;
   /** Pricks (1 damage) every spirit that deals it combat damage. */
   thorns: boolean;
-  /** Damage it deals to the defending player if unblocked (Twofold: twice its power). */
+  /** Damage it deals to the defending player if unblocked (Shears: twice its power). */
   hit: number;
   /**
    * What losing it costs (for trade decisions): its lasting value, less for a
    * Perennial card (it returns to its owner's hand).
    */
   value: number;
+  /** Total card cost (0 for tokens): what the default Rake kills first (R-K7). */
+  cost?: number;
 }
 
 export function unitOf(state: DuelState, uid: string): Unit {
@@ -76,6 +84,7 @@ export function unitOf(state: DuelState, uid: string): Unit {
     thorns: kw.includes('thorns'),
     hit: twin ? 2 * v.power : v.power,
     value,
+    cost: v.isToken ? 0 : v.def.cost.generic + v.def.cost.pips.length,
   };
 }
 
@@ -86,59 +95,158 @@ export interface Clash {
   excess: number;
 }
 
+/** The outcome of an attacker blocked by a Thicket (plan 4.4): per blocker, in the order given. */
+export interface ThicketClash {
+  attackerDies: boolean;
+  blockersDie: boolean[];
+  /** Overgrow damage that still reaches the defending player. */
+  excess: number;
+}
+
+/** Blockers beyond this are split greedily, as the engine's default Rake does (R-K7). */
+const RAKE_EXACT = 8;
+
 /**
- * Outcome of attacker `a` blocked by `b`, following the engine's damage steps:
- * with Quickstrike or Twofold in the fight, first-step strikers deal damage
- * first (a spirit that falls then deals nothing later), then the rest (and
- * Twofold again). Thorns pricks back 1 per damaging hit (its Blightsting applies);
+ * The model of the engine's default Rake (R-K7) on units: the subset of blockers whose total
+ * lethal fits the attacker's power with the highest total card cost (ties: more killed, fewer
+ * Nettle blockers, earlier in the list) gets lethal; the rest goes to the player if Overgrow
+ * allows (every blocker got lethal), else onto a dying blocker (non-Nettle first), else onto
+ * the costliest survivor (non-Nettle first). Returns the damage per blocker and to the player.
+ */
+export function modelRake(power: number, lethal: readonly number[], blockers: readonly Unit[], overgrow: boolean): { split: number[]; toPlayer: number } {
+  const n = blockers.length;
+  const split = new Array<number>(n).fill(0);
+  if (power <= 0 || n === 0) return { split, toPlayer: 0 };
+  const cost = (i: number) => blockers[i].cost ?? 0;
+  let chosen: number[] = [];
+  if (n <= RAKE_EXACT) {
+    let bestKey: number[] | null = null;
+    for (let mask = 0; mask < 1 << n; mask++) {
+      let need = 0;
+      let c = 0;
+      let k = 0;
+      let thorns = 0;
+      const idx: number[] = [];
+      for (let i = 0; i < n; i++) {
+        if (!(mask & (1 << i))) continue;
+        need += lethal[i];
+        c += cost(i);
+        k++;
+        if (blockers[i].thorns) thorns++;
+        idx.push(i);
+      }
+      if (need > power) continue;
+      // Higher cost, more killed, fewer Nettle, then the earliest blockers.
+      const key = [c, k, -thorns, ...idx.map((i) => -i)];
+      let better = bestKey === null;
+      if (bestKey) {
+        for (let j = 0; j < Math.max(key.length, bestKey.length); j++) {
+          const a = key[j] ?? -Infinity;
+          const b = bestKey[j] ?? -Infinity;
+          if (a !== b) {
+            better = a > b;
+            break;
+          }
+        }
+      }
+      if (better) {
+        bestKey = key;
+        chosen = idx;
+      }
+    }
+  } else {
+    let left = power;
+    const order = blockers.map((_, i) => i).sort((x, y) => cost(y) - cost(x) || x - y);
+    for (const i of order) {
+      if (lethal[i] <= left) {
+        chosen.push(i);
+        left -= lethal[i];
+      }
+    }
+  }
+  let left = power;
+  for (const i of chosen) {
+    split[i] = lethal[i];
+    left -= lethal[i];
+  }
+  let toPlayer = 0;
+  if (left > 0) {
+    if (overgrow && chosen.length === n) toPlayer = left;
+    else {
+      const dying = chosen.slice().sort((x, y) => Number(blockers[x].thorns) - Number(blockers[y].thorns) || x - y)[0];
+      const survivors = blockers.map((_, i) => i).filter((i) => !chosen.includes(i));
+      const pick =
+        dying ?? survivors.sort((x, y) => Number(blockers[x].thorns) - Number(blockers[y].thorns) || cost(y) - cost(x) || x - y)[0];
+      if (pick !== undefined) split[pick] += left;
+    }
+  }
+  return { split, toPlayer };
+}
+
+/**
+ * Outcome of attacker `a` blocked by the Thicket `bs` (plan 4.4), following the engine's
+ * damage steps: with Whipcrack or Shears in the fight, first-step strikers deal damage first
+ * (a spirit that falls then deals nothing later), then the rest (and Shears again, re-split
+ * among the survivors). The attacker's damage is split by the default Rake (`modelRake`); the
+ * blockers' damage is summed. Nettle pricks back 1 per damaging hit (its Blightsting applies);
  * Everlasting spirits don't fall to damage or Blightsting.
  */
-export function clash(a: Unit, b: Unit): Clash {
+export function thicketClash(a: Unit, bs: readonly Unit[]): ThicketClash {
   const aFirst = a.quick || a.twin;
-  const bFirst = b.quick || b.twin;
-  const split = aFirst || bFirst;
+  const split = aFirst || bs.some((b) => b.quick || b.twin);
+  const n = bs.length;
   let aDmg = 0;
-  let bDmg = 0;
   let aVen = false;
-  let bVen = false;
   let aAlive = true;
-  let bAlive = true;
+  const bDmg = new Array<number>(n).fill(0);
+  const bVen = new Array<boolean>(n).fill(false);
+  const bAlive = new Array<boolean>(n).fill(true);
   let excess = 0;
   for (let step = split ? 1 : 0; step <= (split ? 2 : 0); step++) {
     const aDeals = aAlive && (step === 0 || (step === 1 ? aFirst : !a.quick));
-    const bDeals = bAlive && aAlive && (step === 0 || (step === 1 ? bFirst : !b.quick));
+    const dealers = bs.map((b, i) => bAlive[i] && aAlive && (step === 0 || (step === 1 ? b.quick || b.twin : !b.quick)));
     if (aDeals && a.p > 0) {
-      if (bAlive) {
-        let toB = a.p;
-        if (a.overgrow) {
-          const lethal = a.venom ? 1 : Math.max(0, b.t - bDmg);
-          toB = Math.min(a.p, lethal);
-          excess += a.p - toB;
-        }
-        if (toB > 0) {
-          bDmg += toB;
-          if (a.venom) bVen = true;
-          if (b.thorns) {
+      const alive = bs.map((_, i) => i).filter((i) => bAlive[i]);
+      if (alive.length === 0) {
+        // Blocked, with every blocker gone: only Overgrow reaches the player (R-K3).
+        if (a.overgrow) excess += a.p;
+      } else {
+        const lethal = alive.map((i) => (a.venom ? 1 : Math.max(1, bs[i].t - bDmg[i])));
+        const r = modelRake(a.p, lethal, alive.map((i) => bs[i]), a.overgrow);
+        excess += r.toPlayer;
+        alive.forEach((i, j) => {
+          const d = r.split[j];
+          if (d <= 0) return;
+          bDmg[i] += d;
+          if (a.venom) bVen[i] = true;
+          if (bs[i].thorns) {
             aDmg += 1;
-            if (b.venom) aVen = true;
+            if (bs[i].venom) aVen = true;
           }
-        }
-      } else if (a.overgrow) {
-        excess += a.p;
+        });
       }
     }
-    if (bDeals && b.p > 0) {
+    bs.forEach((b, i) => {
+      if (!dealers[i] || b.p <= 0) return;
       aDmg += b.p;
       if (b.venom) aVen = true;
       if (a.thorns) {
-        bDmg += 1;
-        if (a.venom) bVen = true;
+        bDmg[i] += 1;
+        if (a.venom) bVen[i] = true;
       }
-    }
-    if (bAlive && !b.ever && (bVen || bDmg >= b.t)) bAlive = false;
+    });
+    bs.forEach((b, i) => {
+      if (bAlive[i] && !b.ever && (bVen[i] || bDmg[i] >= b.t)) bAlive[i] = false;
+    });
     if (aAlive && !a.ever && (aVen || aDmg >= a.t)) aAlive = false;
   }
-  return { attackerDies: !aAlive, blockerDies: !bAlive, excess };
+  return { attackerDies: !aAlive, blockersDie: bAlive.map((x) => !x), excess };
+}
+
+/** Outcome of attacker `a` blocked by `b` alone: a one-blocker Thicket. */
+export function clash(a: Unit, b: Unit): Clash {
+  const r = thicketClash(a, [b]);
+  return { attackerDies: r.attackerDies, blockerDies: r.blockersDie[0], excess: r.excess };
 }
 
 // ---------------------------------------------------------------------------
@@ -169,17 +277,26 @@ function blockSetup(state: DuelState, defender: PlayerId): BlockSetup {
   return { attackers, blockers, can, life: state.players[defender].life };
 }
 
-/** Damage the defender takes with these blocks (combat damage only). */
-function incomingDamage(setup: BlockSetup, blocks: Record<string, string>): number {
-  const blockerOf = new Map<string, Unit>();
+/** Each attacker's blockers in these blocks (a Thicket when there are several). */
+function blockersByAttacker(setup: BlockSetup, blocks: Record<string, string>): Map<string, Unit[]> {
+  const out = new Map<string, Unit[]>();
   for (const [b, a] of Object.entries(blocks)) {
     const bu = setup.blockers.find((x) => x.uid === b);
-    if (bu) blockerOf.set(a, bu);
+    if (!bu) continue;
+    const list = out.get(a);
+    if (list) list.push(bu);
+    else out.set(a, [bu]);
   }
+  return out;
+}
+
+/** Damage the defender takes with these blocks (combat damage only). */
+function incomingDamage(setup: BlockSetup, blocks: Record<string, string>): number {
+  const by = blockersByAttacker(setup, blocks);
   let dmg = 0;
   for (const a of setup.attackers) {
-    const b = blockerOf.get(a.uid);
-    dmg += b ? clash(a, b).excess : a.hit;
+    const bs = by.get(a.uid);
+    dmg += bs ? thicketClash(a, bs).excess : a.hit;
   }
   return dmg;
 }
@@ -385,7 +502,67 @@ export function chooseBlocks(state: DuelState, me: PlayerId, ctx: EvalCtx, budge
     }
     if (!improved) break;
   }
+
+  // Thickets (plan 4.4): join moves. An attacker the current assignment doesn't kill may get
+  // up to 3 more blockers, one at a time: the free blockers the model says help most are
+  // each scored by simulation, and the best is kept while it improves the score.
+  const byValue = setup.attackers.slice().sort((x, y) => y.value - x.value);
+  for (const a of byValue) {
+    // First the smallest killing Thicket the model finds: free blockers join by rank until the
+    // attacker dies (at most MAX_JOINS more). Single joins alone can't reach it when each one
+    // is a chump on its own (a 5/5 against a 3/3 and a 2/2).
+    if (!budget.exhausted) {
+      const team = (blockersByAttacker(setup, best).get(a.uid) ?? []).slice();
+      if (team.length === 0 || !thicketClash(a, team).attackerDies) {
+        const next = { ...best };
+        let free = setup.blockers.filter((b) => best[b.uid] === undefined && setup.can.get(b.uid)!.has(a.uid));
+        for (let added = 0; added < MAX_JOINS && free.length > 0; added++) {
+          const pick = free.reduce((x, y) => (joinRank(a, team, y) > joinRank(a, team, x) ? y : x));
+          team.push(pick);
+          next[pick.uid] = a.uid;
+          free = free.filter((b) => b !== pick);
+          if (team.length >= 2 && thicketClash(a, team).attackerDies) {
+            consider(next);
+            break;
+          }
+        }
+      }
+    }
+    for (let added = 0; added < MAX_JOINS && !budget.exhausted; added++) {
+      const current = blockersByAttacker(setup, best).get(a.uid) ?? [];
+      if (current.length > 0 && thicketClash(a, current).attackerDies) break;
+      const free = setup.blockers.filter((b) => best[b.uid] === undefined && setup.can.get(b.uid)!.has(a.uid));
+      if (free.length === 0) break;
+      const ranked = free
+        .map((b) => ({ b, k: joinRank(a, current, b) }))
+        .sort((x, y) => y.k - x.k)
+        .slice(0, JOIN_TRIES);
+      const before = bestV;
+      const base = best;
+      for (const { b } of ranked) {
+        if (budget.exhausted) break;
+        consider({ ...base, [b.uid]: a.uid });
+      }
+      if (!(bestV > before + 1e-9)) break;
+    }
+  }
   return best;
+}
+
+/** At most this many blockers join one attacker's Thicket (plan 4.4). */
+const MAX_JOINS = 3;
+/** Free blockers scored by simulation per join move. */
+const JOIN_TRIES = 2;
+
+/** Model rank of adding `b` to the attacker's blockers: a kill first, then the fewest losses. */
+function joinRank(a: Unit, current: readonly Unit[], b: Unit): number {
+  const with_ = [...current, b];
+  const r = thicketClash(a, with_);
+  let lost = 0;
+  r.blockersDie.forEach((d, i) => {
+    if (d) lost += with_[i].value;
+  });
+  return (r.attackerDies ? 100 + a.value : 0) - lost + 0.1 * b.p;
 }
 
 // ---------------------------------------------------------------------------
@@ -398,6 +575,25 @@ export interface AttackPlan {
   value: number;
   /** Evaluation after declaring no attack. */
   baseline: number;
+}
+
+/**
+ * Attackers in a close trade under these (modelled) blocks: either side's damage is within 1
+ * of the other's toughness, so one trick could turn it (plan 4.4).
+ */
+function closeTrades(state: DuelState, blocks: Record<string, string>): number {
+  let n = 0;
+  const seen = new Set<string>();
+  for (const [b, a] of Object.entries(blocks)) {
+    if (seen.has(a) || !findSpirit(state, a) || !findSpirit(state, b)) continue;
+    const au = unitOf(state, a);
+    const bu = unitOf(state, b);
+    if (Math.abs(bu.p - au.t) <= 1 || Math.abs(au.p - bu.t) <= 1) {
+      seen.add(a);
+      n++;
+    }
+  }
+  return n;
 }
 
 /** Guaranteed combat damage if these attackers attack into all ready enemy blockers. */
@@ -436,6 +632,7 @@ export function planAttack(
   const sets = new Map<string, string[]>();
   let evals = 0;
   const defW = STYLE_WEIGHTS.midrange;
+  const trickEnergy = state.players[opp].hand.length > 0 ? readyEnergy(state, opp) : 0;
 
   const run = (set: readonly string[]): number => {
     const sorted = set.slice().sort((x, y) => order.get(x)! - order.get(y)!);
@@ -449,11 +646,16 @@ export function planAttack(
     const s1 = sim(state, { type: 'declareAttackers', player: me, attackers: sorted }, budget);
     if (s1) {
       let s2: DuelState | null = s1;
+      let close = 0;
       if (s1.phase === 'declareBlockers') {
         const blocks = modelBlocks(s1, opp, defW);
+        close = closeTrades(s1, blocks);
         s2 = sim(s1, { type: 'declareBlockers', player: opp, blocks }, budget) ?? sim(s1, { type: 'declareBlockers', player: opp, blocks: {} }, budget);
       }
       if (s2) v = evaluate(s2, ctx);
+      // Playing around tricks (plan 4.4): each energy they leave ready is a small risk per
+      // attacker in a close trade, while they hold cards (counts and energy are public).
+      if (s2 && s2.phase !== 'ended' && close > 0 && trickEnergy > 0) v -= TRICK_RISK * trickEnergy * close;
     }
     memo.set(key, v);
     return v;
@@ -462,7 +664,7 @@ export function planAttack(
   const baseline = run([]);
   if (eligible.length === 0) return { attackers: [], value: baseline, baseline };
 
-  // Always take guaranteed lethal (counting life their Lifebond blockers could gain).
+  // Always take guaranteed lethal (counting life their Heartsap blockers could gain).
   let lifebondGain = 0;
   for (const s of state.players[opp].spirits) {
     if (s.exhausted) continue;
@@ -483,17 +685,26 @@ export function planAttack(
     }
   };
 
-  // "Safe" attackers: no ready enemy blocker can kill them without losing an equal or better spirit.
+  // "Safe" attackers: no ready enemy blocker can kill them without losing an equal or better
+  // spirit, and (Thickets, plan 4.4) no pair of their potential blockers, nor a triple when
+  // they have 4 or more ready spirits, has total power at least the attacker's toughness.
   const enemyReady = state.players[opp].spirits.filter((s) => !s.exhausted).map((s) => unitOf(state, s.uid));
   const units = eligible.map((u) => unitOf(state, u));
+  const gang = enemyReady.length >= 4 ? 3 : 2;
   const safe = units
-    .filter((a) =>
-      enemyReady.every((b) => {
-        if (!couldBlock(state, b.uid, a.uid)) return true;
+    .filter((a) => {
+      const can = enemyReady.filter((b) => couldBlock(state, b.uid, a.uid));
+      const single = can.every((b) => {
         const o = clash(a, b);
         return !o.attackerDies || (o.blockerDies && b.value >= a.value * 0.9);
-      }),
-    )
+      });
+      if (!single) return false;
+      if (a.ever || can.length < 2) return true;
+      const powers = can.map((b) => b.p).sort((x, y) => y - x);
+      let sum = 0;
+      for (let i = 0; i < Math.min(gang, powers.length); i++) sum += powers[i];
+      return sum < a.t;
+    })
     .map((u) => u.uid);
 
   consider(eligible.slice());
