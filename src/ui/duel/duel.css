@@ -3519,22 +3519,24 @@ html.is-card-dragging * {
 .enemy-pips {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
   gap: 3px;
-  max-width: 132px;
+  margin-left: auto;
 }
 
 .enemy-pip {
   width: 14px;
   height: 14px;
+  flex: 0 0 auto;
   border-radius: 50%;
-  border: 2px solid var(--el-color, rgba(255, 255, 255, 0.6));
-  background: transparent;
+  border: 2px solid var(--el-a, rgba(255, 255, 255, 0.6));
+  background: rgba(0, 0, 0, 0.25);
   box-sizing: border-box;
 }
 
 .enemy-pip.is-on {
-  background: var(--el-color, rgba(255, 255, 255, 0.85));
+  background: radial-gradient(circle at 35% 30%, var(--el-a, #fff), var(--el-b, rgba(255, 255, 255, 0.7)));
 }
 
 .enemy-pip.is-talisman {
@@ -3633,10 +3635,14 @@ html.is-card-dragging * {
   }
 }
 
-/* AF-03: an enemy cast rises from the enemy hand, holds in the enemy's half (never over the
-   phase bar), then docks toward the Bud chip. Press it to hold it longer. */
+/* AF-03: an enemy cast rises from the enemy hand, holds in the enemy's half beside its
+   caption (never over the phase bar, 5.12: the screen measures the band between the enemy
+   bar and the phase bar), then docks into the Bud chip. Press it to hold it longer. */
 .spot.spot-enemy.is-budding {
-  top: 27%;
+  top: 26%;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
   pointer-events: auto;
   touch-action: none;
   animation:
@@ -3644,8 +3650,23 @@ html.is-card-dragging * {
     spot-dock var(--dock, 250ms) ease-in calc(var(--fx-delay, 0ms) + var(--rise, 350ms) + var(--hold, 800ms)) forwards;
 }
 
-.spot.spot-enemy.is-budding .card {
-  width: min(150px, 19vh) !important;
+.spot.spot-enemy.is-budding.has-band {
+  top: calc(var(--band-top) + var(--band-h) / 2);
+}
+
+.spot-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 170px;
+}
+
+.spot-side .spot-detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 170px;
+  font-size: 13px;
 }
 
 .spot.is-held {
@@ -3670,7 +3691,7 @@ html.is-card-dragging * {
   }
   to {
     opacity: 0;
-    transform: translate(-260%, 60%) scale(0.18);
+    transform: translate(calc(-50% + var(--dock-x, -120px)), calc(-50% + var(--dock-y, 120px))) scale(0.15);
   }
 }
 

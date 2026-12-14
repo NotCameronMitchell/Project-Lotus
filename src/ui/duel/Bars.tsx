@@ -152,9 +152,10 @@ function PoolChips({ pool, small }: { pool: ReadonlyArray<Element | 'any'>; smal
 }
 
 /**
- * LR-05: the enemy's energy as element pips of at least 14 px by its portrait, one per
- * source (filled = ready). They glow on your turn while the enemy holds cards and ready
- * energy: a Windsown threat (public facts only).
+ * LR-05: the enemy's energy as element pips of at least 14 px by its portrait (on its name
+ * row), one per source (filled = ready); past 4 sources, one pip and "ready/total". They glow
+ * on your turn while the enemy holds cards and ready energy: a Windsown threat (public facts
+ * only).
  */
 export function EnemyEnergyPips({ duel }: { duel: DuelState }) {
   const ps = duel.players.enemy;
@@ -170,12 +171,12 @@ export function EnemyEnergyPips({ duel }: { duel: DuelState }) {
     for (let i = 0; i < g.total; i++) pips.push({ key: `${g.key}-${i}`, cls: elementClasses(g.elements), on: i < g.ready });
   }
   for (const t of talismans) pips.push({ key: t.uid, cls: `${elementClasses(getCardDef(t.defId).produces ?? [])} is-talisman`, on: !t.exhausted });
-  const many = pips.length > 8;
+  const many = pips.length > 4;
   return (
     <span class={`enemy-pips ${threat ? 'is-threat' : ''} ${many ? 'is-many' : ''}`} aria-label={label} title={label} data-testid="enemy-energy" data-ready={ready}>
       {many ? (
         <>
-          <span class="enemy-pip is-on" aria-hidden="true" />
+          <span class={`enemy-pip ${pips[0]?.cls ?? ''} ${ready > 0 ? 'is-on' : ''}`} aria-hidden="true" />
           <span class="enemy-pips-num">
             {ready}
             <span class="faint">/{total}</span>
@@ -247,6 +248,7 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
               ))}
             </span>
           )}
+          <EnemyEnergyPips duel={duel} />
         </div>
         <div class="bar-stats">
           <span class="counter-wrap">
@@ -255,7 +257,6 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
           </span>
           <Counter icon="deck" value={ps.deck.length} label="Cards in deck" />
           <Counter icon="fallen" value={ps.graveyard.length} label="Fallen pile" onClick={onFallen} />
-          <EnemyEnergyPips duel={duel} />
           <span class="counter-wrap">
             <PoolChips pool={ps.pool} small />
             <Floats floats={floats} at="e:enemy" />

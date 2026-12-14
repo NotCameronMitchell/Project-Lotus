@@ -1,0 +1,555 @@
+/**
+ * The duel bots of the smoke test: they play duels through the real controls, the
+ * way a person would (plan 5.12). The pinned primary (`main-action`) reads `Unfurl`,
+ * `To arms`, `To blows` or `To dawn` with the say, `Continue` for a choice (WP-01's
+ * shim until WP-08), `Attack`, `End turn` (which arms first, "End turn?", when a play
+ * is left), and `Slip in` on the enemy's turn. Attack mode has `confirm-attack`
+ * ("Attack ×N") and `skip-attack`; block mode `confirm-blocks` and `no-blocks`.
+ * Every relabel ignores taps for 350 ms and the board can be staged for a decision
+ * beat, so taps on these controls go through `tapControl`, which waits for a settled
+ * label and taps again if the first tap was ignored.
+ */
+import { DUEL_TIMEOUT_MS, MAIN_PHASES, fail, log } from './common.mjs';
+
+/** The duel bots as a mixin over `SmokeBase` (the meta session and the scenes both use them). */
+export const DuelBots = (Base) =>
+  class extends Base {
+
+    /**
+     * With the say or a choice open: tap the pinned primary (`main-action`), which reads
+     * `Unfurl`, `To arms`, `To blows` or `To dawn` (pass, 5.2) or `Continue` (the
+     * choice's suggested answer, WP-01's shim until WP-08).
+     */
+    async unfurlOrContinue(duel) {
+      const main = this.byTestId('main-action');
+      await this.controlReady(main);
+      const label = (await main.getAttribute('data-label')) ?? (await main.innerText()).trim();
+      const what = duel.choice ? `a ${duel.choice.kind} choice` : `the say (Bud ${duel.bud})`;
+      if (!/^(Unfurl|To arms|To blows|To dawn|Continue)$/.test(label)) fail(`expected Unfurl, To arms, To blows, To dawn or Continue with ${what} open, found "${label}"`);
+      if (await main.isDisabled()) fail(`"${label}" is disabled with ${what} open`);
+      if (duel.active === 'enemy' && duel.priority === 'player') this.duelWakes += 1;
+      await this.shotFirst(duel.choice ? 'duel-choice' : `duel-say-${label.replace(/\s+/g, '-').toLowerCase()}`);
+      await this.tapControl(main, duel, label);
+    }
+
+    // ---- the duel tap-bots -----------------------------------------------------------
+
+    async playDuelUI() {
+      const n = ++this.uiDuels;
+      if (this.rewards > 0) this.duelsAfterReward += 1;
+      const mode = this.lostDuels > 0 ? 'ai' : 'simple';
+      const deadline = Date.now() + DUEL_TIMEOUT_MS;
+      await this.byTestId('duel-screen').waitFor();
+      log(`UI duel ${n}: start (${mode} tap-bot)`);
+      this.duelPlays = 0;
+      this.duelDragPlays = 0;
+
+      const begin = this.byTestId('begin-duel');
+      if (await begin.isVisible().catch(() => false)) {
+        await this.shotFirst('duel-intro');
+        await this.tap(begin);
+      }
+      const keep = this.byTestId('keep-hand');
+      const first = await this.info();
+      if (first.duel?.phase === 'mulligan') {
+        await keep.waitFor();
+        const replant = (await this.byTestId('mulligan').innerText()).trim();
+        if (!/^Replant/.test(replant)) fail(`the opening hand's redraw button reads "${replant}", expected Replant`);
+        await this.shotFirst('duel-mulligan');
+        await this.tap(keep);
+        await this.waitUntil(() => window.__lotus.store.getState().run?.duel?.phase !== 'mulligan');
+      }
+
+      let lastLogged = 0;
+      let lastBarCheck = '';
+      this.duelWakes = 0;
+      for (;;) {
+        if (Date.now() > deadline) fail(`UI duel ${n} timed out`);
+        this.checkErrors();
+        await this.waitForPlayer();
+        const { stage, duel } = await this.info();
+        if (stage !== 'duel' || !duel) fail(`duel vanished (stage ${stage})`);
+        if (duel.winner) break;
+        // 5.12: no overflow and 44 px targets in the duel bars, at each new moment.
+        const moment = `${duel.turn}|${duel.phase}|${duel.priority}|${duel.bud}`;
+        if (moment !== lastBarCheck) {
+          lastBarCheck = moment;
+          await this.checkDuelBars(`turn ${duel.turn}, ${duel.phase}`);
+        }
+
+        if (!this.calmChecked.has('the duel') && duel.phase === 'main1') {
+          await this.calmLoops('the duel');
+          await this.calmTimers();
+          continue;
+        }
+        if (!this.reloadTested && duel.turn >= 4 && duel.phase === 'main1') {
+          await this.reloadResume();
+          continue;
+        }
+        if (duel.phase === 'main1' && duel.turn >= lastLogged + 4) {
+          lastLogged = duel.turn;
+          log(`  T${duel.turn}: life ${duel.playerLife} vs ${duel.enemyLife}, ${duel.spirits} spirits on board`);
+        }
+
+        if (duel.phase === 'mulligan') {
+          await this.tap(keep);
+          await this.waitDuelChange(this.duelSig(duel));
+        } else if (mode === 'ai') await this.aiGuidedStep(duel);
+        else if (this.sayOrChoice(duel)) await this.unfurlOrContinue(duel);
+        else if (MAIN_PHASES.has(duel.phase)) await this.playMainPhase();
+        else if (duel.phase === 'declareAttackers') await this.attackWith(null);
+        else if (duel.phase === 'declareBlockers') await this.confirmBlocks({});
+        else fail(`unexpected phase ${duel.phase} (say ${duel.priority}, choice ${duel.choice?.kind ?? 'none'})`);
+      }
+
+      const end = await this.info();
+      const won = end.duel.winner === 'player';
+      if (!won) this.lostDuels += 1;
+      const rounds = Math.max(1, Math.ceil(end.duel.turn / 2));
+      this.uiWakes += this.duelWakes;
+      this.uiRounds += rounds;
+      log(
+        `UI duel ${n}: ${won ? 'WON' : 'lost'} on turn ${end.duel.turn} (${end.duel.playerLife} vs ${end.duel.enemyLife}), ` +
+          `${this.duelPlays} cards played, ${this.duelDragPlays} by drag, woken ${this.duelWakes}× on the enemy's turn over ${rounds} rounds`,
+      );
+      if (this.duelPlays > 0 && this.duelDragPlays === 0) fail(`UI duel ${n}: no card could be played by dragging`);
+      const cont = this.byTestId('duel-continue');
+      await cont.waitFor({ timeout: 20_000 });
+      await this.shot(`duel-${n}-${won ? 'won' : 'lost'}`, { settle: 600 });
+      await this.tap(cont);
+      await this.waitUntil(() => {
+        const run = window.__lotus.store.getState().run;
+        return !run || run.stage !== 'duel' || !run.duel?.winner;
+      });
+    }
+
+    /** Simple bot: play a shrine and every castable card (choosing targets), then attack or end the turn. */
+    async playMainPhase() {
+      const { page } = this;
+      const tried = new Set();
+      for (let guard = 0; guard < 40; guard++) {
+        const { duel } = await this.info();
+        if (!duel || duel.winner || duel.actor !== 'player' || !MAIN_PHASES.has(duel.phase) || this.sayOrChoice(duel)) return;
+
+        const playable = await page.$$eval('[data-testid="hand-card"][data-playable="true"]', (els) => els.map((e) => e.dataset.uid));
+        const candidates = playable.filter((u) => !tried.has(u));
+        if (candidates.length > 0) {
+          // Shrines first, then the most expensive card we can pay for.
+          const uid = await page.evaluate((uids) => {
+            const L = window.__lotus;
+            const hand = L.store.getState().run.duel.players.player.hand;
+            const rank = (u) => {
+              const def = L.engine.getCardDef(hand.find((c) => c.uid === u).defId);
+              return def.type === 'shrine' ? 100 : def.cost.generic + def.cost.pips.length;
+            };
+            return [...uids].sort((a, b) => rank(b) - rank(a))[0];
+          }, candidates);
+          tried.add(uid);
+          await this.playCard(uid, null);
+          continue;
+        }
+
+        if (duel.phase === 'main1' && (await this.attackButtonShown())) {
+          await this.shotFirst('duel-main');
+          await this.goToCombat(duel);
+        } else await this.endTurn(duel);
+        return;
+      }
+      fail('main phase loop did not finish');
+    }
+
+    /** AI-guided bot: ask the game AI for the player's move, then do it with taps. */
+    async aiGuidedStep(duel) {
+      const action = await this.page.evaluate(() => {
+        const L = window.__lotus;
+        return L.ai.chooseAiAction(L.store.getState().run.duel, 'player', 'midrange');
+      });
+      switch (action.type) {
+        case 'keepHand':
+          await this.tap(this.byTestId('keep-hand'));
+          await this.waitDuelChange(this.duelSig(duel));
+          return;
+        case 'playShrine':
+        case 'cast':
+          if (!(await this.playCard(action.uid, action.target ?? null))) {
+            fail(`the UI refused a legal AI move ${JSON.stringify(action)} (Play button disabled)`);
+          }
+          return;
+        case 'goToCombat':
+          if (await this.attackButtonShown()) await this.goToCombat(duel);
+          else await this.endTurn(duel);
+          return;
+        case 'endTurn':
+          await this.endTurn(duel);
+          return;
+        case 'declareAttackers':
+          await this.attackWith(action.attackers);
+          return;
+        case 'declareBlockers':
+          await this.confirmBlocks(action.blocks);
+          return;
+        // The say and choices (v0.3): passing is `Unfurl`; a choice's answer is `Continue`.
+        case 'pass':
+        case 'orderTriggers':
+        case 'aim':
+        case 'stake':
+          if (!this.sayOrChoice(duel)) fail(`AI answered ${action.type} with no say or choice open`);
+          await this.unfurlOrContinue(duel);
+          return;
+        default:
+          fail(`AI suggested an unexpected action ${JSON.stringify(action)}`);
+      }
+    }
+
+    async attackButtonShown() {
+      return /attack/i.test((await this.byTestId('main-action').innerText()).trim());
+    }
+
+    async goToCombat(duel) {
+      await this.tapControl(this.byTestId('main-action'), duel, 'Attack');
+    }
+
+    /**
+     * End turn (FC-09): with a play left the first tap arms it ("End turn?") and a second
+     * tap, after the relabel debounce, ends the turn.
+     */
+    async endTurn(duel) {
+      const main = this.byTestId('main-action');
+      const endBtn = (await this.visible(this.byTestId('end-turn'))) ? this.byTestId('end-turn') : main;
+      await this.controlReady(endBtn);
+      const label = (await endBtn.getAttribute('data-label')) ?? '';
+      if (label !== 'End turn') fail(`expected an End turn button, found "${label}"`);
+      const sig = this.duelSig(duel);
+      await this.tap(endBtn);
+      // Either the turn ended, or the button armed itself.
+      await this.waitUntil(
+        (p) => {
+          const L = window.__lotus;
+          const d = L.store.getState().run?.duel;
+          if (!d || d.winner) return true;
+          const now =
+            `${d.turn}|${d.phase}|${L.engine.whoMustAct(d)}|${d.players.player.hand.length}` +
+            `|${d.priority ?? null}|${d.bud?.length ?? 0}|${d.choices?.length ?? 0}`;
+          return now !== p || !!document.querySelector('.phase-bar button.is-armed');
+        },
+        sig,
+        10_000,
+      );
+      if (await this.visible(this.page.locator('.phase-bar button.is-armed'))) {
+        const armed = this.page.locator('.phase-bar button.is-armed').first();
+        const text = await armed.getAttribute('data-label');
+        if (text !== 'End turn?') fail(`the armed End turn reads "${text}", expected "End turn?"`);
+        this.armedEndTurns += 1;
+        await this.shotFirst('duel-end-turn-armed');
+        await this.tapControl(armed, duel, 'End turn?');
+      }
+    }
+
+    /** A CDP session for raw touch input (created once). */
+    async touchSession() {
+      if (!this.cdp) this.cdp = await this.page.context().newCDPSession(this.page);
+      return this.cdp;
+    }
+
+    /**
+     * Drag a hand card with a real gesture: press on the card's exposed left edge,
+     * move up past the drag threshold, glide onto `target` (or the player's side of
+     * the board), release. `via` = 'touch' (CDP touch events) or 'mouse'.
+     * Returns 'played' | 'targeting' (dropped away from a target) | 'back' (no drag / snapped back).
+     */
+    async dragCard(uid, target, via = 'touch') {
+      const { page } = this;
+      const ghost = page.locator('[data-testid="drag-ghost"]');
+      // The previous card's landing animation must finish before the next pick-up.
+      await ghost.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+      const slot = page.locator(`[data-testid="hand-card"][data-uid="${uid}"]`);
+      await slot.scrollIntoViewIfNeeded().catch(() => {});
+      if (!target) {
+        // A targeted card with no chosen target: aim at an enemy (as the tap path does), never our own spirits.
+        target = await page.evaluate((u) => {
+          const L = window.__lotus;
+          const d = L.store.getState().run?.duel;
+          if (!d) return null;
+          const aims = L.engine
+            .getLegalActions(d, 'player')
+            .filter((a) => a.type === 'cast' && a.uid === u && a.target)
+            .map((a) => a.target);
+          const enemySpirit = aims.find((t) => t.kind === 'spirit' && d.players.enemy.spirits.some((sp) => sp.uid === t.uid));
+          return enemySpirit ?? aims.find((t) => t.kind === 'player' && t.player === 'enemy') ?? null;
+        }, uid);
+      }
+      const pts = await page.evaluate(
+        ({ u, t }) => {
+          const el = document.querySelector(`[data-testid="hand-card"][data-uid="${u}"]`);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          const y = r.top + r.height / 2;
+          let start = null;
+          for (const dx of [12, 18, 26, 8, r.width / 2]) {
+            const x = r.left + dx;
+            if (x < 2 || x > innerWidth - 2) continue;
+            const hit = document.elementFromPoint(x, y);
+            if (hit && el.contains(hit)) {
+              start = { x, y };
+              break;
+            }
+          }
+          if (!start) return null;
+          const center = (node) => {
+            const b = node.getBoundingClientRect();
+            const x = b.left + b.width / 2;
+            const yy = b.top + b.height / 2;
+            return b.width > 0 && x > 4 && x < innerWidth - 4 && yy > 4 && yy < r.top - 8 ? { x, y: yy } : null;
+          };
+          let end = null;
+          if (t?.kind === 'spirit') {
+            const node = document.querySelector(`[data-testid="spirit"][data-uid="${t.uid}"]`);
+            end = node && center(node);
+          } else if (t?.kind === 'player') {
+            const node = document.querySelector(`[data-testid="${t.player}-portrait"]`);
+            end = node && center(node);
+          }
+          if (!end) {
+            // The player's side of the board, on an empty spot (not on a spirit or a portrait) when possible.
+            const field = document.querySelector('[data-testid="field-player"]');
+            const b = field ? field.getBoundingClientRect() : { top: r.top - 200, height: 80, bottom: r.top - 120 };
+            const ys = [b.top + b.height * 0.25, b.top + 4, b.bottom - 4, b.top + b.height * 0.75];
+            const xs = [0.5, 0.12, 0.88, 0.3, 0.7].map((k) => Math.round(innerWidth * k));
+            for (const yy of ys) {
+              for (const x of xs) {
+                if (yy < 40 || yy > r.top - 20) continue;
+                const hit = document.elementFromPoint(x, yy);
+                if (hit && !hit.closest('[data-testid="spirit"], [data-testid$="-portrait"]')) {
+                  end = { x, y: yy };
+                  break;
+                }
+              }
+              if (end) break;
+            }
+            if (!end) end = { x: Math.round(innerWidth * 0.5), y: Math.max(60, Math.min(r.top - 40, b.top + b.height * 0.25)) };
+          }
+          return { start, end };
+        },
+        { u: uid, t: target },
+      );
+      if (!pts) return 'back';
+      const { start, end } = pts;
+      // Straight up first (past the threshold, so it reads as a drag and not a scroll), then glide.
+      const path = [
+        { x: start.x, y: start.y - 6 },
+        { x: start.x, y: start.y - 16 },
+        { x: start.x, y: start.y - 30 },
+      ];
+      const from = path[path.length - 1];
+      const steps = 10;
+      for (let i = 1; i <= steps; i++) {
+        const k = i / steps;
+        path.push({ x: from.x + (end.x - from.x) * k, y: from.y + (end.y - from.y) * k });
+      }
+      path.push({ x: end.x + 1, y: end.y }, { x: end.x, y: end.y });
+      this.dragTries += 1;
+      if (via === 'mouse') {
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        for (const p of path) {
+          await page.mouse.move(p.x, p.y);
+          await page.waitForTimeout(16);
+        }
+      } else {
+        const cdp = await this.touchSession();
+        const touch = (type, p) =>
+          cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] : [] });
+        await touch('touchStart', start);
+        for (const p of path) {
+          await touch('touchMove', p);
+          await page.waitForTimeout(16);
+        }
+      }
+      const lifted = await ghost.isVisible().catch(() => false);
+      if (lifted && !this.shotOnce.has('duel-drag')) await this.shotFirst('duel-drag');
+      if (via === 'mouse') await page.mouse.up();
+      else await (await this.touchSession()).send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      if (!lifted) return 'back';
+      await this.waitUntil(
+        (u) => {
+          const d = window.__lotus.store.getState().run?.duel;
+          if (!d || d.winner) return true;
+          if (!d.players.player.hand.some((c) => c.uid === u)) return true;
+          if (document.querySelector('.duel-screen.is-targeting')) return true;
+          return !document.querySelector('[data-testid="drag-ghost"]');
+        },
+        uid,
+        10_000,
+      );
+      return this.page.evaluate((u) => {
+        const d = window.__lotus.store.getState().run?.duel;
+        if (!d || d.winner || !d.players.player.hand.some((c) => c.uid === u)) return 'played';
+        return document.querySelector('.duel-screen.is-targeting') ? 'targeting' : 'back';
+      }, uid);
+    }
+
+    /**
+     * Play a hand card: the first play of a duel and every other one after it by
+     * dragging (touch, every third drag with the mouse), the rest by tapping the
+     * card, then Play. Pick a target if asked (`target` = the one to pick, else
+     * prefer enemies). Returns false if the card can't be played (Play disabled).
+     */
+    async playCard(uid, target) {
+      const { page } = this;
+      if (this.duelPlays % 2 === 0 || this.duelDragPlays === 0) {
+        const via = this.dragTries % 3 === 2 ? 'mouse' : 'touch';
+        const res = await this.dragCard(uid, target, via);
+        if (res === 'played' || res === 'targeting') {
+          this.duelPlays += 1;
+          this.duelDragPlays += 1;
+          this.dragPlays += 1;
+          if (res === 'played') return true;
+          return this.chooseTarget(uid, target);
+        }
+        this.dragMisses += 1;
+        log(`  drag (${via}) of ${uid} did not play it; using tap + Play`);
+        await page.locator('[data-testid="drag-ghost"]').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+        if (await this.visible(page.locator('.overlay'))) {
+          await this.tap(this.byTestId('sheet-close')).catch(() => {});
+          await page.locator('.overlay').waitFor({ state: 'detached' }).catch(() => {});
+        }
+      }
+      const ok = await this.tapPlay(uid, target);
+      if (ok) this.duelPlays += 1;
+      return ok;
+    }
+
+    /** Tap a hand card, then Play (then choose a target if asked). */
+    async tapPlay(uid, target) {
+      const { page } = this;
+      const slot = page.locator(`[data-testid="hand-card"][data-uid="${uid}"]`);
+      // The hand fans out to the right: the left edge of a card is never covered.
+      const box = await slot.boundingBox();
+      if (!box) fail(`hand card ${uid} not on screen`);
+      await this.tap(slot, { position: { x: Math.min(12, box.width / 4), y: box.height / 2 } });
+      const play = this.byTestId('play-card');
+      await play.waitFor();
+      await this.shotFirst('duel-card-sheet');
+      if (await play.isDisabled()) {
+        await this.tap(this.byTestId('sheet-close'));
+        await page.locator('.overlay').waitFor({ state: 'detached' });
+        return false;
+      }
+      await this.tap(play);
+      // Either it resolved (card left the hand) or we're choosing a target.
+      await this.waitUntil(
+        (u) => {
+          const d = window.__lotus.store.getState().run?.duel;
+          if (!d || d.winner) return true;
+          if (!d.players.player.hand.some((c) => c.uid === u)) return true;
+          return !!document.querySelector('.duel-screen.is-targeting');
+        },
+        uid,
+      );
+      if (!(await this.visible(page.locator('.duel-screen.is-targeting')))) return true;
+      return this.chooseTarget(uid, target);
+    }
+
+    /** In targeting mode: tap `target` (or the best glowing target) and wait for the card to resolve. */
+    async chooseTarget(uid, target) {
+      const { page } = this;
+      await this.shotFirst('duel-targeting');
+      let options;
+      if (target?.kind === 'spirit') options = [`[data-testid="spirit"][data-uid="${target.uid}"].is-target`];
+      else if (target?.kind === 'player') options = [`[data-testid="${target.player}-portrait"].is-target`];
+      else {
+        options = [
+          '[data-testid="field-enemy"] [data-testid="spirit"].is-target',
+          '[data-testid="enemy-portrait"].is-target',
+          '[data-testid="spirit"].is-target',
+          '[data-testid="player-portrait"].is-target',
+        ];
+      }
+      let tapped = false;
+      for (const sel of options) {
+        if ((await page.locator(sel).count()) > 0) {
+          await this.tap(page.locator(sel).first());
+          tapped = true;
+          break;
+        }
+      }
+      if (!tapped) fail(`targeting mode without the expected glowing target (${options.join(' | ')})`);
+      await this.waitUntil(
+        (u) => {
+          const d = window.__lotus.store.getState().run?.duel;
+          return !d || !!d.winner || !d.players.player.hand.some((c) => c.uid === u);
+        },
+        uid,
+      );
+      return true;
+    }
+
+    /** Tap attackers (null = every ready spirit), then Confirm attack, or Skip with none. */
+    async attackWith(uids) {
+      const { page } = this;
+      if (uids === null) {
+        const sel = page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selectable');
+        for (let i = 0; i < 20 && (await sel.count()) > 0; i++) await this.tap(sel.first());
+      } else {
+        for (const uid of uids) await this.tap(page.locator(`[data-testid="field-player"] [data-testid="spirit"][data-uid="${uid}"]`));
+        const chosen = await page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selected').count();
+        if (chosen !== uids.length) fail(`selected ${chosen} attackers, expected ${uids.length}`);
+      }
+      const { duel } = await this.info();
+      const confirm = this.byTestId('confirm-attack');
+      await confirm.waitFor();
+      const n = await page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selected').count();
+      if (n === 0) await this.tapControl(this.byTestId('skip-attack'), duel, 'Skip');
+      else {
+        const label = await confirm.getAttribute('data-label');
+        if (label !== `Attack ×${n}`) fail(`the attack button reads "${label}", expected "Attack ×${n}"`);
+        await this.shotFirst('duel-attack');
+        await this.tapControl(confirm, duel, label);
+      }
+    }
+
+    /** Assign blocks by tapping the attacker, then the blocker; then Confirm blocks. */
+    async confirmBlocks(blocks) {
+      const { page } = this;
+      const pairs = Object.entries(blocks);
+      for (const [blocker, attacker] of pairs) {
+        await this.tap(page.locator(`[data-testid="field-enemy"] [data-testid="spirit"][data-uid="${attacker}"]`));
+        await this.tap(page.locator(`[data-testid="field-player"] [data-testid="spirit"][data-uid="${blocker}"]`));
+      }
+      if (pairs.length > 0) {
+        const shown = await page.locator('[data-testid="field-player"] .pair-badge.pair-blocker').count();
+        if (shown !== pairs.length) fail(`UI shows ${shown} blocks, expected ${pairs.length}`);
+        await this.shotFirst('duel-blocks-assigned');
+      } else await this.shotFirst('duel-blocks');
+      const { duel } = await this.info();
+      const confirm = this.byTestId('confirm-blocks');
+      await confirm.waitFor();
+      if (!/confirm blocks/i.test(await confirm.innerText())) fail('expected "Confirm blocks"');
+      const none = this.byTestId('no-blocks');
+      if (pairs.length === 0 && (await this.visible(none))) await this.tapControl(none, duel, 'No blocks');
+      else await this.tapControl(confirm, duel, 'Confirm blocks');
+    }
+
+    /** Reload mid-duel: the same duel (same hand, life, turn) must come back on screen. */
+    async reloadResume() {
+      const before = await this.info();
+      log(`  reload mid-duel (turn ${before.duel.turn}, ${before.duel.phase})`);
+      await this.shot('duel-before-reload');
+      await this.page.reload({ waitUntil: 'load' });
+      await this.page.waitForFunction(() => !!window.__lotus?.store);
+      await this.byTestId('duel-screen').waitFor({ timeout: 15_000 });
+      const after = await this.info();
+      const same =
+        after.stage === 'duel' &&
+        after.duel.turn === before.duel.turn &&
+        after.duel.phase === before.duel.phase &&
+        after.duel.playerLife === before.duel.playerLife &&
+        after.duel.enemyLife === before.duel.enemyLife &&
+        after.duel.hand.join() === before.duel.hand.join();
+      if (!same) fail(`duel did not restore after reload:\n before ${JSON.stringify(before.duel)}\n after  ${JSON.stringify(after.duel)}`);
+      const handCount = await this.byTestId('hand-card').count();
+      if (handCount !== before.duel.hand.length) fail(`hand shows ${handCount} cards after reload, expected ${before.duel.hand.length}`);
+      await this.shot('duel-after-reload');
+      this.reloadTested = true;
+    }
+  };

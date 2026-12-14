@@ -23,9 +23,16 @@ const deckOf = (id: string, n = 12) => Array.from({ length: n }, () => id);
  * comments say what the scene does from there.
  */
 const FIXTURES: Record<string, () => BuildSpec> = {
-  /** Bud scene: you cast Cinder Arrow at Old Ruo; he nips it (enemyAction); you tap Unfurl. */
+  /**
+   * Bud scene: you cast Cinder Arrow at Old Ruo; he nips it (enemyAction); you still hold an
+   * answer (Tea-Leaf Augury), so you get the say: "Old Ruo slips in!"; you tap Unfurl.
+   */
   bud: () => ({
-    player: { hand: ['cinder_arrow'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+    player: {
+      hand: ['cinder_arrow', 'ec_ti_tea_leaf_augury'],
+      shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_tide', 1)],
+      deck: deckOf('shrine_ember'),
+    },
     enemy: { hand: ['bd_lost_among_the_reeds'], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
   }),
   /** Slip in: their main phase; you hold Ember Flick and tap Slip in; you are woken at Rustle. */

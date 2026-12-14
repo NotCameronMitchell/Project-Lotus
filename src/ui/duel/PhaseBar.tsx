@@ -57,18 +57,23 @@ export interface PhaseBarProps {
 }
 
 /** Ignores taps for RELABEL_DEBOUNCE_MS after the label changes (5.2). */
-function useDebounced(label: string, onClick: (() => void) | undefined): (() => void) | undefined {
+function useDebounced(label: string, onClick: (() => void) | undefined): { click: (() => void) | undefined; at: number } {
   const last = useRef({ label, at: 0 });
   if (last.current.label !== label) last.current = { label, at: Date.now() };
-  if (!onClick) return undefined;
-  return () => {
-    if (Date.now() - last.current.at < RELABEL_DEBOUNCE_MS) return;
-    onClick();
+  const at = last.current.at;
+  if (!onClick) return { click: undefined, at };
+  return {
+    click: () => {
+      if (Date.now() - last.current.at < RELABEL_DEBOUNCE_MS) return;
+      onClick();
+    },
+    at,
   };
 }
 
 function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
-  const click = useDebounced(b.label, b.onClick);
+  // `data-relabel-at` (when the label last changed) lets the smoke bots wait out the debounce.
+  const { click, at: relabelAt } = useDebounced(b.label, b.onClick);
   const hold = b.onHold;
   const holdProps: Record<string, unknown> = hold
     ? {
@@ -102,6 +107,7 @@ function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
       icon={b.icon}
       data-testid={b.testId ?? (main ? 'main-action' : 'secondary-action')}
       data-label={b.label}
+      data-relabel-at={relabelAt}
       class={cls}
       style={b.ring ? ({ '--ring-ms': `${AUTO_END_MS}ms` } as JSX.CSSProperties) : undefined}
       {...holdProps}
