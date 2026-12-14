@@ -364,9 +364,26 @@ describe('choices (plan 4.2b)', () => {
     }
   });
 
+  it('answers a one-row order (identical copies) with the default at once, no sims', () => {
+    // Two pricks of one Nettle spirit on the same spirit (they could kill it, so the sheet opens): one row.
+    const s0 = duel({ active: 'player', enemy: { spirits: ['ec_bl_needlecrown_saguaro'] }, player: { spirits: ['lantern_monk'] } });
+    const src = { kind: 'trigger' as const, on: 'prick' as const, uid: sp(s0, 'enemy', 'ec_bl_needlecrown_saguaro'), defId: 'ec_bl_needlecrown_saguaro', builtin: 'thorns' as const };
+    const prick = { hit: sp(s0, 'player', 'lantern_monk'), venom: false, heartsap: false };
+    const s: DuelState = {
+      ...s0,
+      phase: 'brink',
+      resume: 'damage2',
+      combat: { attackers: [], blocks: {}, blocked: [], rake: {}, second: null },
+      bud: ['b900', 'b901'].map((id) => ({ id, batch: 'b900', controller: 'enemy' as const, source: { ...src, prick } })),
+      priority: 'player',
+      choices: [{ kind: 'order', player: 'enemy', ids: ['b900', 'b901'] }],
+    };
+    for (const style of STYLES) expect(ask(s, style)).toMatchObject({ action: { type: 'orderTriggers', player: 'enemy', ids: ['b900', 'b901'] }, row: 'order', sims: 0 });
+  });
+
   it('re-aims at the best remaining target', () => {
     for (const style of STYLES) {
-      // The enemy's Whetclaw Badger (arrival: target friendly spirit gains Twofold) aimed at its Newt;
+      // The enemy's Whetclaw Badger (arrival: target friendly spirit gains Shears) aimed at its Newt;
       // the human bounces the Newt. Left: Veilfin Minnow (1/1, listed first) and Peakwarden Colossus (5/6).
       let s = duel({
         active: 'enemy',

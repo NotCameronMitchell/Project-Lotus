@@ -206,7 +206,7 @@ export function cardRating(def: CardDef): number {
     const p = def.power ?? 0;
     const t = def.toughness ?? 0;
     v = spiritValue({ ...def, abilities: [] }, p, t, def.keywords ?? [], false, COUNTS);
-    // Measured in AI-vs-AI runs: sturdy bodies and Lifebond outperform the AI's own
+    // Measured in AI-vs-AI runs: sturdy bodies and Heartsap outperform the AI's own
     // estimate; cheap small spirits underperform (duels run long).
     v += 0.35 * Math.min(t, 6) + (def.keywords?.includes('lifebond') ? 0.8 * p : 0) - (c <= 2 ? 0.8 : 0);
     for (const ab of def.abilities ?? []) {
@@ -852,6 +852,20 @@ describe('run balance simulation', () => {
     const scored = duels.filter((d) => !d.capped);
     expect(scored.reduce((x, d) => x + d.metrics.choices.player.order, 0) / Math.max(1, scored.length)).toBeLessThanOrEqual(0.3);
     const proxies = duels.flatMap((d) => (d.proxy ? [d.proxy] : []));
-    if (proxies.length > 0) expect(proxyTotals(proxies).sheetsPerDuel).toBeLessThanOrEqual(0.3);
+    if (proxies.length > 0) {
+      // 8.4: AI-proxy wakes under Light sleep (R-A3a applies above 1.0), enemy-ability wakes, sheets.
+      const t = proxyTotals(proxies);
+      expect(t.wakesPerRound).toBeLessThanOrEqual(1.0);
+      expect(t.abilityWakesPerRound).toBeLessThanOrEqual(0.15);
+      expect(t.sheetsPerDuel).toBeLessThanOrEqual(0.3);
+    }
+    // 8.3 (WP-07): the default quick sim's pair-average run win stays within 22–50% (the full
+    // sim's 30–45% band is WP-09's and R1's).
+    if (QUICK && !process.env.BAL_SEEDS && !process.env.BAL_PLANS && UNLOCKS === 'all' && PLAYER_STYLE === 'midrange') {
+      const pairs = PLANS.filter((p) => p.id.includes('+')).map((p) => summary.plans[p.id].runWin);
+      const pairAvg = pairs.reduce((a, b) => a + b, 0) / Math.max(1, pairs.length);
+      expect(pairAvg).toBeGreaterThanOrEqual(0.22);
+      expect(pairAvg).toBeLessThanOrEqual(0.5);
+    }
   }, TIMEOUT_MS);
 });

@@ -50,7 +50,7 @@ export interface Unit {
   ever: boolean;
   /** Pricks (1 damage) every spirit that deals it combat damage. */
   thorns: boolean;
-  /** Damage it deals to the defending player if unblocked (Twofold: twice its power). */
+  /** Damage it deals to the defending player if unblocked (Shears: twice its power). */
   hit: number;
   /**
    * What losing it costs (for trade decisions): its lasting value, less for a
@@ -664,7 +664,7 @@ export function planAttack(
   const baseline = run([]);
   if (eligible.length === 0) return { attackers: [], value: baseline, baseline };
 
-  // Always take guaranteed lethal (counting life their Lifebond blockers could gain).
+  // Always take guaranteed lethal (counting life their Heartsap blockers could gain).
   let lifebondGain = 0;
   for (const s of state.players[opp].spirits) {
     if (s.exhausted) continue;

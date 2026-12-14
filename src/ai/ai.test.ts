@@ -533,14 +533,14 @@ describe('AI scenarios: v0.2 mechanics', () => {
     }
   });
 
-  it("doesn't trade-block a Quickstrike attacker that strikes first, but blocks it with a spirit that survives", () => {
+  it("doesn't trade-block a Whipcrack attacker that strikes first, but blocks it with a spirit that survives", () => {
     for (const style of STYLES) {
       const attack = (blockers: string[]) => {
         let s = setup({ active: 'enemy', enemy: { spirits: ['em_flameblade_duelist'] }, player: { spirits: blockers } });
         s = applyAction(s, { type: 'goToCombat', player: 'enemy' });
         return applyAction(s, { type: 'declareAttackers', player: 'enemy', attackers: [sp(s, 'enemy', 'em_flameblade_duelist')] });
       };
-      // A 2/1 would die before dealing damage to the 3/2 Quickstrike duelist.
+      // A 2/1 would die before dealing damage to the 3/2 Whipcrack duelist.
       const s1 = attack(['kindle_newt']);
       expect(act(s1, 'player', style)).toEqual({ type: 'declareBlockers', player: 'player', blocks: {} });
       // A 3/4 survives the first strike and kills it.
@@ -553,7 +553,7 @@ describe('AI scenarios: v0.2 mechanics', () => {
     }
   });
 
-  it('takes lethal past blockers that cannot block Phantom or Daunting attackers', () => {
+  it('takes lethal past blockers that cannot block Phantom or Looming attackers', () => {
     for (const style of STYLES) {
       let s = setup({
         active: 'enemy',
@@ -564,7 +564,7 @@ describe('AI scenarios: v0.2 mechanics', () => {
       const a = act(s, 'enemy', style);
       expect(a.type === 'declareAttackers' && a.attackers.length).toBe(2);
       expect(applyAction(s, a).winner).toBe('enemy');
-      // A Daunting attacker can't be blocked by weaker spirits (the Elk and the Sprout have less power).
+      // A Looming attacker can't be blocked by weaker spirits (the Elk and the Sprout have less power).
       const stalker = powerOf('ec_sh_hollowhorn_stalker');
       expect(powerOf('fernback_elk')).toBeLessThan(stalker);
       let d = setup({ active: 'enemy', enemy: { spirits: ['ec_sh_hollowhorn_stalker'] }, player: { life: stalker, spirits: ['fernback_elk', 'token_sprout'] } });
@@ -575,7 +575,7 @@ describe('AI scenarios: v0.2 mechanics', () => {
     }
   });
 
-  it("doesn't attack an X/1 into a Thorns blocker", () => {
+  it("doesn't attack an X/1 into a Nettle blocker", () => {
     for (const style of STYLES) {
       let s = setup({ active: 'enemy', enemy: { spirits: ['kindle_newt'] }, player: { spirits: ['ec_st_ironquill_hedgehog'] } });
       s = applyAction(s, { type: 'goToCombat', player: 'enemy' });
@@ -602,22 +602,22 @@ describe('AI combat model (v0.2 keywords)', () => {
     ...kw,
   });
 
-  it('Quickstrike kills first; a first-step casualty deals no damage', () => {
+  it('Whipcrack kills first; a first-step casualty deals no damage', () => {
     expect(clash(unit(3, 2, { quick: true }), unit(2, 1))).toEqual({ attackerDies: false, blockerDies: true, excess: 0 });
     expect(clash(unit(2, 1), unit(3, 2, { quick: true }))).toEqual({ attackerDies: true, blockerDies: false, excess: 0 });
-    // Both Quickstrike: simultaneous again.
+    // Both Whipcrack: simultaneous again.
     expect(clash(unit(2, 2, { quick: true }), unit(2, 2, { quick: true }))).toEqual({ attackerDies: true, blockerDies: true, excess: 0 });
     // Without first strikers: the old simultaneous trade.
     expect(clash(unit(2, 2), unit(2, 2))).toEqual({ attackerDies: true, blockerDies: true, excess: 0 });
   });
 
-  it('Twofold deals damage twice; Thorns pricks back; Everlasting never falls to damage', () => {
-    // 2/2 Twofold vs 0/4: 2 + 2 = 4 damage.
+  it('Shears deals damage twice; Nettle pricks back; Everlasting never falls to damage', () => {
+    // 2/2 Shears vs 0/4: 2 + 2 = 4 damage.
     expect(clash(unit(2, 2, { twin: true }), unit(0, 4)).blockerDies).toBe(true);
     expect(clash(unit(2, 2), unit(0, 4)).blockerDies).toBe(false);
-    // Twofold vs a 2/2: kills it in the first step and takes nothing.
+    // Shears vs a 2/2: kills it in the first step and takes nothing.
     expect(clash(unit(2, 2, { twin: true }), unit(2, 2))).toEqual({ attackerDies: false, blockerDies: true, excess: 0 });
-    // Thorns: a 2/1 attacker dies to a 0/5 Thorns blocker; a Twofold 2/2 takes two pricks.
+    // Nettle: a 2/1 attacker dies to a 0/5 Nettle blocker; a Shears 2/2 takes two pricks.
     expect(clash(unit(2, 1), unit(0, 5, { thorns: true })).attackerDies).toBe(true);
     expect(clash(unit(2, 2, { twin: true }), unit(0, 5, { thorns: true })).attackerDies).toBe(true);
     expect(clash(unit(2, 2), unit(0, 5, { thorns: true })).attackerDies).toBe(false);
@@ -629,13 +629,13 @@ describe('AI combat model (v0.2 keywords)', () => {
     expect(clash(unit(3, 3, { overgrow: true, twin: true }), unit(1, 1)).excess).toBe(2 + 3);
   });
 
-  it('guaranteed damage counts Twofold twice and Phantom/Daunting past blockers that cannot block them', () => {
+  it('guaranteed damage counts Shears twice and Phantom/Looming past blockers that cannot block them', () => {
     const wall = { air: false, t: 5, p: 1 };
     expect(guaranteedDamage([{ p: 2, drift: false, overgrow: false }], [wall])).toBe(0);
     expect(guaranteedDamage([{ p: 2, drift: false, overgrow: false, phantom: true }], [wall])).toBe(2);
     expect(guaranteedDamage([{ p: 4, drift: false, overgrow: false, dread: 4 }], [wall])).toBe(4);
     expect(guaranteedDamage([{ p: 4, drift: false, overgrow: false, dread: 4 }], [{ air: false, t: 5, p: 4 }])).toBe(0);
-    // Twofold: an unblocked 3-power spirit deals 6.
+    // Shears: an unblocked 3-power spirit deals 6.
     expect(guaranteedDamage([{ p: 6, drift: false, overgrow: false }, { p: 1, drift: false, overgrow: false }], [wall])).toBe(1);
   });
 });
