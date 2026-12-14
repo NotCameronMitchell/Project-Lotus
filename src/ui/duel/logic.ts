@@ -678,6 +678,8 @@ export interface BarButton {
   action: BarAction;
   label: string;
   disabled?: boolean;
+  /** Not shown (the order sheet's own `Let them bud` is the confirm, P4-PROD-05). */
+  hidden?: boolean;
   /** Hold-to-fast-forward is offered on this button (FC-04). */
   fastForward?: boolean;
   /** Slip in pressed (5.8). */
@@ -788,9 +790,10 @@ export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = n
   const actor = whoMustAct(s);
   if (choice && choice.player === 'player') {
     const view = choiceView(s);
-    // The order sheet (5.4b): `Let them bud` at the primary's position.
+    // The order sheet (5.4b) asks, and its `Let them bud` sits at the primary's position: the bar
+    // under its backdrop shows no title, hint or button of its own (P4-PROD-05).
     if (choice.kind === 'order') {
-      return { title: TITLE.whichFirst, hint: ROUND2.orderInstruction, tone: 'mine', primary: { action: 'order', label: BUTTON.letThemBud }, dayDot: dot };
+      return { title: TITLE.whichFirst, hint: '', tone: 'mine', titleHidden: true, primary: { action: 'order', label: BUTTON.letThemBud, hidden: true }, dayDot: dot };
     }
     // Re-aim (5.4c): "Budding · The Gleaner's ability", primary disabled until a target is tapped.
     if (choice.kind === 'aim') {

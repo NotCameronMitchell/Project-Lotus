@@ -25,7 +25,7 @@ import { BudChip, BudFan } from '../duel/BudChip';
 import { BudSheet } from '../duel/BudSheet';
 import { BUTTON, DROP_LABEL, HINT, REASON_TEXT, SHORT, TITLE, blocksSub, incomingHint, powerHint, releaseToCast, tapATarget, targetTitle, whileYouSlept } from '../duel/copy';
 import { AimBanner, aimBannerAt } from '../duel/AimBanner';
-import { aimModel, orderIds, orderModel, stakeModel } from '../duel/choices';
+import { aimModel, orderModel, stakeModel } from '../duel/choices';
 import type { OrderRow } from '../duel/choices';
 import { glimpseUi } from '../duel/Glimpse';
 import { OrderSheet } from '../duel/OrderSheet';
@@ -38,6 +38,7 @@ import {
   glimpseLifeText,
   glimpseSummary,
   lethalToYou,
+  nextRustleBudded,
   plannedAttackers,
   rakeAction,
   rakeAttackers,
@@ -229,7 +230,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
 
   // Set right before a card dragged onto the board is played: no spotlight for it (it lands visibly).
   const quietFx = useRef(false);
-  const { fx, busyUntil, gameOverAt, stage, host } = useDuelFx(live, ff ? speed / 3 : speed, enemyName, quietFx);
+  const { fx, busyUntil, gameOverAt, stage, host, settled } = useDuelFx(live, ff ? speed / 3 : speed, enemyName, quietFx);
   /** What the board shows: the staged moment while its beat plays (5.3, K4), else the live state. */
   const duel = stage ?? live;
   const staged = stage !== null;
@@ -247,10 +248,14 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const targetUid = inHand(targeting) ? targeting : null;
   const targetCheck = targetUid ? checkPlay(duel, targetUid) : null;
   const cardTargetKeys = targetCheck?.ok ? targetCheck.targets.map(refKey) : [];
-  // Round 2 (5.4b–d): your open choice, as its surface shows it (never while a beat stages).
-  const aimM = staged ? null : aimModel(duel);
-  const orderM = staged ? null : orderModel(duel, enemyName);
-  const stakeM = staged ? null : stakeModel(duel);
+  // Round 2 (5.4b–d): your open choice, as its surface shows it: never while a beat stages, and
+  // only once the board has played what caused it (the cast, its unfurl, the fall, the bud beat;
+  // P4-PROD-01). Until then the bar waits (`choiceHeld`).
+  const choiceReady = !staged && settled;
+  const choiceHeld = !staged && !settled && duel.choices[0]?.player === me;
+  const aimM = choiceReady ? aimModel(duel) : null;
+  const orderM = choiceReady ? orderModel(duel, enemyName) : null;
+  const stakeM = choiceReady ? stakeModel(duel) : null;
   const targetKeys = aimM ? aimM.keys : new Set(spurAim ? spurAim.targets.map(refKey) : cardTargetKeys);
   const targetMode = (!!targetUid || !!spurAim || !!aimM) && targetKeys.size > 0;
   /** FC-05: your quiet main1, where tapping a ready spirit plans it as an attacker. */
@@ -280,10 +285,14 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     setPlanned([]);
     rustleBudded.current = false;
   }, [live.turn, live.active]);
-  // Something budding during your Rustle keeps the plan for a re-confirm (5.6).
+  // Something budding during your Rustle keeps the plan for a re-confirm (5.6). Read from each
+  // action's events: an enemy cast can bud and unfurl inside one action (P4-RULES-01).
+  const rustlePrev = useRef<DuelState | null>(null);
   useEffect(() => {
-    if (live.phase === 'main1') rustleBudded.current = false;
-    else if (live.phase === 'rustle' && live.active === me && live.bud.length > 0) rustleBudded.current = true;
+    const prev = rustlePrev.current;
+    rustlePrev.current = live;
+    if (prev === live) return;
+    rustleBudded.current = nextRustleBudded(rustleBudded.current, prev, live);
   }, [live]);
   // The order sheet starts from the R-G7 order each time an order choice opens.
   const orderKey = orderM ? orderM.rows.map((r) => r.ids.join('+')).join(',') : '';
@@ -851,7 +860,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           },
         };
       case 'order':
-        return { label: b.label, testId: 'let-them-bud', onClick: () => orderRows && act({ type: 'orderTriggers', player: me, ids: orderIds(orderRows) }) };
+        // The order sheet's own `Let them bud` is the only confirm (P4-PROD-05): the bar's is hidden.
+        return { label: b.label, hidden: true, disabled: true };
       case 'aim':
         return { label: b.label, disabled: true, variant: 'secondary' };
       case 'stake':
@@ -916,6 +926,10 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     titleHidden: model.titleHidden,
     wide: !!model.secondary && model.primary.action === 'stake',
   };
+  // A choice of yours waits for the board (P4-PROD-01): no answer buttons until its surface shows.
+  if (choiceHeld) {
+    baseBar = { ...baseBar, hint: '', primary: { label: BUTTON.wait, disabled: true, variant: 'secondary' }, secondary: null, wide: false };
+  }
   // The `Rake` chip at your Brink, only when the Rake matters (5.2, 5.6).
   if (!staged && rakeable.length > 0 && model.primary.action === 'pass' && !model.secondary) {
     const next = rakeable.find((a) => !duel.combat?.rake[a]) ?? rakeable[0];

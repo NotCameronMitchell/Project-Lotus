@@ -206,6 +206,29 @@ export function autoDeclare(state: DuelState, planned: readonly string[], rustle
   return attackers.length > 0 ? { type: 'declareAttackers', player: 'player', attackers } : null;
 }
 
+/**
+ * `autoDeclare`'s `rustleBudded`, updated with each new state (one engine action; `prev` is
+ * the state before it). It is read from the action's events, not only from the resting
+ * state: when you hold no option, an enemy cast at your Rustle buds, unfurls and Rustle
+ * closes inside one action, so no resting state ever shows it budding (P4-RULES-01).
+ * Only public facts count (`budAdded` events, the Bud), never whether the engine stopped
+ * for the enemy, so the outcome is the same whether or not it held another option (K4).
+ * Cleared in main1 and on their turn.
+ */
+export function nextRustleBudded(flag: boolean, prev: DuelState | null, next: DuelState): boolean {
+  if (next.active !== 'player' || next.phase === 'main1') return false;
+  if (next.phase === 'rustle' && next.bud.length > 0) return true;
+  // Was the action taken inside your Rustle? Closing Rustle always stops at your declaration,
+  // so every item added after the action entered Rustle was added during it.
+  let inRustle = !!prev && prev.active === 'player' && prev.turn === next.turn && prev.phase === 'rustle';
+  for (const e of next.events ?? []) {
+    if (e.type === 'windowOpened') inRustle = e.phase === 'rustle';
+    else if (e.type === 'attack') inRustle = false;
+    else if (inRustle && e.type === 'budAdded') return true;
+  }
+  return flag;
+}
+
 // ---------------------------------------------------------------------------
 // The Glimpse (5.6, FC-02)
 // ---------------------------------------------------------------------------

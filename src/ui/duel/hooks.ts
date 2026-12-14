@@ -94,6 +94,12 @@ export interface DuelFx {
    * made it: an enemy decision there runs inside it (5.3; the driver's `host`).
    */
   host: { current: { state: DuelState; start: number; end: number } | null };
+  /**
+   * Every batch has played (`busyUntil` has passed). A choice of yours shows its surface only
+   * then (P4-PROD-01): the order sheet, the stake prompt and a re-aim wait until the board
+   * has shown what caused them (the cast, its unfurl, the fall, the bud beat).
+   */
+  settled: boolean;
 }
 
 function removeIds(fx: FxState, ids: Set<number>): FxState {
@@ -133,6 +139,7 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
   const [fx, setFx] = useState<FxState>(EMPTY_FX);
   const [gameOverAt, setGameOverAt] = useState<number | null>(null);
   const [stage, setStage] = useState<DuelState | null>(null);
+  const [settled, setSettled] = useState(true);
   const prev = useRef<DuelState | null>(duel);
   const busyUntil = useRef(0);
   const host = useRef<{ state: DuelState; start: number; end: number } | null>(null);
@@ -170,7 +177,16 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
     const st = batch.stage;
     setStage(st ? st.state : null);
     if (st) later(() => setStage((cur) => (cur === st.state ? null : cur)), st.until);
-    for (const c of batch.cues) later(() => cue(c.id), c.at);
+    // Settled once every batch has played; a later batch's timer settles it when it extends the wait.
+    const wait = busyUntil.current - now;
+    if (wait > 0) {
+      setSettled(false);
+      later(() => {
+        if (Date.now() >= busyUntil.current - 1) setSettled(true);
+      }, wait);
+    }
+    // A choice's `choice.open` plays as its surface appears: after an earlier batch still playing, too.
+    for (const c of batch.cues) later(() => cue(c.id), c.id === 'choice.open' ? Math.max(c.at, wait) : c.at);
     if (batch.entries.length === 0) return;
     setFx((cur) => addEntries(cur, batch.entries));
     // Group removals by end time.
@@ -191,7 +207,7 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
     [],
   );
 
-  return { fx, busyUntil, gameOverAt, stage, host };
+  return { fx, busyUntil, gameOverAt, stage, host, settled };
 }
 
 // ---------------------------------------------------------------------------

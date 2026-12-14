@@ -370,6 +370,8 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
     bump(t);
   };
   let stakeChoiceSeen = false;
+  /** A choice of yours opened: its `choice.open` plays when the batch has played (below). */
+  let playerChoice = false;
   /** Ability items already played in their run's bud beat. */
   const inRun = new Set<string>();
   const callout = (text: string, tone: CalloutFx['tone'], sub?: string) => {
@@ -514,7 +516,7 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
           stakeChoiceSeen = true;
           playBeat('stake', STAKE_BEAT_MS, ei);
         } else if (e.choice.player === 'player') {
-          cues.push({ id: 'choice.open', at: t });
+          playerChoice = true;
         }
         break;
       case 'staked':
@@ -753,6 +755,13 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
     const who = m[1].startsWith('You') ? 'You offer up' : `${opts.enemyName} offers up`;
     add('notices', { id: nextId(), text: `${who} ${m[2]}`, icon: '🩸', delay: t }, ms(1800));
     bump(t + ms(700));
+  }
+  // Your choice's surface (the order sheet, the stake prompt, a re-aim) shows once the board has
+  // shown what caused it: the cast, its unfurl, the fall and the bud beat (P4-PROD-01). Its cue
+  // plays then, with it (the screen waits for `useDuelFx().settled`).
+  if (playerChoice) {
+    total = Math.max(total, t);
+    cues.push({ id: 'choice.open', at: total });
   }
   const last = beats[beats.length - 1];
   const host = last && (last.kind === 'bud' || last.kind === 'stake') && t === last.end ? { start: last.start, end: last.end } : null;

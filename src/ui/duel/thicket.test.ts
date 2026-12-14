@@ -19,6 +19,7 @@ import {
   glimpseShown,
   glimpseSummary,
   lethalToYou,
+  nextRustleBudded,
   plannedAttackers,
   rakeAction,
   rakeAdd,
@@ -334,5 +335,76 @@ describe('attack pre-selection (5.6, FC-05)', () => {
     expect(autoDeclare(t, planned, true)).toBeNull();
     // Nothing planned: no declaration.
     expect(autoDeclare(t, [], false)).toBeNull();
+  });
+
+  /**
+   * P4-RULES-01: you plan Moss Bear and Cinder Pup and go to combat holding nothing. At your
+   * Rustle the enemy Zaps the Pup. Your pass is the engine's (R-A1), so the Zap buds, unfurls
+   * and Rustle closes inside one action: no resting state shows it budding. The screen's rule
+   * (`nextRustleBudded` on every state it receives) must still keep the selection for a
+   * re-confirm, whether or not the enemy held a second (hidden) option.
+   */
+  const LIGHT = { stops: { wake: 'light', slipIn: false, tillDawn: false } } as const;
+  function rustleRun(enemyHand: string[], castAtRustle: boolean, playerHand: string[] = []) {
+    let s = setup({ player: { spirits: ['moss_bear', 'cinder_pup'], hand: playerHand }, enemy: { hand: enemyHand } });
+    const planned = ['moss_bear', 'cinder_pup'].map((id) => uidIn(s, 'player', 'spirits', id));
+    const pup = planned[1];
+    let flag = false;
+    const seen: string[] = [];
+    const see = (prev: DuelState | null, next: DuelState) => {
+      seen.push(`${next.phase}/bud${next.bud.length}`);
+      flag = nextRustleBudded(flag, prev, next);
+    };
+    see(null, s);
+    let prev = s;
+    s = applyAction(s, { type: 'goToCombat', player: 'player' }, LIGHT);
+    see(prev, s);
+    let cast = false;
+    for (let i = 0; i < 20 && s.phase === 'rustle'; i++) {
+      const who = whoMustAct(s)!;
+      const zap = s.players.enemy.hand.find((c) => c.defId === 'zap');
+      const a =
+        who === 'enemy' && castAtRustle && !cast && zap && s.bud.length === 0
+          ? { type: 'cast' as const, player: 'enemy' as const, uid: zap.uid, target: { kind: 'spirit' as const, uid: pup } }
+          : { type: 'pass' as const, player: who };
+      if (a.type === 'cast') cast = true;
+      prev = s;
+      s = applyAction(s, a, LIGHT);
+      see(prev, s);
+    }
+    return { s, flag, seen, pupAlive: s.players.player.spirits.some((x) => x.uid === pup), auto: autoDeclare(s, planned, flag), planned };
+  }
+
+  it('an enemy cast at your Rustle that buds and unfurls inside one action keeps the selection (P4-RULES-01)', () => {
+    for (const hand of [['zap', 'zap'], ['zap', 'pebble']]) {
+      const r = rustleRun(hand, true);
+      expect(r.s.phase).toBe('declareAttackers');
+      expect(r.pupAlive).toBe(false);
+      // No resting state ever showed the Zap budding.
+      expect(r.seen.some((x) => x.startsWith('rustle/bud') && !x.endsWith('bud0'))).toBe(false);
+      expect(r.flag).toBe(true);
+      expect(r.auto).toBeNull();
+      // The surviving plan stays on show for the re-confirm.
+      expect(plannedAttackers(r.s, r.planned)).toEqual([r.planned[0]]);
+    }
+  });
+
+  it('nothing budded at your Rustle: the declaration goes out, whether or not the enemy held an option', () => {
+    for (const hand of [['zap'], ['pebble']]) {
+      const r = rustleRun(hand, false);
+      expect(r.s.phase).toBe('declareAttackers');
+      expect(r.flag).toBe(false);
+      expect(r.auto).toEqual({ type: 'declareAttackers', player: 'player', attackers: r.planned });
+    }
+  });
+
+  it('the flag clears in main1 and on their turn, and an item budded before Rustle does not count', () => {
+    const s = setup({ player: { spirits: ['moss_bear'] } });
+    expect(nextRustleBudded(true, null, s)).toBe(false);
+    const theirs = setup({ active: 'enemy', player: { spirits: ['moss_bear'] } });
+    expect(nextRustleBudded(true, s, theirs)).toBe(false);
+    // goToCombat whose Rustle passes for both: nothing budded.
+    const t = applyAction(s, { type: 'goToCombat', player: 'player' }, LIGHT);
+    expect(nextRustleBudded(false, s, t)).toBe(false);
   });
 });

@@ -30,6 +30,8 @@ export interface PhaseButton {
   ring?: boolean;
   /** FC-04: hold-to-fast-forward (the button stays pressable for the hold even when disabled). */
   onHold?: (on: boolean) => void;
+  /** Not rendered: a surface above the bar holds the answer (the order sheet, P4-PROD-05). */
+  hidden?: boolean;
 }
 
 export interface PhaseBarProps {
@@ -54,7 +56,7 @@ export interface PhaseBarProps {
   beat?: string | null;
   /** The visual wake pulse (5.1: the iPhone gets this instead of a haptic). */
   wake?: boolean;
-  /** The title is hidden (the stake prompt card asks the question, 5.4d). */
+  /** The title is hidden (the stake prompt card asks the question, 5.4d; the order sheet, 5.4b). */
   titleHidden?: boolean;
 }
 
@@ -234,8 +236,8 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
       </div>
       <div class="phase-actions">
         {/* FC-09: End turn sits on the far side from the primary. */}
-        {secondary && <ActionButton b={secondary} main={false} />}
-        <ActionButton b={primary} main />
+        {secondary && !secondary.hidden && <ActionButton b={secondary} main={false} />}
+        {!primary.hidden && <ActionButton b={primary} main />}
       </div>
     </div>
   );
