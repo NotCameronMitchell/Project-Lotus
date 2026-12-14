@@ -11,8 +11,11 @@
  * - Slip in: on his turn you tap Slip in; you are woken at Rustle (the wake alert
  *   plays) and cast Ember Flick there.
  * - Spur: a Spur gem (44 px), its popover, `Spur`, a target, Unfurl: +1/+1.
+ * - Talisman gems (P3-PROD-09): beside each talisman's 44 px gem its chip keeps 44 px to tap,
+ *   and tapping it opens the card.
  * - Till dawn: he casts at your spirit while you hold an answer; no wake, no alert,
- *   no haptic; the "While you slept" recap shows at your Dawn.
+ *   no haptic; the "While you slept" recap shows at your Dawn and goes about 5 s later,
+ *   though you play a shrine meanwhile (P3-PROD-01).
  * - Light sleep: holding no Windsown card, no stop at Rustle, Brink or Dusk.
  * - Auto-end (FC-11): the ring shows; any tap cancels it; untouched it ends the turn.
  * - Decision beat (5.3): you end your turn while he has ready energy, once holding a
@@ -22,6 +25,9 @@
  * - Long title (5.2, the P3 gate): the longest card names budding, while he considers
  *   and while you hold the say: "Budding · <name> → <target>" fits its two lines with
  *   the card name whole (the font steps down, then the target is dropped).
+ *
+ * - Block bar (P3-PROD-02): "No blocks" and "Confirm blocks" leave the title whole and the
+ *   how-to hint readable at both sizes; one block is confirmed.
  *
  * The Thicket block of 5.12 needs WP-05's gang blocks: not part of these scenes.
  */
@@ -49,12 +55,14 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.budScene();
     await this.slipInScene();
     await this.spurScene();
+    await this.talismanGemScene();
     await this.tillDawnScene();
     await this.lightSleepScene();
     await this.autoEndScene();
     await this.endTurnArmScene();
     await this.decisionBeatScene();
     await this.longTitleScene();
+    await this.blockBarScene();
     const pacing = await page.evaluate(() => ({ ...window.__lotusDev.pacing }));
     log(`  ${this.tag}: ${pacing.decisions} AI decisions, ${pacing.overruns} overran their beat (max compute ${pacing.maxComputeMs} ms)`);
     if (pacing.overruns > 0) log(`  note: ${pacing.overruns} AI decisions overran a beat (a perf bug to look at, not a pacing failure)`);
@@ -159,14 +167,41 @@ export class Scenes extends DuelBots(SmokeBase) {
       }),
     );
     const arrow = (await this.duel()).players.player.hand.find((c) => c.defId === 'cinder_arrow').uid;
+    // P3-PROD-04: your own cast never covers the phase bar (sampled every frame for 6 s).
+    await page.evaluate(() => {
+      const rec = (window.__ownCast = { seen: false, over: 0 });
+      const t0 = performance.now();
+      const tick = () => {
+        const spot = document.querySelector('[data-testid="own-cast"]')?.getBoundingClientRect();
+        const bar = document.querySelector('[data-testid="phase-bar"]')?.getBoundingClientRect();
+        if (spot && bar && spot.width > 0) {
+          rec.seen = true;
+          const x = Math.min(spot.right, bar.right) - Math.max(spot.left, bar.left);
+          const y = Math.min(spot.bottom, bar.bottom) - Math.max(spot.top, bar.top);
+          if (x > 0 && y > 0) rec.over = Math.max(rec.over, Math.round(y));
+        }
+        if (performance.now() - t0 < 6_000) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
     await this.tapPlay(arrow, { kind: 'player', player: 'enemy' });
     // He slips in: his Nip buds on top of your rite.
     await this.waitDuel(() => window.__lotusDev.getDuel().bud.length === 2, null, 15_000, 'the Nip on the Bud');
     await this.waitDuel(() => document.querySelector('[data-testid="bud-chip"]')?.getAttribute('data-count') === '2', null, 5_000, 'the Bud chip ×2');
+    // P3-PROD-07: "Bud ×2" at 390 (0b); the glyph and "×2" only at 360 (5.12).
+    const chip = (await this.byTestId('bud-chip').innerText()).replace(/\s+/g, ' ').trim();
+    const wantChip = this.viewport[0] <= 360 ? /^×2$/ : /^Bud ×2$/;
+    if (!wantChip.test(chip)) fail(`${this.tag}: the Bud chip reads "${chip}", expected ${wantChip}`);
     await this.expectText('phase-title', /^Old Ruo slips in!$/, 'the title when he nips');
     await this.expectText('phase-hint', /Lost Among the Reeds → your Cinder Arrow/, 'the aim line');
+    // P3-PROD-08: the aim line shows whole, its target included (two lines if it must).
+    const aim = await this.phaseText();
+    if (aim.hintCut) fail(`${this.tag}: the aim line "${aim.hint}" is cut off`);
     if ((await this.label('main-action')) !== 'Unfurl') fail(`${this.tag}: the primary with his Nip budding is not "Unfurl"`);
     if (!(await this.seen('enemy-cast'))) fail(`${this.tag}: his Nip was cast with no rise/hold/dock spotlight (AF-03)`);
+    const own = await page.evaluate(() => window.__ownCast);
+    if (!own.seen) fail(`${this.tag}: your Cinder Arrow was cast with no "You cast" spotlight`);
+    if (own.over > 2) fail(`${this.tag}: your "You cast" spotlight covers the phase bar by ${own.over} px`);
     await this.checkDuelBars(`the Bud scene, budding, at ${this.tag}`);
     await this.shot('bud-slips-in');
     // The Bud sheet lists both, top first.
@@ -251,6 +286,40 @@ export class Scenes extends DuelBots(SmokeBase) {
     log(`  ${this.tag} Spur: gem → popover → Spur → target → Unfurl: +1/+1`);
   }
 
+  /**
+   * P3-PROD-09: a talisman with a Spur keeps a 44 px tap area for its details beside its 44 px
+   * gem (three talismans, so the chips are compact); tapping the chip there opens its card.
+   */
+  async talismanGemScene() {
+    const { page } = this;
+    await this.load('talismanGems');
+    await page.locator('[data-testid="talismans-player"] [data-testid="spur-gem"]').first().waitFor();
+    const slots = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="talismans-player"] .talisman-slot')].map((slot) => {
+        const chip = slot.querySelector('[data-testid="talisman"]').getBoundingClientRect();
+        const g = slot.querySelector('[data-testid="spur-gem"]')?.getBoundingClientRect();
+        const covered = g ? Math.max(0, Math.min(chip.right, g.right) - Math.max(chip.left, g.left)) : 0;
+        return { chip: Math.round(chip.width), free: Math.round(chip.width - covered), h: Math.round(chip.height), gem: g ? [Math.round(g.width), Math.round(g.height)] : null };
+      }),
+    );
+    const withGem = slots.filter((x) => x.gem);
+    if (withGem.length < 3) fail(`${this.tag}: expected 3 talisman Spur gems, saw ${withGem.length}`);
+    for (const x of withGem) {
+      if (x.gem[0] < 43.5 || x.gem[1] < 43.5) fail(`${this.tag}: a talisman's Spur gem is ${x.gem.join('×')} px (44 wanted)`);
+      if (x.free < 44 || x.h < 44) fail(`${this.tag}: a talisman chip keeps only ${x.free}×${x.h} px to tap beside its gem (44 wanted)`);
+    }
+    await this.checkDuelBars(`talisman gems at ${this.tag}`);
+    await this.shot('talisman-gems');
+    // The chip's free part opens its card (not the Spur popover).
+    const first = page.locator('[data-testid="talismans-player"] [data-testid="talisman"]').first();
+    await this.tap(first, { position: { x: 14, y: 22 } });
+    await this.byTestId('sheet-close').waitFor({ timeout: 5_000 });
+    if (await this.visible(this.byTestId('spur-popover'))) fail(`${this.tag}: tapping a talisman chip opened the Spur popover`);
+    await this.tap(this.byTestId('sheet-close'));
+    await page.locator('.overlay').waitFor({ state: 'detached' });
+    log(`  ${this.tag} talisman gems: chips keep ${withGem.map((x) => `${x.free}`).join('/')} px to tap beside 44 px gems`);
+  }
+
   /** Till dawn (5.8, R-P8): no wake, no alert, no haptic through his turn. */
   async tillDawnScene() {
     const { page } = this;
@@ -287,7 +356,15 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.waitDuel(() => !document.querySelector('[data-testid="duel-screen"]').dataset.tillDawn, null, 5_000, 'Till dawn to clear at your Dawn');
     await this.waitDuel(() => !!window.__seen['slept-recap'], null, 5_000, 'the "While you slept" recap');
     await this.shot('till-dawn-recap');
-    log(`  ${this.tag} Till dawn: his rite at your spirit, no wake / alert / haptic, recap shown`);
+    // P3-PROD-01: the recap goes about 5 s after it shows, even while you act (a shrine here).
+    const shrine = (await this.duel()).players.player.hand.find((c) => c.defId === 'shrine_ember');
+    if (!shrine) fail(`${this.tag}: no shrine in hand at your Dawn to act with`);
+    await this.tapPlay(shrine.uid, null);
+    if ((await this.duel()).players.player.hand.some((c) => c.uid === shrine.uid)) fail(`${this.tag}: the shrine was not played`);
+    await this.waitDuel(() => !document.querySelector('[data-testid="slept-recap"]'), null, 9_000, 'the recap to hide about 5 s after your Dawn');
+    const shownMs = Math.round(await page.evaluate(() => performance.now() - window.__seen['slept-recap']));
+    if (shownMs < 4_500 || shownMs > 6_500) fail(`${this.tag}: the recap showed for ${shownMs} ms (about 5000 wanted)`);
+    log(`  ${this.tag} Till dawn: his rite at your spirit, no wake / alert / haptic, recap shown for ${shownMs} ms though you played a shrine`);
   }
 
   /** Light sleep (R-A3): no stop at Rustle, Brink or Dusk without a castable Windsown card. */
@@ -330,13 +407,14 @@ export class Scenes extends DuelBots(SmokeBase) {
   }
 
   /**
-   * FC-09: with a castable card and ready shrines left, the first tap on End turn arms it
-   * ("End turn?") instead of ending the turn; a second tap inside the 350 ms relabel
-   * debounce does nothing; a tap after it ends the turn.
+   * FC-09: with a castable Handsown card and ready shrines left, the first tap on End turn arms
+   * it ("End turn?") instead of ending the turn; a second tap inside the 350 ms relabel
+   * debounce does nothing; a tap after it ends the turn. With only Windsown cards left the
+   * auto-end ring runs, and one tap on End turn ends the turn (P3-PROD-03).
    */
   async endTurnArmScene() {
     const { page } = this;
-    await this.load('bud');
+    await this.load('endTurnArm');
     const endBtn = page.locator('.phase-bar button[data-label="End turn"]').first();
     await this.controlReady(endBtn);
     const d0 = await this.duel();
@@ -345,7 +423,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     try {
       await armed.waitFor({ timeout: 3_000 });
     } catch {
-      fail(`${this.tag}: End turn did not arm with Cinder Arrow and ready shrines left`);
+      fail(`${this.tag}: End turn did not arm with Mistveil Swan and ready shrines left`);
     }
     // A tap inside the relabel debounce is ignored (tapped first, the checks after).
     const first = await armed.evaluate((el) => {
@@ -369,7 +447,28 @@ export class Scenes extends DuelBots(SmokeBase) {
       await this.tap(armed);
     }
     await this.waitDuel(() => window.__lotusDev.getDuel().active === 'enemy', null, 6_000, 'the armed End turn to end your turn');
-    log(`  ${this.tag} End turn: armed first ("End turn?"), a quick second tap ${debounced}, the next tap ends the turn`);
+    // Only Windsown cards left (Cinder Arrow, Tea-Leaf Augury): the ring runs, one tap ends the turn.
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ autoEnd: true }));
+    try {
+      await this.load('bud');
+      await page.locator('.phase-bar button.has-ring').waitFor({ timeout: 5_000 });
+      const ringBtn = page.locator('.phase-bar button.has-ring').first();
+      await this.controlReady(ringBtn);
+      // Tap it while the ring still runs (the click itself; the ring has about 600 ms left).
+      const tapped = await ringBtn.evaluate((el) => {
+        const out = { ring: el.classList.contains('has-ring'), label: el.getAttribute('data-label') };
+        el.click();
+        return out;
+      });
+      if (!tapped.ring) fail(`${this.tag}: the auto-end ring ended before End turn could be tapped`);
+      if (tapped.label !== 'End turn') fail(`${this.tag}: the ring runs on "${tapped.label}", not End turn`);
+      await page.waitForTimeout(60);
+      if (await page.locator('.phase-bar button.is-armed').count()) fail(`${this.tag}: End turn armed ("End turn?") while the auto-end ring ran`);
+      await this.waitDuel(() => window.__lotusDev.getDuel().active === 'enemy', null, 4_000, 'one tap on End turn during the ring to end your turn');
+    } finally {
+      await page.evaluate(() => window.__lotus.store.actions.setSettings({ autoEnd: false }));
+    }
+    log(`  ${this.tag} End turn: armed first ("End turn?"), a quick second tap ${debounced}, the next tap ends the turn; with only Windsown cards one tap ends it during the ring`);
   }
 
   /**
@@ -433,6 +532,44 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (Math.abs(a.dawn - b.dawn) > SAME_SCHEDULE_MS) {
       fail(`${this.tag}: the decision beat leaks his hand: Dawn at +${a.dawn} ms vs +${b.dawn} ms (more than ${SAME_SCHEDULE_MS} ms apart)`);
     }
+  }
+
+  /**
+   * P3-PROD-02: the block bar with both buttons ("No blocks" and "Confirm blocks"). The title's
+   * single word is never split ("Bloc" / "k"), the how-to hint shows whole, and the info area
+   * keeps its room; then you confirm one block.
+   */
+  async blockBarScene() {
+    const { page } = this;
+    await this.load('block', { hold: true });
+    await page.evaluate(() => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => (s.phase === 'main1' && s.bud.length === 0 && s.priority === null ? { type: 'goToCombat', player: 'enemy' } : null));
+      dev.enemyAction((s) => (s.phase === 'declareAttackers' ? { type: 'declareAttackers', player: 'enemy', attackers: s.players.enemy.spirits.map((x) => x.uid) } : null));
+      dev.holdEnemy(false);
+    });
+    await page.locator('.duel-screen.is-blocking').waitFor({ timeout: 20_000 });
+    await this.byTestId('no-blocks').waitFor();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const t = await this.phaseText();
+    if (t.split.length) fail(`${this.tag}: the block title "${t.title}" splits a word across lines: ${JSON.stringify(t.split)}`);
+    if (t.hintCut) fail(`${this.tag}: the block hint "${t.hint}" is cut off (info area ${t.infoWidth} px)`);
+    if (t.infoWidth < 100) fail(`${this.tag}: the block bar leaves the title and hint ${t.infoWidth} px`);
+    await this.checkDuelBars(`the block bar at ${this.tag}`);
+    await this.shot('block-bar');
+    // One block (your first Swan on his first attacker), then Confirm blocks.
+    const d = await this.duel();
+    const blocker = d.players.player.spirits[0].uid;
+    const attacker = d.combat.attackers[0];
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${attacker}"]`));
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${blocker}"]`));
+    await this.waitDuel(() => !document.querySelector('[data-testid="no-blocks"]'), null, 5_000, 'the block to be set');
+    const confirm = this.byTestId('confirm-blocks');
+    const { duel } = await this.info();
+    await this.controlReady(confirm);
+    await this.tapControl(confirm, duel, 'Confirm blocks');
+    await this.waitDuel(() => window.__lotusDev.getDuel().phase !== 'declareBlockers', null, 10_000, 'the blocks to be declared');
+    log(`  ${this.tag} block bar: "${t.title}" whole, the how-to whole ("${t.hint}", ${t.infoWidth} px), one block confirmed`);
   }
 
   /** Plan 5.2 (P2-PROD-4's checklist, the P3 gate): a long Budding title never cuts the card name. */

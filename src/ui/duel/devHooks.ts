@@ -62,6 +62,34 @@ const FIXTURES: Record<string, () => BuildSpec> = {
   beatWindsown: () => beatSpec(['ti_riding_the_swell']),
   /** Decision beat, run 2: the same, holding only a Handsown card (the same hand size). */
   beatNone: () => beatSpec(['mistveil_swan']),
+  /**
+   * Talisman Spur gems (P3-PROD-09): three talismans with Spurs (compact chips), so each chip
+   * keeps a 44 px tap area beside its 44 px gem.
+   */
+  talismanGems: () => ({
+    player: {
+      hand: [],
+      talismans: ['bd_bone_wind_chime', 'ta_patient_water_clock', 'ta_patient_water_clock'],
+      shrines: [...shrines('shrine_shade', 3), ...shrines('shrine_bloom', 2)],
+      deck: deckOf('shrine_shade'),
+      spirits: ['mistveil_swan'],
+    },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  /** End turn arming (FC-09): your main phase with a castable Handsown Mistveil Swan. */
+  endTurnArm: () => ({
+    player: { hand: ['mistveil_swan'], shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide') },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  /**
+   * Block bar (P3-PROD-02): his turn; two Mistveil Swans a side; he attacks with both (the
+   * scene scripts it), so you block with "No blocks" and "Confirm blocks" in the bar.
+   */
+  block: () => ({
+    active: 'enemy',
+    player: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'mistveil_swan'] },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'mistveil_swan'] },
+  }),
 };
 
 function beatSpec(enemyHand: string[]): BuildSpec {

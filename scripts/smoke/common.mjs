@@ -352,6 +352,46 @@ export class SmokeBase {
     if (bad.length) fail(`duel bars (${where}):\n  ${bad.join('\n  ')}`);
   }
 
+  /**
+   * The phase bar's text (5.2): words of the title split across lines (P3-PROD-02: "Bloc" / "k"),
+   * whether the hint is cut (an ellipsis or a clamped line), and the info area's width.
+   */
+  async phaseText() {
+    return this.page.evaluate(() => {
+      const title = document.querySelector('[data-testid="phase-title"]');
+      const hint = document.querySelector('[data-testid="phase-hint"]');
+      const info = document.querySelector('.phase-info');
+      const chars = [];
+      if (title) {
+        const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          for (let i = 0; i < n.data.length; i++) {
+            const r = document.createRange();
+            r.setStart(n, i);
+            r.setEnd(n, i + 1);
+            const rect = r.getClientRects()[0];
+            chars.push({ c: n.data[i], top: rect && rect.width > 0 ? Math.round(rect.top) : null });
+          }
+        }
+      }
+      const split = [];
+      for (let i = 1; i < chars.length; i++) {
+        const a = chars[i - 1];
+        const b = chars[i];
+        if (a.top !== null && b.top !== null && /\S/.test(a.c) && /\S/.test(b.c) && Math.abs(a.top - b.top) > 3) {
+          split.push(chars.map((x) => x.c).join('').slice(Math.max(0, i - 6), i + 6));
+        }
+      }
+      return {
+        title: title?.textContent ?? '',
+        hint: hint?.textContent ?? '',
+        split,
+        hintCut: !!hint && (hint.scrollWidth > hint.clientWidth + 1 || hint.scrollHeight > hint.clientHeight + 1),
+        infoWidth: info ? Math.round(info.getBoundingClientRect().width) : 0,
+      };
+    });
+  }
+
   async duelBarProblems() {
     return this.page.evaluate(() => {
       const out = [];
