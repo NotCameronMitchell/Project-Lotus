@@ -436,9 +436,37 @@ export function describeCard(def: CardDef): string[] {
   }
   if (def.type === 'talisman' && def.produces?.length) lines.push(energyLine(def.produces));
   if (def.keywords?.length) lines.push(orderedKeywords(def.keywords).map((k) => KEYWORD_INFO[k].name).join(', '));
-  for (const ability of def.abilities ?? []) lines.push(describeAbility(ability, def));
+  lines.push(...abilityLines(def));
   if (def.effects?.length) lines.push(describeEffects(def.effects, def));
   return lines;
+}
+
+/**
+ * One line per ability, except that an "On …" trigger and the trigger right after it
+ * share one line when their effect text is the same (plan LR-13, so the card fits):
+ * "On arrival and whenever another spirit you control falls: Return a random …".
+ * They stay two abilities in play; only the printed text is shared.
+ */
+function abilityLines(def: CardDef): string[] {
+  const out: Array<{ label: string; body: string; merged: boolean } | string> = [];
+  for (const ability of def.abilities ?? []) {
+    if (ability.kind !== 'trigger') {
+      out.push(describeAbility(ability, def));
+      continue;
+    }
+    const line = describeAbility(ability, def);
+    const cut = line.indexOf(': ');
+    const label = line.slice(0, cut);
+    const body = line.slice(cut + 2);
+    const prev = out[out.length - 1];
+    if (prev && typeof prev !== 'string' && !prev.merged && prev.body === body && prev.label.startsWith('On ')) {
+      prev.label = `${prev.label} and ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+      prev.merged = true;
+    } else {
+      out.push({ label, body, merged: false });
+    }
+  }
+  return out.map((l) => (typeof l === 'string' ? l : `${l.label}: ${l.body}`));
 }
 
 /** Compact cost text, e.g. "2🔥🔥", "🌸", "0". */

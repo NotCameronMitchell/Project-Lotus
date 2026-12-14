@@ -711,6 +711,21 @@ describe('text pins (plan 3.3, 3.5)', () => {
     expect(describeAbility(on('allyFall', fx.draw(1)), t)).toBe('Whenever a spirit you control falls: Draw a card.');
   });
 
+  it('an "On …" trigger and the next one with the same effect share one printed line (LR-13 fit); they stay two abilities', () => {
+    const necro = GAME_DB.cards.ec_sh_barrowlight_necromancer!;
+    expect(necro.abilities).toHaveLength(2);
+    expect(describeCard(necro)).toEqual([
+      'On arrival and whenever another spirit you control falls: Return a random spirit card from your Fallen pile to your hand.',
+    ]);
+    // Only an "On …" trigger and the next trigger merge, when their text is identical; at most two to a line.
+    for (const c of CARDS) {
+      const triggers = (c.abilities ?? []).filter((a) => a.kind === 'trigger').length;
+      const merged = describeCard(c).filter((l) => / and (on|when|whenever|at|after)\b[^:]*:/.test(l.split(': ')[0] + ':')).length;
+      expect(merged, c.id).toBeLessThanOrEqual(Math.floor(triggers / 2));
+    }
+    expect(CARDS.filter((c) => describeCard(c).some((l) => /^On arrival and /.test(l))).map((c) => c.id)).toEqual(['ec_sh_barrowlight_necromancer']);
+  });
+
   it('keyword reminders: Riteflare, Nettle (v0.2 sentence), Veiled, Swift, Overgrow, Perennial (0b)', () => {
     expect(KEYWORD_INFO.kindle.text).toBe('After each rite you cast unfurls, this gets +1/+1 this turn.');
     expect(KEYWORD_INFO.thorns.text).toBe('Whenever a spirit deals combat damage to this, this deals 1 damage to that spirit.');
