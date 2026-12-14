@@ -399,6 +399,10 @@ export function edgeShift(left: number, right: number, lo: number, hi: number): 
 function keepThicketsIn(root: HTMLElement): void {
   const els = root.querySelectorAll<HTMLElement>('.thicket');
   if (els.length === 0) return;
+  // Measured at rest: the board's shake (AF-01) moves the field a few px, not the screen's edge.
+  const shake = { translate: root.style.translate, rotate: root.style.rotate };
+  root.style.removeProperty('translate');
+  root.style.removeProperty('rotate');
   const fr = root.getBoundingClientRect();
   const vw = document.documentElement.clientWidth || window.innerWidth;
   const lo = Math.max(fr.left, 0) + EDGE_ROOM;
@@ -409,6 +413,8 @@ function keepThicketsIn(root: HTMLElement): void {
     const dx = Math.round(edgeShift(r.left, r.right, lo, hi));
     if (dx !== 0) el.style.setProperty('--thicket-dx', `${dx}px`);
   }
+  if (shake.translate) root.style.translate = shake.translate;
+  if (shake.rotate) root.style.rotate = shake.rotate;
 }
 
 interface Box {
@@ -418,14 +424,40 @@ interface Box {
   h: number;
 }
 
+/**
+ * An element's layout box relative to `root` (offsets, so transforms don't count: a lunge in
+ * flight, a FLIP in flight or the board's shake would otherwise move the box measured), less
+ * the sideways scroll of the rows between them.
+ */
+function layoutBox(el: HTMLElement, root: HTMLElement): Box {
+  const at = (from: HTMLElement) => {
+    let x = 0;
+    let y = 0;
+    let n: HTMLElement | null = from;
+    while (n && n !== root) {
+      x += n.offsetLeft;
+      y += n.offsetTop;
+      n = n.offsetParent as HTMLElement | null;
+    }
+    return { x, y, reached: n === root };
+  };
+  const own = at(el);
+  // The root isn't on the offset chain (it isn't positioned): measure both from the page.
+  const base = own.reached ? { x: 0, y: 0 } : at(root);
+  let scroll = 0;
+  for (let p = el.parentElement; p && p !== root; p = p.parentElement) scroll += p.scrollLeft;
+  return { x: own.x - base.x - scroll, y: own.y - base.y, w: el.offsetWidth, h: el.offsetHeight };
+}
+
 /** AF-07: the FLIP duration (ms); halved under Fast animations, none under calm motion. */
 export const FLIP_MS = 200;
 
 /**
  * AF-07: when the layout key changes (tiles arrive or leave, a row switch, a new tile size),
  * each tile that was there before glides from its old box to its new one (`translate` and
- * `scale`, so its own CSS transforms are untouched). Boxes are kept relative to the field,
- * so a field that moves as a whole doesn't animate.
+ * `scale`, so its own CSS transforms are untouched). Boxes are layout boxes kept relative to
+ * the field, so a field that moves as a whole doesn't animate, and a box measured while the
+ * tile lunges or the board shakes is still where the tile sits.
  */
 function useFlip(rowRef: { current: HTMLElement | null }, rootRef: { current: HTMLElement | null }, key: string): void {
   const boxes = useRef(new Map<string, Box>());
@@ -434,12 +466,10 @@ function useFlip(rowRef: { current: HTMLElement | null }, rootRef: { current: HT
     const row = rowRef.current;
     const root = rootRef.current;
     if (!row || !root) return;
-    const base = root.getBoundingClientRect();
     const next = new Map<string, Box>();
     for (const el of Array.from(row.children) as HTMLElement[]) {
       if (el.dataset.testid !== 'spirit' || !el.dataset.uid) continue;
-      const r = el.getBoundingClientRect();
-      const box = { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height };
+      const box = layoutBox(el, root);
       next.set(el.dataset.uid, box);
       const old = boxes.current.get(el.dataset.uid);
       if (!old || calm || typeof el.animate !== 'function' || box.w === 0) continue;

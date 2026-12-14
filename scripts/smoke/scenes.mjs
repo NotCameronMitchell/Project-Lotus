@@ -1771,6 +1771,43 @@ export class Scenes extends DuelBots(SmokeBase) {
       `  ${this.tag} combat motion: ${n.travel} lunge frames, ${n.shake} shake frames, "-11" under his portrait, life ${n.lives[0]} → ${n.lives[n.lives.length - 1]} in ${n.lives.length - 1} steps; ` +
         `calm: ${seen.calm.travel} travel and ${seen.calm.shake} shake frames`,
     );
+    await this.shakeResizeCheck();
+  }
+
+  /**
+   * The shake turns the fields a fraction of a degree. A field that resizes mid-shake (the phase
+   * bar's hint changes as the damage lands) must still size its tiles for its layout box, not for
+   * the wider box of its turned outline: else the tiles stay a few px too big and the last one
+   * pokes past the screen's edge until the next resize.
+   */
+  async shakeResizeCheck() {
+    const { page } = this;
+    const [vw, vh] = this.viewport;
+    await this.load('thicketEdge');
+    const sizes = () =>
+      page.evaluate(() =>
+        ['player', 'enemy'].map((o) =>
+          [...document.querySelectorAll(`[data-testid="field-${o}"] [data-testid="spirit"]`)].map((t) => t.style.getPropertyValue('--sw')).join(','),
+        ),
+      );
+    const resized = async (turn) => {
+      await page.evaluate((r) => document.querySelectorAll('.board > .field').forEach((f) => (f.style.rotate = r)), turn);
+      await page.setViewportSize({ width: vw, height: vh - 44 });
+      await page.waitForTimeout(300);
+      await page.evaluate(() => document.querySelectorAll('.board > .field').forEach((f) => f.style.removeProperty('rotate')));
+      await page.waitForTimeout(400);
+      const out = await sizes();
+      await page.setViewportSize({ width: vw, height: vh });
+      await page.waitForTimeout(400);
+      return out;
+    };
+    const still = await resized('0deg');
+    const shaken = await resized('0.6deg');
+    if (still.join('|') !== shaken.join('|')) {
+      fail(`${this.tag}: a field resized mid-shake sized its tiles for its turned outline (${shaken.join(' / ')} instead of ${still.join(' / ')})`);
+    }
+    await this.checkDuelBars(`shake resize at ${this.tag}`);
+    log(`  ${this.tag} a field resized mid-shake keeps its tile size (${still[0].split(',')[0]})`);
   }
 
   /**
