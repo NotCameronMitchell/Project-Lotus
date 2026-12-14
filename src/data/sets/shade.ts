@@ -32,7 +32,7 @@ export const SHADE_SET: CardDef[] = [
   }),
   spirit({
     id: 'sh_duskstinger_scorpion',
-    name: 'Duskstinger Scorpion',
+    name: 'The Thing Underfoot',
     cost: cost(1, SH),
     rarity: 'common',
     power: 1,
@@ -113,7 +113,7 @@ export const SHADE_SET: CardDef[] = [
   }),
   spirit({
     id: 'sh_bogmaw_crocodile',
-    name: 'Bogmaw Crocodile',
+    name: 'The Expensive Mouth',
     cost: cost(3, SH),
     rarity: 'common',
     power: 5,

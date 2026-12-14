@@ -34,7 +34,7 @@ export const ECHOES_SHADE: CardDef[] = [
   }),
   spirit({
     id: 'ec_sh_hollowhorn_stalker',
-    name: 'Hollowhorn Stalker',
+    name: 'Too Tall to Argue With',
     cost: cost(2, SH),
     rarity: 'common',
     power: 3,
@@ -56,14 +56,14 @@ export const ECHOES_SHADE: CardDef[] = [
   }),
   spirit({
     id: 'ec_sh_hollowtongue_adder',
-    name: 'Hollowtongue Adder',
+    name: 'One Bite, No Hurry',
     cost: cost(2, SH),
     rarity: 'common',
     power: 2,
     toughness: 3,
     keywords: ['venom'],
     glyph: '🐍',
-    flavor: 'It sleeps coiled in the roots of the lotus, and the lotus never wilts. Nothing else nearby is so lucky.',
+    flavor: 'It lies coiled in the roots of the lotus, and the lotus never wilts. Nothing else nearby is so lucky.',
   }),
   rite({
     id: 'ec_sh_blackpetal_kiss',
@@ -108,7 +108,7 @@ export const ECHOES_SHADE: CardDef[] = [
   // ---------------------------------------------------------------------------
   spirit({
     id: 'ec_sh_gloommare_courser',
-    name: 'Gloommare Courser',
+    name: 'Dark Horse',
     cost: cost(1, SH, SH),
     rarity: 'uncommon',
     power: 2,

@@ -99,7 +99,7 @@ export const EMBER_SET: CardDef[] = [
   }),
   spirit({
     id: 'em_bonfire_hound',
-    name: 'Bonfire Hound',
+    name: 'Smoke-Pointer',
     cost: cost(2, EM),
     rarity: 'uncommon',
     power: 2,

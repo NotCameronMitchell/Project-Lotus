@@ -138,7 +138,7 @@ export const ECHOES_BLOOM: CardDef[] = [
   }),
   spirit({
     id: 'ec_bl_bramblecoat_sloth',
-    name: 'Bramblecoat Sloth',
+    name: "Wasn't There Yesterday",
     cost: cost(3, BL),
     rarity: 'uncommon',
     power: 2,

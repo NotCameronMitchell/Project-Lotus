@@ -508,7 +508,7 @@ describe('Echoes Ember cards in the engine', () => {
     expect(getSpiritView(s, sp(s, 'player', 'ec_em_bonfire_hearted_oni')).keywords).toContain('twinstrike');
   });
 
-  it('Twinpincer Lobster hits twice when unblocked', () => {
+  it('Two Claws, No Patience (Twinpincer Lobster) hits twice when unblocked', () => {
     let s = duel({ player: { spirits: ['ec_em_twinpincer_lobster'] } });
     s = attack(s, ['ec_em_twinpincer_lobster']);
     expect(s.players.enemy.life).toBe(18);
@@ -551,7 +551,7 @@ describe('Echoes Ember cards in the engine', () => {
     expect(handIds(s, 'player')).toEqual(['cinder_arrow']);
   });
 
-  it('Ashglare Tigress has Daunting; Sunrise Charge lets fresh spirits attack', () => {
+  it('Right of Way (Ashglare Tigress) has Looming; Sunrise Charge lets fresh spirits attack', () => {
     let s = duel({
       player: { hand: ['ec_em_sunrise_charge'], spirits: [{ defId: 'ec_em_ashglare_tigress', arrivedThisTurn: true }] },
       enemy: { spirits: ['dewmoss_sprite', 'barkclad_ox'] },

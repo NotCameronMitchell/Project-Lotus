@@ -30,7 +30,7 @@ export const STONE_SET: CardDef[] = [
   }),
   spirit({
     id: 'st_gatelion_guardian',
-    name: 'Gatelion Guardian',
+    name: 'A Snarl Carved in Rock',
     cost: cost(1, ST),
     rarity: 'common',
     power: 2,
@@ -53,7 +53,7 @@ export const STONE_SET: CardDef[] = [
   }),
   spirit({
     id: 'st_gatehouse_spearman',
-    name: 'Gatehouse Spearman',
+    name: 'First Greeting',
     cost: cost(2, ST),
     rarity: 'common',
     power: 3,
@@ -64,7 +64,7 @@ export const STONE_SET: CardDef[] = [
   }),
   spirit({
     id: 'st_ledgehorn_goat',
-    name: 'Ledgehorn Goat',
+    name: 'Keeper of One Ledge',
     cost: cost(2, ST),
     rarity: 'common',
     power: 3,

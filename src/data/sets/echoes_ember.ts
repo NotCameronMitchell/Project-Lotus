@@ -26,7 +26,7 @@ export const ECHOES_EMBER: CardDef[] = [
   // ---------------------------------------------------------------------------
   spirit({
     id: 'ec_em_twinpincer_lobster',
-    name: 'Twinpincer Lobster',
+    name: 'Two Claws, No Patience',
     cost: cost(1, EM),
     rarity: 'common',
     power: 1,
@@ -48,7 +48,7 @@ export const ECHOES_EMBER: CardDef[] = [
   }),
   spirit({
     id: 'ec_em_ashglare_tigress',
-    name: 'Ashglare Tigress',
+    name: 'Right of Way',
     cost: cost(2, EM),
     rarity: 'common',
     power: 3,
@@ -73,14 +73,14 @@ export const ECHOES_EMBER: CardDef[] = [
   }),
   spirit({
     id: 'ec_em_embersting_hornet',
-    name: 'Embersting Hornet',
+    name: 'Sting Before the Buzz',
     cost: cost(2, EM),
     rarity: 'common',
     power: 3,
     toughness: 2,
     keywords: ['windsown', 'quickstrike'],
     glyph: '🐝',
-    flavor: 'By the time you hear the buzz, the sting has already landed.',
+    flavor: 'You never hear it arrive. You only hear it leave.',
   }),
   rite({
     id: 'ec_em_festival_dart',

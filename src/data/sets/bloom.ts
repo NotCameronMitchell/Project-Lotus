@@ -76,7 +76,7 @@ export const BLOOM_SET: CardDef[] = [
   }),
   spirit({
     id: 'bl_lichenback_boar',
-    name: 'Lichenback Boar',
+    name: 'The Boar Birds Defend',
     cost: cost(2, BL),
     rarity: 'common',
     power: 3,
@@ -87,7 +87,7 @@ export const BLOOM_SET: CardDef[] = [
   }),
   spirit({
     id: 'bl_burlhide_rhino',
-    name: 'Burlhide Rhino',
+    name: 'Knotwood',
     cost: cost(3, BL),
     rarity: 'common',
     power: 4,
@@ -109,7 +109,7 @@ export const BLOOM_SET: CardDef[] = [
   }),
   spirit({
     id: 'bl_hillhorn_mammoth',
-    name: 'Hillhorn Mammoth',
+    name: 'The Walking Seedbed',
     cost: cost(3, BL, BL),
     rarity: 'uncommon',
     power: 5,
@@ -158,12 +158,12 @@ export const BLOOM_SET: CardDef[] = [
   }),
   rite({
     id: 'bl_seedfall_shower',
-    name: 'Seedfall Shower',
+    name: 'More Than Rain',
     cost: cost(1, BL),
     rarity: 'common',
     effects: [fx.summon(SPROUT, 2)],
     glyph: '🌧️',
-    flavor: 'The clouds carried more than rain this time.',
+    flavor: 'Every drop that landed put down roots.',
   }),
   rite({
     id: 'bl_mantle_of_moss',

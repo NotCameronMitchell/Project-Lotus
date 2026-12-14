@@ -493,7 +493,7 @@ describe('Echoes multi cards in the engine', () => {
     expect(state.events.some((e) => e.type === 'cast'), c.id).toBe(true);
   });
 
-  it('draw on arrival: Lilycoil Water Snake and Gloomfeather Owlet', () => {
+  it('draw on arrival: Lilycoil Water Snake and One Soft Question (Gloomfeather Owlet)', () => {
     expect(cast('ec_mu_lilycoil_water_snake').players.player.hand).toHaveLength(1);
     const owl = cast('ec_mu_gloomfeather_owlet');
     expect(owl.players.player.hand).toHaveLength(1);
@@ -506,7 +506,7 @@ describe('Echoes multi cards in the engine', () => {
     expect(s.players.enemy.hand).toHaveLength(1);
   });
 
-  it('Kilnstrike Blessing hits any target and heals me', () => {
+  it('Lightning in Clay (Kilnstrike Blessing) hits any target and heals me', () => {
     const s = cast('ec_mu_kilnstrike_blessing', {}).players;
     expect(s.player.life).toBe(23);
     const face = castFrom(board({ player: { hand: ['ec_mu_kilnstrike_blessing'] } }), 'ec_mu_kilnstrike_blessing', () => ({

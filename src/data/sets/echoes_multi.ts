@@ -85,14 +85,14 @@ export const ECHOES_MULTI: CardDef[] = [
   }),
   spirit({
     id: 'ec_mu_leering_pyre_hound',
-    name: 'Leering Pyre-Hound',
+    name: 'Business Elsewhere',
     cost: cost(0, SH, EM),
     rarity: 'common',
     power: 2,
     toughness: 2,
     keywords: ['dread'],
     glyph: '🐺',
-    flavor: 'Its grin glows through the smoke, and the small spirits suddenly remember urgent business elsewhere.',
+    flavor: 'Its grin glows through the smoke, and the small spirits find they were just leaving.',
   }),
   talisman({
     id: 'ec_mu_seafire_pearl',
@@ -109,7 +109,7 @@ export const ECHOES_MULTI: CardDef[] = [
   // ---------------------------------------------------------------------------
   spirit({
     id: 'ec_mu_gloomfeather_owlet',
-    name: 'Gloomfeather Owlet',
+    name: 'One Soft Question',
     cost: cost(1, TI, SH),
     rarity: 'uncommon',
     power: 1,
@@ -122,7 +122,7 @@ export const ECHOES_MULTI: CardDef[] = [
   }),
   rite({
     id: 'ec_mu_kilnstrike_blessing',
-    name: 'Kilnstrike Blessing',
+    name: 'Lightning in Clay',
     cost: cost(1, EM, ST),
     rarity: 'uncommon',
     effects: [fx.damage(3, 'target'), fx.heal(3, 'you')],

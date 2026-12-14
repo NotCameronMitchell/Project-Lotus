@@ -105,7 +105,7 @@ const BLOOM: CardDef[] = [
   }),
   spirit({
     id: 'shrine_gardener',
-    name: 'Shrine Gardener',
+    name: 'The One Who Waters',
     cost: cost(1, BL),
     rarity: 'common',
     power: 1,
@@ -116,14 +116,14 @@ const BLOOM: CardDef[] = [
   }),
   spirit({
     id: 'fernback_elk',
-    name: 'Fernback Elk',
+    name: 'Elk in the Bracken',
     cost: cost(2, BL),
     rarity: 'common',
     power: 2,
     toughness: 4,
     keywords: ['windsown', 'canopy'],
     glyph: '🦌',
-    flavor: 'Its antlers unfurl a little wider every spring.',
+    flavor: 'Its antlers open a little wider every spring.',
   }),
   spirit({
     id: 'petalwing_moth',
@@ -160,7 +160,7 @@ const BLOOM: CardDef[] = [
   }),
   spirit({
     id: 'ancient_lilyback',
-    name: 'Ancient Lilyback',
+    name: 'The Old Pond',
     cost: cost(4, BL, BL),
     rarity: 'uncommon',
     power: 5,
@@ -233,7 +233,7 @@ const BLOOM: CardDef[] = [
   }),
   spirit({
     id: 'everbud_sapling',
-    name: 'Everbud Sapling',
+    name: 'Bigger by Tomorrow',
     cost: cost(2, BL),
     rarity: 'uncommon',
     power: 1,
@@ -289,7 +289,7 @@ const TIDE: CardDef[] = [
   }),
   spirit({
     id: 'tidepool_oracle',
-    name: 'Tidepool Oracle',
+    name: 'The Listening Shell',
     cost: cost(2, TI),
     rarity: 'common',
     power: 1,
@@ -301,7 +301,7 @@ const TIDE: CardDef[] = [
   }),
   spirit({
     id: 'undertow_eel',
-    name: 'Undertow Eel',
+    name: 'The Pull Below',
     cost: cost(2, TI),
     rarity: 'common',
     power: 2,
@@ -314,7 +314,7 @@ const TIDE: CardDef[] = [
   }),
   spirit({
     id: 'skyfin_koi',
-    name: 'Skyfin Koi',
+    name: 'Leaps-the-Falls',
     cost: cost(3, TI),
     rarity: 'uncommon',
     power: 3,
@@ -325,7 +325,7 @@ const TIDE: CardDef[] = [
   }),
   spirit({
     id: 'riverborn_trickster',
-    name: 'Riverborn Trickster',
+    name: 'Gone Downstream',
     cost: cost(1, TI, TI),
     rarity: 'uncommon',
     power: 2,
@@ -398,7 +398,7 @@ const TIDE: CardDef[] = [
   // --- Tide seeds (unlock) ---
   spirit({
     id: 'pondskater_scout',
-    name: 'Pondskater Scout',
+    name: 'Rumor-Skimmer',
     cost: cost(1, TI),
     rarity: 'common',
     power: 1,
@@ -411,7 +411,7 @@ const TIDE: CardDef[] = [
   }),
   spirit({
     id: 'whirlpool_adept',
-    name: 'Whirlpool Adept',
+    name: 'Madam Whirl',
     cost: cost(3, TI),
     rarity: 'uncommon',
     power: 2,
@@ -454,7 +454,7 @@ const SHADE: CardDef[] = [
   }),
   spirit({
     id: 'duskwing_bat',
-    name: 'Duskwing Bat',
+    name: 'Something for the Road',
     cost: cost(1, SH),
     rarity: 'common',
     power: 2,
@@ -465,18 +465,18 @@ const SHADE: CardDef[] = [
   }),
   spirit({
     id: 'pactbound_shadow',
-    name: 'Pactbound Shadow',
+    name: 'Paid in Advance',
     cost: cost(1, SH),
     rarity: 'common',
     power: 3,
     toughness: 3,
     abilities: [on('arrive', fx.loseLife(2))],
     glyph: '👤',
-    flavor: 'It serves faithfully. The price was paid in advance.',
+    flavor: 'It serves faithfully.',
   }),
   spirit({
     id: 'nightshade_stalker',
-    name: 'Nightshade Stalker',
+    name: 'Fang-Flower',
     cost: cost(2, SH),
     rarity: 'common',
     power: 3,
@@ -487,7 +487,7 @@ const SHADE: CardDef[] = [
   }),
   spirit({
     id: 'lanternbearer_ghost',
-    name: 'Lanternbearer Ghost',
+    name: 'Roll-Caller',
     cost: cost(2, SH),
     rarity: 'uncommon',
     power: 2,
@@ -498,7 +498,7 @@ const SHADE: CardDef[] = [
   }),
   spirit({
     id: 'hollow_reaper',
-    name: 'Hollow Reaper',
+    name: 'The Gleaner',
     cost: cost(2, SH, SH),
     rarity: 'uncommon',
     power: 3,
@@ -635,7 +635,7 @@ const EMBER: CardDef[] = [
   }),
   spirit({
     id: 'sparkcaller_imp',
-    name: 'Sparkcaller Imp',
+    name: 'Someone Brought Matches',
     cost: cost(1, EM),
     rarity: 'common',
     power: 1,
@@ -797,7 +797,7 @@ const STONE: CardDef[] = [
   }),
   spirit({
     id: 'shrinegate_golem',
-    name: 'Shrinegate Golem',
+    name: 'Standing Order',
     cost: cost(1, ST),
     rarity: 'common',
     power: 1,
@@ -809,7 +809,7 @@ const STONE: CardDef[] = [
   }),
   spirit({
     id: 'stonehide_buffalo',
-    name: 'Stonehide Buffalo',
+    name: 'Old Unbothered',
     cost: cost(2, ST),
     rarity: 'common',
     power: 2,
@@ -820,7 +820,7 @@ const STONE: CardDef[] = [
   }),
   spirit({
     id: 'terrace_mason',
-    name: 'Terrace Mason',
+    name: 'Mason Two-Stones',
     cost: cost(2, ST),
     rarity: 'common',
     power: 1,
@@ -831,7 +831,7 @@ const STONE: CardDef[] = [
   }),
   spirit({
     id: 'granite_tortoise',
-    name: 'Granite Tortoise',
+    name: 'Grandfather Granite',
     cost: cost(3, ST),
     rarity: 'uncommon',
     power: 2,
@@ -924,7 +924,7 @@ const STONE: CardDef[] = [
   }),
   spirit({
     id: 'watchtower_golem',
-    name: 'Watchtower Golem',
+    name: 'A Stone Each Dawn',
     cost: cost(3, ST),
     rarity: 'uncommon',
     power: 1,
@@ -932,7 +932,7 @@ const STONE: CardDef[] = [
     keywords: ['rooted'],
     abilities: [on('dawn', fx.summon('token_pebble', 1))],
     glyph: '🏰',
-    flavor: 'Each dawn it sets one more stone upon the wall.',
+    flavor: 'The wall grows slowly, and it has never once stopped.',
     unlock: 'stone_seeds',
   }),
   spirit({
@@ -979,7 +979,7 @@ const DUO: CardDef[] = [
   }),
   spirit({
     id: 'pyre_wraith',
-    name: 'Pyre Wraith',
+    name: 'The Unsnuffed',
     cost: cost(1, SH, EM),
     rarity: 'uncommon',
     power: 3,

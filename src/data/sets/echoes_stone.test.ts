@@ -604,7 +604,7 @@ describe('Echoes Stone cards in the engine', () => {
     expect(s.players.player.spirits[0]!.exhausted).toBe(false);
   });
 
-  it('Ironquill Hedgehog pricks whatever it blocks; Twin-Palm Hare strikes twice', () => {
+  it('Pincushion (Ironquill Hedgehog) pricks whatever it blocks; Twin-Palm Hare strikes twice', () => {
     let s = board({
       active: 'enemy',
       player: { spirits: ['ec_st_ironquill_hedgehog'] },
