@@ -8,7 +8,16 @@ import { CARDS } from './cards';
 import { RELICS } from './relics';
 import { OPPONENTS } from './opponents';
 
-export { CARDS, BASIC_SHRINE_IDS, DUAL_SHRINE_IDS, TOKEN_IDS } from './cards';
+export {
+  CARDS,
+  BASIC_SHRINE_IDS,
+  DUAL_SHRINE_IDS,
+  TOKEN_IDS,
+  CARD_SET_ORDER,
+  CARD_SET_NAME,
+  cardSetOf,
+  type CardSetId,
+} from './cards';
 export { RELICS } from './relics';
 export { OPPONENTS } from './opponents';
 export {

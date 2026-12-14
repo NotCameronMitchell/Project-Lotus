@@ -46,6 +46,7 @@ import { ECHOES_SHADE } from './sets/echoes_shade';
 import { ECHOES_EMBER } from './sets/echoes_ember';
 import { ECHOES_STONE } from './sets/echoes_stone';
 import { ECHOES_MULTI } from './sets/echoes_multi';
+import { SMALL_HOURS_SET } from './sets/budding';
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -73,11 +74,12 @@ function effectsOf(c: CardDef): Array<{ effect: Effect; on: TriggerKind | 'rite'
 }
 const selectorOf = (e: Effect): Selector | undefined => ('to' in e ? e.to : undefined);
 
-/** Cards of the v0.2 expansion (src/data/sets/*): the v0.1 set-composition tests don't apply to them. */
+/** Cards of the v0.2 expansion and later sets (src/data/sets/*): the v0.1 set-composition tests don't apply to them. */
 const EXPANSION_IDS = new Set(
   [
     ...BLOOM_SET, ...TIDE_SET, ...SHADE_SET, ...EMBER_SET, ...STONE_SET, ...MULTI_SET, ...TALISMAN_SET, ...PRIMAL_SET,
     ...ECHOES_BLOOM, ...ECHOES_TIDE, ...ECHOES_SHADE, ...ECHOES_EMBER, ...ECHOES_STONE, ...ECHOES_MULTI,
+    ...SMALL_HOURS_SET,
   ].map((c) => c.id),
 );
 /** The v0.1 cards (src/data/cards.ts). */

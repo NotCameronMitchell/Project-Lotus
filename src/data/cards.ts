@@ -31,6 +31,7 @@ import { ECHOES_SHADE } from './sets/echoes_shade';
 import { ECHOES_EMBER } from './sets/echoes_ember';
 import { ECHOES_STONE } from './sets/echoes_stone';
 import { ECHOES_MULTI } from './sets/echoes_multi';
+import { SMALL_HOURS_SET } from './sets/budding';
 
 /*
  * All Project Lotus cards: basic & dual shrines, tokens, spirits, rites and talismans.
@@ -39,7 +40,8 @@ import { ECHOES_MULTI } from './sets/echoes_multi';
  *   - this file: shrines, tokens, the original base set per element, the first
  *     two-element cards and the elder spirits
  *   - ./sets/*.ts: the expansion (more cards per element, multi-element cards,
- *     talismans, and the mythic "primal" cards)
+ *     talismans, and the mythic "primal" cards), the Echoes set (ec_*) and
+ *     Small Hours (bd_*, v0.3: the Nips and Spur cards)
  *   - builders live in ./builders.ts
  */
 
@@ -1113,4 +1115,25 @@ export const CARDS: CardDef[] = [
   ...ECHOES_EMBER,
   ...ECHOES_STONE,
   ...ECHOES_MULTI,
+  ...SMALL_HOURS_SET,
 ];
+
+/**
+ * Card sets, in display order: the core cards (v0.1 and the v0.2 expansion), Echoes,
+ * then Small Hours (plan 3.1: shown after Echoes; internal id `budding`). Only Echoes
+ * and Small Hours have a player-facing set name.
+ */
+export type CardSetId = 'core' | 'echoes' | 'budding';
+export const CARD_SET_ORDER: readonly CardSetId[] = ['core', 'echoes', 'budding'];
+export const CARD_SET_NAME: Record<CardSetId, string | null> = {
+  core: null,
+  echoes: 'Echoes',
+  budding: 'Small Hours',
+};
+const SMALL_HOURS_IDS = new Set(SMALL_HOURS_SET.map((c) => c.id));
+/** The set a card belongs to. */
+export function cardSetOf(id: string): CardSetId {
+  if (SMALL_HOURS_IDS.has(id)) return 'budding';
+  if (id.startsWith('ec_')) return 'echoes';
+  return 'core';
+}

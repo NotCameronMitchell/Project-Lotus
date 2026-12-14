@@ -187,8 +187,10 @@ function objectPhrase(sel: Selector, ctx: TextContext): string {
 /** Third-person verb agreement ("gets" vs "get" for "you"). */
 const verb = (sel: Selector, base: string, third: string): string => (sel === 'you' ? base : third);
 
+/** "+2/+2", "+2/+0", "-1/-1"; a zero takes the other number's sign ("-2/-0", plan 3.2). */
 function statsText(power: number, toughness: number): string {
-  return `${signed(power)}/${signed(toughness)}`;
+  const part = (n: number, other: number) => (n === 0 && other < 0 ? '-0' : signed(n));
+  return `${part(power, toughness)}/${part(toughness, power)}`;
 }
 
 function summonText(tokenId: string, count: number): string {
