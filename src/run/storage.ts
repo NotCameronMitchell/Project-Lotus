@@ -4,7 +4,7 @@
  * missing, corrupt or old-version data yields a fresh meta / no run.
  */
 import { GAME_DB } from '../data';
-import { ELEMENTS, KEYWORDS, MAX_BUD, MAX_TRIGGERS_PER_TURN, RESUME_PHASE, UNLOCK_IDS, WINDOW_PHASES } from '../engine/types';
+import { ELEMENTS, KEYWORD_INFO, KEYWORDS, MAX_BUD, MAX_TRIGGERS_PER_TURN, RESUME_PHASE, UNLOCK_IDS, WINDOW_PHASES } from '../engine/types';
 import type {
   CardType,
   DraftState,
@@ -267,7 +267,10 @@ function validCombat(v: unknown): boolean {
  *   fresh per-turn ability count; combat gains `blocked` (the attackers with
  *   any blocker), an empty `rake` and no two-step damage list. v0.2 had no
  *   windows and resolved every trigger inside the action that caused it, so a
- *   saved v1 duel is always quiet and the migrated state is valid.
+ *   saved v1 duel is always quiet and the migrated state is valid. Its log
+ *   lines take the renamed keywords' names (`v02LogText`), so a resumed duel
+ *   shows no retired name ("gains Twofold" reads "gains Shears", and a
+ *   "(Thorns)." prick line becomes "(Nettle)." and keeps its log icon).
  */
 export function migrateDuel(v: unknown): unknown {
   if (!isObj(v) || !isObj(v.players)) return v;
@@ -292,6 +295,7 @@ export function migrateDuel(v: unknown): unknown {
       ...out,
       version: 2,
       combat: migrateCombat(out.combat),
+      log: migrateLog(out.log),
       bud: [],
       priority: null,
       passedBy: null,
@@ -304,6 +308,32 @@ export function migrateDuel(v: unknown): unknown {
     };
   }
   return out;
+}
+
+/**
+ * v0.2's display names of the six renamed keywords (plan 0b), by keyword id.
+ * No v0.2 card name (log lines name spirits by card name) contains one of
+ * these words, so only keyword mentions match.
+ */
+const V02_KEYWORD_NAMES: Record<string, Keyword> = {
+  Twofold: 'twinstrike',
+  Daunting: 'dread',
+  Quickstrike: 'quickstrike',
+  Vigil: 'vigil',
+  Lifebond: 'lifebond',
+  Thorns: 'thorns',
+};
+const V02_KEYWORD_RE = new RegExp(`\\b(${Object.keys(V02_KEYWORD_NAMES).join('|')})\\b`, 'g');
+
+/** A v0.2 log line with each retired keyword name replaced by the keyword's current name. */
+function v02LogText(text: string): string {
+  return text.replace(V02_KEYWORD_RE, (old) => KEYWORD_INFO[V02_KEYWORD_NAMES[old]].name);
+}
+
+/** A v1 log with the renamed keywords' current names; anything malformed is left for validDuel. */
+function migrateLog(log: unknown): unknown {
+  if (!Array.isArray(log)) return log;
+  return log.map((e) => (isObj(e) && isStr(e.text) ? { ...e, text: v02LogText(e.text) } : e));
 }
 
 /** A v1 combat gains the v2 fields; anything malformed is left for validDuel. */

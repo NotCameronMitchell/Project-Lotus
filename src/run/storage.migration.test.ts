@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chooseAiAction } from '../ai';
 import { initGameDb } from '../data';
@@ -186,6 +187,111 @@ describe('save migration (v0.2 duels, version 1 -> 2)', () => {
     const v3 = { ...asV1(duel), version: 3 };
     expect(migrateDuel(v3)).toBe(v3);
     expect(validDuel(v3)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Frozen v0.2 saves (plan 2.4; R1 step 9 "the v1 fixtures load")
+// ---------------------------------------------------------------------------
+
+interface V1Fixture {
+  phase: Phase;
+  from: string;
+  run: Record<string, unknown> & { duel: Record<string, unknown> & { log: Array<{ turn: number; text: string }> } };
+}
+
+/**
+ * Run saves written by the v0.2 release itself, one per v0.2 phase. Unlike
+ * `asV1` above, which rebuilds a v1 duel from whatever the current engine
+ * plays, these never change with the engine, so a change that breaks real
+ * v0.2 saves fails here.
+ */
+const V1_FIXTURES = (
+  JSON.parse(readFileSync(new URL('./fixtures/v1-duels.json', import.meta.url), 'utf8')) as { saves: V1Fixture[] }
+).saves;
+
+/** v0.2's names of the six renamed keywords (plan 0b), retired from player-facing text. */
+const RETIRED_KEYWORDS = /\b(Twofold|Daunting|Quickstrike|Vigil|Lifebond|Thorns)\b/;
+
+describe('save migration (frozen v0.2 saves)', () => {
+  afterEach(() => saveRun(null));
+
+  it('a v0.2 save from each phase loads as v2, losslessly, re-saves, and plays on to the end', () => {
+    const v1Phases: Phase[] = ['mulligan', 'main1', 'declareAttackers', 'declareBlockers', 'main2', 'ended'];
+    expect(V1_FIXTURES.map((f) => f.phase).sort()).toEqual([...v1Phases].sort());
+    for (const { phase, run } of V1_FIXTURES) {
+      const v1 = run.duel;
+      expect(v1.version, phase).toBe(1);
+      expect(v1.phase, phase).toBe(phase);
+      expect(validDuel(clone(v1)), phase).toBe(false); // strict without migration
+
+      const loaded = normalizeRun(clone(run))!;
+      expect(loaded.stage, phase).toBe('duel');
+      // The rest of the run is untouched.
+      expect({ ...loaded, duel: null }, phase).toEqual({ ...run, duel: null });
+      const duel = loaded.duel!;
+      expect(duel.version, phase).toBe(2);
+      expect(validDuel(clone(duel)), phase).toBe(true);
+      // Lossless: every v1 field keeps its value; the log keeps its lines and turns.
+      const fields = duel as unknown as Record<string, unknown>;
+      for (const [k, v] of Object.entries(v1)) {
+        if (k !== 'version' && k !== 'combat' && k !== 'log') expect(fields[k], `${phase} ${k}`).toEqual(v);
+      }
+      expect(duel.combat && { attackers: duel.combat.attackers, blocks: duel.combat.blocks }, phase).toEqual(v1.combat);
+      expect(duel.log.map((l) => l.turn), phase).toEqual(v1.log.map((l) => l.turn));
+
+      // Saved again in the v2 format, it loads unchanged.
+      saveRun(loaded);
+      expect(loadRun(), phase).toEqual(loaded);
+
+      // And it plays on to an ended duel with no engine error.
+      const end = playOut(duel);
+      expect(end.phase, phase).toBe('ended');
+      expect(end.winner, phase).not.toBeNull();
+    }
+  });
+
+  it('a migrated v0.2 log shows the renamed keywords, never the retired names', () => {
+    let retired = 0;
+    for (const { phase, run } of V1_FIXTURES) {
+      const before = run.duel.log.map((l) => l.text);
+      const after = normalizeRun(clone(run))!.duel!.log.map((l) => l.text);
+      expect(after.filter((t) => RETIRED_KEYWORDS.test(t)), phase).toEqual([]);
+      for (const [i, t] of before.entries()) {
+        if (!RETIRED_KEYWORDS.test(t)) expect(after[i], phase).toBe(t);
+        else retired++;
+        // A Nettle prick keeps the tag the log sheet's icon looks for.
+        if (t.endsWith('(Thorns).')) expect(after[i], phase).toBe(t.replace(/\(Thorns\)\.$/, '(Nettle).'));
+      }
+    }
+    expect(retired).toBeGreaterThan(0); // the fixtures hold real retired-name lines
+
+    // Every renamed keyword, whole words only, in a hand-made v1 log.
+    const duel = statesByPhase(duelRun(4242).duel!).get('main1')!;
+    const lines = [
+      'Your Pebble gains Twofold.',
+      "Enemy's Gloomhound gains Daunting this turn.",
+      'Your Elk gains Quickstrike and Vigil this turn.',
+      'Your Vigilant Owl gains Lifebond.',
+      "Your Needlecrown Saguaro pricks Enemy's Sprout for 1 damage (Thorns).",
+      'Your Elk attacks.',
+    ];
+    const v1 = { ...asV1(duel), log: lines.map((text) => ({ turn: 3, text })) };
+    const m = migrateDuel(v1) as DuelState;
+    expect(m.log).toEqual(
+      [
+        'Your Pebble gains Shears.',
+        "Enemy's Gloomhound gains Looming this turn.",
+        'Your Elk gains Whipcrack and Unbowed this turn.',
+        'Your Vigilant Owl gains Heartsap.',
+        "Your Needlecrown Saguaro pricks Enemy's Sprout for 1 damage (Nettle).",
+        'Your Elk attacks.',
+      ].map((text) => ({ turn: 3, text })),
+    );
+    expect(validDuel(m)).toBe(true);
+    // v2 duels keep their log as it is.
+    const v2 = { ...duel, log: [{ turn: 3, text: 'Your Pebble gains Twofold.' }] };
+    expect(migrateDuel(v2)).toBe(v2);
   });
 });
 
