@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import { chooseAiAction } from '../../ai';
-import { getLegalActions } from '../../engine';
+import { getLegalActions, validateAction } from '../../engine';
 import type { Action, AiStyle, DuelState } from '../../engine';
 import { animSpeed, cue, useFeel } from '../feel';
 import { actions, getState } from '../store';
@@ -201,8 +201,32 @@ function safeFallback(state: DuelState): Action | null {
   }
 }
 
-/** Dev counters read by smoke (`__lotusDev.pacing`): decisions that overran their beat. */
+/** Dev counters read by smoke (the `pacing` dev hook): decisions that overran their beat. */
 export const pacingStats = { decisions: 0, overruns: 0, maxComputeMs: 0 };
+
+/** Dev counters read by smoke (the `wakes` dev hook): wake alerts played (cue) and Android buzzes (5.1, 5.8). */
+export const wakeStats = { alerts: 0, buzzes: 0 };
+
+/** A scripted enemy decision: an action, or a function of the state at the decision (null: let the AI decide). */
+export type ScriptedEnemyAction = Action | ((state: DuelState) => Action | null);
+
+/**
+ * Smoke scenes only (plan 5.12): the dev hooks of smoke builds (devHooks.ts: `enemyAction`,
+ * `holdEnemy`) script the enemy through the real driver, so its decisions keep their beats.
+ * Production code never writes these, so the driver always asks the AI there.
+ * - `hold`: the driver waits (polling) before deciding;
+ * - `script`: decisions taken first-in first-out at the enemy's next decision points.
+ */
+export const driverScript: { hold: boolean; script: ScriptedEnemyAction[] } = { hold: false, script: [] };
+
+function scriptedDecision(state: DuelState): Action | null {
+  const next = driverScript.script[0];
+  if (!next) return null;
+  const action = typeof next === 'function' ? next(state) : next;
+  if (!action || action.player !== 'enemy' || validateAction(state, action)) return null;
+  driverScript.script.shift();
+  return action;
+}
 
 export interface EnemyDriverOptions {
   duel: DuelState | null;
@@ -249,16 +273,20 @@ export function useEnemyDriver(opts: EnemyDriverOptions): void {
     }
     clear();
     const startIn = Math.max(0, busyUntil.current - Date.now());
-    timer.current = setTimeout(() => {
+    const decideNow = () => {
       timer.current = null;
       if (running.current) return;
       const cur = getState().run?.duel;
       if (!cur || cur !== duel || enemyMoment(cur) !== moment) return;
+      if (driverScript.hold) {
+        timer.current = setTimeout(decideNow, 50);
+        return;
+      }
       const o = latest.current;
       const t0 = Date.now();
       let action: Action | null = null;
       try {
-        action = o.decide ? o.decide(cur) : chooseAiAction(cur, 'enemy', o.style);
+        action = scriptedDecision(cur) ?? (o.decide ? o.decide(cur) : chooseAiAction(cur, 'enemy', o.style));
       } catch (err) {
         console.error('[lotus] AI failed', err);
       }
@@ -293,7 +321,8 @@ export function useEnemyDriver(opts: EnemyDriverOptions): void {
           running.current = false;
         }
       }, Math.max(0, t.applyAt - computeMs));
-    }, startIn);
+    };
+    timer.current = setTimeout(decideNow, startIn);
     return clear;
   }, [duel, paused, fast, busyUntil]);
 }

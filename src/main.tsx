@@ -33,6 +33,13 @@ initGameDb();
 
 window.__lotus = debugHook;
 
+// Smoke builds only (`vite build --mode smoke`): the duel fixture hooks of plan 5.12
+// (duel/devHooks.ts). In any other mode this branch is dropped at build time, so the
+// production bundle holds neither the module nor the name.
+if (import.meta.env.MODE === 'smoke') {
+  void import('./ui/duel/devHooks').then((m) => m.installDevHooks());
+}
+
 if (isSoundBoardRequested()) {
   // `?sfx`: the sound board (every cue and haptic pattern), with the saved settings
   // applied and the sound unlock listener (App installs its own for the game).

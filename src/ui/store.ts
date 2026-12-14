@@ -246,6 +246,21 @@ function setState(patch: Partial<AppState>): void {
 }
 
 /**
+ * Smoke builds only (the dev hooks of plan 5.12, `loadFixture` in duel/devHooks.ts): put a hand-built
+ * duel into the current run (which must be at its duel stage), optionally against another
+ * opponent, clear the stop controls and remount the duel screen. Never called by the game.
+ */
+export function devLoadDuel(duel: DuelState, opponentId?: string): void {
+  const s = getState();
+  const run = s.run;
+  if (!run || run.stage !== 'duel') throw new Error('devLoadDuel: no run at its duel stage');
+  const gauntlet = opponentId
+    ? run.gauntlet.map((g, i) => (i === run.position ? { ...g, opponentId } : g))
+    : run.gauntlet;
+  setState({ run: { ...run, gauntlet, duel }, screen: 'run', stops: NO_STOPS, toast: null, syncRev: s.syncRev + 1 });
+}
+
+/**
  * Read the store from a component and re-render when the selected value changes
  * (compared with Object.is). Without a selector, re-renders on every change.
  *

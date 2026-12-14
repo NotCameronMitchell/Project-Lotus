@@ -34,7 +34,7 @@ import { Field } from '../duel/Field';
 import type { SpiritUi } from '../duel/Field';
 import { Hand } from '../duel/Hand';
 import { TalismanRow } from '../duel/Talismans';
-import { useAnimSpeed, useDuelFx, useEnemyDriver, useViewport } from '../duel/hooks';
+import { useAnimSpeed, useDuelFx, useEnemyDriver, useViewport, wakeStats } from '../duel/hooks';
 import {
   EMPTY_BLOCK_PLAN,
   EMPTY_SLEPT,
@@ -278,7 +278,11 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       // visual pulse (an iPhone allows haptics only inside your own tap). Never under Till dawn.
       if (!isWake(prev, next) || getState().stops.tillDawn) return;
       cue('budding.alert');
-      if (haptics.path() === 'vibrate') buzzFor('budding.wake');
+      wakeStats.alerts++;
+      if (haptics.path() === 'vibrate') {
+        buzzFor('budding.wake');
+        wakeStats.buzzes++;
+      }
       setWake(true);
       setTimeout(() => setWake(false), 900);
     },
@@ -872,6 +876,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       class={`screen screen-fixed duel-screen ${targetMode ? 'is-targeting' : ''} ${blockMode ? 'is-blocking' : ''} ${attackMode ? 'is-choosing-attack' : ''} ${dragView ? 'is-dragging-card' : ''} ${dragAim ? 'is-drag-aiming' : ''} ${staged ? 'is-staged' : ''} ${ff ? 'is-fast-forward' : ''}`}
       data-phase={phase}
       data-actor={actor ?? 'none'}
+      data-active={duel.active}
+      data-turn={duel.turn}
       data-anim-speed={speed}
       data-staged={staged ? 'true' : undefined}
       data-slip-in={stops.slipIn ? 'true' : undefined}
