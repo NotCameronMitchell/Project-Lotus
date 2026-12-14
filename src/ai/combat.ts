@@ -508,6 +508,26 @@ export function chooseBlocks(state: DuelState, me: PlayerId, ctx: EvalCtx, budge
   // each scored by simulation, and the best is kept while it improves the score.
   const byValue = setup.attackers.slice().sort((x, y) => y.value - x.value);
   for (const a of byValue) {
+    // First the smallest killing Thicket the model finds: free blockers join by rank until the
+    // attacker dies (at most MAX_JOINS more). Single joins alone can't reach it when each one
+    // is a chump on its own (a 5/5 against a 3/3 and a 2/2).
+    if (!budget.exhausted) {
+      const team = (blockersByAttacker(setup, best).get(a.uid) ?? []).slice();
+      if (team.length === 0 || !thicketClash(a, team).attackerDies) {
+        const next = { ...best };
+        let free = setup.blockers.filter((b) => best[b.uid] === undefined && setup.can.get(b.uid)!.has(a.uid));
+        for (let added = 0; added < MAX_JOINS && free.length > 0; added++) {
+          const pick = free.reduce((x, y) => (joinRank(a, team, y) > joinRank(a, team, x) ? y : x));
+          team.push(pick);
+          next[pick.uid] = a.uid;
+          free = free.filter((b) => b !== pick);
+          if (team.length >= 2 && thicketClash(a, team).attackerDies) {
+            consider(next);
+            break;
+          }
+        }
+      }
+    }
     for (let added = 0; added < MAX_JOINS && !budget.exhausted; added++) {
       const current = blockersByAttacker(setup, best).get(a.uid) ?? [];
       if (current.length > 0 && thicketClash(a, current).attackerDies) break;
