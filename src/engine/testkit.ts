@@ -91,6 +91,8 @@ function talisman(
 }
 
 const trig = (on: TriggerKind, effects: Effect[]): Ability => ({ kind: 'trigger', on, effects });
+/** A Windsown rite (plan R-S1). Test rites without it are Handsown, as v0.2 rites were. */
+const wind = (def: CardDef): CardDef => ({ ...def, speed: 'windsown' });
 
 export const CARDS: CardDef[] = [
   // Shrines
@@ -355,6 +357,64 @@ export const CARDS: CardDef[] = [
     kinds: ['spirit'],
   }),
   rite('seed_call', 'Seed Call', cost(0, 'bloom'), [{ kind: 'summon', token: 'seed_sprout', count: 2 }]),
+
+  // v0.3 (WP-03): Windsown rites and spirits, Nips and the Stake, Spurs. Synthetic test cards:
+  // their speed is set by hand (the R-S2 classification is pinned on live data by WP-04).
+  wind(rite('zap', 'Zap', cost(0, 'ember'), [{ kind: 'damage', amount: 2, to: 'target' }], { side: 'any', kinds: ['spirit', 'player'] })),
+  wind(
+    rite('zap_draw', 'Zap and Draw', cost(0, 'ember'), [{ kind: 'damage', amount: 1, to: 'target' }, { kind: 'draw', amount: 1 }], {
+      side: 'any',
+      kinds: ['spirit'],
+    }),
+  ),
+  wind(rite('pump', 'Pump', cost(0, 'bloom'), [{ kind: 'buff', power: 2, toughness: 2, to: 'target', duration: 'turn' }], { side: 'friendly', kinds: ['spirit'] })),
+  wind(
+    rite('veil', 'Veil', cost(0, 'tide'), [{ kind: 'grantKeyword', keyword: 'ward', to: 'target', duration: 'turn' }], {
+      side: 'friendly',
+      kinds: ['spirit'],
+    }),
+  ),
+  wind(rite('quick_study', 'Quick Study', cost(1, 'tide'), [{ kind: 'draw', amount: 1 }])),
+  wind(rite('whiff', 'Whiff', cost(1), [{ kind: 'draw', amount: 1 }])),
+  wind(rite('gust_offering', 'Gust Offering', cost(0, 'shade'), [{ kind: 'sacrifice', count: 1 }, { kind: 'damage', amount: 3, to: 'target' }], { side: 'enemy', kinds: ['spirit', 'player'] })),
+  spirit('ambusher', 'Ambusher', cost(1, 'bloom'), 2, 3, { keywords: ['windsown'] }),
+  spirit('ambush_imp', 'Ambush Imp', cost(1, 'ember'), 1, 1, {
+    keywords: ['windsown'],
+    abilities: [trig('arrive', [{ kind: 'damage', amount: 1, to: 'target' }, { kind: 'draw', amount: 1 }])],
+    target: { side: 'enemy', kinds: ['spirit'] },
+  }),
+  wind(rite('snip', 'Snip', cost(1, 'tide'), [{ kind: 'nip', to: 'target' }], { side: 'enemy', kinds: ['bud'] })),
+  wind(rite('snip_draw', 'Snip and Draw', cost(1, 'tide'), [{ kind: 'nip', to: 'target' }, { kind: 'draw', amount: 1 }], { side: 'enemy', kinds: ['bud'] })),
+  wind(rite('small_snip', 'Small Snip', cost(0, 'tide'), [{ kind: 'nip', to: 'target' }], { side: 'enemy', kinds: ['bud'], maxCost: 2 })),
+  wind(rite('rite_snip', 'Rite Snip', cost(0, 'tide'), [{ kind: 'nip', to: 'target' }], { side: 'enemy', kinds: ['bud'], budTypes: ['rite'] })),
+  wind(rite('spur_snip', 'Spur Snip', cost(0, 'tide'), [{ kind: 'nip', to: 'target' }, { kind: 'draw', amount: 1 }], { side: 'enemy', kinds: ['bud'], budTypes: ['spur'] })),
+  wind(
+    rite('guard_snip', 'Guard Snip', cost(0, 'tide'), [{ kind: 'nip', to: 'target' }], {
+      side: 'enemy',
+      kinds: ['bud'],
+      budTypes: ['rite', 'spirit', 'talisman', 'spur'],
+      budAimedAtYours: true,
+    }),
+  ),
+  wind(rite('heron', 'Heron Asks', cost(1, 'tide'), [{ kind: 'nip', to: 'target', stake: 2 }], { side: 'enemy', kinds: ['bud'] })),
+  spirit('standing_guard', 'Standing Guard', cost(1, 'stone'), 1, 3, {
+    abilities: [
+      { kind: 'spur', cost: cost(0), target: { side: 'friendly', kinds: ['spirit'] }, effects: [{ kind: 'buff', power: 0, toughness: 2, to: 'target', duration: 'turn' }] },
+    ],
+  }),
+  spirit('pinger', 'Pinger', cost(2, 'ember'), 1, 2, {
+    abilities: [{ kind: 'spur', cost: cost(1, 'ember'), target: { side: 'enemy', kinds: ['spirit'] }, effects: [{ kind: 'damage', amount: 1, to: 'target' }] }],
+  }),
+  spirit('life_sage', 'Life Sage', cost(1, 'shade'), 1, 2, {
+    abilities: [{ kind: 'spur', cost: cost(0), life: 2, effects: [{ kind: 'draw', amount: 1 }] }],
+  }),
+  spirit('swift_spurrer', 'Swift Spurrer', cost(1, 'ember'), 1, 1, {
+    keywords: ['swift'],
+    abilities: [{ kind: 'spur', cost: cost(0), effects: [{ kind: 'buff', power: 1, toughness: 0, to: 'self', duration: 'turn' }] }],
+  }),
+  talisman('clock_charm', 'Clock Charm', cost(1), {
+    abilities: [{ kind: 'spur', cost: cost(3), effects: [{ kind: 'draw', amount: 1 }, { kind: 'loseLife', amount: 1 }] }],
+  }),
 ];
 
 const relic = (id: string, effects: RelicEffect[]): RelicDef => ({ id, name: id, glyph: '◆', text: id, effects, rarity: 'common' });
