@@ -479,6 +479,7 @@ export function ShrineRow({
   floats = [],
   drop,
   paying,
+  vw,
 }: {
   duel: DuelState;
   newShrines: Set<string>;
@@ -486,14 +487,20 @@ export function ShrineRow({
   drop?: boolean;
   /** The sources a payment preview would exhaust (the stake prompt, 5.4d): outlined. */
   paying?: ReadonlySet<string>;
+  /**
+   * The viewport width (`useViewport`). Never `window.innerWidth` in a render: reading it
+   * forces a layout of everything the render has changed so far (PF-01).
+   */
+  vw: number;
 }) {
   const ps = duel.players.player;
   const groups = groupShrines(ps.shrines);
   const energy = getEnergy(duel, 'player').total;
   const poolW = poolGroups(ps.pool).length * 46;
   const width = groups.reduce((n, g) => n + (g.elements.length > 1 ? 74 : 66), 0) + 104 + poolW;
-  const crowded = width > Math.min(typeof window === 'undefined' ? 390 : window.innerWidth, 480) - 20;
-  const overflowing = crowded && width - 60 - groups.length * 8 > Math.min(typeof window === 'undefined' ? 390 : window.innerWidth, 480) - 20;
+  const room = Math.min(vw, 480) - 20;
+  const crowded = width > room;
+  const overflowing = crowded && width - 60 - groups.length * 8 > room;
   return (
     <div class={`shrine-row ${crowded ? 'is-crowded' : ''} ${drop ? 'is-drop-zone' : ''}`} data-testid="player-shrines">
       <span class="energy-total" aria-label={`${energy} energy ready`} title="Energy ready" data-testid="energy-total">

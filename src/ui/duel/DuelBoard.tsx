@@ -19,9 +19,8 @@ import { actions, getDuelTally, getState, useStore } from '../store';
 import { buzz, buzzFor, haptics, useFeel } from '../feel';
 import { duelPetals } from '../../run';
 import { Button } from '../components/Button';
-import { CardDetailSheet, showCardDetail, useCardDetailOpen } from '../components/CardDetailSheet';
+import { showCardDetail, useCardDetailOpen } from '../components/CardDetailSheet';
 import { useBackLayer } from '../backNav';
-import { CostPips } from '../components/CostPips';
 import { EnemyBar, PlayerBar, ShrineRow } from './Bars';
 import { BudChip, BudFan } from './BudChip';
 import { BudSheet } from './BudSheet';
@@ -59,10 +58,12 @@ import { DragLayer } from './DragLayer';
 import { Field } from './Field';
 import type { SpiritUi } from './Field';
 import { Hand } from './Hand';
+import { HandPreview, HandPreviewScrim, previewCardWidth } from './HandPreview';
 import { TalismanRow } from './TalismanRow';
 import { useAnimSpeed, useDuelFx, useEnemyDriver, useViewport, wakeStats } from './hooks';
 import { duelCue } from './cues';
 import { useBoardMotion } from './motionDom';
+import { useAfterPaint } from './afterPaint';
 import { useIdleGlows } from './idle';
 import { bestPlay } from './tally';
 import {
@@ -79,6 +80,7 @@ import {
   dragTargets,
   endTurnNeedsArming,
   finishPendingBar,
+  holdsOption,
   handLook,
   incomingDamage,
   isWake,
@@ -100,7 +102,7 @@ import {
 import type { BarButton, BlockPlan, DropSpot, HandLook, SleptLog } from './logic';
 import { AUTO_END_MS, END_TURN_ARM_MS, enemyMoment } from './pacing';
 import type { SpotFx } from './fx';
-import { BudFxLayer, FxLayer, GameOverOverlay, IntroOverlay, MulliganOverlay, TurnBanners } from './Overlays';
+import { BudFxLayer, FxLayer, GameOverOverlay, OpeningOverlay, TurnBanners } from './Overlays';
 import type { DuelResult } from './Overlays';
 import { PhaseBar } from './PhaseBar';
 import type { PhaseBarProps, PhaseButton } from './PhaseBar';
@@ -222,7 +224,6 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const boardRef = useRef<HTMLDivElement>(null);
 
   // ---- local UI state ------------------------------------------------------
-  const [introDone, setIntroDone] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [targeting, setTargeting] = useState<string | null>(null);
   /** A targeted Spur waiting for its target (5.7). */
@@ -377,7 +378,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     return () => clearTimeout(t);
   }, [recap]);
 
-  const showIntro = phase === 'mulligan' && !introDone;
+  // FC-12: the opening hand (with who you face) is the one gate before the first turn.
+  const opening = phase === 'mulligan';
   const detailOpen = useCardDetailOpen();
   // The enemy waits while the player reads something (any sheet or menu is open),
   // so nothing happens unseen behind it.
@@ -389,7 +391,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     fastForward: ffRef,
     busyUntil,
     host,
-    paused: screen !== 'run' || anySheet || showIntro || heldSpot !== null,
+    paused: screen !== 'run' || anySheet || opening || heldSpot !== null,
     onApplied: (prev, next) => {
       // A wake (5.1): a title saying why (the bar), `budding.alert`, an Android haptic, and a
       // visual pulse (an iPhone allows haptics only inside your own tap). Never under Till dawn.
@@ -514,6 +516,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     setTargeting(sel);
   };
 
+  const closePreview = () => setSelected(null);
+
   const onHandSelect = (uid: string) => {
     if (targetUid || spurAim) {
       setTargeting(null);
@@ -523,7 +527,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         return;
       }
     }
-    setSelected(uid);
+    // FC-19: the same card again puts its preview down.
+    setSelected(uid === sel ? null : uid);
   };
 
   /** Re-aim (5.4c): a tap away from the glowing targets shakes the banner. */
@@ -759,7 +764,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   })();
   const previewKey = preview ? JSON.stringify(preview) : '';
   const glimpseOn = inCombatView && (blockMode || phase === 'brink');
-  const glimpse = useMemo(() => (glimpseOn ? glimpseFor(duel, blockMode ? seenBlocks : null, preview) : null), [duel, glimpseOn, blocksKey, previewKey]);
+  // PF-01: worked out after the frame that changed it has painted (off the critical frame).
+  const glimpse = useAfterPaint(() => glimpseFor(duel, blockMode ? seenBlocks : null, preview), [duel, blocksKey, previewKey], glimpseOn, null);
   const glimpseText = glimpse ? glimpseSummary(duel, glimpse, enemyName) : null;
   const lethal = lethalToYou(duel, glimpse);
 
@@ -920,7 +926,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     !anySheet &&
     !dragView &&
     !targetMode &&
-    !showIntro &&
+    !opening &&
     autoEndStopped !== stepKey &&
     autoEndOffered(duel) &&
     fx.spots.length === 0;
@@ -945,7 +951,10 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   // moment before the end, with a disabled Wait: no "Victory!" and no Continue before the blow lands.
   const overPending = !!live.winner && !showOver;
   const barState = overPending ? (stage ?? preOver.current ?? duel) : duel;
-  const barBase = barModel({ state: barState, enemyName, slipIn: stops.slipIn, planned: preselect ? liveAttackers.length : 0, glimpse: glimpseText });
+  // Whether you hold an option on their turn (Slip in, 5.8): after paint too (PF-01).
+  const theirMove = !barState.winner && barState.active === 'enemy' && whoMustAct(barState) === 'enemy';
+  const option = useAfterPaint(() => holdsOption(barState), [barState], theirMove, false);
+  const barBase = barModel({ state: barState, enemyName, slipIn: stops.slipIn, planned: preselect ? liveAttackers.length : 0, glimpse: glimpseText, option });
   const model = overPending ? finishPendingBar(barBase) : barBase;
   /** FC-05: a long press on Attack selects every able attacker (the release doesn't also send). */
   const holdForAll = (on: boolean) => {
@@ -1187,29 +1196,21 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const selCard = sel ? hand.find((c) => c.uid === sel) : undefined;
   const selDef = selCard ? getCardDef(selCard.defId) : null;
   const selCheck = sel ? checkPlay(duel, sel) : null;
-  const sheetOpen = !!selDef && !targetUid;
+  // FC-19: the lifted preview (not while a card is held up to drag).
+  const previewOpen = !!selDef && !!selCheck && !targetUid && !(dragView && dragView.phase !== 'land');
   const energy = getEnergy(duel, me).total;
-
-  const playFooter = selDef && selCheck && (
-    <div class="play-foot">
-      {selDef.type !== 'shrine' && (
-        <div class="play-cost small muted">
-          <span>Cost</span>
-          <CostPips cost={selDef.cost} size="md" showZero />
-          <span class="faint">· {energy} energy ready</span>
-        </div>
-      )}
-      {!selCheck.ok && selCheck.reason && <div class="play-reason">{selCheck.reason}</div>}
-      <div class="row gap-sm">
-        <Button variant="ghost" onClick={() => setSelected(null)}>
-          {BUTTON.close}
-        </Button>
-        <Button variant="primary" block disabled={!selCheck.ok || staged} onClick={onPlay} data-testid="play-card">
-          {selCheck.kind === 'shrine' ? 'Play shrine' : selCheck.needsChoice && !selCheck.autoTarget ? 'Play · choose target' : BUTTON.play}
-        </Button>
-      </div>
-    </div>
-  );
+  const lifted =
+    previewOpen && selDef && selCheck ? (
+      <HandPreview
+        def={selDef}
+        check={selCheck}
+        energy={energy}
+        width={previewCardWidth(viewport, handW)}
+        busy={staged}
+        onPlay={onPlay}
+        onClose={closePreview}
+      />
+    ) : null;
 
   const newShrines = new Set(fx.marks.filter((m) => m.cls === 'arrive').map((m) => m.uid));
   /** The stake prompt's payment preview: the sources the planner would exhaust, outlined (5.4d). */
@@ -1313,7 +1314,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         {aimM && <AimBanner shake={aimShake} at={aimBannerAt(aimM.targets, new Set(duel.players.enemy.spirits.map((x) => x.uid)))} />}
         <TurnBanners fx={fx} />
       </div>
-      <ShrineRow duel={duel} newShrines={newShrines} floats={fx.floats} drop={!!dragCheck?.ok && dragDef?.type === 'shrine'} paying={paying} />
+      <ShrineRow duel={duel} newShrines={newShrines} floats={fx.floats} drop={!!dragCheck?.ok && dragDef?.type === 'shrine'} paying={paying} vw={viewport.width} />
       <PlayerBar
         duel={duel}
         target={aimKeys.has('p:player')}
@@ -1329,8 +1330,10 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         rolls={fx.rolls}
         finish={fx.finish[0] ?? null}
       />
+      {lifted && <HandPreviewScrim onClose={closePreview} />}
       <Hand
         key={`hand-${lastWheel.current}`}
+        preview={lifted}
         cards={hand}
         cardWidth={handW}
         selected={sel}
@@ -1370,15 +1373,16 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         />
       )}
 
-      {showIntro && (
-        <IntroOverlay opponent={opponent} duel={duel} position={run.position} total={gauntletTotal} onBegin={() => setIntroDone(true)} />
-      )}
-      {phase === 'mulligan' && introDone && (
-        <MulliganOverlay
+      {opening && (
+        <OpeningOverlay
+          opponent={opponent}
           duel={duel}
+          position={run.position}
+          total={gauntletTotal}
           viewport={viewport}
           onKeep={() => act({ type: 'keepHand', player: me })}
-          onMulligan={() => act({ type: 'mulligan', player: me })}
+          onReplant={() => act({ type: 'mulligan', player: me })}
+          onOpponent={() => setPanel('opponent')}
         />
       )}
       {live.winner && showOver && (
@@ -1391,14 +1395,6 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         />
       )}
 
-      <CardDetailSheet
-        card={selDef}
-        open={sheetOpen}
-        onClose={() => setSelected(null)}
-        actions={playFooter}
-        compact
-        cardWidth={Math.max(150, Math.min(220, Math.round(vh * 0.28)))}
-      />
       {stakeM && <StakePrompt model={stakeM} />}
       {orderM && orderRows && (
         <OrderSheet model={orderM} rows={orderRows} onRows={setOrderRows} onConfirm={(ids) => act({ type: 'orderTriggers', player: me, ids })} />

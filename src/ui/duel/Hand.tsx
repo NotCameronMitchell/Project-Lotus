@@ -5,7 +5,7 @@
  * onto the battlefield (see drag.ts). Sideways swipes scroll a long hand.
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { JSX } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import type { CardInstance } from '../../engine';
 import { CardFace } from '../components/CardFace';
 import { BudIcon } from './BudChip';
@@ -35,12 +35,14 @@ export interface HandProps {
   isDragging?: () => boolean;
   /** Set right after the hands were re-dealt (wheel): cards deal in one by one. */
   redeal?: boolean;
+  /** FC-19: the selected card's lifted preview, stood just above the hand. */
+  preview?: ComponentChildren;
 }
 
 const GAP = 5;
 const NEVER = () => false;
 
-export function Hand({ cards, cardWidth, selected, looks, dimOthers, onSelect, dragUid, onCardPointerDown, isDragging, redeal }: HandProps) {
+export function Hand({ cards, cardWidth, selected, looks, dimOthers, onSelect, dragUid, onCardPointerDown, isDragging, redeal, preview }: HandProps) {
   const ref = useRef<HTMLDivElement>(null);
   const size = useElementSize(ref);
   useNoScrollWhileDragging(ref, isDragging ?? NEVER);
@@ -63,7 +65,8 @@ export function Hand({ cards, cardWidth, selected, looks, dimOthers, onSelect, d
   const scrolls = n > 1 && cardWidth + step * (n - 1) > avail + 1;
 
   return (
-    <div class={`hand ${dragUid ? 'is-dragging' : ''} ${dealing ? 'is-dealing' : ''}`} ref={ref} data-testid="hand">
+    <div class={`hand ${dragUid ? 'is-dragging' : ''} ${dealing ? 'is-dealing' : ''} ${preview ? 'has-preview' : ''}`} ref={ref} data-testid="hand">
+      {preview}
       <div class={`hand-row ${scrolls ? 'is-scrolling' : ''} ${overlap < 0 ? 'is-overlapped' : ''}`} style={{ '--hand-w': `${cardWidth}px` }}>
         {n === 0 && <div class="hand-empty faint">Your hand is empty</div>}
         {cards.map((c, i) => {

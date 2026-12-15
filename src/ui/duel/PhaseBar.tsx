@@ -8,7 +8,8 @@
  * - The enemy-turn button offers hold-to-fast-forward (FC-04) via `onHold`.
  * - A button may carry the auto-end ring (FC-11) or the armed "End turn?" state (FC-09).
  */
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
+import { useBeforePaint } from '../components/beforePaint';
 import type { ComponentChildren, JSX } from 'preact';
 import { Button } from '../components/Button';
 import type { CueId } from '../feel';
@@ -198,7 +199,10 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
   const arrow = title.indexOf(' → ');
   const titleName = arrow >= 0 ? title.slice(0, arrow) : title;
   const titleTarget = arrow >= 0 ? title.slice(arrow) : '';
-  useLayoutEffect(() => {
+  // PF-01: fitted in the next frame's animation callback, before that frame paints: the layout
+  // the measuring needs is then the frame's own, not forced inside the task that changed the
+  // state (where it would add the whole board's layout to that task). Nothing paints unfitted.
+  useBeforePaint(() => {
     if (titleRef.current) fitTitle(titleRef.current);
     if (hintRef.current && titleRef.current) fitHint(hintRef.current, titleRef.current);
   }, [title, hint, thinking, wide, badge?.text, primary.label, primary.sub, secondary?.label]);

@@ -429,6 +429,30 @@ const dev = {
     const viaThread = aiClient.stats.thread - before.thread;
     return { worker: hash(w.text), thread: hash(t.text), actions: w.n, ended: w.ended, viaWorker, viaThread };
   },
+  /**
+   * PF-01 / 2.5: an AI-vs-AI duel through the duel screen's AI client (the worker), timing each
+   * decision from request to answer: those at decision beats (a say, a choice, the blocks) and
+   * those at free steps. The perf trace runs it under the CPU throttle.
+   */
+  async aiTimes(seed: number, a = 'old_ruo', b = 'old_ruo'): Promise<{ beat: number[]; step: number[]; via: string[] }> {
+    const p = getOpponentDef(a);
+    const e = getOpponentDef(b);
+    let s = createDuel({ seed, playerDeck: p.deck, enemyDeck: e.deck, playerLife: p.life, enemyLife: e.life, playerRelics: [], enemyRelics: [], first: 'player', freeMulligans: 1 });
+    const styles: Record<PlayerId, AiStyle> = { player: p.aiStyle, enemy: e.aiStyle };
+    const beat: number[] = [];
+    const step: number[] = [];
+    const via = new Set<string>();
+    for (let i = 0; i < 3000 && s.phase !== 'ended'; i++) {
+      const who = whoMustAct(s)!;
+      const atBeat = s.choices[0]?.player === who || s.priority === who || (s.phase === 'declareBlockers' && s.active !== who);
+      const d = await aiClient.decide(s, who, styles[who]);
+      if (!d) throw new Error('a decision was dropped');
+      via.add(d.via);
+      (atBeat ? beat : step).push(Math.round(d.ms));
+      s = applyAction(s, d.action);
+    }
+    return { beat, step, via: [...via] };
+  },
   wakes: (): { saysOnTheirTurn: number; alerts: number; buzzes: number } => ({
     saysOnTheirTurn: says.onTheirTurn,
     alerts: wakeStats.alerts,

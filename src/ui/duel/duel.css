@@ -1349,6 +1349,73 @@
   font-style: italic;
 }
 
+/* FC-19: the lifted preview stands on the hand; the scrim under the hand closes it. */
+.hand-preview-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgba(8, 6, 18, 0.45);
+  animation: fade-in calc(150ms * var(--anim)) ease-out both;
+}
+
+/* Over the board's chips and banners while a card is lifted (under sheets and the drag). */
+.hand.has-preview {
+  z-index: 41;
+}
+
+.hand-preview {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(calc(var(--pv-w) + 120px), calc(100vw - 16px));
+  margin-left: calc(min(calc(var(--pv-w) + 120px), calc(100vw - 16px)) / -2);
+  padding: 0 0 6px;
+  transform-origin: 50% 100%;
+  animation: preview-lift calc(180ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.hand-preview-card {
+  box-shadow:
+    0 14px 30px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+
+.hand-preview-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(20, 14, 36, 0.94);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.hand-preview-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.hand-preview-buttons > * {
+  min-height: 44px;
+}
+
+@keyframes preview-lift {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* ---------- overlays ---------- */
 .duel-overlay {
   position: absolute;
@@ -1362,48 +1429,6 @@
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   animation: fade-in calc(260ms * var(--anim)) ease-out both;
-}
-
-.intro-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: calc(18px + var(--safe-top)) 20px 8px;
-  text-align: center;
-}
-
-.intro-scroll > :first-child {
-  margin-top: auto;
-}
-
-.intro-scroll > :last-child {
-  margin-bottom: auto;
-}
-
-.intro-kicker {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.intro-kicker .tier-tag {
-  font-size: var(--fs-xs);
-  padding: 3px 10px;
-}
-
-.intro-first {
-  margin-top: 10px;
-}
-
-.intro-foot {
-  flex: 0 0 auto;
-  padding: 10px 20px calc(16px + var(--safe-bottom));
 }
 
 .opp-info {
@@ -1500,44 +1525,226 @@
   font-size: 24px;
 }
 
-/* opening hand */
-.mulligan-overlay {
-  padding: calc(14px + var(--safe-top)) 14px calc(12px + var(--safe-bottom));
+/* opening hand (FC-12, LR-16): who you face, then your hand; Keep hand is the one gate */
+.opening-overlay {
+  padding: calc(12px + var(--safe-top)) 0 calc(10px + var(--safe-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   /* Nearly opaque: board text must not show between the opening-hand cards. */
   background:
-    radial-gradient(90% 50% at 50% 30%, rgba(120, 60, 140, 0.3), transparent 70%),
+    radial-gradient(90% 50% at 50% 22%, rgba(120, 60, 140, 0.3), transparent 70%),
     rgba(8, 5, 18, 0.97);
 }
 
-.mull-head {
+.opening-foe {
   flex: 0 0 auto;
-  text-align: center;
-  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
 }
 
-.mull-head .small {
-  margin-top: 3px;
+/* AF-11: the ladder hero (WP-16's LadderScreen, the same name) morphs into this portrait. */
+.opening-portrait {
+  flex: none;
+  width: 76px;
+  height: 76px;
+  padding: 3px;
+  border: 0;
+  cursor: pointer;
+  view-transition-name: foe-hero;
 }
 
-.mull-cards {
+.opening-portrait .opp-glyph {
+  font-size: 40px;
+}
+
+.opening-foe-text {
+  min-width: 0;
   flex: 1 1 auto;
-  min-height: 0;
+}
+
+.opening-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.opening-kicker .tier-tag {
+  font-size: var(--fs-xs);
+  padding: 2px 9px;
+}
+
+.opening-foe-name {
+  margin-top: 2px;
+  font-size: 24px;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opening-foe-meta {
   display: flex;
   flex-wrap: wrap;
-  align-content: center;
-  justify-content: center;
-  gap: var(--mull-gap, 8px);
-  padding: 6px 0;
-  overflow-y: auto;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
 }
 
-.mull-foot {
+.opening-foe-meta .badge {
+  font-size: 12px;
+}
+
+.opening-passive {
+  position: relative;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* LR-08: a 44 px tap area around the slimmer chip. */
+.opening-passive::after {
+  content: '';
+  position: absolute;
+  inset: -8px -2px;
+}
+
+.opening-taunt {
   flex: 0 0 auto;
-  padding-top: 10px;
+  margin: 8px 16px 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 14px;
+  line-height: 1.3;
+  color: #f1e6ff;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
-.mull-note {
+.opening-first {
+  flex: 0 0 auto;
+  margin: 6px 16px 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.opening-sum {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 16px 0;
+}
+
+.opening-shrines {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.opening-curve {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 46px;
+}
+
+.curve-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 24px;
+  height: 100%;
+}
+
+.curve-bar {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 16px;
+  height: max(3px, calc((100% - 16px) * var(--h, 0%) / 100%));
+  min-height: 3px;
+  border-radius: 4px 4px 1px 1px;
+  background: linear-gradient(180deg, #f6a5d6, #8d5bd6);
+}
+
+.curve-col.is-empty .curve-bar {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.curve-n {
+  position: absolute;
+  bottom: 100%;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.curve-cost {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.1;
+  color: var(--text-dim);
+}
+
+.opening-cards {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 6px 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 16px;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.opening-cards::-webkit-scrollbar {
+  display: none;
+}
+
+.opening-card {
+  flex: none;
+  width: var(--open-w);
+  scroll-snap-align: start;
+}
+
+.opening-foot {
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding: 10px 16px 0;
+}
+
+.opening-reminder {
   margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.opening-note {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-dim);
+  text-align: center;
 }
 
 /* game over */

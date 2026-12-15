@@ -7,7 +7,7 @@
  * and the switch between one and two rows has hysteresis (two rows at ≥ 5, one at ≤ 3).
  * AF-04: a fallen spirit dissolves in its element (petals, splash, smoke, embers, crumble).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { EASE, useFeel } from '../feel';
 import type { JSX } from 'preact';
 import { getCardDef, KEYWORD_INFO } from '../../engine';
@@ -16,6 +16,7 @@ import { CardArt } from '../art/CardArt';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { elementClasses } from '../components/elements';
 import { useLongPress } from '../components/useLongPress';
+import { useBeforePaint } from '../components/beforePaint';
 import { GLIMPSE } from './copy';
 import type { FloatFx, GhostFx, MarkFx } from './fx';
 import { withGhosts } from './fx';
@@ -407,12 +408,15 @@ function keepThicketsIn(root: HTMLElement): void {
   const vw = document.documentElement.clientWidth || window.innerWidth;
   const lo = Math.max(fr.left, 0) + EDGE_ROOM;
   const hi = Math.min(fr.right, vw) - EDGE_ROOM;
-  for (const el of els) {
-    el.style.removeProperty('--thicket-dx');
+  // All reads, then all writes: one layout, not one per Thicket.
+  for (const el of els) el.style.removeProperty('--thicket-dx');
+  const shifts = Array.from(els, (el) => {
     const r = el.getBoundingClientRect();
-    const dx = Math.round(edgeShift(r.left, r.right, lo, hi));
-    if (dx !== 0) el.style.setProperty('--thicket-dx', `${dx}px`);
-  }
+    return Math.round(edgeShift(r.left, r.right, lo, hi));
+  });
+  els.forEach((el, i) => {
+    if (shifts[i] !== 0) el.style.setProperty('--thicket-dx', `${shifts[i]}px`);
+  });
   if (shake.translate) root.style.translate = shake.translate;
   if (shake.rotate) root.style.rotate = shake.rotate;
 }
@@ -462,7 +466,8 @@ export const FLIP_MS = 200;
 function useFlip(rowRef: { current: HTMLElement | null }, rootRef: { current: HTMLElement | null }, key: string): void {
   const boxes = useRef(new Map<string, Box>());
   const { calm, fast } = useFeel();
-  useLayoutEffect(() => {
+  // PF-01: measured before the next paint (in its frame), not inside the task that moved them.
+  useBeforePaint(() => {
     const row = rowRef.current;
     const root = rootRef.current;
     if (!row || !root) return;
@@ -520,13 +525,13 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
     const left = row.scrollLeft > 4;
     setHidden((h) => (h.left === left && h.right === right ? h : { left, right }));
   };
-  useLayoutEffect(measure, [scrolls, items.length, size.width, w]);
+  useBeforePaint(measure, [scrolls, items.length, size.width, w]);
   // A Thicket may have appeared, or the tiles moved (P4-PROD-03). Only when the tiles or the
   // Thickets change, never on every render (the combat choreography re-renders a lot).
   const thicketKey = items
     .map(({ view, ghost }) => (ghost ? `g${ghost.id}` : `${view.uid}${uiFor(view).thicket?.count ?? ''}`))
     .join(',');
-  useLayoutEffect(() => {
+  useBeforePaint(() => {
     if (ref.current) keepThicketsIn(ref.current);
   }, [thicketKey, w, size.width]);
   useFlip(rowRef, ref, `${items.map(({ view, ghost }) => (ghost ? `g${ghost.id}` : view.uid)).join(',')}|${w}|${layout.rows}`);

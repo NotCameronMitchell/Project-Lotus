@@ -1000,6 +1000,10 @@ export class Scenes extends DuelBots(SmokeBase) {
     const fan = await page.locator(`[data-uid="${bison}"] .thicket-fan-card`).count();
     if (fan !== 2) fail(`${this.tag}: the Thicket fans ${fan} blockers, expected 2`);
     // The Glimpse (FC-02): marks inside the tiles, at least 12 px; your life −2 (the Swan).
+    // PF-01: it is worked out after the frame that changed the blocks has painted.
+    await page
+      .waitForFunction((b) => [...document.querySelectorAll(`[data-uid="${b}"] [data-testid="glimpse-mark"]`)].some((m) => m.textContent === '🥀'), bison, { timeout: 3_000 })
+      .catch(() => {});
     const marks = await page.evaluate(() =>
       [...document.querySelectorAll('[data-testid="glimpse-mark"]')].map((m) => {
         const t = m.closest('[data-testid="spirit"]').getBoundingClientRect();
@@ -2080,6 +2084,162 @@ export class Scenes extends DuelBots(SmokeBase) {
     const outside = ticks.filter((t) => !t.inside);
     if (outside.length) fail(`${this.tag}: ${outside.length} haptic ticks outside a gesture on the iOS path (iOS drops them): ${JSON.stringify(outside.slice(0, 6))}`);
     log(`  iOS haptics: ${ticks.length} ticks, all inside taps (${[...new Set(ticks.map((t) => (t.tap ?? '').split('<')[0]))].join(', ')})`);
+  }
+
+  /**
+   * PF-01 and 2.5's UI budgets: the throttled perf trace. First, unthrottled, an AI-vs-AI duel
+   * through the duel screen's AI client, in the worker and then with workers off: the in-thread
+   * fallback must play the same duel. Then a real run's first duel, from the ladder, at 4× CPU
+   * throttle (CDP), played by the simple tap-bot for 10 turns: no long task over 100 ms on the
+   * main thread (a PerformanceObserver for `longtask`, from the ladder tap on), every enemy
+   * decision answered by the worker, and the AI's times logged at decision beats (p99 ≤ 250 ms)
+   * and at its free steps (p95 ≤ 300 ms). The DOM-wide lints are off in it (they would time
+   * themselves). `SMOKE_PERF_RATE` changes the throttle (default 4).
+   */
+  async perfTrace() {
+    const { page } = this;
+    const rate = Number(process.env.SMOKE_PERF_RATE ?? 4) || 4;
+    const turns = Number(process.env.SMOKE_PERF_TURNS ?? 10) || 10;
+    await page.addInitScript(() => {
+      window.__longTasks = [];
+      try {
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) window.__longTasks.push({ at: Math.round(e.startTime), ms: Math.round(e.duration), name: e.name });
+        }).observe({ type: 'longtask', buffered: true });
+      } catch {
+        window.__longTasks = null;
+      }
+    });
+    await page.goto(this.url, { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__lotusDev && !!window.__lotus?.store, null, { timeout: 20_000 });
+    log(`perf trace at ${this.tag} (${rate}× CPU throttle, ${turns} turns)`);
+    if ((await page.evaluate(() => window.__longTasks)) === null) fail('the perf trace needs the Long Tasks API (PerformanceObserver "longtask")');
+
+    // PF-01: the same duel with the AI in the worker and in-thread (unthrottled: a check of play, not time).
+    const same = await page.evaluate(() => window.__lotusDev.aiSameDuel(20261215));
+    if (!same.ended) fail(`the AI-vs-AI check duel did not end in ${same.actions} actions`);
+    if (same.viaWorker < same.actions) fail(`only ${same.viaWorker} of ${same.actions} AI decisions ran in the worker (stats ${JSON.stringify(await page.evaluate(() => window.__lotusDev.ai()))})`);
+    if (same.worker !== same.thread) fail(`the in-thread AI played another duel than the worker (${same.worker} vs ${same.thread})`);
+    log(`  the same duel in the worker and in-thread: ${same.actions} actions (fingerprint ${same.worker}), ${same.viaWorker} in the worker, ${same.viaThread} in-thread`);
+
+    // A real run up to its first duel's ladder (the Sowing by the store: it is not what is timed).
+    await page.evaluate(() => {
+      const L = window.__lotus;
+      L.store.actions.setSettings({ fastAnimations: true, autoEnd: false });
+      L.store.actions.newRun(0);
+      for (let i = 0; i < 60; i++) {
+        const r = L.store.getState().run;
+        if (!r || r.stage !== 'draft') break;
+        L.store.actions.draftPick(r.draft.offer[0]);
+      }
+    });
+    // The session's first gesture starts its audio (feel/audio.ts): on Home in real play, never
+    // inside a duel's first tap, so it happens here, before the trace.
+    await page.mouse.click(1, 1);
+    await page.waitForTimeout(300);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    const t0 = Date.now();
+    try {
+      await page.evaluate(() => {
+        window.__lotusDev.resetPacing();
+        window.__longTasks.length = 0;
+        window.__perfAi0 = window.__lotusDev.ai();
+        // What changed when (a long task's report names the duel moment before it).
+        window.__perfMoments = [];
+        let last = null;
+        window.__lotus.store.subscribe(() => {
+          const d = window.__lotus.store.getState().run?.duel;
+          if (!d || d === last) return;
+          last = d;
+          const ev = [...new Set((d.events ?? []).map((e) => e.type))].slice(0, 6).join('+');
+          window.__perfMoments.push({ at: Math.round(performance.now()), what: `T${d.turn} ${d.phase}${d.priority ? ` say:${d.priority}` : ''} ${ev}` });
+        });
+      });
+      this.perfMode = true;
+      this.calmChecked.add('the duel');
+      this.reloadTested = true;
+      const ladder = this.byTestId('begin-duel-ladder');
+      if (await ladder.isVisible().catch(() => false)) await this.tap(ladder);
+      else await page.evaluate(() => window.__lotus.store.actions.startDuel());
+      const end = await this.playDuelUI({ untilTurn: turns });
+      await this.settle(15_000);
+      // The AI's decision times at 4×, in the worker: an AI-vs-AI duel, every decision timed (the
+      // UI duel's own decisions are logged too, but it may meet few decision beats).
+      // Elite and boss decks (the AI's heaviest positions), then the same in-thread: the main
+      // thread is throttled for certain, so that is the conservative figure for a slow phone.
+      const MATCHUPS = [
+        [424242, 'stone_abbot', 'sunken_sovereign'],
+        [77, 'vesperine', 'lady_sootveil'],
+        [5, 'ozul', 'grandmother_hollyhock'],
+      ];
+      const benchAll = async () => {
+        const out = { beat: [], step: [], via: new Set() };
+        for (const m of MATCHUPS) {
+          const r = await page.evaluate((x) => window.__lotusDev.aiTimes(...x), m);
+          out.beat.push(...r.beat);
+          out.step.push(...r.step);
+          r.via.forEach((v) => out.via.add(v));
+        }
+        return { ...out, via: [...out.via] };
+      };
+      // The UI duel's figures first (the timing duels below are not part of it).
+      const res = await page.evaluate(() => {
+        const ai0 = window.__perfAi0;
+        const ai = window.__lotusDev.ai();
+        const p = window.__lotusDev.pacing;
+        return {
+          longTasks: window.__longTasks.slice(),
+          beatMs: p.beatMs.slice(),
+          stepMs: p.stepMs.slice(),
+          overruns: p.overruns,
+          dropped: p.dropped,
+          moments: window.__perfMoments.slice(),
+          worker: ai.worker - ai0.worker,
+          thread: ai.thread - ai0.thread,
+          usesWorker: ai.usesWorker,
+        };
+      });
+      const bench = await benchAll();
+      await page.evaluate(() => window.__lotusDev.aiWorker(false));
+      const benchThread = await benchAll().finally(() => page.evaluate(() => window.__lotusDev.aiWorker(true)));
+      const pct = (list, q) => {
+        if (!list.length) return 0;
+        const sorted = [...list].sort((a, b) => a - b);
+        return sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
+      };
+      const fmt = (list) => (list.length ? `p50 ${pct(list, 0.5)}, p95 ${pct(list, 0.95)}, p99 ${pct(list, 0.99)}, max ${Math.max(...list)} ms` : 'none');
+      const long = res.longTasks.filter((t) => t.ms > 50);
+      log(`  ${end}: ${Math.round((Date.now() - t0) / 1000)} s at ${rate}×; long tasks (> 50 ms): ${long.length ? long.map((t) => t.ms).join(', ') : 'none'}`);
+      log(`  AI decision times at decision beats (${res.beatMs.length}): ${fmt(res.beatMs)}`);
+      log(`  AI decision times at its free steps (${res.stepMs.length}): ${fmt(res.stepMs)}`);
+      log(`  AI: ${res.worker} decisions in the worker, ${res.thread} in-thread, ${res.dropped} stale replies dropped, ${res.overruns} beats overrun`);
+      log(`  AI-vs-AI in the worker at ${rate}× (${bench.via.join('/')}): decision beats (${bench.beat.length}) ${fmt(bench.beat)}; free steps (${bench.step.length}) ${fmt(bench.step)}`);
+      log(`  the same in-thread at ${rate}× (${benchThread.via.join('/')}): decision beats ${fmt(benchThread.beat)}; free steps ${fmt(benchThread.step)}`);
+      const over = res.longTasks.filter((t) => t.ms > 100);
+      if (over.length) {
+        const before = (t) => res.moments.filter((m) => m.at <= t.at + t.ms).slice(-2).map((m) => `${m.what} @${m.at}`).join(' → ');
+        fail(`${over.length} long tasks over 100 ms in the ${rate}× throttled duel (2.5): ${over.map((t) => `${t.ms} ms at ${t.at} (after ${before(t)})`).join('; ')}`);
+      }
+      if (!res.usesWorker || res.worker === 0 || res.thread > 0) fail(`the enemy's decisions did not all run in the worker (${res.worker} worker, ${res.thread} in-thread)`);
+      if (!bench.via.every((v) => v === 'worker')) fail(`the AI-vs-AI timing duel did not run in the worker (${bench.via.join('/')})`);
+      if (!benchThread.via.every((v) => v === 'thread')) fail(`the in-thread timing duels did not run in-thread (${benchThread.via.join('/')})`);
+      const beats = [...res.beatMs, ...bench.beat];
+      const steps = [...res.stepMs, ...bench.step];
+      if (beats.length < 20) fail(`only ${beats.length} AI decisions at decision beats were timed`);
+      for (const [what, b, st] of [['in the worker', beats, steps], ['in-thread', benchThread.beat, benchThread.step]]) {
+        if (pct(b, 0.99) > 250) fail(`AI decisions at decision beats ${what}: p99 ${pct(b, 0.99)} ms at ${rate}× (budget 250 ms, 2.5)`);
+        if (pct(st, 0.95) > 300) fail(`AI decisions at free steps ${what}: p95 ${pct(st, 0.95)} ms at ${rate}× (budget 300 ms, 2.5)`);
+      }
+      log(
+        `  AI decision times at ${rate}×: decision beats p99 ${pct(beats, 0.99)} ms in the worker, ${pct(benchThread.beat, 0.99)} ms in-thread (budget 250); ` +
+          `free steps p95 ${pct(steps, 0.95)} / ${pct(benchThread.step, 0.95)} ms (budget 300)`,
+      );
+    } finally {
+      this.perfMode = false;
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+    }
+    this.checkErrors();
   }
 }
 

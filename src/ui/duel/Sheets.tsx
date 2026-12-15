@@ -41,6 +41,8 @@ export function LogSheet({ open, log, onClose, enemyName, turn }: { open: boolea
     return undefined;
   }, [open, log.length]);
 
+  // Closed, the sheet draws nothing: build no lines (a long log costs every render, PF-01).
+  if (!open) return <Sheet open={false} onClose={onClose} />;
   const groups: Array<{ turn: number; lines: string[] }> = [];
   for (const e of log) {
     const g = groups[groups.length - 1];

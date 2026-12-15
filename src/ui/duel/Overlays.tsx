@@ -1,7 +1,8 @@
-/** Full-board overlays: opponent intro, opening hand (mulligan), game over, and the effects layer. */
+/** Full-board overlays: the opening hand (with who you face), game over, and the effects layer. */
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useBeforePaint } from '../components/beforePaint';
 import type { JSX } from 'preact';
-import { getCardDef, getGameDb } from '../../engine';
+import { getGameDb } from '../../engine';
 import type { CardInstance, DuelState, OpponentDef, RelicDef } from '../../engine';
 import { Button } from '../components/Button';
 import { CardFace } from '../components/CardFace';
@@ -15,6 +16,7 @@ import type { BudFx, CalloutFx, FxState, LifeNumFx, SpotFx } from './fx';
 import { LIFE_NUM_HOLD_MS } from './fx';
 import { resultPetals } from './copy';
 import { mulliganDrawCount, mulligansLeft } from './logic';
+import { CURVE_LABELS, openingSummary } from './opening';
 
 const TIER_LABEL: Record<OpponentDef['tier'], string> = { normal: 'Duel', elite: 'Elite duel', boss: 'Boss duel' };
 
@@ -65,91 +67,124 @@ export function OpponentInfo({ opponent, life, relics, compact }: {
   );
 }
 
-export function IntroOverlay({ opponent, duel, position, total, onBegin }: {
+/** LR-16: the Replant reminder (0b). */
+export const REPLANT_REMINDER = 'Shuffle your hand back and draw anew (one fewer card after your free replants).';
+
+/**
+ * The opening-hand card width: as large as the screen allows, with the next card peeking in
+ * (the row swipes), and room for the opponent above and the buttons below (380 px of the
+ * height), down to 120 px on a short phone.
+ */
+export function openingCardWidth(viewport: { width: number; height: number }): number {
+  const vw = Math.min(viewport.width, 480);
+  const byWidth = (vw - 32) / 1.6;
+  const byHeight = (viewport.height - 380) / 1.4;
+  return Math.floor(Math.max(120, Math.min(240, byWidth, byHeight)));
+}
+
+/**
+ * FC-12 + LR-16: the duel's one gate. Who you face (the portrait the ladder hero morphs into,
+ * AF-11: `view-transition-name: foe-hero` in duel.css), who goes first, then your opening hand
+ * as a swipeable row of cards with their text, its shrine count and cost curve, and
+ * **Replant** / **Keep hand**. Tapping a card shows it whole; tapping the portrait or a passive
+ * opens the opponent sheet.
+ */
+export function OpeningOverlay({ opponent, duel, position, total, viewport, onKeep, onReplant, onOpponent }: {
   opponent: OpponentDef;
   duel: DuelState;
   position: number;
   total: number;
-  onBegin: () => void;
-}) {
-  const enemyFirst = duel.first === 'enemy';
-  return (
-    <div class="duel-overlay intro-overlay" role="dialog" aria-modal="true" aria-label={`${opponent.name} approaches`}>
-      <div class="intro-scroll">
-        <div class="intro-kicker">
-          <span class={`tier-tag tier-${opponent.tier}`}>{TIER_LABEL[opponent.tier]}</span>
-          <span class="faint">
-            {position + 1} of {total}
-          </span>
-        </div>
-        <OpponentInfo opponent={opponent} life={duel.players.enemy.life} relics={duel.players.enemy.relics} />
-        <p class="intro-first small muted">{enemyFirst ? `${opponent.name} takes the first turn.` : 'You take the first turn.'}</p>
-      </div>
-      <div class="intro-foot">
-        <Button variant="primary" size="lg" block onClick={onBegin} data-testid="begin-duel">
-          Begin
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-export function MulliganOverlay({ duel, viewport, onKeep, onMulligan }: {
-  duel: DuelState;
   viewport: { width: number; height: number };
   onKeep: () => void;
-  onMulligan: () => void;
+  onReplant: () => void;
+  onOpponent: () => void;
 }) {
   const hand: CardInstance[] = duel.players.player.hand;
-  const shrines = hand.filter((c) => getCardDef(c.defId).type === 'shrine').length;
+  const sum = openingSummary(hand.map((c) => c.defId));
+  const max = Math.max(1, ...sum.curve);
   const left = mulligansLeft(duel);
   const draw = mulliganDrawCount(duel);
   const ps = duel.players.player;
   const freeLeft = Math.max(0, ps.freeMulligans - ps.mulligans);
-
-  // Size the cards so the whole hand fits: 3 per row (4 for big hands), capped by height.
-  const vw = Math.min(viewport.width, 480);
-  const n = Math.max(1, hand.length);
-  const cols = n > 9 ? 4 : Math.min(3, n);
-  const rows = Math.ceil(n / cols);
-  const gap = 8;
-  const byWidth = (vw - 28 - (cols - 1) * gap) / cols;
-  const availH = viewport.height - 236;
-  const byHeight = (availH - (rows - 1) * gap) / rows / 1.4;
-  const w = Math.floor(Math.max(64, Math.min(128, byWidth, byHeight)));
-  // Below ~104px the 'md' face's two-line names and rules text collide; the 'sm' face fits (tap for details).
-  const size = w >= 104 ? 'md' : 'sm';
-
+  const passives = relicDefs(duel.players.enemy.relics);
+  const w = openingCardWidth(viewport);
+  const curveText = sum.curve.map((n, i) => `${n} at ${CURVE_LABELS[i]}`).join(', ');
   return (
-    <div class="duel-overlay mulligan-overlay" role="dialog" aria-modal="true" aria-label="Opening hand">
-      <div class="mull-head">
-        <div class="h2 title-display">Your opening hand</div>
-        <div class="small muted">
-          {shrines} shrine{shrines === 1 ? '' : 's'} · {hand.length - shrines} spirit{hand.length - shrines === 1 ? '' : 's'} & rites ·{' '}
-          {duel.first === 'player' ? 'you go first' : 'enemy goes first'}
+    <div class="duel-overlay opening-overlay" role="dialog" aria-modal="true" aria-label={`${opponent.name}: your opening hand`} data-testid="opening-hand">
+      <div class="opening-foe">
+        <button type="button" class={`opening-portrait opp-portrait ${elementClasses(opponent.elements)}`} onClick={onOpponent} aria-label={`${opponent.name}: details`} data-testid="opening-portrait">
+          <span class="opp-portrait-face">
+            <span class="opp-glyph" aria-hidden="true">
+              {opponent.glyph}
+            </span>
+          </span>
+        </button>
+        <div class="opening-foe-text">
+          <div class="opening-kicker">
+            <span class={`tier-tag tier-${opponent.tier}`}>{TIER_LABEL[opponent.tier]}</span>
+            <span class="faint">
+              {position + 1} of {total}
+            </span>
+          </div>
+          <div class="opening-foe-name title-display">{opponent.name}</div>
+          <div class="opening-foe-meta">
+            <span class="badge badge-danger">❤ {duel.players.enemy.life}</span>
+            {opponent.elements.map((e) => (
+              <ElementBadge key={e} element={e} size="sm" />
+            ))}
+            {passives.map((r) => (
+              <button key={r.id} type="button" class="opening-passive" onClick={onOpponent} data-testid="opening-passive">
+                <span aria-hidden="true">{r.glyph}</span> {r.name}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
-      <div class="mull-cards" style={{ '--mull-gap': `${gap}px` } as JSX.CSSProperties}>
+      {opponent.taunt && <p class="opening-taunt">“{opponent.taunt}”</p>}
+      <p class="opening-first" data-testid="opening-first">
+        {duel.first === 'enemy' ? `${opponent.name} takes the first turn.` : 'You take the first turn.'}
+      </p>
+      <div class="opening-sum">
+        <span class="opening-shrines" data-testid="opening-shrines">
+          <span aria-hidden="true">⛩️</span> {sum.shrines} {sum.shrines === 1 ? 'shrine' : 'shrines'}
+        </span>
+        <div class="opening-curve" role="img" aria-label={`Cost curve: ${curveText}`} data-testid="opening-curve">
+          {sum.curve.map((n, i) => (
+            <span key={i} class={`curve-col ${n === 0 ? 'is-empty' : ''}`}>
+              <span class="curve-bar" style={{ '--h': `${Math.round((n / max) * 100)}%` } as JSX.CSSProperties}>
+                <span class="curve-n">{n > 0 ? n : ''}</span>
+              </span>
+              <span class="curve-cost">{CURVE_LABELS[i]}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+      <div class="opening-cards" style={{ '--open-w': `${w}px` } as JSX.CSSProperties} data-testid="opening-cards">
         {hand.map((c) => (
-          <CardFace key={c.uid} card={c.defId} size={size} width={w} onClick={() => showCardDetail(c.defId)} class="anim-card-pop" />
+          <div key={c.uid} class="opening-card" data-testid="opening-card">
+            <CardFace card={c.defId} size="md" width={w} onClick={() => showCardDetail(c.defId)} class="anim-card-pop" />
+          </div>
         ))}
       </div>
-      <div class="mull-foot">
+      <div class="opening-foot">
         <div class="row gap-sm">
-          <Button variant="secondary" block disabled={left === 0} onClick={onMulligan} data-testid="mulligan" sub={left === 0 ? 'none left' : `draw ${draw}`}>
+          <Button variant="secondary" block disabled={left === 0} onClick={onReplant} data-testid="mulligan" sub={left === 0 ? 'none left' : `draw ${draw}`}>
             Replant
           </Button>
           <Button variant="primary" block onClick={onKeep} data-testid="keep-hand">
             Keep hand
           </Button>
         </div>
-        <div class="tiny faint text-center mull-note">
+        <p class="opening-reminder" data-testid="replant-reminder">
+          {REPLANT_REMINDER}
+        </p>
+        <p class="opening-note">
           {left === 0
             ? 'No replants left.'
             : freeLeft > 0
-              ? `${freeLeft} free replant${freeLeft === 1 ? '' : 's'} (full 7 cards) · ${left} left in total`
-              : `Each further replant draws one card fewer · ${left} left`}
-        </div>
+              ? `${freeLeft} free replant${freeLeft === 1 ? '' : 's'} left · ${left} in all`
+              : `${left} replant${left === 1 ? '' : 's'} left`}
+        </p>
       </div>
     </div>
   );
@@ -246,7 +281,8 @@ function LifeNum({ n }: { n: LifeNumFx }) {
   const ref = useRef<HTMLDivElement>(null);
   const { fast } = useFeel();
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  useLayoutEffect(() => {
+  // PF-01: placed before the next paint, without forcing layout in the task that hit.
+  useBeforePaint(() => {
     const el = ref.current;
     const p = document.querySelector(`[data-testid="${n.player}-portrait"]`);
     if (!el || !p) return;
@@ -450,10 +486,10 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
     .filter((s) => s.owner === 'player')
     .map((s) => s.id)
     .join(',');
-  useLayoutEffect(() => {
+  useBeforePaint(() => {
     if (enemyKey) setBand(measureBand(layer.current));
   }, [enemyKey]);
-  useLayoutEffect(() => {
+  useBeforePaint(() => {
     if (!ownKey) return undefined;
     // Re-measured while it shows: the bar can grow under it (a two-line hint once he slips in).
     const measure = () => {

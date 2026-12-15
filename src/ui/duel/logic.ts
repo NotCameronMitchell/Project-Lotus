@@ -709,6 +709,11 @@ export interface BarInput {
   planned?: number;
   /** The Brink hint: the Glimpse summary (5.2), from the screen. */
   glimpse?: string | null;
+  /**
+   * Whether you hold an option on their turn (`holdsOption`), when the screen has worked it out
+   * after paint (PF-01); left out, it is worked out here.
+   */
+  option?: boolean;
 }
 
 /**
@@ -780,7 +785,7 @@ function momentTitle(s: DuelState, enemyName: string): string | null {
  * your say, the enemy acting (its turn, a decision beat, its blocks) and your quiet main.
  * Attack and block modes and the drag overlays are added by the screen.
  */
-export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = null }: BarInput): BarModel {
+export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = null, option: knownOption }: BarInput): BarModel {
   const dot = dayDot(s);
   const wait = (label: string = BUTTON.wait): BarButton => ({ action: 'wait', label, disabled: true });
   if (s.winner || s.phase === 'ended') {
@@ -868,7 +873,7 @@ export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = n
       };
     }
     // Their turn. Slip in when you hold an option (a one-shot stop, 5.8).
-    const option = holdsOption(s);
+    const option = knownOption ?? holdsOption(s);
     const primary: BarButton = slipIn
       ? { action: 'slipIn', label: BUTTON.slipIn, pressed: true }
       : option

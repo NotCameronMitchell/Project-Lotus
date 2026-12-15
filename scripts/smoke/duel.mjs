@@ -37,6 +37,8 @@ export const DuelBots = (Base) =>
 
     /** 5.12's bar checks (common.mjs), then LR-01's 12 px text lint (WP-10) at the same moment. */
     async checkDuelBars(where) {
+      // The perf trace (scenes.mjs) times the page itself: no DOM-wide lints in it.
+      if (this.perfMode) return;
       await super.checkDuelBars(where);
       await this.checkDuelText(where);
     }
@@ -139,7 +141,11 @@ export const DuelBots = (Base) =>
 
     // ---- the duel tap-bots -----------------------------------------------------------
 
-    async playDuelUI() {
+    /**
+     * Play the duel on screen to its end (then Continue), or with `untilTurn` until that turn
+     * is over (the perf trace: the duel is left as it is, and the result is 'stopped').
+     */
+    async playDuelUI({ untilTurn = 0 } = {}) {
       const n = ++this.uiDuels;
       if (this.rewards > 0) this.duelsAfterReward += 1;
       const mode = this.lostDuels > 0 ? 'ai' : 'simple';
@@ -175,6 +181,10 @@ export const DuelBots = (Base) =>
         const { stage, duel } = await this.info();
         if (stage !== 'duel' || !duel) fail(`duel vanished (stage ${stage})`);
         if (duel.winner) break;
+        if (untilTurn > 0 && duel.turn > untilTurn) {
+          log(`UI duel ${n}: stopped after turn ${untilTurn} (${duel.playerLife} vs ${duel.enemyLife}), ${this.duelPlays} cards played`);
+          return 'stopped';
+        }
         // While a decision beat plays the board is staged (an earlier moment): act on the live one.
         await this.unstaged();
         // 5.12: no overflow and 44 px targets in the duel bars, at each new moment.
@@ -220,6 +230,7 @@ export const DuelBots = (Base) =>
           `${this.duelPlays} cards played, ${this.duelDragPlays} by drag, woken ${this.duelWakes}× on the enemy's turn over ${rounds} rounds`,
       );
       if (this.duelPlays > 0 && this.duelDragPlays === 0) fail(`UI duel ${n}: no card could be played by dragging`);
+      if (untilTurn > 0) return 'ended';
       const cont = this.byTestId('duel-continue');
       await cont.waitFor({ timeout: 20_000 });
       await this.shot(`duel-${n}-${won ? 'won' : 'lost'}`, { settle: 600 });
@@ -525,9 +536,9 @@ export const DuelBots = (Base) =>
         this.dragMisses += 1;
         log(`  drag (${via}) of ${uid} did not play it; using tap + Play`);
         await page.locator('[data-testid="drag-ghost"]').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
-        if (await this.visible(page.locator('.overlay'))) {
-          await this.tap(this.byTestId('sheet-close')).catch(() => {});
-          await page.locator('.overlay').waitFor({ state: 'detached' }).catch(() => {});
+        if (await this.visible(this.byTestId('hand-preview'))) {
+          await this.tap(this.byTestId('preview-close')).catch(() => {});
+          await this.byTestId('hand-preview').waitFor({ state: 'detached' }).catch(() => {});
         }
       }
       const ok = await this.tapPlay(uid, target);
@@ -543,12 +554,17 @@ export const DuelBots = (Base) =>
       const box = await slot.boundingBox();
       if (!box) fail(`hand card ${uid} not on screen`);
       await this.tap(slot, { position: { x: Math.min(12, box.width / 4), y: box.height / 2 } });
+      // FC-19: the card lifts into a preview above the hand, Play inline.
       const play = this.byTestId('play-card');
       await play.waitFor();
-      await this.shotFirst('duel-card-sheet');
+      await this.shotFirst('duel-card-preview');
+      if (!this.perfMode && !this.previewChecked) {
+        this.previewChecked = true;
+        await this.checkPreview();
+      }
       if (await play.isDisabled()) {
-        await this.tap(this.byTestId('sheet-close'));
-        await page.locator('.overlay').waitFor({ state: 'detached' });
+        await this.tap(this.byTestId('preview-close'));
+        await this.byTestId('hand-preview').waitFor({ state: 'detached' });
         return false;
       }
       await this.tap(play);
