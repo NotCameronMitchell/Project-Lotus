@@ -14,7 +14,8 @@
  * under the finger changes, and when it is released.
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { buzz, isHapticSwitchEvent } from '../feel/haptics';
+import { buzz, buzzFor, isHapticSwitchEvent } from '../feel/haptics';
+import { duelCue } from './cues';
 
 export interface Rect {
   left: number;
@@ -63,6 +64,8 @@ export interface DropResult {
   kind: 'played' | 'back';
   /** Viewport point the played card flies to before it lands (default: where it was released). */
   to?: { x: number; y: number };
+  /** 'back' because the card can't be played there (6.11: invalid drop → warning). */
+  invalid?: boolean;
 }
 
 export interface HandDragConfig {
@@ -91,6 +94,11 @@ export interface HandDrag {
   cancel: () => void;
   /** True while a card is held (also during its pick-up threshold: false). */
   isDragging: () => boolean;
+  /**
+   * AF-06: a card played by tapping flies from its hand slot (`from`, measured before it
+   * left the hand) to `to` (its target, the shrine row or the Bud) with the drag landing.
+   */
+  fly: (uid: string, defId: string, from: Rect, to: { x: number; y: number } | null) => void;
 }
 
 /** Movement (px) before a press becomes a drag (upward) or is left to scrolling (sideways). */
@@ -102,6 +110,7 @@ interface Controller {
   onPointerDown: (e: PointerEvent, uid: string, defId: string) => void;
   cancel: () => void;
   drop: () => void;
+  fly: HandDrag['fly'];
 }
 
 interface Gesture {
@@ -284,6 +293,9 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
           /* not capturable (synthetic pointer): window listeners still see it */
         }
         document.documentElement.classList.add('is-card-dragging');
+        // 6.10 `card.lift`, 6.11 lift → light.
+        duelCue('card.lift');
+        buzzFor('card.lift');
         cfgRef.current.onStart?.(g.uid);
         setView({ uid: g.uid, defId: g.defId, width: rect.width, x0: cx, y0: cy, hover: g.hover, phase: 'drag' });
         g.raf = requestAnimationFrame(tick);
@@ -373,8 +385,15 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
         if (res.kind === 'played') {
           // Inside the pointerup handler, so the iOS tick stays inside the gesture (6.11: land → medium).
           buzz('medium');
+          duelCue('card.flick');
           land(uid, defId, at, res.to, w, h);
-        } else snapBack(uid, w, h);
+        } else {
+          if (res.invalid) {
+            duelCue('ui.invalid');
+            buzzFor('card.invalid');
+          }
+          snapBack(uid, w, h);
+        }
       };
 
       function onMove(e: PointerEvent) {
@@ -484,10 +503,21 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
         if (g) release(g, false);
       };
 
-      return { onPointerDown, cancel, drop };
+      const fly = (uid: string, defId: string, from: Rect, to: { x: number; y: number } | null) => {
+        if (gesture.current?.dragging) return;
+        if (viewRef.current) finishAnimation();
+        const w = from.right - from.left;
+        const h = from.bottom - from.top;
+        const at = { x: from.left + w / 2, y: from.top + h / 2 };
+        setView({ uid, defId, width: w, x0: at.x, y0: at.y, hover: { kind: 'board' }, phase: 'land' });
+        // After the ghost has rendered at the slot.
+        later(() => land(uid, defId, at, to ?? undefined, w, h), 0);
+      };
+
+      return { onPointerDown, cancel, drop, fly };
     })();
   }
-  const { onPointerDown, cancel, drop } = ctl.current;
+  const { onPointerDown, cancel, drop, fly } = ctl.current;
 
   useEffect(() => {
     alive.current = true;
@@ -506,6 +536,7 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
     onPointerDown,
     cancel,
     isDragging: () => !!gesture.current?.dragging,
+    fly,
   };
 }
 

@@ -28,9 +28,60 @@ function glowingTarget(t) {
   return `[data-testid="bud-fan-item"][data-bud-id="${t.id}"].is-target`;
 }
 
+/** LR-01's floor for duel text (px). */
+const TEXT_FLOOR_PX = 12;
+
 /** The duel bots as a mixin over `SmokeBase` (the meta session and the scenes both use them). */
 export const DuelBots = (Base) =>
   class extends Base {
+
+    /** 5.12's bar checks (common.mjs), then LR-01's 12 px text lint (WP-10) at the same moment. */
+    async checkDuelBars(where) {
+      await super.checkDuelBars(where);
+      await this.checkDuelText(where);
+    }
+
+    /**
+     * LR-01 (WP-10): no duel text under 12 px. Every shown text with a letter or a digit on the duel
+     * screen and over it (sheets, banners, floats, the result card), `aria-hidden` text included (a
+     * tile's P/T is read by eye), at its computed size. Left out: card faces (`.card`: LR-12 gives
+     * the compact CardFace its own 11 px floor, WP-12; the hand strips are LR-02's, WP-15), text not
+     * shown (no box, `display: none`, invisible, transparent, sr-only) and glyph-only text (✦, 🌵).
+     * A size in motion gets 600 ms to settle, as in `checkDuelBars`.
+     */
+    async checkDuelText(where) {
+      let bad = await this.duelTextProblems();
+      if (bad.length) {
+        await this.page.waitForTimeout(600);
+        bad = await this.duelTextProblems();
+      }
+      if (bad.length) fail(`duel text under ${TEXT_FLOOR_PX} px (${where}):\n  ${bad.join('\n  ')}`);
+    }
+
+    async duelTextProblems() {
+      return this.page.evaluate((floor) => {
+        if (!document.querySelector('[data-testid="duel-screen"]')) return [];
+        const out = [];
+        const seen = new Set();
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (!/[\p{L}\p{N}]/u.test(n.data)) continue;
+          const el = n.parentElement;
+          if (!el || seen.has(el)) continue;
+          seen.add(el);
+          if (el.closest('.card, .sr-only, .visually-hidden, script, style, noscript, [data-testid="haptic-switch"]')) continue;
+          if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1) continue;
+          const px = parseFloat(getComputedStyle(el).fontSize);
+          if (px < floor - 0.05) {
+            const cls = typeof el.className === 'string' && el.className ? `.${el.className.trim().split(/\s+/).join('.')}` : el.tagName.toLowerCase();
+            out.push(`"${n.data.trim().slice(0, 32)}" at ${px.toFixed(1)} px (${cls}${el.closest('[aria-hidden="true"]') ? ', aria-hidden' : ''})`);
+          }
+        }
+        return out.slice(0, 12);
+      }, TEXT_FLOOR_PX);
+    }
 
     /**
      * With the say open: tap the pinned primary (`main-action`), which reads `Unfurl`,

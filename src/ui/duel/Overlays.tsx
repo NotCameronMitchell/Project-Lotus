@@ -10,7 +10,9 @@ import { ElementBadge } from '../components/ElementBadge';
 import { elementClasses } from '../components/elements';
 import { LotusEmblem } from '../components/LotusEmblem';
 import { RelicInfo } from '../components/RelicChip';
-import type { BudFx, CalloutFx, FxState, SpotFx } from './fx';
+import { DAMAGE_POP, useFeel } from '../feel';
+import type { BudFx, CalloutFx, FxState, LifeNumFx, SpotFx } from './fx';
+import { LIFE_NUM_HOLD_MS } from './fx';
 import { mulliganDrawCount, mulligansLeft } from './logic';
 
 const TIER_LABEL: Record<OpponentDef['tier'], string> = { normal: 'Duel', elite: 'Elite duel', boss: 'Boss duel' };
@@ -152,10 +154,22 @@ export function MulliganOverlay({ duel, viewport, onKeep, onMulligan }: {
   );
 }
 
-export function GameOverOverlay({ won, opponent, rebirths, onContinue }: {
+/** AF-09: the result card's numbers. */
+export interface DuelResult {
+  turns: number;
+  dealt: number;
+  played: number;
+  /** Your best play: a card name and what it did. */
+  best: { name: string; points: number } | null;
+  /** Petals this win earns (null on a loss). */
+  petals: number | null;
+}
+
+export function GameOverOverlay({ won, opponent, rebirths, result, onContinue }: {
   won: boolean;
   opponent: OpponentDef;
   rebirths: number;
+  result?: DuelResult;
   onContinue: () => void;
 }) {
   return (
@@ -174,6 +188,34 @@ export function GameOverOverlay({ won, opponent, rebirths, onContinue }: {
         <p class="gameover-text">
           {won ? `${opponent.name} bows and fades into the mist.` : `${opponent.name} stands over the garden.`}
         </p>
+        {result && (
+          <dl class="gameover-stats" data-testid="duel-result">
+            <div>
+              <dt>Turns</dt>
+              <dd>{result.turns}</dd>
+            </div>
+            <div>
+              <dt>Damage dealt</dt>
+              <dd>{result.dealt}</dd>
+            </div>
+            <div>
+              <dt>Cards played</dt>
+              <dd>{result.played}</dd>
+            </div>
+            {result.petals !== null && (
+              <div>
+                <dt>Petals</dt>
+                <dd>+{result.petals} 🌸</dd>
+              </div>
+            )}
+            {result.best && (
+              <div class="gameover-best">
+                <dt>Best play</dt>
+                <dd>{result.best.name}</dd>
+              </div>
+            )}
+          </dl>
+        )}
         {!won && (
           <p class="small muted gameover-sub">
             {rebirths > 0
@@ -185,6 +227,44 @@ export function GameOverOverlay({ won, opponent, rebirths, onContinue }: {
           Continue
         </Button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * AF-02: one combined life number per player per moment (28 px): it pops (0.6 → 1.15 → 1,
+ * 180 ms), holds 600 ms, then floats 32 px and fades. Anchored below the enemy portrait (above
+ * yours) and clamped to the viewport.
+ */
+function LifeNum({ n }: { n: LifeNumFx }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { fast } = useFeel();
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const p = document.querySelector(`[data-testid="${n.player}-portrait"]`);
+    if (!el || !p) return;
+    const r = p.getBoundingClientRect();
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(Math.max(lo, hi), v));
+    const left = clamp(r.left + r.width / 2 - w / 2, 8, vw - w - 8);
+    const top = clamp(n.player === 'enemy' ? r.bottom + 4 : r.top - h - 4, 8, vh - h - 8);
+    setPos({ left: Math.round(left), top: Math.round(top) });
+  }, []);
+  const k = fast ? 0.5 : 1;
+  const style = {
+    ...(pos ? { left: `${pos.left}px`, top: `${pos.top}px` } : { visibility: 'hidden' }),
+    '--fx-delay': `${n.delay}ms`,
+    '--pop': `${Math.round(DAMAGE_POP.popMs * k)}ms`,
+    '--hold': `${Math.round(LIFE_NUM_HOLD_MS * k)}ms`,
+    '--float': `${Math.round(DAMAGE_POP.floatMs * k)}ms`,
+  } as JSX.CSSProperties;
+  return (
+    <div ref={ref} class={`life-num is-${n.cls} life-num-${n.player}`} style={style} data-testid="life-num" data-player={n.player}>
+      <span class="life-num-in">{n.amount > 0 ? `+${n.amount}` : `-${-n.amount}`}</span>
     </div>
   );
 }
@@ -460,6 +540,9 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
           </div>
         );
       })}
+      {fx.lifeNums.map((n) => (
+        <LifeNum key={n.id} n={n} />
+      ))}
       {fx.notices.length > 0 && (
         <div class="notices">
           {fx.notices.map((n) => (

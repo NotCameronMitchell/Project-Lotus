@@ -18,7 +18,7 @@ import { createPortal } from 'preact/compat';
 import { getCardDef } from '../../engine';
 import { CardArt } from '../art/CardArt';
 import { showCardDetail } from '../components/CardDetailSheet';
-import { buzz } from '../feel';
+import { buzz, buzzFor } from '../feel';
 import { BUTTON, CHOICE, ROUND2, TITLE } from './copy';
 import { moveUp, orderIds, splitRow } from './choices';
 import type { OrderModel, OrderRow } from './choices';
@@ -57,6 +57,8 @@ export function OrderSheet({ model, rows, onRows, onConfirm }: OrderSheetProps) 
   };
   const confirm = () => {
     if (Date.now() - opened.current < RELABEL_DEBOUNCE_MS) return;
+    // 6.11: the round-2 choice buttons tick inside the tap.
+    buzzFor('choice.letBud');
     onConfirm(orderIds(rows));
   };
   const locked = model.locked ? (

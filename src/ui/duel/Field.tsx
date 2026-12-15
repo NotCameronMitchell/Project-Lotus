@@ -3,8 +3,12 @@
  * two rows, then compact 48 px tiles, and only then a sideways scroll with edge fades and a
  * "+2 ›" chip). Combat marks (LR-10, 5.6): the lifted attacker with its sword ribbon, pair
  * badges inside the tile, the Thicket fan and chip, and the Glimpse marker.
+ * AF-07: tiles glide to their new place and size when the field re-lays out (FLIP, 200 ms),
+ * and the switch between one and two rows has hysteresis (two rows at ≥ 5, one at ≤ 3).
+ * AF-04: a fallen spirit dissolves in its element (petals, splash, smoke, embers, crumble).
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { EASE, useFeel } from '../feel';
 import type { JSX } from 'preact';
 import { getCardDef, KEYWORD_INFO } from '../../engine';
 import type { Keyword, PlayerId, SpiritView } from '../../engine';
@@ -166,11 +170,16 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
     view.exhausted ? 'is-exhausted' : '',
     view.isToken ? 'is-token' : '',
     ghost ? `is-ghost ghost-${ghost.kind}` : '',
+    ghost?.kind === 'fall' && ghost.dissolve !== undefined ? `dis-${def.elements[0] ?? 'none'}` : '',
   ]
     .filter(Boolean)
     .join(' ');
 
-  const style = { '--sw': `${width}px`, ...(ghost ? { '--ghost-delay': `${ghost.delay}ms` } : {}) } as JSX.CSSProperties;
+  const style = {
+    '--sw': `${width}px`,
+    ...(ghost ? { '--ghost-delay': `${ghost.delay}ms` } : {}),
+    ...(ghost?.dissolve !== undefined ? { '--dissolve': `${ghost.dissolve}ms` } : {}),
+  } as JSX.CSSProperties;
   const label = `${view.owner === 'player' ? 'Your' : 'Enemy'} ${def.name}, ${view.power}/${shownT}${view.exhausted ? ', exhausted' : ''}${
     kws.length ? `, ${kws.map((k) => KEYWORD_INFO[k].name).join(', ')}` : ''
   }`;
@@ -277,11 +286,12 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
           🔁
         </span>
       )}
+      {ghost?.dissolve !== undefined && <span class="spirit-dissolve" aria-hidden="true" />}
       {floats?.map((f) => (
         <span
           key={f.id}
-          class={`float-num duel-float float-${f.cls === 'dmg' ? 'dmg' : f.cls === 'heal' ? 'heal' : 'buff'}`}
-          style={{ animationDelay: `${f.delay}ms` }}
+          class={`float-num duel-float float-${f.cls === 'dmg' ? 'dmg' : f.cls === 'heal' ? 'heal' : 'buff'} ${f.pop ? 'is-pop' : ''}`}
+          style={{ animationDelay: `${f.delay}ms`, ...(f.slot ? { '--slot': f.slot } : {}) } as JSX.CSSProperties}
         >
           {f.text}
         </span>
@@ -337,8 +347,12 @@ export interface TileFit {
  * MIN_W; else two rows when the field is tall enough for them at MIN_W or more (or one row
  * gives clearly smaller tiles); else compact 48 px tiles (one row, then two); only then a
  * sideways scroll.
+ * AF-07: `prevRows` (the rows shown now) adds hysteresis so a field doesn't flip back and
+ * forth as spirits come and go: by choice, one row becomes two only at ≥ 5 spirits, and two
+ * rows go back to one only at ≤ 3; at 4 the field keeps the rows it has (a row that no longer
+ * fits still switches at once). From 5 up the layout depends on the count and size alone.
  */
-export function fitTiles(n: number, width: number, height: number): TileFit {
+export function fitTiles(n: number, width: number, height: number, prevRows = 1): TileFit {
   const fit = (rows: number, ratio: number) => {
     const perRow = Math.ceil(n / rows);
     // Vertical room: row padding (14+14) plus the gap between rows (narrower between compact
@@ -350,8 +364,13 @@ export function fitTiles(n: number, width: number, height: number): TileFit {
   };
   const one = fit(1, TILE_RATIO);
   const two = n >= 4 ? fit(2, TILE_RATIO) : null;
-  if (one.raw >= MIN_W && !(two && two.raw >= 60 && two.raw > one.raw + 6)) return { w: Math.floor(one.raw), rows: 1, perRow: n, compact: false, scrolls: false };
-  if (two && two.raw >= MIN_W) return { w: Math.floor(two.raw), rows: 2, perRow: two.perRow, compact: false, scrolls: false };
+  const oneFits = one.raw >= MIN_W;
+  const twoFits = !!two && two.raw >= MIN_W;
+  const twoBetter = !!two && two.raw >= 60 && two.raw > one.raw + 6;
+  // Four spirits is the band between: they keep the rows they have (when those still fit).
+  const wantTwo = twoFits && (!oneFits || (n >= 5 ? twoBetter : n === 4 && prevRows >= 2));
+  if (oneFits && !wantTwo) return { w: Math.floor(one.raw), rows: 1, perRow: n, compact: false, scrolls: false };
+  if (two && twoFits) return { w: Math.floor(two.raw), rows: 2, perRow: two.perRow, compact: false, scrolls: false };
   const cOne = fit(1, COMPACT_RATIO);
   if (cOne.raw >= COMPACT_W) return { w: Math.floor(Math.min(cOne.raw, MIN_W - 1)), rows: 1, perRow: n, compact: true, scrolls: false };
   const cTwo = n >= 2 ? fit(2, COMPACT_RATIO) : null;
@@ -380,6 +399,10 @@ export function edgeShift(left: number, right: number, lo: number, hi: number): 
 function keepThicketsIn(root: HTMLElement): void {
   const els = root.querySelectorAll<HTMLElement>('.thicket');
   if (els.length === 0) return;
+  // Measured at rest: the board's shake (AF-01) moves the field a few px, not the screen's edge.
+  const shake = { translate: root.style.translate, rotate: root.style.rotate };
+  root.style.removeProperty('translate');
+  root.style.removeProperty('rotate');
   const fr = root.getBoundingClientRect();
   const vw = document.documentElement.clientWidth || window.innerWidth;
   const lo = Math.max(fr.left, 0) + EDGE_ROOM;
@@ -390,6 +413,81 @@ function keepThicketsIn(root: HTMLElement): void {
     const dx = Math.round(edgeShift(r.left, r.right, lo, hi));
     if (dx !== 0) el.style.setProperty('--thicket-dx', `${dx}px`);
   }
+  if (shake.translate) root.style.translate = shake.translate;
+  if (shake.rotate) root.style.rotate = shake.rotate;
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * An element's layout box relative to `root` (offsets, so transforms don't count: a lunge in
+ * flight, a FLIP in flight or the board's shake would otherwise move the box measured), less
+ * the sideways scroll of the rows between them.
+ */
+function layoutBox(el: HTMLElement, root: HTMLElement): Box {
+  const at = (from: HTMLElement) => {
+    let x = 0;
+    let y = 0;
+    let n: HTMLElement | null = from;
+    while (n && n !== root) {
+      x += n.offsetLeft;
+      y += n.offsetTop;
+      n = n.offsetParent as HTMLElement | null;
+    }
+    return { x, y, reached: n === root };
+  };
+  const own = at(el);
+  // The root isn't on the offset chain (it isn't positioned): measure both from the page.
+  const base = own.reached ? { x: 0, y: 0 } : at(root);
+  let scroll = 0;
+  for (let p = el.parentElement; p && p !== root; p = p.parentElement) scroll += p.scrollLeft;
+  return { x: own.x - base.x - scroll, y: own.y - base.y, w: el.offsetWidth, h: el.offsetHeight };
+}
+
+/** AF-07: the FLIP duration (ms); halved under Fast animations, none under calm motion. */
+export const FLIP_MS = 200;
+
+/**
+ * AF-07: when the layout key changes (tiles arrive or leave, a row switch, a new tile size),
+ * each tile that was there before glides from its old box to its new one (`translate` and
+ * `scale`, so its own CSS transforms are untouched). Boxes are layout boxes kept relative to
+ * the field, so a field that moves as a whole doesn't animate, and a box measured while the
+ * tile lunges or the board shakes is still where the tile sits.
+ */
+function useFlip(rowRef: { current: HTMLElement | null }, rootRef: { current: HTMLElement | null }, key: string): void {
+  const boxes = useRef(new Map<string, Box>());
+  const { calm, fast } = useFeel();
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const root = rootRef.current;
+    if (!row || !root) return;
+    const next = new Map<string, Box>();
+    for (const el of Array.from(row.children) as HTMLElement[]) {
+      if (el.dataset.testid !== 'spirit' || !el.dataset.uid) continue;
+      const box = layoutBox(el, root);
+      next.set(el.dataset.uid, box);
+      const old = boxes.current.get(el.dataset.uid);
+      if (!old || calm || typeof el.animate !== 'function' || box.w === 0) continue;
+      const dx = old.x + old.w / 2 - (box.x + box.w / 2);
+      const dy = old.y + old.h / 2 - (box.y + box.h / 2);
+      const sc = old.w / box.w;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sc - 1) < 0.02) continue;
+      try {
+        el.animate([{ translate: `${dx.toFixed(1)}px ${dy.toFixed(1)}px`, scale: `${sc.toFixed(3)}` }, { translate: '0px 0px', scale: '1' }], {
+          duration: fast ? FLIP_MS / 2 : FLIP_MS,
+          easing: EASE.move,
+        });
+      } catch {
+        /* no WAAPI */
+      }
+    }
+    boxes.current = next;
+  }, [key]);
 }
 
 /** A battlefield (LR-03): tiles shrink to fit, wrap to two rows, go compact, and only then scroll. */
@@ -399,7 +497,9 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
   const size = useElementSize(ref);
   const items = withGhosts(views, ghosts, owner);
   const n = Math.max(1, items.length);
-  const layout = fitTiles(n, size.width, size.height);
+  const rowsNow = useRef(1);
+  const layout = fitTiles(n, size.width, size.height, rowsNow.current);
+  rowsNow.current = layout.rows;
   const w = layout.w;
   const wrapped = layout.rows > 1;
   const scrolls = layout.scrolls && n * w + GAP * (n - 1) + 16 > size.width + 1;
@@ -421,10 +521,15 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
     setHidden((h) => (h.left === left && h.right === right ? h : { left, right }));
   };
   useLayoutEffect(measure, [scrolls, items.length, size.width, w]);
-  // Every render: a Thicket may have appeared, or the tiles moved (P4-PROD-03).
+  // A Thicket may have appeared, or the tiles moved (P4-PROD-03). Only when the tiles or the
+  // Thickets change, never on every render (the combat choreography re-renders a lot).
+  const thicketKey = items
+    .map(({ view, ghost }) => (ghost ? `g${ghost.id}` : `${view.uid}${uiFor(view).thicket?.count ?? ''}`))
+    .join(',');
   useLayoutEffect(() => {
     if (ref.current) keepThicketsIn(ref.current);
-  });
+  }, [thicketKey, w, size.width]);
+  useFlip(rowRef, ref, `${items.map(({ view, ghost }) => (ghost ? `g${ghost.id}` : view.uid)).join(',')}|${w}|${layout.rows}`);
   // Block mode: bring the attackers into view (LR-03).
   const focusKey = (focus ?? []).join(',');
   useEffect(() => {

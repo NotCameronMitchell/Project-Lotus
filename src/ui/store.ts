@@ -13,6 +13,8 @@ import type { Action, DuelState, Element, MetaState, RunState, StopPolicy } from
 import * as R from '../run';
 import type { RunSummary } from '../run';
 import { noteSays, recordSays } from './duel/pacing';
+import { emptyTally, tallyAction } from './duel/tally';
+import type { DuelTally } from './duel/tally';
 
 export type Screen = 'home' | 'run' | 'tree' | 'codex' | 'settings' | 'deck';
 
@@ -369,6 +371,29 @@ function bankRun(run: RunState, meta: MetaState): MetaState {
 // Actions (screens rely on these exact names)
 // ---------------------------------------------------------------------------
 
+/**
+ * AF-09: the current duel's result card numbers (turns come from the duel itself), tallied
+ * from every applied action. A tally belongs to the chain of states it was built from: a
+ * duel that did not come from the last tallied action (a new duel, a reload) starts afresh.
+ * It is not saved, so a reload mid-duel counts from there.
+ */
+let duelTally: DuelTally = emptyTally();
+let tallyHead: DuelState | null = null;
+
+/** The tally of the duel whose latest state is `duel` (empty for any other duel). */
+export function getDuelTally(duel: DuelState | null | undefined): DuelTally {
+  return duel && duel === tallyHead ? duelTally : emptyTally();
+}
+
+function noteTally(prev: DuelState, next: DuelState): void {
+  try {
+    duelTally = tallyAction(getDuelTally(prev), prev, next);
+    tallyHead = next;
+  } catch (err) {
+    console.error('[lotus] duel tally failed', err);
+  }
+}
+
 export const actions = {
   /** Start a new run at a Thorn level. An existing run is abandoned (its petals are banked). */
   newRun(difficulty = 0): void {
@@ -461,6 +486,7 @@ export const actions = {
       const says = recordSays();
       const nextDuel = applyAction(duel, action, { stops: stopPolicy(s), onSay: says.onSay });
       noteSays(nextDuel, says.marks);
+      noteTally(duel, nextDuel);
       const stops = stopsAfter(s.stops, duel, nextDuel);
       setState(stops === s.stops ? { run: R.updateDuel(run, nextDuel) } : { run: R.updateDuel(run, nextDuel), stops });
       return nextDuel;

@@ -4,10 +4,11 @@ import type { RefObject } from 'preact';
 import { chooseAiAction } from '../../ai';
 import { getLegalActions, validateAction } from '../../engine';
 import type { Action, AiStyle, DuelState } from '../../engine';
-import { animSpeed, cue, useFeel } from '../feel';
+import { animSpeed, useFeel } from '../feel';
 import { actions, getState } from '../store';
 import { buildFx, EMPTY_FX } from './fx';
 import type { FxEntry, FxKind, FxState } from './fx';
+import { duelBuzz, duelCue } from './cues';
 import { driverTiming, enemyMoment, saysOf } from './pacing';
 
 // ---------------------------------------------------------------------------
@@ -39,15 +40,19 @@ export function useViewport(): Size {
   return size;
 }
 
-/** Content-box size of an element (ResizeObserver). */
+/**
+ * Layout size of an element (ResizeObserver). The layout box, not the drawn one: the board's
+ * shake (AF-01) rotates the fields a little, and a rotated box's bounding rect is a few px
+ * wider. Measured mid-shake, that width would size the tiles for a field wider than the screen,
+ * and no resize would come to correct it.
+ */
 export function useElementSize<T extends HTMLElement>(ref: RefObject<T>): Size {
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
     const measure = () => {
-      const r = el.getBoundingClientRect();
-      const s = { width: Math.round(r.width), height: Math.round(r.height) };
+      const s = { width: el.offsetWidth, height: el.offsetHeight };
       setSize((cur) => (cur.width === s.width && cur.height === s.height ? cur : s));
     };
     measure();
@@ -132,10 +137,12 @@ export const lastApplied: { driverBeat: boolean } = { driverBeat: false };
  * Watches the duel state; whenever it changes (one engine action), turns its
  * events into effects and removes each one when it has played. The state the
  * screen mounts with is never animated (resume after reload).
- * `quiet`: set to true just before the player plays a card by dragging it onto
- * the board (read and cleared with the next state): its spotlight is skipped.
+ * Under calm motion the timeline swaps travel for short crossfades and drops shake and
+ * hit-stop (6.8). Its sound cues and Android buzzes play on the timeline (6.10, 6.11; iOS
+ * ticks only inside the player's own taps, so the timeline buzzes only on the vibrate path).
  */
-export function useDuelFx(duel: DuelState | null, speed: number, enemyName: string, quiet?: { current: boolean }): DuelFx {
+export function useDuelFx(duel: DuelState | null, speed: number, enemyName: string): DuelFx {
+  const { calm } = useFeel();
   const [fx, setFx] = useState<FxState>(EMPTY_FX);
   const [gameOverAt, setGameOverAt] = useState<number | null>(null);
   const [stage, setStage] = useState<DuelState | null>(null);
@@ -160,12 +167,10 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
     const driverBeat = lastApplied.driverBeat;
     lastApplied.driverBeat = false;
     if (!duel || !p || p === duel) return;
-    const quietOwnCast = !!quiet?.current;
-    if (quiet) quiet.current = false;
     if (!duel.events?.length) return;
     let batch;
     try {
-      batch = buildFx(p, duel, { speed, enemyName, nextId: () => ids.current++, quietOwnCast, driverBeat, says: saysOf(duel) });
+      batch = buildFx(p, duel, { speed, calm, enemyName, nextId: () => ids.current++, driverBeat, says: saysOf(duel) });
     } catch (err) {
       console.error('[lotus] duel fx failed', err);
       return;
@@ -186,7 +191,8 @@ export function useDuelFx(duel: DuelState | null, speed: number, enemyName: stri
       }, wait);
     }
     // A choice's `choice.open` plays as its surface appears: after an earlier batch still playing, too.
-    for (const c of batch.cues) later(() => cue(c.id), c.id === 'choice.open' ? Math.max(c.at, wait) : c.at);
+    for (const c of batch.cues) later(() => duelCue(c.id, c.opts), c.id === 'choice.open' ? Math.max(c.at, wait) : c.at);
+    for (const b of batch.buzzes) later(() => duelBuzz(b.name), b.at);
     if (batch.entries.length === 0) return;
     setFx((cur) => addEntries(cur, batch.entries));
     // Group removals by end time.

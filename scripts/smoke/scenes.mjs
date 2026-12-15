@@ -91,6 +91,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     // Fast animations (beats are never shortened by it); auto-end off except in its own scene.
     await page.evaluate(() => window.__lotus.store.actions.setSettings({ fastAnimations: true, autoEnd: false }));
     log(`scenes at ${this.tag}`);
+    await page.evaluate(() => window.__lotusDev.resetCues());
     const only = (process.env.SMOKE_SCENES ?? '').split(',').filter(Boolean);
     const scenes = [
       'bud',
@@ -117,6 +118,10 @@ export class Scenes extends DuelBots(SmokeBase) {
       'rustleConfirm',
       'thicketEdge',
       'blockLines',
+      // WP-10
+      'combatMotion',
+      'cueTour',
+      'dragLinks',
     ];
     for (const name of scenes) {
       if (only.length && !only.includes(name)) continue;
@@ -128,6 +133,15 @@ export class Scenes extends DuelBots(SmokeBase) {
         a.resetStops?.();
       });
     }
+    // SH-02 (WP-10): every duel cue of 6.10 fired in the scripted duels (the dev hooks count them).
+    await this.settle();
+    const cueCounts = await page.evaluate(() => ({ ids: window.__lotusDev.cueIds, n: window.__lotusDev.cues(), batches: window.__lotusDev.abilityBatches() }));
+    log(`  ${this.tag} cues: ${cueCounts.ids.map((id) => `${id} ${cueCounts.n[id] ?? 0}`).join(', ')}`);
+    if (only.length === 0) {
+      const missing = cueCounts.ids.filter((id) => !(cueCounts.n[id] > 0));
+      if (missing.length) fail(`${this.tag}: these duel cues of 6.10 never fired in the scenes: ${missing.join(', ')}`);
+      log(`  ${this.tag} cue count: all ${cueCounts.ids.length} duel cues of 6.10 fired; bud.ability ${cueCounts.n['bud.ability']}× for ${cueCounts.batches} ability batches`);
+    }
     const pacing = await page.evaluate(() => ({ ...window.__lotusDev.pacing }));
     log(`  ${this.tag}: ${pacing.decisions} AI decisions, ${pacing.overruns} overran their beat (max compute ${pacing.maxComputeMs} ms)`);
     if (pacing.overruns > 0) log(`  note: ${pacing.overruns} AI decisions overran a beat (a perf bug to look at, not a pacing failure)`);
@@ -136,8 +150,22 @@ export class Scenes extends DuelBots(SmokeBase) {
 
   // ---- helpers ---------------------------------------------------------------
 
+  /**
+   * Wait (up to `ms`) until the duel's effects timeline has played (`data-settled`), so the
+   * cues still pending from the last moment fire before the next fixture replaces the duel.
+   */
+  async settle(ms = 6_000) {
+    await this.page
+      .waitForFunction(() => {
+        const root = document.querySelector('[data-testid="duel-screen"]');
+        return !root || root.dataset.settled === 'true';
+      }, null, { timeout: ms, polling: 50 })
+      .catch(() => {});
+  }
+
   async load(name, opts = {}) {
     const { page } = this;
+    await this.settle();
     await page.evaluate(([n, o]) => window.__lotusDev.loadFixture(n, o), [name, opts]);
     await this.byTestId('duel-screen').waitFor();
     await page.waitForFunction(() => {
@@ -1457,6 +1485,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('sheet-close'));
     await page.locator('.overlay').waitFor({ state: 'detached' });
     // Then Elder Solcinder: its arrival fells your three Sprouts; three recalls bud as one row.
+    await this.settle();
+    const before = await page.evaluate(() => ({ cues: window.__lotusDev.cues()['bud.ability'] ?? 0, batches: window.__lotusDev.abilityBatches() }));
     await page.evaluate(() =>
       window.__lotusDev.enemyAction((s) => {
         const elder = s.players.enemy.hand.find((c) => c.defId === 'elder_solcinder');
@@ -1476,7 +1506,13 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('sheet-close'));
     await page.locator('.overlay').waitFor({ state: 'detached' });
     if (await page.evaluate(() => !!window.__appeared?.['order-sheet'])) fail(`${this.tag}: an order sheet opened for identical copies`);
-    log(`  ${this.tag} ability rows: "${r.text}" (${r.twoLines ? 'two lines' : 'one line'}, ribbon ${r.ribbonPx} px), "×3" recall row, no order sheet`);
+    // SH-02 (6.10): bud.ability plays once per batch: the three recalls ask for it once.
+    await this.settle();
+    const after = await page.evaluate(() => ({ cues: window.__lotusDev.cues()['bud.ability'] ?? 0, batches: window.__lotusDev.abilityBatches() }));
+    const asked = after.cues - before.cues;
+    const batches = after.batches - before.batches;
+    if (batches < 2 || asked !== batches) fail(`${this.tag}: bud.ability played ${asked}× for ${batches} ability batches (his arrival, then your three recalls as one batch)`);
+    log(`  ${this.tag} ability rows: "${r.text}" (${r.twoLines ? 'two lines' : 'one line'}, ribbon ${r.ribbonPx} px), "×3" recall row, no order sheet; bud.ability ${asked}× for ${batches} batches`);
   }
   // ---- P4 fixes ----------------------------------------------------------------------
 
@@ -1657,4 +1693,412 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.shot('block-lines');
     log(`  ${this.tag} block lines (layouts ${rows.layouts.join('/')}): ${pairs.length} lines, each end on its own attacker and blocker`);
   }
+
+  // ---- WP-10 (duel motion and sound) ----------------------------------------------------
+
+  /**
+   * AF-01, AF-02, 6.8: Scorchhorn Bison (5) and Wildfire Wyrm (6) attack his empty board. The step
+   * plays as one beat: both tiles wind up and lunge at his portrait (`translate` animations), the
+   * board shakes (11 damage), one combined "-11" pops below his portrait inside the screen, and his
+   * life rolls down to 9. Then the same under calm motion: no travel and no shake, the number still
+   * shows.
+   */
+  async combatMotionScene() {
+    const { page } = this;
+    const seen = {};
+    for (const calm of [false, true]) {
+      await page.evaluate((c) => window.__lotus.store.actions.setSettings({ calmMotion: c ? 'on' : 'system' }), calm);
+      await this.load('combatMotion', { hold: true });
+      const tiles = await page.evaluate(() => window.__lotusDev.getDuel().players.player.spirits.map((x) => x.uid));
+      for (const uid of tiles) {
+        await this.tap(this.tile(uid));
+        await this.waitDuel((u) => !!document.querySelector(`[data-uid="${u}"].is-planned`), uid, 5_000, 'a planned attacker');
+      }
+      // Sample every frame: tile travel (WAAPI `translate`), the shake (the rows' `translate`), the life numbers, his life.
+      await page.evaluate(() => {
+        const rec = (window.__motion = { travel: 0, shake: 0, nums: [], lives: [] });
+        const t0 = performance.now();
+        const moved = (v) => !!v && v !== 'none' && !/^0(px)?( 0(px)?)?$/.test(v.trim());
+        const tick = () => {
+          for (const a of document.getAnimations()) {
+            const el = a.effect?.target;
+            if (!el?.matches?.('[data-testid="spirit"]') || typeof a.effect.getKeyframes !== 'function') continue;
+            if (a.effect.getKeyframes().some((k) => moved(k.translate))) rec.travel++;
+          }
+          for (const f of document.querySelectorAll('.board > .field, .board > .talisman-row')) if (moved(f.style.translate)) rec.shake++;
+          for (const n of document.querySelectorAll('[data-testid="life-num"]')) {
+            const r = n.getBoundingClientRect();
+            if (r.width > 0) rec.nums.push({ text: n.textContent.trim(), player: n.dataset.player, l: r.left, r: r.right, t: r.top, b: r.bottom, px: parseFloat(getComputedStyle(n.firstElementChild ?? n).fontSize) });
+          }
+          const life = document.querySelector('[data-testid="enemy-life"]')?.textContent.replace(/\D+/g, '');
+          if (life && rec.lives[rec.lives.length - 1] !== life) rec.lives.push(life);
+          if (performance.now() - t0 < 15_000) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        window.__lotusDev.holdEnemy(false);
+      });
+      const { duel } = await this.info();
+      const attack = this.byTestId('main-action');
+      await this.controlReady(attack);
+      await this.tapControl(attack, duel, 'Attack ×2');
+      await this.waitDuel(() => window.__lotusDev.getDuel().players.enemy.life === 9, null, 20_000, 'the attack to land (his life 9)');
+      await this.settle();
+      await this.checkDuelBars(`combat motion${calm ? ' (calm)' : ''} at ${this.tag}`);
+      const rec = await page.evaluate(() => window.__motion);
+      const shownLife = await page.evaluate(() => document.querySelector('[data-testid="enemy-life"]')?.textContent.replace(/\D+/g, ''));
+      if (shownLife !== '9') fail(`${this.tag}: his life counter shows ${shownLife} after the hit, expected 9 (rolled: ${rec.lives.join(' → ')})`);
+      const vw = this.viewport[0];
+      const vh = this.viewport[1];
+      const texts = [...new Set(rec.nums.map((n) => `${n.player} ${n.text}`))];
+      if (texts.length !== 1 || texts[0] !== 'enemy -11') fail(`${this.tag}: the step's life numbers were ${JSON.stringify(texts)}, expected one "-11" for Old Ruo (AF-02)`);
+      const out = rec.nums.find((n) => n.l < 0 || n.r > vw || n.t < 0 || n.b > vh);
+      if (out) fail(`${this.tag}: the life number ran off the screen (${Math.round(out.l)}–${Math.round(out.r)} × ${Math.round(out.t)}–${Math.round(out.b)})`);
+      const small = rec.nums.find((n) => n.px < 12);
+      if (small) fail(`${this.tag}: the life number is ${small.px} px`);
+      if (calm) {
+        if (rec.travel > 0 || rec.shake > 0) fail(`${this.tag}: calm motion still moved the board (${rec.travel} travel frames, ${rec.shake} shake frames)`);
+      } else {
+        if (rec.travel === 0) fail(`${this.tag}: the attackers never wound up or lunged (AF-01)`);
+        if (rec.shake === 0) fail(`${this.tag}: 11 damage at once did not shake the board (6.8)`);
+        if (rec.lives.length < 3) fail(`${this.tag}: his life jumped ${rec.lives.join(' → ')} instead of rolling (AF-02)`);
+      }
+      seen[calm ? 'calm' : 'normal'] = rec;
+      await this.shot(`combat-motion${calm ? '-calm' : ''}`);
+    }
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ calmMotion: 'system' }));
+    const n = seen.normal;
+    log(
+      `  ${this.tag} combat motion: ${n.travel} lunge frames, ${n.shake} shake frames, "-11" under his portrait, life ${n.lives[0]} → ${n.lives[n.lives.length - 1]} in ${n.lives.length - 1} steps; ` +
+        `calm: ${seen.calm.travel} travel and ${seen.calm.shake} shake frames`,
+    );
+    await this.shakeResizeCheck();
+  }
+
+  /**
+   * The shake turns the fields a fraction of a degree. A field that resizes mid-shake (the phase
+   * bar's hint changes as the damage lands) must still size its tiles for its layout box, not for
+   * the wider box of its turned outline: else the tiles stay a few px too big and the last one
+   * pokes past the screen's edge until the next resize.
+   */
+  async shakeResizeCheck() {
+    const { page } = this;
+    const [vw, vh] = this.viewport;
+    await this.load('thicketEdge');
+    const sizes = () =>
+      page.evaluate(() =>
+        ['player', 'enemy'].map((o) =>
+          [...document.querySelectorAll(`[data-testid="field-${o}"] [data-testid="spirit"]`)].map((t) => t.style.getPropertyValue('--sw')).join(','),
+        ),
+      );
+    const resized = async (turn) => {
+      await page.evaluate((r) => document.querySelectorAll('.board > .field').forEach((f) => (f.style.rotate = r)), turn);
+      await page.setViewportSize({ width: vw, height: vh - 44 });
+      await page.waitForTimeout(300);
+      await page.evaluate(() => document.querySelectorAll('.board > .field').forEach((f) => f.style.removeProperty('rotate')));
+      await page.waitForTimeout(400);
+      const out = await sizes();
+      await page.setViewportSize({ width: vw, height: vh });
+      await page.waitForTimeout(400);
+      return out;
+    };
+    const still = await resized('0deg');
+    const shaken = await resized('0.6deg');
+    if (still.join('|') !== shaken.join('|')) {
+      fail(`${this.tag}: a field resized mid-shake sized its tiles for its turned outline (${shaken.join(' / ')} instead of ${still.join(' / ')})`);
+    }
+    await this.checkDuelBars(`shake resize at ${this.tag}`);
+    log(`  ${this.tag} a field resized mid-shake keeps its tile size (${still[0].split(',')[0]})`);
+  }
+
+  /**
+   * SH-02 (6.10): the cue tour. The scenes before it play most of the duel cues; this one plays the
+   * rest through the real controls: a dragged shrine (card.lift, card.flick, shrine.play), Morning
+   * Nectar (energy.gain), Blackpetal Kiss at his Sage (debuff), Kilnstrike Blessing (heal), a Kiss
+   * that drops when his Receding Wave takes its only target (bud.drop), Second Moonrise (extraTurn)
+   * and The Great Returning (wheel), an empty-deck Dawn (wilt), a win and a loss (duel.win,
+   * duel.lose). The win also checks AF-08 and AF-09: his life shows 0, never below; the result card
+   * shows its numbers; one Continue only.
+   */
+  async cueTourScene() {
+    const { page } = this;
+    const hand = async (defId) => (await this.duel()).players.player.hand.find((c) => c.defId === defId)?.uid;
+    const settleBud = async (what) => {
+      await this.unfurlAll(what);
+      await this.unstaged();
+    };
+
+    // Casts.
+    await this.load('tourCast');
+    const shrine = await hand('shrine_bloom');
+    const dragged = await this.dragCard(shrine, null, 'touch');
+    if (dragged !== 'played') fail(`${this.tag}: the shrine could not be dragged out (${dragged})`);
+    await this.waitDuel(() => window.__lotusDev.getDuel().players.player.shrines.length === 6, null, 10_000, 'the dragged shrine');
+    await this.tapPlay(await hand('bl_morning_nectar'), null);
+    await settleBud('Morning Nectar');
+    const sage = await this.spiritUid('enemy', 'pillar_sage');
+    await this.tapPlay(await hand('ec_sh_blackpetal_kiss'), { kind: 'spirit', uid: sage });
+    await settleBud('Blackpetal Kiss');
+    await this.tapPlay(await hand('ec_mu_kilnstrike_blessing'), { kind: 'player', player: 'enemy' });
+    await settleBud('Kilnstrike Blessing');
+    await this.waitDuel(() => window.__lotusDev.getDuel().players.player.life === 17, null, 10_000, 'the Blessing to heal you to 17');
+
+    // A drop.
+    await this.load('tourDrop', { hold: true });
+    const swan = await this.spiritUid('enemy', 'mistveil_swan');
+    await page.evaluate((target) => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => {
+        const wave = s.players.enemy.hand.find((c) => c.defId === 'receding_wave');
+        return wave && s.bud.length === 1 ? { type: 'cast', player: 'enemy', uid: wave.uid, target: { kind: 'spirit', uid: target } } : null;
+      });
+      dev.holdEnemy(false);
+    }, swan);
+    await this.tapPlay(await hand('ec_sh_blackpetal_kiss'), { kind: 'spirit', uid: swan });
+    // He answers with the Wave; holding nothing, you let it unfurl (in his action), and the Kiss drops.
+    await this.waitDuel(
+      () => {
+        const d = window.__lotusDev.getDuel();
+        return d.players.player.graveyard.some((c) => c.defId === 'ec_sh_blackpetal_kiss') || (d.bud.length === 2 && d.priority === 'player');
+      },
+      null,
+      15_000,
+      'his Receding Wave',
+    );
+    await settleBud('his Wave and your Kiss');
+    const dropped = await page.evaluate(() => window.__lotusDev.getDuel().players.player.graveyard.some((c) => c.defId === 'ec_sh_blackpetal_kiss'));
+    if (!dropped) fail(`${this.tag}: the Kiss did not drop into your Fallen pile`);
+
+    // Big moments.
+    await this.load('tourTurns');
+    await this.tapPlay(await hand('pr_second_moonrise'), null);
+    await settleBud('Second Moonrise');
+    await this.tapPlay(await hand('pr_the_great_returning'), null);
+    await settleBud('The Great Returning');
+    await this.waitDuel(() => window.__lotusDev.getDuel().players.player.extraTurns === 1, null, 10_000, 'the extra turn');
+
+    // Wilt: his main 2 ends; your Dawn draws from an empty deck.
+    await this.load('tourWilt');
+    await this.waitDuel(() => window.__lotusDev.getDuel().players.player.wiltCount > 0, null, 20_000, 'your wilt at Dawn');
+
+    // A win: his life shows 0 (AF-08), the result card (AF-09), one Continue.
+    await this.load('tourWin');
+    await this.tapPlay(await hand('cinder_arrow'), { kind: 'player', player: 'enemy' });
+    await this.waitDuel(() => window.__lotusDev.getDuel().winner === 'player', null, 15_000, 'the win');
+    await this.byTestId('duel-result').waitFor({ timeout: 15_000 });
+    await this.settle();
+    const end = await page.evaluate(() => {
+      const shown = (el) => !!el && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== 'hidden';
+      const conts = [...document.querySelectorAll('button')].filter((b) => /^\s*Continue\s*$/.test(b.textContent) && shown(b));
+      return {
+        engine: window.__lotusDev.getDuel().players.enemy.life,
+        shown: document.querySelector('[data-testid="enemy-life"]')?.textContent.replace(/[^\d-]+/g, ''),
+        continues: conts.length,
+        result: document.querySelector('[data-testid="duel-result"]')?.innerText.replace(/\s+/g, ' ').trim(),
+      };
+    });
+    if (end.shown !== '0') fail(`${this.tag}: at ${end.engine} life his counter shows "${end.shown}", expected 0 (AF-08)`);
+    if (end.continues !== 1) fail(`${this.tag}: ${end.continues} Continue buttons show with the result card (AF-08: one)`);
+    if (!/Turns/.test(end.result ?? '') || !/Damage dealt 3/.test(end.result ?? '') || !/Cards played 1/.test(end.result ?? '') || !/Best play Cinder Arrow/.test(end.result ?? '')) {
+      fail(`${this.tag}: the result card reads "${end.result}" (AF-09: turns, damage dealt, cards played, best play)`);
+    }
+    await this.checkDuelText(`the result card at ${this.tag}`);
+    await this.shot('result-card');
+
+    // A loss.
+    await this.load('tourLose', { hold: true });
+    await page.evaluate(() => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => {
+        const arrow = s.players.enemy.hand.find((c) => c.defId === 'cinder_arrow');
+        return arrow ? { type: 'cast', player: 'enemy', uid: arrow.uid, target: { kind: 'player', player: 'player' } } : null;
+      });
+      dev.holdEnemy(false);
+    });
+    await this.waitDuel(() => window.__lotusDev.getDuel().winner === 'enemy', null, 20_000, 'the loss');
+    await this.byTestId('duel-continue').waitFor({ timeout: 15_000 });
+    await this.settle();
+    log(`  ${this.tag} cue tour: drag, energy, debuff, heal, drop, extra turn, wheel, wilt, win ("${end.result}", life shown ${end.shown} at ${end.engine}, ${end.continues} Continue) and loss`);
+  }
+
+  /**
+   * A real touch drag (CDP touch events) from the centre of `from` to the centre of `to`. The
+   * finger rests on the target before it lifts, as a drop does (the target lights first): a
+   * release at full speed makes Chromium's gesture detector start a fling, and the next touch
+   * that stops it gets no click (tap suppression), so a tap soon after would be lost to the
+   * browser, not to the app.
+   */
+  async touchDrag(from, to) {
+    const a = await from.boundingBox();
+    const b = await to.boundingBox();
+    if (!a || !b) fail(`${this.tag}: a drag end is not on screen`);
+    const start = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+    const end = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    const cdp = await this.touchSession();
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] : [] });
+    await touch('touchStart', start);
+    let line = false;
+    for (let i = 1; i <= 12; i++) {
+      const k = i / 12;
+      await touch('touchMove', { x: start.x + (end.x - start.x) * k, y: start.y + (end.y - start.y) * k });
+      await this.page.waitForTimeout(16);
+      if (i === 8) line = await this.visible(this.byTestId('drag-link'));
+    }
+    for (let i = 0; i < 4; i++) {
+      await touch('touchMove', end);
+      await this.page.waitForTimeout(30);
+    }
+    await touch('touchEnd', null);
+    return line;
+  }
+
+  /**
+   * P4-PROD-07: the drag paths of 5.6 and 5.4c. On his attack you drag Needlecrown Saguaro onto his
+   * Bison, then Hollowhorn Stalker onto it too ("Thicket ×2 · 5 vs 6"), and drop Pillar Sage on the
+   * Swan (refused with its reason). Then, in the re-aim, you drag from the Bud chip onto a glowing
+   * target and The Gleaner's ability takes it.
+   */
+  async dragLinksScene() {
+    const { page } = this;
+    await this.load('thicket', { hold: true });
+    await this.enemyAttacks();
+    const bison = await this.spiritUid('enemy', 'em_scorchhorn_bison');
+    const swan = await this.spiritUid('enemy', 'mistveil_swan');
+    const saguaro = await this.spiritUid('player', 'ec_bl_needlecrown_saguaro');
+    const stalker = await this.spiritUid('player', 'ec_sh_hollowhorn_stalker');
+    const sage = await this.spiritUid('player', 'pillar_sage');
+    await page.locator('.duel-screen.is-blocking').waitFor({ timeout: 15_000 });
+    await this.unstaged();
+    let lines = 0;
+    for (const b of [saguaro, stalker]) if (await this.touchDrag(this.tile(b), this.tile(bison))) lines++;
+    const chip = page.locator(`[data-uid="${bison}"] [data-testid="thicket-chip"]`);
+    await chip.waitFor({ timeout: 5_000 });
+    const chipText = await chip.getAttribute('data-text');
+    if (chipText !== 'Thicket ×2 · 5 vs 6') fail(`${this.tag}: after two drags onto the Bison the Thicket chip reads "${chipText}"`);
+    if (lines !== 2) fail(`${this.tag}: the drag line showed in ${lines} of 2 drags`);
+    if (await this.visible(page.locator('.card-detail'))) fail(`${this.tag}: a drag opened a card's details`);
+    await this.touchDrag(this.tile(sage), this.tile(swan));
+    await this.waitDuel(() => !!document.querySelector('.toast'), null, 5_000, 'the reason Pillar Sage cannot block the Swan');
+    const toast = (await page.locator('.toast').innerText()).trim();
+    if (!/Needs Drift or Canopy to block it/.test(toast)) fail(`${this.tag}: the refused drag says "${toast}"`);
+    if (await page.locator(`[data-uid="${sage}"] .pair-badge.pair-blocker`).count()) fail(`${this.tag}: the refused drag paired the Sage anyway`);
+    // A tap right after a drag is a tap: only the drag's own click is swallowed (a touch drag
+    // leaves none, so a blanket swallow would eat the next tap instead).
+    await this.tap(this.tile(sage));
+    await this.waitDuel((u) => !!document.querySelector(`[data-testid="spirit"][data-uid="${u}"].is-selected`), sage, 3_000, 'a tap right after a drag to pick the Sage');
+    await this.shot('drag-thicket');
+
+    // Re-aim by dragging from the Bud chip.
+    await this.load('reaim', { hold: true });
+    await page.evaluate(() => {
+      window.__lotusDev.enemyAction((s) => {
+        const wave = s.players.enemy.hand.find((c) => c.defId === 'receding_wave');
+        const sw = s.players.enemy.spirits.find((x) => x.defId === 'mistveil_swan');
+        return s.bud.length && wave && sw ? { type: 'cast', player: 'enemy', uid: wave.uid, target: { kind: 'spirit', uid: sw.uid } } : null;
+      });
+      window.__lotusDev.holdEnemy(false);
+    });
+    const d0 = await this.duel();
+    const gleaner = d0.players.player.hand.find((c) => c.defId === 'hollow_reaper').uid;
+    const swan2 = d0.players.enemy.spirits.find((x) => x.defId === 'mistveil_swan').uid;
+    await this.tapPlay(gleaner, { kind: 'spirit', uid: swan2 });
+    await this.unfurlUntil((d) => d.choices[0]?.kind === 'aim', 'the re-aim');
+    await this.byTestId('aim-banner').waitFor();
+    const target = page.locator('[data-testid="spirit"].is-target').first();
+    const pick = await target.getAttribute('data-uid');
+    const line = await this.touchDrag(this.byTestId('bud-chip'), target);
+    await this.waitDuel(() => !window.__lotusDev.getDuel().choices.length, null, 10_000, 'the re-aim to be answered by the drag');
+    if (await this.visible(page.locator('.bud-sheet'))) fail(`${this.tag}: the drag from the Bud chip opened the Bud sheet`);
+    await this.waitDuel((u) => !window.__lotusDev.getDuel().players.enemy.spirits.some((x) => x.uid === u), pick, 15_000, 'the dragged-to target to fall');
+    if (!line) fail(`${this.tag}: no drag line from the Bud chip`);
+    log(`  ${this.tag} drag links: two drags made "${chipText}", a refused drag said "${toast}", a tap right after it picked the Sage, a drag from the Bud chip re-aimed`);
+  }
+
+  /**
+   * 6.11 (WP-10): on iOS the round-2 choice buttons tick inside the tap. Run in a Chromium context
+   * that looks like iOS 18 (its user agent, and the `switch` control the iOS path needs), so the
+   * haptics take the iOS path: each tick toggles the hidden switch. The init script (`IOS_TICKS`)
+   * records each toggle and whether a trusted tap was being dispatched then. The order sheet's
+   * `Let them bud`, `Stake 2`, `Don't stake` and a re-aim target must each tick inside their tap;
+   * no tick may fall outside a gesture (iOS would drop it).
+   */
+  async iosChoiceTicks() {
+    const { page } = this;
+    await page.goto(this.url, { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__lotusDev && !!window.__lotus?.store, null, { timeout: 20_000 });
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ fastAnimations: true, autoEnd: false, haptics: true }));
+    log(`iOS haptics (an iOS 18 user agent in Chromium) at ${this.tag}`);
+    for (const name of ['order', 'stake', 'reaim']) {
+      await this[`${name}Scene`]();
+      await page.evaluate(() => {
+        const a = window.__lotus.store.actions;
+        a.setSettings({ wake: 'light' });
+        a.resetStops?.();
+      });
+    }
+    await this.settle();
+    const ticks = await page.evaluate(() => window.__iosTicks);
+    const inside = (what) => ticks.filter((t) => t.inside && what(t.tap ?? ''));
+    const has = (id) => (x) => x.split('<').includes(id);
+    const want = [
+      ['order-confirm', has('order-confirm')],
+      ['stake-pay', has('stake-pay')],
+      ['stake-decline', has('stake-decline')],
+      ['a re-aim target', (x) => has('spirit')(x) || has('enemy-portrait')(x) || has('player-portrait')(x) || has('bud-fan-item')(x)],
+    ];
+    for (const [label, match] of want) if (inside(match).length === 0) fail(`${this.tag}: no haptic tick inside the tap on ${label} (iOS path; ticks: ${JSON.stringify(ticks.slice(-12))})`);
+    const outside = ticks.filter((t) => !t.inside);
+    if (outside.length) fail(`${this.tag}: ${outside.length} haptic ticks outside a gesture on the iOS path (iOS drops them): ${JSON.stringify(outside.slice(0, 6))}`);
+    log(`  iOS haptics: ${ticks.length} ticks, all inside taps (${[...new Set(ticks.map((t) => (t.tap ?? '').split('<')[0]))].join(', ')})`);
+  }
 }
+
+/**
+ * The init script of the iOS haptics check (`iosChoiceTicks`): an iOS 18 switch control, and a
+ * record of each tick (a click on the hidden switch's label) with the trusted tap being dispatched
+ * at that moment, if any.
+ */
+export const IOS_TICKS = () => {
+  Object.defineProperty(HTMLInputElement.prototype, 'switch', {
+    configurable: true,
+    get() {
+      return this.hasAttribute('switch');
+    },
+    set(v) {
+      if (v) this.setAttribute('switch', '');
+      else this.removeAttribute('switch');
+    },
+  });
+  window.__iosTicks = [];
+  let tap = null;
+  // The test ids from the tapped element up (the nearest first): "spirit-pt<spirit<field-enemy<…".
+  const testid = (el) => {
+    const ids = [];
+    for (let x = el; x && x !== document.body; x = x.parentElement) if (x.dataset?.testid) ids.push(x.dataset.testid);
+    return ids.join('<') || (el?.tagName ?? '?');
+  };
+  for (const type of ['pointerup', 'click', 'touchend']) {
+    window.addEventListener(
+      type,
+      (e) => {
+        if (!e.isTrusted) return;
+        const mine = { type, what: testid(e.target) };
+        tap = mine;
+        setTimeout(() => {
+          if (tap === mine) tap = null;
+        }, 0);
+      },
+      true,
+    );
+    window.addEventListener(type, (e) => {
+      if (e.isTrusted) tap = null;
+    });
+  }
+  window.addEventListener(
+    'click',
+    (e) => {
+      if (e.isTrusted || !(e.target instanceof HTMLLabelElement) || e.target.dataset.testid !== 'haptic-switch') return;
+      window.__iosTicks.push({ inside: !!tap, tap: tap?.what ?? null, on: tap?.type ?? null });
+    },
+    true,
+  );
+};

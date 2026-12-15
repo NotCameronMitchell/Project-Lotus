@@ -12,6 +12,7 @@ import type { DuelState } from '../../engine';
 import { build } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
 import { actions, devLoadDuel, getState, subscribe } from '../store';
+import { cueStats, DUEL_CUES, resetCueStats } from './cues';
 import { driverScript, pacingStats, wakeStats } from './hooks';
 import type { ScriptedEnemyAction } from './hooks';
 
@@ -242,6 +243,59 @@ const FIXTURES: Record<string, () => BuildSpec> = {
       spirits: ['em_scorchhorn_bison', 'pillar_sage', 'pillar_sage', 'pillar_sage', 'em_scorchhorn_bison'],
     },
   }),
+
+  // ---- WP-10 (SH-02's cue tour, AF-01/AF-02/AF-09 motion) ---------------------------------
+
+  /**
+   * Cue tour, casts: your main phase. You drag a Bloom shrine out (card.lift, shrine.play), then
+   * cast Morning Nectar (energy.gain), Blackpetal Kiss at his Pillar Sage (debuff) and Kilnstrike
+   * Blessing at Old Ruo (its 3 damage, then heal: you are at 14).
+   */
+  tourCast: () => ({
+    player: {
+      life: 14,
+      hand: ['shrine_bloom', 'bl_morning_nectar', 'ec_sh_blackpetal_kiss', 'ec_mu_kilnstrike_blessing'],
+      shrines: ['shrine_bloom', 'shrine_shade', 'shrine_ember', 'shrine_stone', 'shrine_tide'].map((id) => ({ defId: id, exhausted: false })),
+      deck: deckOf('shrine_bloom'),
+    },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['pillar_sage'] },
+  }),
+  /** Cue tour, a drop: you cast Blackpetal Kiss at his only spirit; he returns it with Receding Wave (enemyAction); the Kiss drops. */
+  tourDrop: () => ({
+    player: { hand: ['ec_sh_blackpetal_kiss'], shrines: shrines('shrine_shade', 2), deck: deckOf('shrine_shade') },
+    enemy: { hand: ['receding_wave'], shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan'] },
+  }),
+  /** Cue tour, big moments: Second Moonrise (extraTurn), then The Great Returning (wheel). */
+  tourTurns: () => ({
+    player: { hand: ['pr_second_moonrise', 'pr_the_great_returning'], shrines: shrines('shrine_tide', 5), deck: deckOf('shrine_tide') },
+    enemy: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+  }),
+  /** Cue tour, wilt: his main 2 with nothing to do; your deck is empty, so your Dawn draw wilts you. */
+  tourWilt: () => ({
+    active: 'enemy',
+    phase: 'main2',
+    player: { hand: [], shrines: shrines('shrine_tide', 2), deck: [] },
+    enemy: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+  }),
+  /** Cue tour, a win: Old Ruo is at 2; your Cinder Arrow (3) wins (his life shows 0, AF-08) and the result card shows (AF-09). */
+  tourWin: () => ({
+    player: { hand: ['cinder_arrow'], shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_tide', 1)], deck: deckOf('shrine_ember') },
+    enemy: { life: 2, hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  /** Cue tour, a loss: his turn; you are at 2 and he casts Cinder Arrow at you (enemyAction). */
+  tourLose: () => ({
+    active: 'enemy',
+    player: { life: 2, hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+    enemy: { hand: ['cinder_arrow'], shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_tide', 1)], deck: deckOf('shrine_ember') },
+  }),
+  /**
+   * Combat motion (AF-01, AF-02, 6.8): your main phase; Scorchhorn Bison (5) and Wildfire Wyrm (6)
+   * attack an empty board: two lunges at his portrait, one "-11" under it, a roll and a shake.
+   */
+  combatMotion: () => ({
+    player: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['em_scorchhorn_bison', 'wildfire_wyrm'] },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
 };
 
 /** A scene fixture's spec by name (for the unit tests that pin a scene's premise), or null. */
@@ -274,9 +328,17 @@ function ensureDuelStage(): void {
 /** The human's says on the enemy's turn since the last fixture (how often they were woken). */
 const says = { onTheirTurn: 0, last: false };
 
+/** Ability batches seen budding since `resetCues` (each plays `bud.ability` once, 6.10). */
+const abilityBatches = new Set<string>();
+let batchesSeenIn: DuelState | null = null;
+
 function watchSays(): void {
   subscribe(() => {
     const d = getState().run?.duel;
+    if (d && d !== batchesSeenIn) {
+      batchesSeenIn = d;
+      for (const e of d.events ?? []) if (e.type === 'budAdded' && e.item.source.kind === 'trigger') abilityBatches.add(e.item.batch);
+    }
     const now = !!d && d.active === 'enemy' && !d.winner && d.priority === 'player' && hasSay(d, 'player');
     if (now && !says.last) says.onTheirTurn++;
     says.last = now;
@@ -324,6 +386,16 @@ const dev = {
     alerts: wakeStats.alerts,
     buzzes: wakeStats.buzzes,
   }),
+  /** The duel cue set of 6.10 (SH-02) the smoke's cue count checks. */
+  cueIds: [...DUEL_CUES] as string[],
+  /** How often each duel cue was asked for since `resetCues` (`bud.ability` once per batch). */
+  cues: (): Record<string, number> => ({ ...cueStats }),
+  resetCues: (): void => {
+    resetCueStats();
+    abilityBatches.clear();
+  },
+  /** Distinct ability batches that budded since `resetCues`. */
+  abilityBatches: (): number => abilityBatches.size,
 };
 
 declare global {

@@ -70,6 +70,14 @@
   --stone-b: #607d8b;
   --none-a: #c9c2e4;
   --none-b: #5b5578;
+
+  /* LR-01 type scale: nothing a player reads goes below --fs-xs (the 12 px floor). */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+  --fs-num: 28px;
 }
 
 :root.fast-anim {
@@ -360,11 +368,11 @@ p {
 }
 
 .small {
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .tiny {
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .text-center {
@@ -948,8 +956,15 @@ button.kw-chip {
   padding: 2px 4px;
 }
 
+/* LR-01: keyword icons sit on a 16 px disc. */
 .kw-glyph {
-  font-size: 1.05em;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(10, 6, 22, 0.7);
+  font-size: var(--fs-xs);
   line-height: 1;
 }
 
@@ -1576,15 +1591,6 @@ button.kw-chip {
   }
 }
 
-@keyframes fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
 @keyframes slide-up {
   from {
     transform: translateY(100%);
@@ -1726,32 +1732,9 @@ button.kw-chip {
 }
 
 /* Animation utility classes */
-.anim-fade-in {
-  animation: fade-in calc(240ms * var(--anim)) ease-out both;
-}
-
-.anim-fade-out {
-  animation: fade-out calc(240ms * var(--anim)) ease-in both;
-}
-
-.anim-slide-up {
-  animation: slide-up calc(260ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
 
 .anim-card-pop {
   animation: card-pop calc(320ms * var(--anim)) cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
-}
-
-.anim-pulse {
-  animation: pulse calc(1200ms * var(--anim)) ease-in-out infinite;
-}
-
-.anim-glow {
-  animation: glow calc(1600ms * var(--anim)) ease-in-out infinite;
-}
-
-.anim-shake {
-  animation: shake calc(380ms * var(--anim)) ease-in-out both;
 }
 
 /**
@@ -1794,8 +1777,6 @@ button.kw-chip {
 :root.calm-motion .lotus-emblem.is-animated .lotus-flower,
 :root.calm-motion .lotus-emblem.is-animated .lotus-halo,
 :root.calm-motion .home-emblem,
-:root.calm-motion .anim-pulse,
-:root.calm-motion .anim-glow,
 :root.calm-motion .card.is-glow,
 :root.calm-motion .card-foil,
 :root.calm-motion .art-foil {

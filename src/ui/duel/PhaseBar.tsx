@@ -11,7 +11,9 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { ComponentChildren, JSX } from 'preact';
 import { Button } from '../components/Button';
+import type { CueId } from '../feel';
 import { DAY_TRACK } from './copy';
+import { duelCue } from './cues';
 import { AUTO_END_MS, RELABEL_DEBOUNCE_MS } from './pacing';
 
 export interface PhaseButton {
@@ -32,6 +34,8 @@ export interface PhaseButton {
   onHold?: (on: boolean) => void;
   /** Not rendered: a surface above the bar holds the answer (the order sheet, P4-PROD-05). */
   hidden?: boolean;
+  /** The tap's sound (6.10): `ui.tap` unless set (`ui.toggle` for Slip in, `bud.stake`…). */
+  cue?: CueId;
 }
 
 export interface PhaseBarProps {
@@ -61,7 +65,7 @@ export interface PhaseBarProps {
 }
 
 /** Ignores taps for RELABEL_DEBOUNCE_MS after the label changes (5.2). */
-function useDebounced(label: string, onClick: (() => void) | undefined): { click: (() => void) | undefined; at: number } {
+function useDebounced(label: string, onClick: (() => void) | undefined, sound: CueId = 'ui.tap'): { click: (() => void) | undefined; at: number } {
   // A button that just appeared counts as relabelled: the stake prompt's `Don't stake` is new
   // (5.4d: both answers ignore taps for 350 ms after the prompt appears).
   const last = useRef({ label, at: Date.now() });
@@ -71,6 +75,7 @@ function useDebounced(label: string, onClick: (() => void) | undefined): { click
   return {
     click: () => {
       if (Date.now() - last.current.at < RELABEL_DEBOUNCE_MS) return;
+      duelCue(sound);
       onClick();
     },
     at,
@@ -80,7 +85,7 @@ function useDebounced(label: string, onClick: (() => void) | undefined): { click
 /** A phase-bar button (exported for the order sheet's `Let them bud`, 5.4b: same look, same debounce). */
 export function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
   // `data-relabel-at` (when the label last changed) lets the smoke bots wait out the debounce.
-  const { click, at: relabelAt } = useDebounced(b.label, b.onClick);
+  const { click, at: relabelAt } = useDebounced(b.label, b.onClick, b.cue);
   const hold = b.onHold;
   const holdProps: Record<string, unknown> = hold
     ? {

@@ -11,6 +11,7 @@ import { Segmented } from '../screens/parts/Segmented';
 import { CALM_COPY, WAKE_COPY } from '../screens/SettingsScreen';
 import { MENU } from './copy';
 import { OpponentInfo } from './Overlays';
+import { duelCue } from './cues';
 
 const LOG_ICONS: Array<[RegExp, string]> = [
   [/\(Nettle\)\.$/, '🌵'],
@@ -86,7 +87,15 @@ function MenuToggle({ title, sub, checked, onChange, testId }: { title: string; 
           {sub && <span class="list-item-sub">{sub}</span>}
         </span>
         <span class="toggle">
-          <input type="checkbox" checked={checked} data-testid={testId} onChange={(e) => onChange((e.currentTarget as HTMLInputElement).checked)} />
+          <input
+            type="checkbox"
+            checked={checked}
+            data-testid={testId}
+            onChange={(e) => {
+              duelCue('ui.toggle');
+              onChange((e.currentTarget as HTMLInputElement).checked);
+            }}
+          />
           <span class="toggle-track" />
         </span>
       </span>
