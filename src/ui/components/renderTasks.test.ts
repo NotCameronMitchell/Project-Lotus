@@ -184,6 +184,42 @@ describe('renderInOwnTask', () => {
     expect(later).toHaveBeenCalledTimes(1);
   });
 
+  it('lets go of the focus on a pointer click, before its handlers; a keyboard click and a text field keep it', () => {
+    const target = new EventTarget();
+    vi.stubGlobal('window', target);
+    const body = { tagName: 'BODY' };
+    const blurred: string[] = [];
+    const el = (tagName: string, editable = false) => ({ tagName, isContentEditable: editable, blur: () => blurred.push(tagName) });
+    const doc = { body, activeElement: el('BUTTON') as unknown };
+    vi.stubGlobal('document', doc);
+    const click = (detail: number) => {
+      const e = new Event('click');
+      Object.defineProperty(e, 'detail', { value: detail });
+      return e;
+    };
+    const off = rt.installRenderTasks();
+    try {
+      let seen: unknown[] = [];
+      target.addEventListener('click', () => seen.push(blurred.length));
+      target.dispatchEvent(click(1));
+      expect(blurred).toEqual(['BUTTON']);
+      expect(seen).toEqual([1]); // before the handler
+      seen = [];
+      target.dispatchEvent(click(0)); // Enter or Space on the button
+      expect(blurred).toEqual(['BUTTON']);
+      for (const kept of [el('INPUT'), el('TEXTAREA'), el('SELECT'), el('DIV', true), body, null]) {
+        doc.activeElement = kept;
+        target.dispatchEvent(click(1));
+      }
+      expect(blurred).toEqual(['BUTTON']);
+    } finally {
+      off();
+    }
+    doc.activeElement = el('BUTTON');
+    target.dispatchEvent(click(1));
+    expect(blurred).toEqual(['BUTTON']); // uninstalled
+  });
+
   it('falls back to a timer where MessageChannel is missing', async () => {
     vi.stubGlobal('MessageChannel', undefined);
     vi.resetModules();

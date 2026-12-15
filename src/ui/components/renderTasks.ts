@@ -18,6 +18,14 @@
  * batch waits would join that batch and render after the paint. While installed, state changes
  * are counted (`setState`/`forceUpdate`); a `beforePaint` callback (or `renderInThisFrame`, for
  * a ResizeObserver) that made one renders the waiting batch in its frame, before the paint.
+ *
+ * A tapped button keeps the focus (Chrome focuses it on the tap), and removing the focused
+ * element makes the browser bring style and layout up to date on the spot: in a render task
+ * that has just rewritten the board (Play's preview closing on a cast, To blows giving way to
+ * the damage), that is the whole board's style and layout inside the render, 30–50 ms at 4×,
+ * and the frame lays out again. So while installed, a click made with a pointer lets go of the
+ * focus before its handlers run, while the page is still clean (`releasePointerFocus`); a
+ * keyboard click (`detail` 0) keeps it, and so does a text field.
  */
 import { Component, options } from 'preact';
 import { inBeforePaintFrame, setFrameWrap } from './beforePaint';
@@ -82,11 +90,23 @@ export function flushRenders(e?: Event): void {
   runPending();
 }
 
+/** A click made with a pointer (not the keyboard) lets go of the focus before its handlers run. */
+export function releasePointerFocus(e: Event): void {
+  if (!(e as MouseEvent).detail || typeof document === 'undefined') return;
+  const el = document.activeElement as HTMLElement | null;
+  if (!el || el === document.body || typeof el.blur !== 'function' || el.isContentEditable) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+  el.blur();
+}
+
 /** The input events that run a waiting render before any handler sees them. */
 export const FLUSH_EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'click', 'keydown', 'contextmenu'] as const;
 
 function listen(on: boolean): void {
   if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  // The focus goes first, so a waiting render that the click flushes no longer holds it.
+  if (on) window.addEventListener('click', releasePointerFocus, { capture: true, passive: true });
+  else window.removeEventListener('click', releasePointerFocus, { capture: true });
   for (const type of FLUSH_EVENTS) {
     if (on) window.addEventListener(type, flushRenders, { capture: true, passive: true });
     else window.removeEventListener(type, flushRenders, { capture: true });
