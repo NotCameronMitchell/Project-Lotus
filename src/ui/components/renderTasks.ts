@@ -141,11 +141,18 @@ export const renderInOwnTask: Debounce = (cb) => {
 let installs = 0;
 let before: typeof options.debounceRendering;
 
-/** Install `renderInOwnTask` (counted: nested installs keep it until the last one leaves). */
+/**
+ * Install `renderInOwnTask` (counted: nested installs keep it until the last one leaves).
+ *
+ * A debounce already in place (the app's navigation gate, AF-11) still sees every render: the
+ * render's own task hands the flush to it, which runs it in that task's microtasks or holds it.
+ * So a view transition leaving the duel captures the board before the next screen renders.
+ */
 export function installRenderTasks(): () => void {
   if (installs++ === 0) {
     before = options.debounceRendering;
-    options.debounceRendering = renderInOwnTask;
+    const outer = before;
+    options.debounceRendering = outer ? (cb) => renderInOwnTask(() => outer(cb)) : renderInOwnTask;
     listen(true);
     countRequests(true);
     setFrameWrap(renderInThisFrame);

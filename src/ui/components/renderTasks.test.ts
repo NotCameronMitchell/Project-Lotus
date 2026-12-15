@@ -35,14 +35,35 @@ afterEach(() => {
 
 describe('installRenderTasks', () => {
   it("sets Preact's debounceRendering while installed and puts the previous one back", () => {
-    const mine = (cb: () => void) => cb();
-    options.debounceRendering = mine;
     const off = rt.installRenderTasks();
     expect(options.debounceRendering).toBe(rt.renderInOwnTask);
     expect(rt.renderTasksInstalled()).toBe(true);
     off();
-    expect(options.debounceRendering).toBe(mine);
+    expect(options.debounceRendering).toBeUndefined();
     expect(rt.renderTasksInstalled()).toBe(false);
+  });
+
+  it('hands each render, in its own task, to the debounce it found (the navigation gate can hold it)', async () => {
+    // The P6 gate: replacing the app's navigation gate let the render that leaves the duel run
+    // before the view transition captured the board, so leaving the duel never pushed or popped.
+    const gate: (() => void)[] = [];
+    const mine = (cb: () => void) => {
+      gate.push(cb);
+    };
+    options.debounceRendering = mine;
+    const off = rt.installRenderTasks();
+    expect(options.debounceRendering).not.toBe(mine);
+    const order: string[] = [];
+    options.debounceRendering!(() => order.push('render'));
+    await microtasks();
+    expect(gate).toHaveLength(0); // not inside the asking task
+    await aTask();
+    expect(gate).toHaveLength(1); // the render's own task reached the gate, which holds it
+    expect(order).toEqual([]);
+    gate[0]();
+    expect(order).toEqual(['render']);
+    off();
+    expect(options.debounceRendering).toBe(mine);
   });
 
   it('counts nested installs: the last one out restores, and a second call of the same off is ignored', () => {
