@@ -116,7 +116,7 @@ import './duel.css';
 type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | 'bud' | null;
 
 /** The staged arrival's last step (see `arrival` in DuelBoard): everything is mounted. */
-const ARRIVAL_DONE = 3;
+const ARRIVAL_DONE = 4;
 
 const FALLBACK_OPPONENT: OpponentDef = {
   id: 'unknown',
@@ -406,14 +406,15 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   // PF-01 with AF-11 (the P6 gate): the ladder's view transition renders the duel's arrival in
   // one task, which at 4x throttle came to 200-250 ms with the whole board in it. A duel opens
   // under its opening hand, which covers the board, so the board joins in stages, a task and a
-  // frame apart: the hand's first faces, then the rest of them, then the bars, then the fields
-  // and the hand. A duel shown past its opening hand (a reload) mounts everything at once.
+  // frame apart: the hand's first faces, then the rest of them, then the bars, then the fields,
+  // then the hand. A duel shown past its opening hand (a reload) mounts everything at once.
   const [arrival, setArrival] = useState(() => (opening ? 0 : ARRIVAL_DONE));
   useEffect(() => {
     if (arrival < ARRIVAL_DONE) setArrival(arrival + 1);
   }, [arrival]);
   const barsIn = arrival >= 2;
-  const boardIn = arrival >= ARRIVAL_DONE;
+  const fieldsIn = arrival >= 3;
+  const handIn = arrival >= ARRIVAL_DONE;
   const detailOpen = useCardDetailOpen();
   // The enemy waits while the player reads something (any sheet or menu is open),
   // so nothing happens unseen behind it.
@@ -1345,7 +1346,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       <div class="board" ref={boardRef}>
         {barsIn && <Ticker notices={fx.notices} onMore={() => setPanel('log')} />}
         {barsIn && <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} />}
-        {boardIn && (
+        {fieldsIn && (
         <Field
           owner="enemy"
           views={enemyViews}
@@ -1370,7 +1371,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           banner={fx.banners.length ? fx.banners[fx.banners.length - 1] : null}
         />
         )}
-        {boardIn && (
+        {fieldsIn && (
         <Field
           owner="player"
           views={playerViews}
@@ -1421,7 +1422,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       />
       )}
       {lifted && <HandPreviewScrim onClose={closePreview} />}
-      {boardIn && (
+      {handIn && (
       <Hand
         key={`hand-${lastWheel.current}`}
         preview={lifted}
