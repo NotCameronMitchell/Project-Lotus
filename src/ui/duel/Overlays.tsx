@@ -423,6 +423,13 @@ interface EnemyBand {
   dockY: number;
 }
 
+/** The same half, to the pixel (a re-measure that changes nothing is no state change). */
+function sameBand(a: EnemyBand | null, b: EnemyBand | null): boolean {
+  if (!a || !b) return a === b;
+  const px = (x: number) => Math.round(x);
+  return px(a.top) === px(b.top) && px(a.height) === px(b.height) && px(a.dockX) === px(b.dockX) && px(a.dockY) === px(b.dockY);
+}
+
 function measureBand(layer: HTMLElement | null): EnemyBand | null {
   if (!layer) return null;
   const lr = layer.getBoundingClientRect();
@@ -476,7 +483,8 @@ const ownCardWidth = (band: PlayerBand | null): number => (band ? Math.max(72, M
 export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | null; onHold?: (spot: SpotFx | null) => void }) {
   const spots = held && !fx.spots.some((s) => s.id === held.id) ? [...fx.spots, held] : fx.spots;
   const layer = useRef<HTMLDivElement>(null);
-  const [band, setBand] = useState<EnemyBand | null>(null);
+  /** The enemy half, once measured (`undefined` until then; `null`: no room, centred). */
+  const [band, setBand] = useState<EnemyBand | null | undefined>(undefined);
   /** Your half, measured for the own casts showing now (`key`); `band` null: no room, centred. */
   const [mine, setMine] = useState<{ key: string; band: PlayerBand | null } | null>(null);
   const enemyKey = spots
@@ -488,7 +496,13 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
     .map((s) => s.id)
     .join(',');
   useBeforePaint(() => {
-    if (enemyKey) setBand(measureBand(layer.current));
+    if (!enemyKey) return undefined;
+    const next = measureBand(layer.current);
+    // PF-01: an unchanged half is no state change (no second layout in the frame that mounts
+    // the spot); a new one lands in a task of its own, the spot waiting hidden until then.
+    if (band !== undefined && sameBand(band, next)) return undefined;
+    const later = setTimeout(() => setBand((cur) => (cur !== undefined && sameBand(cur, next) ? cur : next)), 0);
+    return () => clearTimeout(later);
   }, [enemyKey]);
   const mineRef = useRef(mine);
   mineRef.current = mine;
@@ -569,7 +583,7 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
           ...(s.owner === 'player' && ownBand ? { '--band-top': `${ownBand.top}px`, '--band-h': `${ownBand.height}px` } : {}),
         } as JSX.CSSProperties;
         const banded = enemy ? !!band : s.owner === 'player' && !!ownBand;
-        const measuring = !enemy && s.owner === 'player' && ownBand === undefined;
+        const measuring = enemy ? band === undefined : s.owner === 'player' && ownBand === undefined;
         return (
           <div
             key={s.id}
@@ -585,7 +599,7 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
             {enemy ? (
               // Measured first (its band, in the frame it mounts), then the card (PF-01).
               <MountLater>
-                <CardFace card={s.defId} size="md" width={enemyCardWidth(band)} onLongPress={false} />
+                <CardFace card={s.defId} size="md" width={enemyCardWidth(band ?? null)} onLongPress={false} />
                 <div class="spot-side">
                   <div class="spot-caption">{s.caption}</div>
                   {s.detail && <div class="spot-detail">{s.detail}</div>}

@@ -4495,8 +4495,8 @@
   top: calc(var(--band-top) + var(--band-h) / 2);
 }
 
-/* Your own cast waits, hidden, for the frame that measures your half (PF-01). */
-.spot.spot-player.is-measuring {
+/* A cast waits, hidden, for the frame that measures its half (PF-01). */
+.spot.is-measuring {
   visibility: hidden;
   animation: none;
 }

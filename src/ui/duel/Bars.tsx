@@ -15,6 +15,7 @@ import { energyMeters, readySources, spentPips, tailwindOf } from './energyMeter
 import type { EnergyMeter } from './energyMeters';
 import type { RecentPlay } from './recentPlays';
 import { groupShrines } from './logic';
+import { MountLater } from './Overlays';
 
 function Floats({ floats, at }: { floats: FloatFx[]; at: string }) {
   return (
@@ -304,7 +305,11 @@ function RecentPlays({ plays, name, onTap }: { plays: readonly RecentPlay[]; nam
           const def = getCardDef(p.defId);
           return (
             <span key={p.id} class={`recent-play is-${p.status} ${elementClasses(def.elements)}`} data-testid="recent-play" data-status={p.status} data-def={p.defId} aria-hidden="true">
-              <CardArt def={def} variant="portrait" />
+              {/* PF-01: a new thumbnail's art (an SVG laid out on its first paint) paints a frame
+                  after the play that brings it, not in that play's frame. */}
+              <MountLater>
+                <CardArt def={def} variant="portrait" />
+              </MountLater>
               {PLAY_BADGE[p.status] && <span class="recent-play-badge">{PLAY_BADGE[p.status]}</span>}
               {p.kind === 'spur' && <span class="recent-play-badge is-spur">✴️</span>}
             </span>
