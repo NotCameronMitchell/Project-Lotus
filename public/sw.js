@@ -17,7 +17,7 @@
  * - All URLs are resolved against the registration scope, so it works under any
  *   base path (e.g. https://user.github.io/project-lotus/).
  */
-const VERSION = 'v2-0.2.0';
+const VERSION = 'v3-0.3.0-preview.1';
 const CACHE = `lotus-${VERSION}`;
 const SCOPE = self.registration.scope;
 const INDEX_URL = new URL('./index.html', SCOPE).href;
