@@ -38,7 +38,17 @@ describe('createDuel', () => {
     expect(s.first).toBe('player');
     expect(s.winner).toBeNull();
     expect(s.combat).toBeNull();
-    expect(s.version).toBe(1);
+    expect(s.version).toBe(2);
+    // The v0.3 fields (plan 2.1): nothing budding, nobody holds the say, no choice open.
+    expect(s.bud).toEqual([]);
+    expect(s.priority).toBeNull();
+    expect(s.passedBy).toBeNull();
+    expect(s.lastAdd).toBeNull();
+    expect(s.freshEnemyBud).toBe(false);
+    expect(s.lastUnfurled).toBeNull();
+    expect(s.choices).toEqual([]);
+    expect(s.resume).toBeNull();
+    expect(s.turnTriggers).toBe(0);
     for (const p of ['player', 'enemy'] as const) {
       expect(s.players[p].hand).toHaveLength(7);
       expect(s.players[p].deck).toHaveLength(33);

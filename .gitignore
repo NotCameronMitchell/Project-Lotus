@@ -28,6 +28,7 @@ __pycache__/
 
 # Build output
 dist/
+dist-smoke/
 build/
 out/
 coverage/

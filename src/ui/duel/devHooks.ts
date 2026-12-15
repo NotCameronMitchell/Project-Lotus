@@ -1,0 +1,338 @@
+/**
+ * Dev-only hooks for the smoke scenes (plan 5.12): `window.__lotusDev`.
+ *
+ * Loaded only by smoke builds (`vite build --mode smoke`, see `src/main.tsx`): production
+ * builds never import this module, so the bundle holds no `__lotusDev`. Scenes start from
+ * hand-built duel fixtures and script the enemy through the real driver
+ * (`driverScript`), so its decisions keep their beats and the bar, the Bud and the stops
+ * behave exactly as in play.
+ */
+import { hasSay } from '../../engine';
+import type { DuelState } from '../../engine';
+import { build } from '../../engine/testkit';
+import type { BuildSpec } from '../../engine/testkit';
+import { actions, devLoadDuel, getState, subscribe } from '../store';
+import { driverScript, pacingStats, wakeStats } from './hooks';
+import type { ScriptedEnemyAction } from './hooks';
+
+const shrines = (id: string, n: number, exhausted = false) => Array.from({ length: n }, () => ({ defId: id, exhausted }));
+const deckOf = (id: string, n = 12) => Array.from({ length: n }, () => id);
+
+/**
+ * The scene fixtures (plan 5.12). Each is a duel against Old Ruo at a quiet moment; the
+ * comments say what the scene does from there.
+ */
+const FIXTURES: Record<string, () => BuildSpec> = {
+  /**
+   * Bud scene: you cast Cinder Arrow at Old Ruo; he nips it (enemyAction); you still hold an
+   * answer (Tea-Leaf Augury), so you get the say: "Old Ruo slips in!"; you tap Unfurl.
+   */
+  bud: () => ({
+    player: {
+      hand: ['cinder_arrow', 'ec_ti_tea_leaf_augury'],
+      shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_tide', 1)],
+      deck: deckOf('shrine_ember'),
+    },
+    enemy: { hand: ['bd_lost_among_the_reeds'], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  /** Slip in: their main phase; you hold Ember Flick and tap Slip in; you are woken at Rustle. */
+  slipIn: () => ({
+    active: 'enemy',
+    player: { hand: ['ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'ripple_mote'] },
+  }),
+  /** Till dawn: their main phase; they cast Cinder Arrow at your Swan (enemyAction); you are never woken. */
+  tillDawn: () => ({
+    active: 'enemy',
+    player: { hand: ['ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['mistveil_swan'] },
+    enemy: { hand: ['cinder_arrow'], shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_tide', 1)], deck: deckOf('shrine_tide') },
+  }),
+  /** Light sleep: their turn, you hold no Windsown card: no stop at Rustle, Brink or Dusk. */
+  lightSleep: () => ({
+    active: 'enemy',
+    player: { hand: ['mistveil_swan'], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan'] },
+  }),
+  /** Spur scene: your main phase; Where the Bees Winter spurs +1/+1 onto your Mistveil Swan. */
+  spur: () => ({
+    player: { hand: [], shrines: shrines('shrine_bloom', 1), deck: deckOf('shrine_bloom'), spirits: ['bd_where_the_bees_winter', 'mistveil_swan'] },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  /**
+   * Decision beat, run 1: you end your turn; Old Ruo holds a Windsown trick it passes on.
+   * Seamist Shawl neither draws nor harms, so his AI never casts it at your Dusk (4.2's row
+   * allows Spurs, spirits, draw and removal there); Riding the Swell draws, and he casts it.
+   */
+  beatWindsown: () => beatSpec(['ec_ti_seamist_shawl']),
+  /** Decision beat, run 2: the same, holding only a Handsown card (the same hand size). */
+  beatNone: () => beatSpec(['mistveil_swan']),
+  /**
+   * Talisman Spur gems (P3-PROD-09): three talismans with Spurs (compact chips), so each chip
+   * keeps a 44 px tap area beside its 44 px gem.
+   */
+  talismanGems: () => ({
+    player: {
+      hand: [],
+      talismans: ['bd_bone_wind_chime', 'ta_patient_water_clock', 'ta_patient_water_clock'],
+      shrines: [...shrines('shrine_shade', 3), ...shrines('shrine_bloom', 2)],
+      deck: deckOf('shrine_shade'),
+      spirits: ['mistveil_swan'],
+    },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  /** End turn arming (FC-09): your main phase with a castable Handsown Mistveil Swan. */
+  endTurnArm: () => ({
+    player: { hand: ['mistveil_swan'], shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide') },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  /**
+   * Block bar (P3-PROD-02): his turn; two Mistveil Swans a side; he attacks with both (the
+   * scene scripts it), so you block with "No blocks" and "Confirm blocks" in the bar.
+   */
+  block: () => ({
+    active: 'enemy',
+    player: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'mistveil_swan'] },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'mistveil_swan'] },
+  }),
+
+  // ---- WP-08 (5.6 combat, 5.12 round 2) ------------------------------------------------
+
+  /**
+   * Thicket block (5.6): his turn; he attacks with Scorchhorn Bison (5/3, Overgrow) and Mistveil
+   * Swan (2/1, Drift). You join Needlecrown Saguaro (1/3, Nettle) and Too Tall to Argue With
+   * (3/3) in a Thicket on the Bison ("Thicket ×2 · 5 vs 6"); Pillar Sage can't block the Swan
+   * ("Needs Drift or Canopy to block it."). The Glimpse marks the outcome as you plan.
+   */
+  thicket: () => ({
+    active: 'enemy',
+    player: {
+      hand: [],
+      shrines: shrines('shrine_bloom', 2),
+      deck: deckOf('shrine_bloom'),
+      spirits: ['ec_bl_needlecrown_saguaro', 'ec_sh_hollowhorn_stalker', 'pillar_sage'],
+    },
+    enemy: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['em_scorchhorn_bison', 'mistveil_swan'] },
+  }),
+  /**
+   * Rake (5.6, FC-05): your main phase. You plan Wildfire Wyrm (6/5, Overgrow) as an attacker,
+   * tap `Attack ×1`; he blocks it with five spirits (two with Nettle). At your Brink the `Rake`
+   * chip shows (6 < their lethal total), and the sheet scrolls inside at 360×640.
+   */
+  rake: () => ({
+    player: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['wildfire_wyrm'] },
+    enemy: {
+      hand: [],
+      shrines: shrines('shrine_bloom', 2),
+      deck: deckOf('shrine_bloom'),
+      spirits: ['ec_bl_needlecrown_saguaro', 'ec_bl_mossback_silverback', 'ec_sh_hollowhorn_stalker', 'pillar_sage', 'mistveil_swan'],
+    },
+  }),
+  /** LR-03: an 8v8 board; he attacks with all eight and every attacker shows while you block. */
+  eightByEight: () => ({
+    active: 'enemy',
+    player: {
+      life: 40,
+      hand: [],
+      shrines: shrines('shrine_bloom', 2),
+      deck: deckOf('shrine_bloom'),
+      spirits: ['pillar_sage', 'ec_sh_hollowhorn_stalker', 'ec_bl_needlecrown_saguaro', 'mistveil_swan', 'pillar_sage', 'ec_sh_hollowhorn_stalker', 'ec_bl_needlecrown_saguaro', 'mistveil_swan'],
+    },
+    enemy: {
+      hand: [],
+      shrines: shrines('shrine_ember', 2),
+      deck: deckOf('shrine_ember'),
+      spirits: ['em_scorchhorn_bison', 'mistveil_swan', 'ec_sh_hollowhorn_stalker', 'pillar_sage', 'em_scorchhorn_bison', 'mistveil_swan', 'ec_sh_hollowhorn_stalker', 'pillar_sage'],
+    },
+  }),
+  /**
+   * Order sheet (5.4b, 5.12): his turn; he casts Cinder Arrow at your Ninelife Gravecat
+   * (Perennial) beside Barrowlight Necromancer (a spirit falls: recall). Perennial and the recall
+   * bud together and need an order: "Which unfurls first?", pre-filled Perennial first.
+   */
+  order: () => ({
+    active: 'enemy',
+    player: { hand: [], shrines: shrines('shrine_shade', 2), deck: deckOf('shrine_shade'), spirits: ['ec_sh_ninelife_gravecat', 'ec_sh_barrowlight_necromancer'] },
+    enemy: { hand: ['cinder_arrow'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+  }),
+  /**
+   * Stake prompt (5.4d, 5.12): your main phase; you cast Cinder Arrow at Old Ruo (the card
+   * anchors above the phase bar), or at his Pillar Sage (it moves off the target); he answers
+   * with What the Heron Asks (Stake 2) through enemyAction; you tap Unfurl and the prompt asks.
+   */
+  stake: () => ({
+    player: {
+      hand: ['cinder_arrow', 'sap_surge'],
+      shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_bloom', 1), ...shrines('shrine_tide', 2)],
+      deck: deckOf('shrine_ember'),
+      spirits: ['pillar_sage'],
+    },
+    enemy: {
+      hand: ['bd_what_the_heron_asks', 'bd_what_the_heron_asks'],
+      shrines: shrines('shrine_tide', 4),
+      deck: deckOf('shrine_tide'),
+      spirits: ['pillar_sage'],
+    },
+  }),
+  /**
+   * Re-aim (5.4c, 5.12): your main phase; you cast The Gleaner (on arrival: destroy target
+   * enemy spirit, power 2 or less) at his Mistveil Swan; he returns the Swan to his hand with
+   * Receding Wave (enemyAction). Two targets are left: "Its target is gone: choose another".
+   */
+  reaim: () => ({
+    player: { hand: ['hollow_reaper'], shrines: shrines('shrine_shade', 4), deck: deckOf('shrine_shade') },
+    enemy: { hand: ['receding_wave'], shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'pillar_sage', 'ec_bl_needlecrown_saguaro'] },
+  }),
+  /**
+   * Trigger-only say (R-P11, 5.12): his turn ends; at your Dawn Pillar Sage's ability buds before
+   * the draw, and you hold Sap Surge under Wide awake: "Dawn · before the draw", `Unfurl`.
+   */
+  dawnSay: () => ({
+    active: 'enemy',
+    phase: 'main2',
+    player: { hand: ['sap_surge'], shrines: shrines('shrine_bloom', 2), deck: deckOf('shrine_bloom'), spirits: ['pillar_sage'] },
+    enemy: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+  }),
+  /**
+   * Ability rows (5.4a, 5.12): his turn. He casts Someone Brought Matches at you (its row wraps to
+   * two lines at 360×640), then Elder Solcinder, whose arrival fells your three Sprouts: Barrowlight
+   * Necromancer's three recalls bud as one "×3" row, with no order sheet. You hold Sap Surge under
+   * Wide awake, so you see each moment.
+   */
+  abilityRows: () => ({
+    active: 'enemy',
+    player: {
+      hand: ['sap_surge'],
+      shrines: shrines('shrine_bloom', 2),
+      deck: deckOf('shrine_bloom'),
+      spirits: ['ec_sh_barrowlight_necromancer', 'token_sprout', 'token_sprout', 'token_sprout'],
+    },
+    enemy: { hand: ['sparkcaller_imp', 'elder_solcinder'], shrines: shrines('shrine_ember', 8), deck: deckOf('shrine_ember') },
+  }),
+
+  // ---- P4 fixes ------------------------------------------------------------------------
+
+  /**
+   * Rustle re-confirm (5.6, P4-RULES-01): your main phase; you plan Mistveil Swan and Pillar Sage
+   * and tap `Attack ×2` holding nothing; at your Rustle he Cinder Arrows the Swan (enemyAction).
+   * The Arrow buds, unfurls and Rustle closes inside his one action, yet the Sage stays planned
+   * and waits for your confirm.
+   */
+  rustleConfirm: () => ({
+    player: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'pillar_sage'] },
+    enemy: { hand: ['cinder_arrow'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+  }),
+  /**
+   * Thickets at a row's ends (LR-03, P4-PROD-03): his turn; his five spirits fill one row edge to
+   * edge at 390×844 and 360×640. He attacks with the Bisons at both ends; you put three blockers
+   * on each, and neither "Thicket ×3" chip may run past the screen.
+   */
+  thicketEdge: () => ({
+    active: 'enemy',
+    player: {
+      life: 40,
+      hand: [],
+      shrines: shrines('shrine_bloom', 2),
+      deck: deckOf('shrine_bloom'),
+      spirits: ['pillar_sage', 'pillar_sage', 'pillar_sage', 'ec_bl_needlecrown_saguaro', 'ec_bl_needlecrown_saguaro', 'ec_bl_needlecrown_saguaro'],
+    },
+    enemy: {
+      hand: [],
+      shrines: shrines('shrine_ember', 2),
+      deck: deckOf('shrine_ember'),
+      spirits: ['em_scorchhorn_bison', 'pillar_sage', 'pillar_sage', 'pillar_sage', 'em_scorchhorn_bison'],
+    },
+  }),
+};
+
+/** A scene fixture's spec by name (for the unit tests that pin a scene's premise), or null. */
+export function fixtureSpec(name: string): BuildSpec | null {
+  return FIXTURES[name]?.() ?? null;
+}
+
+function beatSpec(enemyHand: string[]): BuildSpec {
+  return {
+    phase: 'main2',
+    player: { hand: [], shrines: shrines('shrine_ember', 1, true), deck: deckOf('shrine_ember'), spirits: ['mistveil_swan'] },
+    enemy: { hand: enemyHand, shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan'] },
+  };
+}
+
+/** Bring the run to a duel stage through the store (a new run, first picks, the first duel). */
+function ensureDuelStage(): void {
+  if (!getState().run) actions.newRun();
+  for (let i = 0; i < 200; i++) {
+    const run = getState().run;
+    if (!run) throw new Error('no run');
+    if (run.stage === 'duel') return;
+    if (run.stage === 'draft' && run.draft) actions.draftPick(run.draft.offer[0]);
+    else if (run.stage === 'ladder') actions.startDuel();
+    else throw new Error(`cannot reach a duel from the ${run.stage} stage`);
+  }
+  throw new Error('no duel after 200 steps');
+}
+
+/** The human's says on the enemy's turn since the last fixture (how often they were woken). */
+const says = { onTheirTurn: 0, last: false };
+
+function watchSays(): void {
+  subscribe(() => {
+    const d = getState().run?.duel;
+    const now = !!d && d.active === 'enemy' && !d.winner && d.priority === 'player' && hasSay(d, 'player');
+    if (now && !says.last) says.onTheirTurn++;
+    says.last = now;
+  });
+}
+
+export interface LoadOptions {
+  /** The opponent (default Old Ruo). */
+  opponentId?: string;
+  /** Hold the enemy driver until `holdEnemy(false)`. */
+  hold?: boolean;
+}
+
+const dev = {
+  fixtures: Object.keys(FIXTURES),
+  /** Load a fixture by name (or a whole DuelState) into a duel against Old Ruo. */
+  loadFixture(fixture: string | DuelState, opts: LoadOptions = {}): DuelState {
+    const duel = typeof fixture === 'string' ? build({ seed: 7, ...FIXTURES[fixture]?.() }) : fixture;
+    if (typeof fixture === 'string' && !FIXTURES[fixture]) throw new Error(`unknown fixture "${fixture}"`);
+    driverScript.script.length = 0;
+    driverScript.hold = !!opts.hold;
+    ensureDuelStage();
+    devLoadDuel(duel, opts.opponentId ?? 'old_ruo');
+    says.onTheirTurn = 0;
+    says.last = false;
+    wakeStats.alerts = 0;
+    wakeStats.buzzes = 0;
+    return duel;
+  },
+  /** Script the enemy's next decision (an action, or a function of the state at the decision). */
+  enemyAction(action: ScriptedEnemyAction): number {
+    driverScript.script.push(action);
+    return driverScript.script.length;
+  },
+  /** Hold (or release) the enemy driver before its next decision. */
+  holdEnemy(on: boolean): void {
+    driverScript.hold = on;
+  },
+  /** Scripted decisions not yet taken. */
+  pending: (): number => driverScript.script.length,
+  getDuel: (): DuelState | null => getState().run?.duel ?? null,
+  pacing: pacingStats,
+  wakes: (): { saysOnTheirTurn: number; alerts: number; buzzes: number } => ({
+    saysOnTheirTurn: says.onTheirTurn,
+    alerts: wakeStats.alerts,
+    buzzes: wakeStats.buzzes,
+  }),
+};
+
+declare global {
+  interface Window {
+    __lotusDev?: typeof dev;
+  }
+}
+
+export function installDevHooks(): void {
+  watchSays();
+  window.__lotusDev = dev;
+}

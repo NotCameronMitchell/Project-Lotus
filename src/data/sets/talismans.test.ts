@@ -113,11 +113,11 @@ function effectProblem(e: Effect): string | null {
   }
 }
 
-// Rough value model (the one in data.test.ts / bloom.test.ts, with Quickstrike at 1.5 like data.test.ts).
+// Rough value model (the one in data.test.ts / bloom.test.ts, with Whipcrack at 1.5 like data.test.ts).
 const KW_VALUE: Record<Keyword, number> = {
   swift: 1, drift: 1.5, canopy: 0.5, rooted: -2, overgrow: 0.5, venom: 1.5, lifebond: 1, vigil: 0.5,
   quickstrike: 1.5, ward: 1,
-  twinstrike: 2.5, everlasting: 2, phantom: 2, dread: 1, thorns: 0.75, kindle: 1, perennial: 1.5,
+  twinstrike: 2.5, everlasting: 2, phantom: 2, dread: 1, thorns: 0.75, kindle: 1, perennial: 1.5, windsown: 0.5,
 };
 const TRIGGER_WEIGHT: Record<TriggerKind, number> = {
   arrive: 1, fall: 0.75, strike: 0.75, attack: 0.75, dawn: 1.5, riteCast: 1.25, allyArrive: 1.25, allyFall: 1,
@@ -151,6 +151,7 @@ function effectValue(e: Effect): number {
     case 'wheel': return 4;
     case 'sacrifice': return -1.5 * e.count;
     case 'search': return 1.5;
+    case 'nip': return 0; // compile-only (WP-01): no v0.2 card nips
   }
 }
 /** Elders and mythics get a little extra room on the curve. */
@@ -160,7 +161,7 @@ function spiritScore(c: CardDef): number {
   for (const k of c.keywords ?? []) score += KW_VALUE[k];
   for (const a of c.abilities ?? []) {
     if (a.kind === 'anthem') score += (a.power + a.toughness) * 1.25;
-    else score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
+    else if (a.kind === 'trigger') score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
   }
   return score;
 }
@@ -277,10 +278,17 @@ function sharedChecks(
           expect(TRIGGERS, c.id).toContain(a.on);
           expect(a.effects.length, c.id).toBeGreaterThan(0);
           expect(Object.keys(a).sort(), c.id).toEqual(['effects', 'kind', 'on']);
+        } else if (a.kind === 'spur') {
+          // A Spur (plan R-S5): one per card, energy and/or life cost, effects checked like any other.
+          expect(a.effects.length, c.id).toBeGreaterThan(0);
+          expect(a.cost.generic >= 0 && a.cost.pips.every((p) => ELEMENTS.includes(p)), c.id).toBe(true);
+          for (const e of a.effects) expect(effectProblem(e), `${c.id}: ${JSON.stringify(e)}`).toBeNull();
         } else {
           expect(a.kind, c.id).toBe('anthem');
-          expect(isInt(a.power) && isInt(a.toughness) && (a.power !== 0 || a.toughness !== 0), c.id).toBe(true);
-          if (a.element) expect(ELEMENTS, c.id).toContain(a.element);
+          if (a.kind === 'anthem') {
+            expect(isInt(a.power) && isInt(a.toughness) && (a.power !== 0 || a.toughness !== 0), c.id).toBe(true);
+            if (a.element) expect(ELEMENTS, c.id).toContain(a.element);
+          }
         }
       }
       for (const { effect } of effectsOf(c)) expect(effectProblem(effect), `${c.id}: ${JSON.stringify(effect)}`).toBeNull();
@@ -466,7 +474,7 @@ describe('talisman expansion set', () => {
       let v = 0;
       for (const a of c.abilities ?? []) {
         if (a.kind === 'anthem') v += (a.power + a.toughness) * 2.5;
-        else v += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on] * (a.on === 'arrive' ? 1 : 2);
+        else if (a.kind === 'trigger') v += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on] * (a.on === 'arrive' ? 1 : 2);
       }
       if (v > 2.5 * totalCost(c)) report.push(`${c.id}: ${v.toFixed(2)} > ${2.5 * totalCost(c)}`);
     }

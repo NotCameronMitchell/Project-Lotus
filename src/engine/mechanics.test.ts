@@ -42,7 +42,8 @@ describe('extraTurn', () => {
     expect(s.players.player.shrines.every((x) => !x.exhausted)).toBe(true);
     expect(s.players.player.spirits[0].arrivedThisTurn).toBe(false);
     expect(s.players.player.turnsTaken).toBe(2);
-    expect(s.events[0]).toEqual({ type: 'turnStart', player: 'player', turn: 4 });
+    // WP-03 pin rewrite: endTurn opens Dusk first (windowOpened, passed), so the turn start is found by type.
+    expect(s.events.find((e) => e.type === 'turnStart')).toEqual({ type: 'turnStart', player: 'player', turn: 4 });
     expect(s.log.map((l) => l.text)).toContain('You take an extra turn.');
     expect(whoMustAct(s)).toBe('player');
     // After the extra turn, play passes normally.
@@ -97,7 +98,7 @@ describe('wheel', () => {
   it('each player shuffles hand + Fallen pile into the deck, then draws N', () => {
     let s = build({
       player: { hand: ['whirl', 'moss_bear', 'big_oak'], graveyard: ['flare', 'cinder_pup'], deck: ['pebble'], shrines: lots },
-      enemy: { hand: ['insight'], graveyard: ['nip', 'nip', 'nip', 'nip'], deck: ['pebble', 'pebble'] },
+      enemy: { hand: ['insight'], graveyard: ['peck', 'peck', 'peck', 'peck'], deck: ['pebble', 'pebble'] },
     });
     s = castCard(s, 'whirl');
     const p = s.players.player;
@@ -138,7 +139,7 @@ describe('wheel', () => {
   it('is deterministic for a seed', () => {
     const mk = (seed: number) =>
       castCard(
-        build({ seed, player: { hand: ['whirl', 'pebble', 'insight'], graveyard: ['flare', 'nip', 'big_oak'], deck: ['moss_bear', 'cinder_pup'], shrines: lots }, enemy: { deck: deck(8) } }),
+        build({ seed, player: { hand: ['whirl', 'pebble', 'insight'], graveyard: ['flare', 'peck', 'big_oak'], deck: ['moss_bear', 'cinder_pup'], shrines: lots }, enemy: { deck: deck(8) } }),
         'whirl',
       );
     expect(mk(5)).toEqual(mk(5));
@@ -283,7 +284,8 @@ describe('riteCast', () => {
     expect(getSpiritView(s, sp(s, 'player', 'rite_fox'))).toMatchObject({ power: 2, toughness: 3 });
     expect(getSpiritView(s, sp(s, 'enemy', 'rite_fox'))).toMatchObject({ power: 1, toughness: 2 }); // not the enemy's
     expect(s.players.enemy.life).toBe(19);
-    const types = s.events.map((e) => e.type);
+    // WP-03 pin rewrite: the Bud events (budAdded, passed, unfurled) are filtered out; the effect order is unchanged.
+    const types = s.events.map((e) => e.type).filter((t) => t !== 'budAdded' && t !== 'passed' && t !== 'unfurled');
     expect(types).toEqual(['cast', 'draw', 'draw', 'buff', 'damage']);
   });
 
@@ -334,12 +336,14 @@ describe('allyArrive', () => {
     expect(getSpiritView(s, sp(s, 'player', 'pack_wolf')).power).toBe(4);
   });
 
-  it('a watcher that leaves before its trigger resolves does not trigger', () => {
-    // Ripple Imp's arrival (1 damage to each spirit) kills the Arrival Scout before its allyArrive resolves.
+  it('a watcher that leaves before its ability unfurls still has it unfurl (R-G10: no source needed)', () => {
+    // Ripple Imp's arrival (1 damage to each spirit) kills the Arrival Scout before its allyArrive
+    // unfurls; the budding ability no longer needs its source, so the Scout's draw still happens.
     let s = build({ player: { hand: ['ripple_imp'], spirits: ['arrival_scout'], shrines: lots, deck: deck() } });
     s = castCard(s, 'ripple_imp');
     expect(defIds(s.players.player.spirits)).toEqual(['ripple_imp']);
-    expect(s.players.player.hand).toEqual([]);
+    expect(defIds(s.players.player.graveyard)).toEqual(['arrival_scout']);
+    expect(s.players.player.hand).toHaveLength(1);
     // ...while a surviving one draws.
     s = build({ player: { hand: ['cinder_pup'], spirits: ['arrival_scout'], shrines: lots, deck: deck() } });
     s = castCard(s, 'cinder_pup');
@@ -577,7 +581,7 @@ describe('ward', () => {
   });
 
   it('a rite whose only targets have ward cannot be cast; a spirit arrives with its ability fizzling', () => {
-    const s = build({ player: { hand: ['nip', 'crown_reaper'], shrines: lots, deck: deck() }, enemy: { spirits: ['ward_owl'] } });
+    const s = build({ player: { hand: ['peck', 'crown_reaper'], shrines: lots, deck: deck() }, enemy: { spirits: ['ward_owl'] } });
     expect(getCastableCards(s, 'player')).toEqual([uidIn(s, 'player', 'hand', 'crown_reaper')]);
     const r = castCard(s, 'crown_reaper');
     expect(r.players.enemy.spirits).toHaveLength(1);

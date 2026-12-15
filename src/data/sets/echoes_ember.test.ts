@@ -13,7 +13,7 @@ import {
   type TriggerKind,
 } from '../../engine/types';
 import { applyAction, canAttack, couldBlock, getSpiritView, getValidTargets, needsTarget } from '../../engine';
-import { build, castCard, spiritRef, uidIn } from '../../engine/testkit';
+import { build, castAndUnfurl, passAll, spiritRef, uidIn } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
 import { CARDS, GAME_DB, describeCard, initGameDb } from '../index';
 import { ECHOES_EMBER } from './echoes_ember';
@@ -130,7 +130,7 @@ function effectProblem(e: Effect): string | null {
 const KW_VALUE: Record<Keyword, number> = {
   swift: 1, drift: 1.5, canopy: 0.5, rooted: -2, overgrow: 0.5, venom: 1.5, lifebond: 1, vigil: 0.5,
   quickstrike: 1.5, ward: 1,
-  twinstrike: 2.5, everlasting: 2, phantom: 2, dread: 1, thorns: 1, kindle: 1, perennial: 1.5,
+  twinstrike: 2.5, everlasting: 2, phantom: 2, dread: 1, thorns: 1, kindle: 1, perennial: 1.5, windsown: 0.5,
 };
 const TRIGGER_WEIGHT: Record<TriggerKind, number> = {
   arrive: 1, fall: 0.75, strike: 0.75, attack: 0.75, dawn: 1.5, riteCast: 1.25, allyArrive: 1.25, allyFall: 1,
@@ -164,6 +164,7 @@ function effectValue(e: Effect): number {
     case 'wheel': return 4;
     case 'sacrifice': return -1.5 * e.count;
     case 'search': return 1.5;
+    case 'nip': return 0; // compile-only (WP-01): no v0.2 card nips
   }
 }
 /** Elder rares and the one mythic get a little extra room, as in data.test.ts. */
@@ -173,7 +174,7 @@ function spiritScore(c: CardDef): number {
   for (const k of c.keywords ?? []) score += KW_VALUE[k];
   for (const a of c.abilities ?? []) {
     if (a.kind === 'anthem') score += (a.power + a.toughness) * 1.25;
-    else score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
+    else if (a.kind === 'trigger') score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
   }
   return score;
 }
@@ -280,10 +281,17 @@ describe(`Echoes ${ELEMENT} set`, () => {
           expect(TRIGGERS, c.id).toContain(a.on);
           expect(a.effects.length, c.id).toBeGreaterThan(0);
           expect(Object.keys(a).sort(), c.id).toEqual(['effects', 'kind', 'on']);
+        } else if (a.kind === 'spur') {
+          // A Spur (plan R-S5): one per card, energy and/or life cost, effects checked like any other.
+          expect(a.effects.length, c.id).toBeGreaterThan(0);
+          expect(a.cost.generic >= 0 && a.cost.pips.every((p) => ELEMENTS.includes(p)), c.id).toBe(true);
+          for (const e of a.effects) expect(effectProblem(e), `${c.id}: ${JSON.stringify(e)}`).toBeNull();
         } else {
           expect(a.kind, c.id).toBe('anthem');
-          expect(isInt(a.power) && isInt(a.toughness), c.id).toBe(true);
-          if (a.element) expect(ELEMENTS, c.id).toContain(a.element);
+          if (a.kind === 'anthem') {
+            expect(isInt(a.power) && isInt(a.toughness), c.id).toBe(true);
+            if (a.element) expect(ELEMENTS, c.id).toContain(a.element);
+          }
         }
       }
       for (const { effect } of effectsOf(c)) expect(effectProblem(effect), `${c.id}: ${JSON.stringify(effect)}`).toBeNull();
@@ -366,10 +374,12 @@ describe(`Echoes ${ELEMENT} set`, () => {
     expect(count((c) => !c.unlock)).toBeGreaterThanOrEqual(11);
   });
 
-  it('commons stay simple: at most one keyword (besides Canopy) and one trigger', () => {
+  it('commons stay simple: at most one keyword (besides Canopy and Windsown) and one trigger', () => {
     for (const c of SET.filter((x) => x.rarity === 'common')) {
-      expect((c.keywords ?? []).filter((k) => k !== 'canopy').length, c.id).toBeLessThanOrEqual(1);
-      expect((c.abilities ?? []).length, c.id).toBeLessThanOrEqual(1);
+      // Windsown (plan R-W4: Sting Before the Buzz) only changes when the spirit can be cast.
+      expect((c.keywords ?? []).filter((k) => k !== 'canopy' && k !== 'windsown').length, c.id).toBeLessThanOrEqual(1);
+      // A Spur (plan R-S13 retrofit on Lanternfair Juggler) is not a trigger.
+      expect((c.abilities ?? []).filter((a) => a.kind !== 'spur').length, c.id).toBeLessThanOrEqual(1);
       expect((c.effects ?? []).length, c.id).toBeLessThanOrEqual(2);
     }
   });
@@ -413,7 +423,7 @@ describe('Echoes Ember identity', () => {
     }
   });
 
-  it('has the genre staples: cheap burn, a sweeper, Twofold fighters, Riteflare monks, a rite engine and a big Drift dragon', () => {
+  it('has the genre staples: cheap burn, a sweeper, Shears fighters, Riteflare monks, a rite engine and a big Drift dragon', () => {
     // the one-energy burn rite that can also hit the player
     expect(
       rites.some(
@@ -457,11 +467,14 @@ function duel(spec: BuildSpec): DuelState {
   });
 }
 
-/** The player attacks with `attackers` (defIds); the enemy declares no blocks. */
+/**
+ * The player attacks with `attackers` (defIds); the enemy declares no blocks. Every
+ * window and choice on the way passes with its assumed answer (testkit passAll).
+ */
 function attack(s: DuelState, attackers: string[]): DuelState {
-  s = applyAction(s, { type: 'goToCombat', player: 'player' });
-  s = applyAction(s, { type: 'declareAttackers', player: 'player', attackers: attackers.map((a) => sp(s, 'player', a)) });
-  if (s.phase === 'declareBlockers') s = applyAction(s, { type: 'declareBlockers', player: 'enemy', blocks: {} });
+  s = passAll(applyAction(s, { type: 'goToCombat', player: 'player' }));
+  s = passAll(applyAction(s, { type: 'declareAttackers', player: 'player', attackers: attackers.map((a) => sp(s, 'player', a)) }));
+  if (s.phase === 'declareBlockers') s = passAll(applyAction(s, { type: 'declareBlockers', player: 'enemy', blocks: {} }));
   return s;
 }
 
@@ -480,7 +493,7 @@ describe('Echoes Ember cards in the engine', () => {
     const uid = uidIn(state, 'player', 'hand', c.id);
     const targets = getValidTargets(state, 'player', uid);
     if (needsTarget(c)) expect(targets.length, c.id).toBeGreaterThan(0);
-    state = applyAction(state, { type: 'cast', player: 'player', uid, ...(needsTarget(c) ? { target: targets[0] } : {}) });
+    state = castAndUnfurl(state, c.id, needsTarget(c) ? targets[0] : undefined);
     const me = state.players.player;
     expect(me.hand.some((x) => x.uid === uid), c.id).toBe(false);
     if (c.type === 'rite') expect(me.graveyard.some((x) => x.uid === uid), c.id).toBe(true);
@@ -491,14 +504,14 @@ describe('Echoes Ember cards in the engine', () => {
 
   it('Bonfire-Hearted Oni throws 2 + 2 damage at enemy spirits on arrival', () => {
     let s = duel({ player: { hand: ['ec_em_bonfire_hearted_oni'] }, enemy: { spirits: ['fernback_elk'] } });
-    s = castCard(s, 'ec_em_bonfire_hearted_oni');
+    s = castAndUnfurl(s, 'ec_em_bonfire_hearted_oni');
     // the only enemy spirit (3/4) takes both hits and falls
     expect(spiritIds(s, 'enemy')).toEqual([]);
     expect(s.events.filter((e) => e.type === 'damage' && e.amount === 2)).toHaveLength(2);
     expect(getSpiritView(s, sp(s, 'player', 'ec_em_bonfire_hearted_oni')).keywords).toContain('twinstrike');
   });
 
-  it('Twinpincer Lobster hits twice when unblocked', () => {
+  it('Two Claws, No Patience (Twinpincer Lobster) hits twice when unblocked', () => {
     let s = duel({ player: { spirits: ['ec_em_twinpincer_lobster'] } });
     s = attack(s, ['ec_em_twinpincer_lobster']);
     expect(s.players.enemy.life).toBe(18);
@@ -508,16 +521,16 @@ describe('Echoes Ember cards in the engine', () => {
     let s = duel({ player: { hand: ['ec_em_festival_dart'], spirits: ['ec_em_coalknuckle_brawler'] } });
     const dart = uidIn(s, 'player', 'hand', 'ec_em_festival_dart');
     expect(getValidTargets(s, 'player', dart)).toContainEqual({ kind: 'player', player: 'enemy' });
-    s = castCard(s, 'ec_em_festival_dart', { kind: 'player', player: 'enemy' });
+    s = castAndUnfurl(s, 'ec_em_festival_dart', { kind: 'player', player: 'enemy' });
     expect(s.players.enemy.life).toBe(18);
     const view = getSpiritView(s, sp(s, 'player', 'ec_em_coalknuckle_brawler'));
     expect([view.power, view.toughness]).toEqual([3, 3]);
   });
 
-  it('Hearthbrood Salamander makes a Cinder for each rite; Afterimage of Flame grants Twofold', () => {
+  it('Hearthbrood Salamander makes a Cinder for each rite; Afterimage of Flame grants Shears', () => {
     let s = duel({ player: { hand: ['ec_em_afterimage_of_flame'], spirits: ['ec_em_hearthbrood_salamander'] } });
     const sal = sp(s, 'player', 'ec_em_hearthbrood_salamander');
-    s = castCard(s, 'ec_em_afterimage_of_flame', spiritRef(sal));
+    s = castAndUnfurl(s, 'ec_em_afterimage_of_flame', spiritRef(sal));
     expect(spiritIds(s, 'player')).toEqual(['ec_em_hearthbrood_salamander', 'token_cinder']);
     const view = getSpiritView(s, sal);
     expect(view.keywords).toContain('twinstrike');
@@ -529,7 +542,7 @@ describe('Echoes Ember cards in the engine', () => {
       player: { hand: ['ec_em_wildfire_season'], spirits: ['ec_em_twice_born_sunhawk'] },
       enemy: { spirits: ['fernback_elk', 'dewmoss_sprite', 'ec_em_twice_born_sunhawk'] },
     });
-    s = castCard(s, 'ec_em_wildfire_season');
+    s = castAndUnfurl(s, 'ec_em_wildfire_season');
     expect(spiritIds(s, 'enemy')).toEqual(['fernback_elk']);
     expect(spiritIds(s, 'player')).toEqual(['ec_em_twice_born_sunhawk']);
     expect(handIds(s, 'enemy')).toContain('ec_em_twice_born_sunhawk');
@@ -537,11 +550,11 @@ describe('Echoes Ember cards in the engine', () => {
 
   it('Wickmouse Scout fetches a rite from the deck', () => {
     let s = duel({ player: { hand: ['ec_em_wickmouse_scout'], deck: ['shrine_ember', 'kindle_newt', 'cinder_arrow'] } });
-    s = castCard(s, 'ec_em_wickmouse_scout');
+    s = castAndUnfurl(s, 'ec_em_wickmouse_scout');
     expect(handIds(s, 'player')).toEqual(['cinder_arrow']);
   });
 
-  it('Ashglare Tigress has Daunting; Sunrise Charge lets fresh spirits attack', () => {
+  it('Right of Way (Ashglare Tigress) has Looming; Sunrise Charge lets fresh spirits attack', () => {
     let s = duel({
       player: { hand: ['ec_em_sunrise_charge'], spirits: [{ defId: 'ec_em_ashglare_tigress', arrivedThisTurn: true }] },
       enemy: { spirits: ['dewmoss_sprite', 'barkclad_ox'] },
@@ -550,7 +563,7 @@ describe('Echoes Ember cards in the engine', () => {
     expect(couldBlock(s, sp(s, 'enemy', 'dewmoss_sprite'), tigress)).toBe(false);
     expect(couldBlock(s, sp(s, 'enemy', 'barkclad_ox'), tigress)).toBe(true);
     expect(canAttack(s, tigress)).toBe(false);
-    s = castCard(s, 'ec_em_sunrise_charge');
+    s = castAndUnfurl(s, 'ec_em_sunrise_charge');
     expect(canAttack(s, tigress)).toBe(true);
     expect(getSpiritView(s, tigress).power).toBe(4);
   });

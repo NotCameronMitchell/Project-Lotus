@@ -18,7 +18,7 @@ export interface UnlockDef {
   glyph: string;
   /** How to earn it, e.g. "Win your first duel". */
   condition: string;
-  /** What it gives, e.g. "Adds 3 Bloom cards to the draft pool". */
+  /** What it gives, e.g. "Adds 3 Bloom cards to your Sowing and Harvest offers". */
   reward: string;
 }
 

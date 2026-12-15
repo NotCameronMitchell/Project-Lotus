@@ -4,11 +4,16 @@ import type { CardInstance, DuelState, LogEntry, OpponentDef } from '../../engin
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
 import { CardFace } from '../components/CardFace';
+import { showCardDetail } from '../components/CardDetailSheet';
 import { ConfirmModal, Sheet } from '../components/Sheet';
+import { buzz, haptics } from '../feel';
+import { Segmented } from '../screens/parts/Segmented';
+import { CALM_COPY, WAKE_COPY } from '../screens/SettingsScreen';
+import { MENU } from './copy';
 import { OpponentInfo } from './Overlays';
 
 const LOG_ICONS: Array<[RegExp, string]> = [
-  [/\(Thorns\)\.$/, '🌵'],
+  [/\(Nettle\)\.$/, '🌵'],
   [/\(Perennial\)\.$/, '🔁'],
   [/\(Riteflare\)\.$/, '🕯️'],
   [/\bfinds? (no |a |an )?.* in (your|its) deck\.$/, '🔍'],
@@ -25,7 +30,7 @@ export function logIcon(line: string): string | null {
 }
 
 /** Duel log, grouped by turn, newest at the bottom (scrolled into view on open). */
-export function LogSheet({ open, log, onClose, enemyName }: { open: boolean; log: LogEntry[]; onClose: () => void; enemyName: string }) {
+export function LogSheet({ open, log, onClose, enemyName, turn }: { open: boolean; log: LogEntry[]; onClose: () => void; enemyName: string; turn: number }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (open) {
@@ -45,7 +50,7 @@ export function LogSheet({ open, log, onClose, enemyName }: { open: boolean; log
   const name = (s: string) => s.replace(/\bEnemy's\b/g, `${enemyName}'s`).replace(/\bEnemy\b/g, enemyName);
 
   return (
-    <Sheet open={open} onClose={onClose} title="Duel log" class="log-sheet">
+    <Sheet open={open} onClose={onClose} title={turn > 0 ? MENU.logTitle(turn) : 'Duel log'} class="log-sheet">
       <div class="duel-log" data-testid="duel-log">
         {groups.length === 0 && <p class="muted small">Nothing has happened yet.</p>}
         {groups.map((g, i) => (
@@ -72,30 +77,84 @@ export function LogSheet({ open, log, onClose, enemyName }: { open: boolean; log
   );
 }
 
-/** Menu: deck, animation speed, leave (the run is saved), abandon. */
-export function MenuSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const fast = useStore((s) => s.meta.settings.fastAnimations);
+function MenuToggle({ title, sub, checked, onChange, testId }: { title: string; sub?: string; checked: boolean; onChange: (v: boolean) => void; testId: string }) {
+  return (
+    <label class="list duel-menu-toggle">
+      <span class="list-item">
+        <span class="list-item-text">
+          <span class="list-item-title">{title}</span>
+          {sub && <span class="list-item-sub">{sub}</span>}
+        </span>
+        <span class="toggle">
+          <input type="checkbox" checked={checked} data-testid={testId} onChange={(e) => onChange((e.currentTarget as HTMLInputElement).checked)} />
+          <span class="toggle-track" />
+        </span>
+      </span>
+    </label>
+  );
+}
+
+/**
+ * The duel menu: the turn number (moved here from the phase bar, 5.2), the Feel and Duel
+ * settings without leaving the duel (5.10, 5.8: the wake setting), deck, leave, abandon.
+ */
+export function MenuSheet({ open, onClose, turn }: { open: boolean; onClose: () => void; turn: number }) {
+  const settings = useStore((s) => s.meta.settings);
   const [confirm, setConfirm] = useState(false);
+  const set = actions.setSettings;
   return (
     <>
-      <Sheet open={open && !confirm} onClose={onClose} title="Duel menu">
-        <div class="stack">
-          <label class="list duel-menu-toggle">
-            <span class="list-item">
-              <span class="list-item-text">
-                <span class="list-item-title">Fast animations</span>
-                <span class="list-item-sub">Halves enemy turn pauses and effects</span>
-              </span>
-              <span class="toggle">
-                <input
-                  type="checkbox"
-                  checked={fast}
-                  onChange={(e) => actions.setSettings({ fastAnimations: (e.currentTarget as HTMLInputElement).checked })}
-                />
-                <span class="toggle-track" />
-              </span>
-            </span>
-          </label>
+      <Sheet open={open && !confirm} onClose={onClose} title={MENU.title}>
+        <div class="stack duel-menu">
+          {turn > 0 && (
+            <div class="duel-menu-turn small muted" data-testid="menu-turn">
+              {MENU.turn(turn)}
+            </div>
+          )}
+          <section class="duel-menu-group" data-testid="duel-menu-settings">
+            <h3 class="section-label">{MENU.duel}</h3>
+            <div class="duel-menu-choice">
+              <span class="list-item-title">{MENU.wake}</span>
+              <Segmented
+                label={MENU.wake}
+                value={settings.wake}
+                onChange={(v) => set({ wake: v })}
+                options={[
+                  { value: 'light', label: 'Light sleep', testId: 'menu-wake-light' },
+                  { value: 'wide', label: 'Wide awake', testId: 'menu-wake-wide' },
+                ]}
+              />
+              <span class="list-item-sub">{WAKE_COPY[settings.wake]}</span>
+            </div>
+            <MenuToggle title={MENU.autoEnd} sub={MENU.autoEndHint} checked={settings.autoEnd} onChange={(v) => set({ autoEnd: v })} testId="menu-auto-end" />
+            <h3 class="section-label">{MENU.feel}</h3>
+            <MenuToggle title={MENU.sound} checked={settings.sfxVolume > 0} onChange={(v) => actions.setSound(v)} testId="menu-sound" />
+            <MenuToggle
+              title={MENU.haptics}
+              checked={settings.haptics}
+              onChange={(v) => {
+                haptics.setEnabled(v);
+                set({ haptics: v });
+                if (v) buzz('light');
+              }}
+              testId="menu-haptics"
+            />
+            <MenuToggle title={MENU.fast} checked={settings.fastAnimations} onChange={(v) => set({ fastAnimations: v })} testId="menu-fast" />
+            <div class="duel-menu-choice">
+              <span class="list-item-title">{MENU.calm}</span>
+              <Segmented
+                label={MENU.calm}
+                value={settings.calmMotion}
+                onChange={(v) => set({ calmMotion: v })}
+                options={[
+                  { value: 'system', label: 'System', testId: 'menu-calm-system' },
+                  { value: 'on', label: 'On', testId: 'menu-calm-on' },
+                  { value: 'off', label: 'Off', testId: 'menu-calm-off' },
+                ]}
+              />
+              <span class="list-item-sub">{CALM_COPY[settings.calmMotion]}</span>
+            </div>
+          </section>
           <Button
             block
             icon="🎴"
@@ -148,7 +207,8 @@ export function PileSheet({ open, title, cards, onClose }: { open: boolean; titl
       ) : (
         <div class="card-grid pile-grid">
           {[...cards].reverse().map((c) => (
-            <CardFace key={c.uid} card={c.defId} size="sm" width={84} info />
+            // LR-15: no ⓘ button over the name; tapping the card opens its details.
+            <CardFace key={c.uid} card={c.defId} size="sm" width={84} onClick={() => showCardDetail(c.defId)} />
           ))}
         </div>
       )}

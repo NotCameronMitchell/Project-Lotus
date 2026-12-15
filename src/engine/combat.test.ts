@@ -103,7 +103,7 @@ describe('blocking', () => {
     s = attack(s, [bear]);
     expect(s.phase).toBe('declareBlockers');
     expect(whoMustAct(s)).toBe('enemy');
-    expect(s.combat).toEqual({ attackers: [bear], blocks: {} });
+    expect(s.combat).toEqual({ attackers: [bear], blocks: {}, blocked: [], rake: {}, second: null });
     expect(canBlock(s, pup, bear)).toBe(true);
     expect(getLegalActions(s, 'enemy')).toEqual([{ type: 'declareBlockers', player: 'enemy', blocks: {} }]);
     expect(getLegalActions(s, 'player')).toEqual([]);
@@ -160,10 +160,11 @@ describe('blocking', () => {
     const pupP = sp(s, 'player', 'cinder_pup');
     const [willow, wall, oak] = [sp(s, 'enemy', 'tall_willow'), sp(s, 'enemy', 'stone_wall'), sp(s, 'enemy', 'big_oak')];
     s = attack(s, [bear]);
-    // Two blockers on one attacker.
-    expect(validateAction(s, { type: 'declareBlockers', player: 'enemy', blocks: { [willow]: bear, [wall]: bear } })).toMatch(/one/);
+    // Two blockers on one attacker: a Thicket (R-K1).
+    expect(validateAction(s, { type: 'declareBlockers', player: 'enemy', blocks: { [willow]: bear, [wall]: bear } })).toBeNull();
     // Exhausted blocker.
     expect(validateAction(s, { type: 'declareBlockers', player: 'enemy', blocks: { [oak]: bear } })).not.toBeNull();
+    expect(validateAction(s, { type: 'declareBlockers', player: 'enemy', blocks: { [willow]: bear, [oak]: bear } })).not.toBeNull();
     // Blocking a non-attacker / own spirit as blocker.
     expect(validateAction(s, { type: 'declareBlockers', player: 'enemy', blocks: { [willow]: pupP } })).not.toBeNull();
     expect(validateAction(s, { type: 'declareBlockers', player: 'enemy', blocks: { [pupP]: bear } })).not.toBeNull();

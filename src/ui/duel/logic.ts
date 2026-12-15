@@ -6,10 +6,19 @@
 import {
   ELEMENTS,
   ELEMENT_INFO,
+  MAX_BUD,
+  REASONS,
+  budView,
   canAttack,
-  canBlock,
   canPayCost,
+  choiceView,
   findSpirit,
+  findTalisman,
+  hasOptions,
+  hasSay,
+  isSick,
+  isWindsown,
+  spurOptions,
   getCardDef,
   getCastableCards,
   getEnergy,
@@ -23,7 +32,30 @@ import {
   validateAction,
   whoMustAct,
 } from '../../engine';
-import type { Action, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, ShrineInPlay, TargetRef } from '../../engine';
+import type { Action, BudItem, BudRow, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, ShrineInPlay, SpurOption, TargetRef, TriggerKind } from '../../engine';
+import {
+  BUTTON,
+  HINT,
+  RESUME_HINT,
+  ROUND2,
+  SHORT,
+  TITLE,
+  TRIGGER_LABEL,
+  aimLine,
+  attackN,
+  buddingTitle,
+  considers,
+  considersBlocks,
+  enemyBlocks,
+  playableHint,
+  readyHint,
+  slipsIn,
+  stakeN,
+  theirAbility,
+  theirTurn,
+} from './copy';
+import type { ReasonGlyph, SleptRecap } from './copy';
+import { describeAbility } from '../../data';
 
 export const MAX_MULLIGANS = 3;
 export const OPENING_HAND = 7;
@@ -38,28 +70,72 @@ export function phaseLabel(phase: Phase): string {
       return 'Opening hand';
     case 'main1':
       return 'Main phase';
+    case 'rustle':
+      return 'Rustle';
     case 'declareAttackers':
       return 'Attack';
     case 'declareBlockers':
       return 'Blocks';
+    case 'brink':
+      return 'Brink';
     case 'main2':
       return 'Second main';
+    case 'dusk':
+      return 'Dusk';
     case 'ended':
       return 'Duel over';
   }
 }
 
-/** Short, player-facing name of a target ("you", "the enemy", "your Fernback Elk"). */
+/**
+ * Short, player-facing name of a target ("you", "the enemy", "your Fernback Elk";
+ * a budding item: "the enemy's Cinder Arrow", "your Standing Order's Spur", "the enemy's The Gleaner's ability").
+ */
 export function targetName(state: DuelState, ref: TargetRef | undefined, enemyName = 'the enemy'): string {
   if (!ref) return '';
   if (ref.kind === 'player') return ref.player === 'player' ? 'you' : enemyName;
+  const whose = (p: PlayerId) => (p === 'player' ? 'your' : enemyName === 'the enemy' ? "the enemy's" : `${enemyName}'s`);
+  if (ref.kind === 'bud') {
+    const item = state.bud.find((b) => b.id === ref.id);
+    return item ? `${whose(item.controller)} ${budItemName(item)}` : 'something budding';
+  }
   const s = findSpirit(state, ref.uid);
   if (!s) return 'a spirit';
-  const name = getCardDef(s.defId).name;
-  return s.owner === 'player' ? `your ${name}` : `${enemyName === 'the enemy' ? "the enemy's" : `${enemyName}'s`} ${name}`;
+  return `${whose(s.owner)} ${getCardDef(s.defId).name}`;
 }
 
-export const refKey = (ref: TargetRef): string => (ref.kind === 'player' ? `p:${ref.player}` : `s:${ref.uid}`);
+/** A Bud item's name: the card ("Cinder Arrow"), "Standing Order's Spur" or "The Gleaner's ability". */
+export function budItemName(item: BudItem): string {
+  const src = item.source;
+  const name = getCardDef(src.kind === 'card' ? src.card.defId : src.defId).name;
+  return src.kind === 'card' ? name : src.kind === 'spur' ? `${name}'s Spur` : `${name}'s ability`;
+}
+
+/**
+ * The engine's target labels in the UI's words (0b, 5.9): "Enemy's Cinder Arrow" reads "their
+ * Cinder Arrow" and "Enemy" the opponent's name; "your Elk in the Bracken" and "you" stay.
+ */
+export function uiLabel(label: string | undefined, enemyName: string): string | undefined {
+  if (!label) return label;
+  if (label === 'Enemy') return enemyName;
+  return label.replace(/^Enemy's /, 'their ');
+}
+
+/** The short trigger label of an ability (5.4a): "On arrival", "Riteflare", "Nettle"… */
+export function triggerLabel(on: TriggerKind | 'prick' | undefined, builtin?: 'kindle' | 'perennial' | 'thorns'): string {
+  if (builtin === 'kindle') return TRIGGER_LABEL.kindle;
+  if (builtin === 'perennial') return TRIGGER_LABEL.perennial;
+  if (builtin === 'thorns' || on === 'prick') return TRIGGER_LABEL.prick;
+  return on ? TRIGGER_LABEL[on] : '';
+}
+
+/** An ability row's text (5.4a): "Someone Brought Matches · On arrival → your Elk in the Bracken". */
+export function abilityRowText(row: BudRow, enemyName: string): string {
+  return ROUND2.abilityRow(getCardDef(row.defId).name, triggerLabel(row.on, row.builtin), uiLabel(row.targetLabel, enemyName));
+}
+
+export const refKey = (ref: TargetRef): string =>
+  ref.kind === 'player' ? `p:${ref.player}` : ref.kind === 'spirit' ? `s:${ref.uid}` : `b:${ref.id}`;
 
 // ---------------------------------------------------------------------------
 // Shrines
@@ -230,10 +306,22 @@ export function checkPlay(state: DuelState, uid: string, player: PlayerId = 'pla
     needsChoice: false,
   });
 
-  if (state.phase === 'ended') return fail('The duel is over.');
-  if (state.phase === 'mulligan') return fail('Keep your hand first.');
-  if (whoMustAct(state) !== player || state.active !== player) return fail('Wait for your turn.');
-  if (state.phase !== 'main1' && state.phase !== 'main2') return fail('Only during your main phase.', 'Only in your main phase');
+  if (state.phase === 'ended') return fail(SHORT.duelOver);
+  if (state.phase === 'mulligan') return fail(SHORT.keepFirst);
+  if (state.choices.length > 0) return fail(REASONS.chooseFirst, SHORT.chooseFirst);
+  // Timing (R-S1): Windsown cards at any say; everything else in your own quiet main phase.
+  const quietMain = isMainPhase(state.phase) && state.active === player && state.priority === null && state.bud.length === 0;
+  if (!isWindsown(def) && !quietMain) {
+    if (!hasSay(state, player)) return fail(state.active === player ? SHORT.waitTurn : REASONS.mainOnly, state.active === player ? SHORT.notNow : SHORT.mainOnly);
+    if (kind === 'shrine' || state.bud.length > 0 || state.priority !== null || state.active !== player) {
+      return fail(def.type === 'rite' ? REASONS.handsown : REASONS.mainOnly, SHORT.mainOnly);
+    }
+    return fail(REASONS.mainOnly, SHORT.mainOnly);
+  }
+  if (!hasSay(state, player)) {
+    // 5.5: outside your say a dragged card snaps back with the Slip in hint.
+    return state.active === player ? fail(SHORT.waitTurn, SHORT.notNow) : fail(REASONS.notYourSay, SHORT.notNowSlipIn);
+  }
 
   if (kind === 'shrine') {
     if (getPlayableShrines(state, player).includes(uid)) return { kind, ok: true, targets: [], needsChoice: false };
@@ -242,6 +330,7 @@ export function checkPlay(state: DuelState, uid: string, player: PlayerId = 'pla
   }
 
   if (!getCastableCards(state, player).includes(uid)) {
+    if (budFull(state)) return fail(REASONS.budFull, SHORT.budFull);
     const short = shortfallText(energyShortfall(state, player, def.cost)) ?? undefined;
     const energy = getEnergy(state, player).total;
     const need = costTotal(def);
@@ -327,7 +416,12 @@ export function dragTargets(state: DuelState, uid: string, player: PlayerId = 'p
   if (!def || def.target?.side !== 'any') return c.targets;
   const polarity = targetPolarity(def);
   if (polarity === 'mixed') return c.targets;
-  const mine = (t: TargetRef): boolean => (t.kind === 'player' ? t.player === player : findSpirit(state, t.uid)?.owner === player);
+  const mine = (t: TargetRef): boolean =>
+    t.kind === 'player'
+      ? t.player === player
+      : t.kind === 'spirit'
+        ? findSpirit(state, t.uid)?.owner === player
+        : state.bud.find((b) => b.id === t.id)?.controller === player;
   return c.targets.filter((t) => (polarity === 'harmful' ? !mine(t) : mine(t)));
 }
 
@@ -395,129 +489,450 @@ export function attackBlockedReason(state: DuelState, uid: string): string | nul
   return `${v.def.name} can't attack.`;
 }
 
-/** Spirits of the defending player that could block at least one current attacker. */
-export function possibleBlockers(state: DuelState): string[] {
-  const c = state.combat;
-  if (!c || state.phase !== 'declareBlockers') return [];
-  const defender: PlayerId = state.active === 'player' ? 'enemy' : 'player';
-  return state.players[defender].spirits
-    .filter((s) => c.attackers.some((a) => canBlock(state, s.uid, a)))
-    .map((s) => s.uid);
-}
-
-export interface BlockPlan {
-  /** blocker uid -> attacker uid */
-  blocks: Record<string, string>;
-  /** A blocker tapped first, waiting for an attacker. */
-  pendingBlocker: string | null;
-  /** An attacker tapped first, waiting for a blocker. */
-  pendingAttacker: string | null;
-}
-
-export const EMPTY_BLOCK_PLAN: BlockPlan = { blocks: {}, pendingBlocker: null, pendingAttacker: null };
-
-function assign(plan: BlockPlan, blocker: string, attacker: string): BlockPlan {
-  const blocks: Record<string, string> = {};
-  // One blocker per attacker, one attacker per blocker.
-  for (const [b, a] of Object.entries(plan.blocks)) if (b !== blocker && a !== attacker) blocks[b] = a;
-  blocks[blocker] = attacker;
-  return { blocks, pendingBlocker: null, pendingAttacker: null };
-}
-
-function blockError(state: DuelState, blocker: string, attacker: string): string {
-  const b = getSpiritView(state, blocker);
-  const a = getSpiritView(state, attacker);
-  if (b.exhausted) return `${b.def.name} is exhausted and can't block.`;
-  if (a.keywords.includes('drift')) return `${a.def.name} has Drift: only Drift or Canopy spirits can block it.`;
-  return `${b.def.name} can't block ${a.def.name}.`;
-}
-
-/**
- * The defending player tapped a spirit while assigning blocks.
- * `mine` = one of the defender's spirits, otherwise an attacker (enemy side).
- * Tap a blocker then an attacker (or the other way round) to pair them; tap a
- * paired blocker again to unassign it.
- */
-export function tapForBlock(state: DuelState, plan: BlockPlan, uid: string, mine: boolean): { plan: BlockPlan; error?: string } {
-  const c = state.combat;
-  if (!c) return { plan };
-  if (mine) {
-    // An attacker was tapped first: pair (moving this blocker if it was already assigned).
-    if (plan.pendingAttacker && plan.blocks[uid] !== plan.pendingAttacker) {
-      if (canBlock(state, uid, plan.pendingAttacker)) return { plan: assign(plan, uid, plan.pendingAttacker) };
-      return { plan, error: blockError(state, uid, plan.pendingAttacker) };
-    }
-    if (plan.blocks[uid] !== undefined) {
-      const blocks = { ...plan.blocks };
-      delete blocks[uid];
-      return { plan: { blocks, pendingBlocker: null, pendingAttacker: null } };
-    }
-    if (plan.pendingBlocker === uid) return { plan: { ...plan, pendingBlocker: null } };
-    if (!c.attackers.some((a) => canBlock(state, uid, a))) {
-      const v = getSpiritView(state, uid);
-      return { plan, error: v.exhausted ? `${v.def.name} is exhausted and can't block.` : `${v.def.name} can't block any attacker.` };
-    }
-    // A single attacker? Pair right away.
-    if (c.attackers.length === 1) return { plan: assign(plan, uid, c.attackers[0]) };
-    return { plan: { ...plan, pendingBlocker: uid, pendingAttacker: null } };
-  }
-  // Tapped an enemy spirit.
-  if (!c.attackers.includes(uid)) return { plan, error: 'That spirit is not attacking.' };
-  if (plan.pendingBlocker) {
-    if (canBlock(state, plan.pendingBlocker, uid)) return { plan: assign(plan, plan.pendingBlocker, uid) };
-    return { plan, error: blockError(state, plan.pendingBlocker, uid) };
-  }
-  if (plan.pendingAttacker === uid) return { plan: { ...plan, pendingAttacker: null } };
-  return { plan: { ...plan, pendingAttacker: uid, pendingBlocker: null } };
-}
-
-/** Drop assignments that are no longer legal (e.g. after a reload or a state change). */
-export function sanitizeBlocks(state: DuelState, blocks: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
-  const used = new Set<string>();
-  for (const [b, a] of Object.entries(blocks)) {
-    if (used.has(a) || !canBlock(state, b, a)) continue;
-    used.add(a);
-    out[b] = a;
-  }
-  return out;
-}
-
-export interface IncomingDamage {
-  /** Damage the defending player would take with these blocks (combat damage only). */
-  total: number;
-  /** Per attacker uid: damage it would deal to the defending player. */
-  byAttacker: Record<string, number>;
-  unblocked: number;
-}
-
-/** Preview of combat damage to the defending player for a block assignment. */
-export function incomingDamage(state: DuelState, blocks: Record<string, string>): IncomingDamage {
-  const out: IncomingDamage = { total: 0, byAttacker: {}, unblocked: 0 };
-  const c = state.combat;
-  if (!c) return out;
-  const blockerOf = new Map<string, string>();
-  for (const [b, a] of Object.entries(blocks)) blockerOf.set(a, b);
-  for (const a of c.attackers) {
-    if (!findSpirit(state, a)) continue;
-    const av = getSpiritView(state, a);
-    const power = Math.max(0, av.power);
-    const b = blockerOf.get(a);
-    let dmg = 0;
-    if (!b || !findSpirit(state, b)) {
-      dmg = power;
-      out.unblocked++;
-    } else if (av.keywords.includes('overgrow')) {
-      const bv = getSpiritView(state, b);
-      const lethal = av.keywords.includes('venom') && power >= 1 ? 1 : Math.max(0, bv.toughness - bv.damage);
-      dmg = Math.max(0, power - lethal);
-    }
-    out.byAttacker[a] = dmg;
-    out.total += dmg;
-  }
-  return out;
-}
+export { EMPTY_BLOCK_PLAN, incomingDamage, possibleBlockers, sanitizeBlocks, tapForBlock } from './thicket';
+export type { BlockPlan, IncomingDamage } from './thicket';
 
 /** Distinct colors for attacker/blocker pair badges (index = attacker order). */
 export const PAIR_COLORS = ['#ff8fb8', '#7fe3d6', '#ffd479', '#b9a0ff', '#8fd4ff', '#ffb27a', '#a6f08f', '#f59cff'];
 export const pairColor = (i: number): string => PAIR_COLORS[((i % PAIR_COLORS.length) + PAIR_COLORS.length) % PAIR_COLORS.length];
+
+// ---------------------------------------------------------------------------
+// The Bud, the hand and Spurs (plan 5.4, 5.5, 5.7)
+// ---------------------------------------------------------------------------
+
+const isMainPhase = (p: Phase): boolean => p === 'main1' || p === 'main2';
+
+/** The Bud holds 12 cards and Spurs (R-P9; abilities don't count): the engine's cap, for the reason glyph. */
+export const MAX_BUD_ITEMS = MAX_BUD;
+const budFull = (s: DuelState): boolean => s.bud.filter((b) => b.source.kind !== 'trigger').length >= MAX_BUD_ITEMS;
+
+/** How a hand card shows (5.5, FC-06). */
+export interface HandLook {
+  /** 🌬️ corner glyph. */
+  windsown: boolean;
+  /** Castable now, with your say (`hasSay`): it glows. Never while a choice is open. */
+  glow: boolean;
+  /** Dimmed by 20% with this reason glyph (null: not dimmed). */
+  reason: ReasonGlyph | null;
+}
+
+/**
+ * The look of each hand card (5.5): castable cards glow only while you have a say
+ * (`hasSay`, so nothing lights while a choice is open); the others dim with a reason glyph:
+ * ☀ main phase only, 💧 energy, 🎯 no target, the bud icon for a full Bud, ✋ not your say.
+ */
+export function handLook(state: DuelState, uid: string, player: PlayerId = 'player'): HandLook {
+  const card = state.players[player].hand.find((c) => c.uid === uid);
+  const def = card ? getCardDef(card.defId) : null;
+  const windsown = !!def && isWindsown(def);
+  if (!def || state.phase === 'mulligan' || state.phase === 'ended') return { windsown, glow: false, reason: null };
+  const say = hasSay(state, player);
+  const check = checkPlay(state, uid, player);
+  if (check.ok && say) return { windsown, glow: true, reason: null };
+  if (state.choices.length > 0) return { windsown, glow: false, reason: null };
+  const quietMain = isMainPhase(state.phase) && state.active === player && state.priority === null && state.bud.length === 0;
+  if (def.type === 'shrine') return { windsown, glow: false, reason: quietMain ? null : 'main' };
+  if (!windsown && !quietMain) return { windsown, glow: false, reason: 'main' };
+  if (!canPayCost(state, player, def.cost)) return { windsown, glow: false, reason: 'energy' };
+  if (needsTarget(def) && getValidTargets(state, player, uid).length === 0 && def.type === 'rite') return { windsown, glow: false, reason: 'target' };
+  if (budFull(state)) return { windsown, glow: false, reason: 'budFull' };
+  if (!say) return { windsown, glow: false, reason: 'say' };
+  return { windsown, glow: false, reason: check.ok ? null : 'target' };
+}
+
+/** A Spur gem on a permanent (5.7): lit when usable now, grey 💤 while sick, hidden otherwise. */
+export interface SpurGem {
+  state: 'ready' | 'sick';
+  /** The usable Spurs of this permanent now (with their targets). */
+  options: SpurOption[];
+}
+
+/**
+ * The Spur gem of each of `player`'s permanents that has a Spur (5.7): `ready` when it can
+ * be used now (`hasSay` and `spurOptions`: never while a choice is open), `sick` (greyed,
+ * 💤) when it arrived this turn without Swift; no gem when it is exhausted or can't be used.
+ */
+export function spurGems(state: DuelState, player: PlayerId = 'player'): Map<string, SpurGem> {
+  const out = new Map<string, SpurGem>();
+  if (state.phase === 'mulligan' || state.phase === 'ended') return out;
+  const ps = state.players[player];
+  const usable = hasSay(state, player) ? spurOptions(state, player) : [];
+  for (const perm of [...ps.spirits, ...ps.talismans]) {
+    const def = getCardDef(perm.defId);
+    if (!def.abilities?.some((a) => a.kind === 'spur') || perm.exhausted) continue;
+    const options = usable.filter((o) => o.uid === perm.uid);
+    if (options.length > 0) out.set(perm.uid, { state: 'ready', options });
+    else if (isSick(state, perm.uid)) out.set(perm.uid, { state: 'sick', options: [] });
+  }
+  return out;
+}
+
+/** The Spur abilities of a card, with their indexes and rules text ("Spur 1🔥: Deal 1 damage…"). */
+export function spursOf(def: CardDef): Array<{ index: number; cost: Cost; life?: number; text: string; targeted: boolean }> {
+  const out: Array<{ index: number; cost: Cost; life?: number; text: string; targeted: boolean }> = [];
+  (def.abilities ?? []).forEach((a, index) => {
+    if (a.kind === 'spur') out.push({ index, cost: a.cost, ...(a.life ? { life: a.life } : {}), text: describeAbility(a, def), targeted: !!a.target });
+  });
+  return out;
+}
+
+/** The permanent (spirit or talisman) of a Spur, or null. */
+export function spurSource(state: DuelState, uid: string): { def: CardDef; owner: PlayerId } | null {
+  const perm = findSpirit(state, uid) ?? findTalisman(state, uid);
+  return perm ? { def: getCardDef(perm.defId), owner: perm.owner } : null;
+}
+
+/**
+ * The step key (5.5): a drag or target mode is cancelled when it changes, but only when
+ * the player isn't the one acting (a woken player's drag survives their own say changes).
+ */
+export function stepKey(s: DuelState): string {
+  return `${s.turn}:${s.active}:${s.phase}:${s.bud.length}:${s.priority}:${s.choices[0]?.kind ?? ''}:${s.resume ?? ''}`;
+}
+
+/** Whether a step change cancels a drag or target mode now (5.5). */
+export function stepCancelsDrag(s: DuelState): boolean {
+  return whoMustAct(s) !== 'player' || (s.choices[0]?.player === 'player');
+}
+
+/**
+ * The enemy's action woke the human (5.1, 5.8): they now hold the say and didn't before.
+ * Under Till dawn this never happens on the enemy's turn (R-P8), and the UI plays no wake
+ * sound, haptic or banner either way.
+ */
+export function isWake(prev: DuelState, next: DuelState): boolean {
+  if (next.winner) return false;
+  const now = hasSay(next, 'player') && next.priority === 'player';
+  const before = hasSay(prev, 'player') && prev.priority === 'player';
+  return now && !before;
+}
+
+/** Whether the human holds an option now (for `Slip in`, 5.8): reads only their own cards. */
+export function holdsOption(s: DuelState): boolean {
+  return hasOptions(s, 'player');
+}
+
+/**
+ * Collects the "While you slept" recap (5.3, FC-18) from the enemy turn's events: casts,
+ * attackers and life lost. `woken` once the human got a say on that turn.
+ */
+export interface SleptLog extends SleptRecap {
+  woken: boolean;
+}
+
+export const EMPTY_SLEPT: SleptLog = { casts: [], attackers: 0, lifeLost: 0, woken: false };
+
+export function addToSlept(log: SleptLog, prev: DuelState, next: DuelState): SleptLog {
+  let out = log;
+  const edit = (patch: Partial<SleptLog>) => {
+    out = { ...out, ...patch };
+  };
+  for (const e of next.events) {
+    if (e.type === 'turnStart') edit(e.player === 'enemy' ? { ...EMPTY_SLEPT } : {});
+    if (e.type === 'cast' && e.player === 'enemy') edit({ casts: [...out.casts, getCardDef(e.defId).name] });
+    if (e.type === 'attack' && e.player === 'enemy') edit({ attackers: out.attackers + e.attackers.length });
+    if (e.type === 'damage' && e.target.kind === 'player' && e.target.player === 'player' && e.amount > 0) edit({ lifeLost: out.lifeLost + e.amount });
+    if (e.type === 'lifeLoss' && e.player === 'player' && e.amount > 0) edit({ lifeLost: out.lifeLost + e.amount });
+  }
+  if (next.active === 'enemy' && hasSay(next, 'player') && next.priority === 'player') edit({ woken: true });
+  void prev;
+  return out;
+}
+
+/** How long the "While you slept" toast shows (5.3, FC-18), whatever the player does meanwhile. */
+export const RECAP_MS = 5000;
+
+/**
+ * What the action that made `next` does to the recap toast (FC-18): 'show' at your Dawn (the
+ * text, if any, comes from the slept log), 'hide' once the enemy's turn begins or the duel
+ * ends, otherwise 'keep' (it hides on its own after `RECAP_MS`).
+ */
+export function recapStep(next: DuelState): 'show' | 'hide' | 'keep' {
+  if (next.winner || next.phase === 'ended') return 'hide';
+  let step: 'show' | 'hide' | 'keep' = 'keep';
+  for (const e of next.events) if (e.type === 'turnStart') step = e.player === 'player' ? 'show' : 'hide';
+  return step;
+}
+
+// ---------------------------------------------------------------------------
+// The phase bar (plan 5.2)
+// ---------------------------------------------------------------------------
+
+export type BarAction =
+  | 'pass'
+  | 'goToCombat'
+  | 'endTurn'
+  | 'slipIn'
+  | 'wait'
+  | 'keepHand'
+  /** The order sheet's `Let them bud` (5.4b): sends `orderTriggers` with the sheet's order. */
+  | 'order'
+  /** Re-aim (5.4c): disabled until a target is tapped (the tap sends `aim`). */
+  | 'aim'
+  /** The stake prompt (5.4d): `Stake 2` and `Don't stake`. */
+  | 'stake'
+  | 'noStake'
+  | 'finish';
+
+export interface BarButton {
+  action: BarAction;
+  label: string;
+  disabled?: boolean;
+  /** Not shown (the order sheet's own `Let them bud` is the confirm, P4-PROD-05). */
+  hidden?: boolean;
+  /** Hold-to-fast-forward is offered on this button (FC-04). */
+  fastForward?: boolean;
+  /** Slip in pressed (5.8). */
+  pressed?: boolean;
+}
+
+export interface BarModel {
+  title: string;
+  hint: string;
+  tone: 'mine' | 'theirs' | 'alert' | 'target';
+  primary: BarButton;
+  secondary?: BarButton | null;
+  /** The enemy is thinking (the dots). */
+  thinking?: boolean;
+  /** The current dot of the day track (FC-13): 0 Dawn, 1 main, 2 Rustle, 3 Brink, 4 main, 5 Dusk. */
+  dayDot: number;
+  /** The title is hidden (the stake prompt card holds the question, 5.4d). */
+  titleHidden?: boolean;
+}
+
+export interface BarInput {
+  state: DuelState;
+  enemyName: string;
+  /** Slip in is set (5.8). */
+  slipIn: boolean;
+  /** Attackers pre-selected in main1 (FC-05): the primary reads `Attack ×N`. */
+  planned?: number;
+  /** The Brink hint: the Glimpse summary (5.2), from the screen. */
+  glimpse?: string | null;
+}
+
+/** The day-track dot of a phase (FC-13); trigger-only says light the nearest dot. */
+export function dayDot(s: DuelState): number {
+  if (s.resume === 'draw') return 0;
+  switch (s.phase) {
+    case 'main1':
+    case 'mulligan':
+      return 1;
+    case 'rustle':
+    case 'declareAttackers':
+      return 2;
+    case 'declareBlockers':
+    case 'brink':
+      return 3;
+    case 'main2':
+      return 4;
+    case 'dusk':
+    case 'ended':
+      return 5;
+  }
+}
+
+/** The pass button's label (5.1): Unfurl with something budding, else the window's. */
+export function passLabel(s: DuelState): string {
+  if (s.bud.length > 0) return BUTTON.unfurl;
+  switch (s.phase) {
+    case 'rustle':
+      return BUTTON.toArms;
+    case 'brink':
+      return BUTTON.toBlows;
+    case 'dusk':
+      return BUTTON.toDawn;
+    default:
+      return BUTTON.unfurl;
+  }
+}
+
+/** The title of a window or a budding item as the human sees it (unchanged while the enemy considers). */
+function momentTitle(s: DuelState, enemyName: string): string | null {
+  const rows = budView(s);
+  const top = rows[0];
+  if (top) return buddingTitle(top.name, uiLabel(top.targetLabel, enemyName));
+  const theirs = s.active === 'enemy';
+  switch (s.phase) {
+    case 'rustle':
+      return theirs ? TITLE.rustleTheirs : TITLE.rustle;
+    case 'brink':
+      return theirs ? TITLE.brinkTheirs : TITLE.brinkYours;
+    case 'dusk':
+      return theirs ? TITLE.duskTheirs : TITLE.dusk;
+    default:
+      return theirs ? theirTurn(enemyName) : null;
+  }
+}
+
+/**
+ * The phase bar for the game's own moments (5.2), from the state alone: mulligan, the end,
+ * your say, the enemy acting (its turn, a decision beat, its blocks) and your quiet main.
+ * Attack and block modes and the drag overlays are added by the screen.
+ */
+export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = null }: BarInput): BarModel {
+  const dot = dayDot(s);
+  const wait = (label: string = BUTTON.wait): BarButton => ({ action: 'wait', label, disabled: true });
+  if (s.winner || s.phase === 'ended') {
+    const won = s.winner === 'player';
+    return {
+      title: won ? TITLE.victory : TITLE.defeat,
+      hint: won ? `${enemyName} is beaten` : HINT.duelLost,
+      tone: won ? 'mine' : 'alert',
+      primary: { action: 'finish', label: BUTTON.continue },
+      dayDot: dot,
+    };
+  }
+  if (s.phase === 'mulligan') {
+    return { title: TITLE.openingHand, hint: HINT.keepOrReplant, tone: 'mine', primary: { action: 'keepHand', label: BUTTON.keepHand }, dayDot: dot };
+  }
+  const choice = s.choices[0];
+  const actor = whoMustAct(s);
+  if (choice && choice.player === 'player') {
+    const view = choiceView(s);
+    // The order sheet (5.4b) asks, and its `Let them bud` sits at the primary's position: the bar
+    // under its backdrop shows no title, hint or button of its own (P4-PROD-05).
+    if (choice.kind === 'order') {
+      return { title: TITLE.whichFirst, hint: '', tone: 'mine', titleHidden: true, primary: { action: 'order', label: BUTTON.letThemBud, hidden: true }, dayDot: dot };
+    }
+    // Re-aim (5.4c): "Budding · The Gleaner's ability", primary disabled until a target is tapped.
+    if (choice.kind === 'aim') {
+      const name = view?.kind === 'aim' ? view.item.name : TITLE.chooseTarget;
+      // The banner says why ("Its target is gone: choose another"); the hint, what to do.
+      return { title: buddingTitle(name), hint: HINT.reaimHow, tone: 'target', primary: { action: 'aim', label: BUTTON.unfurl, disabled: true }, dayDot: dot };
+    }
+    // The stake prompt (5.4d): the title is hidden (the card asks); `Stake 2` and `Don't stake`.
+    return {
+      title: '',
+      hint: '',
+      tone: 'alert',
+      titleHidden: true,
+      primary: { action: 'stake', label: stakeN(choice.amount) },
+      secondary: { action: 'noStake', label: BUTTON.dontStake },
+      dayDot: dot,
+    };
+  }
+  if (actor === 'player' && s.priority === 'player') {
+    const rows = budView(s);
+    const top = rows[0];
+    const primary: BarButton = { action: 'pass', label: passLabel(s) };
+    if (top && top.controller === 'enemy' && rows[1]?.controller === 'player' && top.kind !== 'trigger') {
+      return { title: slipsIn(enemyName), hint: aimLine(top.name, uiLabel(top.targetLabel, enemyName)), tone: 'alert', primary, dayDot: dot };
+    }
+    if (top) {
+      // Round 2 (5.2): an ability says whose it is; a trigger-only say names the moment instead.
+      const hint = s.resume ? RESUME_HINT[s.resume] : top.kind === 'trigger' ? (top.controller === 'enemy' ? theirAbility(enemyName) : HINT.yourAbility) : HINT.budding;
+      return {
+        title: buddingTitle(top.name, uiLabel(top.targetLabel, enemyName)),
+        hint,
+        tone: top.controller === 'enemy' ? 'alert' : 'mine',
+        primary,
+        dayDot: dot,
+      };
+    }
+    const theirs = s.active === 'enemy';
+    const hint =
+      s.phase === 'rustle'
+        ? HINT.rustle
+        : s.phase === 'brink'
+          ? (glimpse ?? HINT.brink)
+          : s.phase === 'dusk'
+            ? theirs
+              ? HINT.duskTheirs
+              : HINT.dusk
+            : '';
+    return { title: momentTitle(s, enemyName) ?? TITLE.yourTurn, hint, tone: theirs ? 'alert' : 'mine', primary, dayDot: dot };
+  }
+  if (actor === 'enemy') {
+    if (s.active === 'player') {
+      if (s.phase === 'declareBlockers' && s.priority === null) {
+        return { title: enemyBlocks(enemyName), hint: considersBlocks(enemyName), tone: 'theirs', primary: wait(), thinking: true, dayDot: dot };
+      }
+      return {
+        title: momentTitle(s, enemyName) ?? (s.phase === 'main2' ? TITLE.yourTurnAfterCombat : TITLE.yourTurn),
+        hint: considers(enemyName),
+        tone: 'theirs',
+        primary: wait(),
+        thinking: true,
+        dayDot: dot,
+      };
+    }
+    // Their turn. Slip in when you hold an option (a one-shot stop, 5.8).
+    const option = holdsOption(s);
+    const primary: BarButton = slipIn
+      ? { action: 'slipIn', label: BUTTON.slipIn, pressed: true }
+      : option
+        ? { action: 'slipIn', label: BUTTON.slipIn }
+        : { ...wait(BUTTON.enemyTurn), fastForward: true };
+    const atSay = s.priority === 'enemy' || !!choice;
+    return {
+      title: momentTitle(s, enemyName) ?? theirTurn(enemyName),
+      hint: slipIn ? HINT.slipInSet : atSay ? considers(enemyName) : s.phase === 'declareAttackers' ? HINT.choosingAttackers : HINT.casting,
+      tone: 'theirs',
+      primary,
+      thinking: true,
+      dayDot: dot,
+    };
+  }
+  // Your quiet main phase (attack and block modes are the screen's).
+  const castable = getCastableCards(s, 'player');
+  const shrines = getPlayableShrines(s, 'player');
+  const ready = s.phase === 'main1' ? readyAttackers(s, 'player') : [];
+  const n = castable.length + shrines.length;
+  const endTurn: BarButton = { action: 'endTurn', label: BUTTON.endTurn };
+  if (s.phase === 'main1' && ready.length > 0) {
+    // FC-05: `Attack ×N` with attackers pre-selected (it sends goToCombat; the declaration follows).
+    return {
+      title: TITLE.yourTurn,
+      hint: planned > 0 ? HINT.attackPlanned : n > 0 ? playableHint(n) : HINT.attackOrEnd,
+      tone: 'mine',
+      primary: { action: 'goToCombat', label: attackLabel(planned) },
+      secondary: endTurn,
+      dayDot: dot,
+    };
+  }
+  const hint =
+    shrines.length > 0
+      ? castable.length > 0
+        ? HINT.playShrineAndCast
+        : HINT.canPlayShrine
+      : castable.length > 0
+        ? readyHint(castable.length)
+        : HINT.nothingLeft;
+  return { title: s.phase === 'main2' ? TITLE.yourTurnAfterCombat : TITLE.yourTurn, hint, tone: 'mine', primary: endTurn, dayDot: dot };
+}
+
+/** The Attack primary while choosing attackers (5.1): `Attack ×N`. */
+export const attackLabel = (n: number): string => (n > 0 ? attackN(n) : BUTTON.attack);
+
+/** Castable cards that must be played in your main phase (Handsown): Windsown ones can wait. */
+function castableHandsown(s: DuelState): string[] {
+  return getCastableCards(s, 'player').filter((uid) => {
+    const card = s.players.player.hand.find((c) => c.uid === uid);
+    return !!card && !isWindsown(getCardDef(card.defId));
+  });
+}
+
+/**
+ * FC-09: End turn arms ("End turn?") before it ends the turn while the shrine drop is unused
+ * (a shrine in hand can still be played) or Handsown cards are castable. Windsown cards don't
+ * arm it: they can still be cast on the enemy's turn, and FC-11's auto-end ring treats them
+ * the same way, so a tap on End turn while the ring runs ends the turn (P3-PROD-03).
+ */
+export function endTurnNeedsArming(s: DuelState): boolean {
+  return getPlayableShrines(s, 'player').length > 0 || castableHandsown(s).length > 0;
+}
+
+/**
+ * FC-11: the auto-end ring is offered in your quiet main phase when nothing is left to do: no
+ * affordable Handsown play (a castable card that isn't Windsown, or a shrine), no ready
+ * attacker in main1 and no usable Spur. Windsown cards don't hold it back: they can wait.
+ */
+export function autoEndOffered(s: DuelState): boolean {
+  if (s.winner || whoMustAct(s) !== 'player' || s.active !== 'player' || !isMainPhase(s.phase)) return false;
+  if (s.priority !== null || s.bud.length > 0 || s.choices.length > 0) return false;
+  if (getPlayableShrines(s, 'player').length > 0) return false;
+  if (castableHandsown(s).length > 0) return false;
+  if (s.phase === 'main1' && readyAttackers(s, 'player').length > 0) return false;
+  return spurOptions(s, 'player').length === 0;
+}

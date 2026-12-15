@@ -1,17 +1,17 @@
 import type { CardDef } from '../../engine/types';
-import { EM, cost, fx, on, tgt, spirit, rite } from '../builders';
+import { EM, cost, fx, on, spur, tgt, spirit, rite } from '../builders';
 
 /*
  * Echoes set: Ember 🔥 (v0.2).
  *
  * Original cards that capture the feel of the genre's iconic red staples, told
- * in the language of the lotus garden: the cheap burn rite, Twofold
+ * in the language of the lotus garden: the cheap burn rite, Shears
  * fighters (a lobster with two claws, a lance-rider) and a rite that grants
- * Twofold, Riteflare monks that heat up with every rite, a Daunting tigress, a
+ * Shears, Riteflare monks that heat up with every rite, a Looming tigress, a
  * first-striking hornet, a rite-fuelled Cinder maker, a scout that fetches a
  * rite, team-wide Swift, a sweeper that burns every spirit, a firebird that
  * keeps coming back (Perennial), a kirin that scorches a spirit on arrival, a
- * big Drift dragon and, as the mythic, a Twofold oni that arrives throwing
+ * big Drift dragon and, as the mythic, a Shears oni that arrives throwing
  * fire.
  *
  * Weaknesses kept on purpose: fragile bodies (toughness 4 at most), no card
@@ -26,7 +26,7 @@ export const ECHOES_EMBER: CardDef[] = [
   // ---------------------------------------------------------------------------
   spirit({
     id: 'ec_em_twinpincer_lobster',
-    name: 'Twinpincer Lobster',
+    name: 'Two Claws, No Patience',
     cost: cost(1, EM),
     rarity: 'common',
     power: 1,
@@ -48,7 +48,7 @@ export const ECHOES_EMBER: CardDef[] = [
   }),
   spirit({
     id: 'ec_em_ashglare_tigress',
-    name: 'Ashglare Tigress',
+    name: 'Right of Way',
     cost: cost(2, EM),
     rarity: 'common',
     power: 3,
@@ -64,20 +64,23 @@ export const ECHOES_EMBER: CardDef[] = [
     rarity: 'common',
     power: 2,
     toughness: 3,
-    abilities: [on('riteCast', fx.damage(1, 'randomEnemySpirit'))],
+    abilities: [
+      on('riteCast', fx.damage(1, 'randomEnemySpirit')),
+      spur({ cost: cost(2, EM), target: tgt.enemySpirit() }, fx.damage(1, 'target')),
+    ],
     glyph: '🤹',
     flavor: 'Seven torches in the air, and one of them always lands somewhere it should not.',
   }),
   spirit({
     id: 'ec_em_embersting_hornet',
-    name: 'Embersting Hornet',
+    name: 'Sting Before the Buzz',
     cost: cost(2, EM),
     rarity: 'common',
     power: 3,
     toughness: 2,
-    keywords: ['quickstrike'],
+    keywords: ['windsown', 'quickstrike'],
     glyph: '🐝',
-    flavor: 'By the time you hear the buzz, the sting has already landed.',
+    flavor: 'You never hear it arrive. You only hear it leave.',
   }),
   rite({
     id: 'ec_em_festival_dart',

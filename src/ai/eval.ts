@@ -7,9 +7,14 @@
  * energy talismans), cards in hand, the threat of the next attack (the
  * opponent's crack-back on my turn, my own follow-up attack on theirs) and
  * queued extra turns (turns don't always alternate). Style weights tune the balance.
+ *
+ * v0.3 (plan 4.3): held options (castable Windsown cards kept for the opponent's turn),
+ * Spurs valued on their permanents, the opponent's attack still to come on their own turn,
+ * and a dev assertion that only quiet states are scored (4.1).
  */
-import { getCardDef, getSpiritViews, opponentOf } from '../engine';
+import { canPayCost, getCardDef, getSpiritViews, getValidTargets, isWindsown, opponentOf } from '../engine';
 import type {
+  Ability,
   AiStyle,
   CardDef,
   DuelState,
@@ -21,6 +26,7 @@ import type {
   SpiritView,
   TriggerKind,
 } from '../engine';
+import { AGGRO_HELD_FACTOR, HELD_OPTION } from './limits';
 
 export interface Weights {
   /** Weight of my own life score. */
@@ -186,7 +192,7 @@ function effectValue(e: Effect, counts: BoardCounts, onSpirit = true): number {
     case 'drain':
       return 1.8 * e.amount;
     case 'loseLife':
-      return -0.8 * e.amount;
+      return e.to === 'opponent' ? 1.0 * e.amount : -0.8 * e.amount;
     case 'rampShrine':
       return 1.5;
     case 'recall':
@@ -207,6 +213,9 @@ function effectValue(e: Effect, counts: BoardCounts, onSpirit = true): number {
       return -1.6 * Math.min(e.count, Math.max(0, counts.friendly - 1));
     case 'search':
       return 1.7;
+    case 'nip':
+      // Only on Windsown Nip rites (from v0.3's content on); their value is realised by simulation when cast.
+      return 0;
   }
 }
 
@@ -247,6 +256,8 @@ export function spiritValue(def: CardDef, p: number, t: number, kws: readonly Ke
   if (has('thorns')) v += 0.35 + 0.08 * Math.min(t, 6);
   if (has('kindle')) v += 0.6;
   if (has('perennial') && !isToken) v += 0.9 + 0.15 * (p + Math.min(t, 6));
+  // Windsown (plan 4.3): it can arrive as a surprise blocker.
+  if (has('windsown')) v += 0.4;
   if (rooted) v -= 0.9 * p;
   if (def.abilities) {
     for (const ab of def.abilities) {
@@ -254,6 +265,11 @@ export function spiritValue(def: CardDef, p: number, t: number, kws: readonly Ke
         v += 0.6 * (ab.power + ab.toughness);
         continue;
       }
+      if (ab.kind === 'spur') {
+        v += spurValue(ab, counts);
+        continue;
+      }
+      if (ab.kind !== 'trigger') continue;
       if ((ab.on === 'strike' && (p <= 0 || rooted)) || (ab.on === 'attack' && rooted)) continue;
       const wt = TRIGGER_WEIGHT[ab.on];
       if (wt > 0) v += wt * effectsValue(ab.effects, counts);
@@ -267,6 +283,16 @@ export function spiritValue(def: CardDef, p: number, t: number, kws: readonly Ke
 const TALISMAN_TRIGGER_BONUS = 1.6;
 
 /**
+ * Lasting value of a Spur on a permanent (plan 4.3): about half of what one use does, since it
+ * can be used once a round and exhausts its card, less its energy and life cost. Never negative:
+ * a Spur is never forced.
+ */
+export function spurValue(ab: Extract<Ability, { kind: 'spur' }>, counts: BoardCounts): number {
+  const energy = ab.cost.generic + ab.cost.pips.length;
+  return Math.max(0, 0.5 * effectsValue(ab.effects, counts) - 0.15 * energy - 0.2 * (ab.life ?? 0));
+}
+
+/**
  * Lasting value of a talisman on the battlefield (energy is counted separately,
  * as an energy source). Talismans never leave play, so their abilities keep paying.
  */
@@ -278,6 +304,12 @@ export function talismanValue(def: CardDef, counts: BoardCounts): number {
       v += 0.6 * (ab.power + ab.toughness) + 0.25 * (ab.power + ab.toughness) * Math.min(4, counts.friendly);
       continue;
     }
+    if (ab.kind === 'spur') {
+      // Talismans never leave play and never block, so their Spurs are a little more reliable.
+      v += 1.2 * spurValue(ab, counts);
+      continue;
+    }
+    if (ab.kind !== 'trigger') continue;
     const wt = TRIGGER_WEIGHT[ab.on];
     if (wt > 0) v += TALISMAN_TRIGGER_BONUS * wt * effectsValue(ab.effects, counts, false);
   }
@@ -338,17 +370,17 @@ export function sourceCount(ps: PlayerState): number {
 
 // ---------------------------------------------------------------------------
 // Guaranteed damage (each blocker stops one attacker; Drift needs Drift/Canopy,
-// Phantom can't be blocked, Daunting needs a blocker with at least its power)
+// Phantom can't be blocked, Looming needs a blocker with at least its power)
 // ---------------------------------------------------------------------------
 
 export interface AttackerInfo {
-  /** Damage it deals to the defending player if unblocked (Twofold: twice its power). */
+  /** Damage it deals to the defending player if unblocked (Shears: twice its power). */
   p: number;
   drift: boolean;
   overgrow: boolean;
   /** Phantom: can't be blocked. */
   phantom?: boolean;
-  /** Daunting: the power a blocker needs (its own power); 0/undefined = no restriction. */
+  /** Looming: the power a blocker needs (its own power); 0/undefined = no restriction. */
   dread?: number;
 }
 
@@ -356,14 +388,14 @@ export interface BlockerInfo {
   /** Can block Drift attackers. */
   air: boolean;
   t: number;
-  /** Current power (for Daunting). */
+  /** Current power (for Looming). */
   p?: number;
 }
 
 /**
  * Minimum damage the attackers deal if the defender blocks optimally to
  * prevent damage (chump blocks allowed). Exact for the Drift/Canopy rule and
- * Phantom; Daunting attackers count as unblockable when no blocker is strong
+ * Phantom; Looming attackers count as unblockable when no blocker is strong
  * enough, otherwise as ordinary attackers (an approximation).
  */
 export function guaranteedDamage(attackers: readonly AttackerInfo[], blockers: readonly BlockerInfo[]): number {
@@ -418,6 +450,8 @@ interface SideSummary {
   attackers: AttackerInfo[];
   /** Currently ready potential blockers. */
   readyBlockers: BlockerInfo[];
+  /** Spirits that could attack right now (ready, not Rooted, not arrived this turn unless Swift), current stats. */
+  readyAttackers: AttackerInfo[];
 }
 
 function summarize(state: DuelState, p: PlayerId): SideSummary {
@@ -425,7 +459,7 @@ function summarize(state: DuelState, p: PlayerId): SideSummary {
   const ps = state.players[p];
   const raws = ps.spirits;
   const counts: BoardCounts = { friendly: raws.length, enemy: state.players[opponentOf(p)].spirits.length };
-  const out: SideSummary = { board: 0, sources: ps.shrines.length, attackers: [], readyBlockers: [] };
+  const out: SideSummary = { board: 0, sources: ps.shrines.length, attackers: [], readyBlockers: [], readyAttackers: [] };
   for (let i = 0; i < views.length; i++) {
     const v = views[i];
     const raw = raws[i];
@@ -443,6 +477,16 @@ function summarize(state: DuelState, p: PlayerId): SideSummary {
       });
     }
     if (!raw.exhausted) out.readyBlockers.push({ air: l.kws.includes('drift') || l.kws.includes('canopy'), t: l.t, p: l.p });
+    const kw = v.keywords;
+    if (!raw.exhausted && v.power > 0 && !kw.includes('rooted') && (!raw.arrivedThisTurn || kw.includes('swift'))) {
+      out.readyAttackers.push({
+        p: kw.includes('twinstrike') ? 2 * v.power : v.power,
+        drift: kw.includes('drift'),
+        overgrow: kw.includes('overgrow'),
+        phantom: kw.includes('phantom'),
+        dread: kw.includes('dread') ? v.power : 0,
+      });
+    }
   }
   for (const t of ps.talismans) {
     const d = getCardDef(t.defId);
@@ -470,8 +514,23 @@ function extraTurnValue(w: Weights, side: SideSummary, other: SideSummary, ps: P
   return v;
 }
 
-/** Score `state` from ctx.me's perspective. Higher is better. */
+/**
+ * A state `evaluate` may score (plan 4.1): the duel is over, or nothing is budding, no choice is
+ * open and no trigger-only say is running. Simulations (`assumePass: 'both'`) always return one.
+ */
+export function scorable(state: DuelState): boolean {
+  return state.phase === 'ended' || (state.bud.length === 0 && state.choices.length === 0 && state.resume === null);
+}
+
+/** Dev builds and tests check that only quiet states are scored (plan 4.1); production skips the check. */
+const CHECK_QUIET = import.meta.env?.DEV ?? false;
+
+/** Phases of a turn before its attack: on the opponent's turn, their attack is still to come. */
+const BEFORE_ATTACK: ReadonlySet<DuelState['phase']> = new Set(['main1', 'rustle', 'declareAttackers']);
+
+/** Score `state` from ctx.me's perspective. Higher is better. Only quiet states (dev assertion, plan 4.1). */
 export function evaluate(state: DuelState, ctx: EvalCtx): number {
+  if (CHECK_QUIET && !scorable(state)) throw new Error('evaluate: only quiet states are scored (plan 4.1)');
   const me = ctx.me;
   if (state.phase === 'ended') return state.winner === me ? WIN_SCORE - state.turn : -WIN_SCORE + state.turn;
   const w = ctx.w;
@@ -523,7 +582,78 @@ export function evaluate(state: DuelState, ctx: EvalCtx): number {
       if (dmg >= theirs.life) v += 15 * w.oppLife;
     }
   }
+  if (state.active === opp) {
+    // v0.3: answers on the opponent's turn (plan 4.2). Before their attack, it is still coming:
+    // only their spirits that can attack now, into my ready blockers (a Spur or a cast that
+    // exhausts my blocker now shows its cost). With cards and energy they may add one more.
+    if (BEFORE_ATTACK.has(state.phase)) {
+      let atk = os.readyAttackers;
+      if (theirs.hand.length > 0 && os.sources >= 2) atk = atk.concat([{ p: Math.min(3, 1 + (os.sources >> 1)), drift: false, overgrow: false }]);
+      const dmg = guaranteedDamage(atk, ms.readyBlockers);
+      if (dmg > 0) {
+        v -= w.crack * w.myLife * (lifeScore(mine.life) - lifeScore(mine.life - dmg));
+        if (dmg >= mine.life) v -= 30 * w.myLife;
+      }
+    }
+    v += heldOptions(state, ctx);
+  }
   return v;
+}
+
+/**
+ * Held options (plan 4.3): while it is the opponent's turn, each Windsown card I hold and could
+ * cast is worth a share of its value (energy left up has value); a held card that would win
+ * on its own (face damage ≥ their life) is worth a lot more. Nips need something to nip: they
+ * count while affordable, and The Bell Left Unrung (Spurs and abilities only) only while the
+ * opponent controls a card with an ability or a Spur. Only my own known hand is read.
+ */
+export function heldOptions(state: DuelState, ctx: EvalCtx): number {
+  const me = ctx.me;
+  const mine = state.players[me];
+  if (mine.hand.length === 0) return 0;
+  const opp = opponentOf(me);
+  const oppLife = state.players[opp].life;
+  let v = 0;
+  let lethal = false;
+  for (const c of mine.hand) {
+    if (!ctx.knownHand.has(c.uid)) continue;
+    const def = getCardDef(c.defId);
+    if (!isWindsown(def) || !canPayCost(state, me, def.cost)) continue;
+    if (def.type === 'rite' && def.target) {
+      if (def.target.kinds.includes('bud')) {
+        const abilitiesOnly = (def.target.budTypes ?? []).every((t) => t === 'spur' || t === 'trigger');
+        if (abilitiesOnly && !controlsAbility(state, opp)) continue;
+      } else if (getValidTargets(state, me, c.uid).length === 0) {
+        continue;
+      }
+    }
+    v += holdValue(def);
+    if (faceDamage(def) >= oppLife) lethal = true;
+  }
+  return HELD_OPTION * (ctx.style === 'aggro' ? AGGRO_HELD_FACTOR : 1) * v + (lethal ? 15 * ctx.w.oppLife : 0);
+}
+
+/** Damage and life loss a card deals the opponent by itself (burn to the face, drains). */
+export function faceDamage(def: CardDef): number {
+  let n = 0;
+  const toPlayer = def.target ? def.target.kinds.includes('player') && def.target.side !== 'friendly' : false;
+  for (const e of def.effects ?? []) {
+    if (e.kind === 'damage' && (e.to === 'opponent' || (e.to === 'target' && toPlayer))) n += e.amount;
+    else if (e.kind === 'loseLife' && e.to === 'opponent') n += e.amount;
+    else if (e.kind === 'drain') n += e.amount;
+  }
+  return n;
+}
+
+/** Does `p` control a card whose ability could bud, or a Spur (what The Bell Left Unrung can nip)? */
+function controlsAbility(state: DuelState, p: PlayerId): boolean {
+  const ps = state.players[p];
+  for (const x of [...ps.spirits, ...ps.talismans]) {
+    const d = getCardDef(x.defId);
+    if ((d.abilities ?? []).some((ab) => ab.kind === 'trigger' || ab.kind === 'spur')) return true;
+    if ((d.keywords ?? []).some((k) => k === 'kindle' || k === 'perennial' || k === 'thorns')) return true;
+  }
+  return false;
 }
 
 /** Number of ready energy sources (shrines and energy talismans) plus floating pool energy. */

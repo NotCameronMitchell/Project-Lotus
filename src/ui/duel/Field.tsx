@@ -1,15 +1,32 @@
-/** Battlefield rows: one compact tile per spirit, sized to fit (or scroll) up to 8+ per side. */
-import { useRef } from 'preact/hooks';
+/**
+ * Battlefield rows: one tile per spirit, sized to fit up to 8+ per side (LR-03: one row, then
+ * two rows, then compact 48 px tiles, and only then a sideways scroll with edge fades and a
+ * "+2 ›" chip). Combat marks (LR-10, 5.6): the lifted attacker with its sword ribbon, pair
+ * badges inside the tile, the Thicket fan and chip, and the Glimpse marker.
+ */
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
-import { KEYWORD_INFO } from '../../engine';
+import { getCardDef, KEYWORD_INFO } from '../../engine';
 import type { Keyword, PlayerId, SpiritView } from '../../engine';
 import { CardArt } from '../art/CardArt';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { elementClasses } from '../components/elements';
 import { useLongPress } from '../components/useLongPress';
+import { GLIMPSE } from './copy';
 import type { FloatFx, GhostFx, MarkFx } from './fx';
 import { withGhosts } from './fx';
+import { GlimpseMarker } from './Glimpse';
+import type { GlimpseUi } from './Glimpse';
 import { useElementSize } from './hooks';
+
+/** The bramble of the Thicket chip (interim SVG, 5.6; the icon set redraws it in Drop 2). */
+export function BrambleIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg class="bramble-icon" width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path d="M2 14 C5 10 6 7 8 2 M8 2 C9 6 11 9 14 13 M4 11 L2.5 9.5 M6.4 7 L4.6 6.2 M10 6.5 L11.8 5.6 M11.8 10 L13.6 9.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+    </svg>
+  );
+}
 
 /** Per-spirit UI state decided by the screen (selection modes, combat pairing). */
 export interface SpiritUi {
@@ -29,6 +46,47 @@ export interface SpiritUi {
   sleepy?: boolean;
   /** A dragged card is held over this valid target (bright glow). */
   hot?: boolean;
+  /** The Spur gem (5.7): ready (usable now) or sick (greyed, 💤). */
+  gem?: 'ready' | 'sick';
+  /** Planned as an attacker in main1 (FC-05): gold outline. */
+  planned?: boolean;
+  /** LR-10: the attacker being blocked now: lifted, with a sword ribbon (the others dim). */
+  lifted?: boolean;
+  /** The Glimpse (5.6): 🥀, `−N` or `?`. */
+  glimpse?: GlimpseUi;
+  /** A Thicket on this attacker (5.6): its blockers fanned (3 shown, then "+N") and the chip. */
+  thicket?: { chip: string; power: number; toughness: number; count: number; fan: string[]; more: number };
+  /** Bump to replay the shake of an illegal tap (5.6). */
+  shake?: number;
+  /** A fizzle puff (an ability found no target). */
+  fizzle?: boolean;
+}
+
+/**
+ * The ✴️ Spur gem (5.7) on a spirit's bottom edge or a talisman chip: a 44 px hit area,
+ * greyed with 💤 while the card is sick. Its taps never reach the tile underneath.
+ */
+export function SpurGemButton({ state, name, onTap }: { state: 'ready' | 'sick'; name: string; onTap?: (el: HTMLElement) => void }) {
+  const stop = (e: Event) => e.stopPropagation();
+  return (
+    <button
+      type="button"
+      class={`spur-gem is-${state}`}
+      data-testid="spur-gem"
+      data-state={state}
+      aria-label={state === 'ready' ? `Spur ${name}` : `${name}: just arrived, Spur after your next Dawn`}
+      onPointerDown={stop}
+      onPointerUp={stop}
+      onClick={(e) => {
+        e.stopPropagation();
+        onTap?.(e.currentTarget as HTMLElement);
+      }}
+    >
+      <span class="spur-gem-face" aria-hidden="true">
+        ✴️{state === 'sick' && <span class="spur-gem-sick">💤</span>}
+      </span>
+    </button>
+  );
 }
 
 export interface SpiritTileProps {
@@ -39,6 +97,7 @@ export interface SpiritTileProps {
   marks?: MarkFx[];
   floats?: FloatFx[];
   onTap?: (uid: string) => void;
+  onGem?: (uid: string, el: HTMLElement) => void;
 }
 
 function statClass(current: number, printed: number): string {
@@ -65,7 +124,7 @@ export function tileKeywords(kws: readonly Keyword[], w: number): { shown: Keywo
 }
 
 /** One spirit on the battlefield. Tap = act (per mode); long-press = details. */
-export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }: SpiritTileProps) {
+export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, onGem }: SpiritTileProps) {
   const def = view.def;
   const shownT = view.toughness - view.damage;
   const lp = useLongPress(
@@ -85,6 +144,7 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }
   const hit = markOf(marks, ['hit']);
   const buff = markOf(marks, ['buff']);
   const thorns = markOf(marks, ['thorns']);
+  const fizzle = markOf(marks, ['fizzle']);
   const kws = view.keywords;
   const { shown: shownKws, more: moreKws, grid: kwGrid } = tileKeywords(kws, width);
   const temp = new Set(kws.filter((k) => !(def.keywords ?? []).includes(k)));
@@ -95,7 +155,10 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }
     `spirit-${view.owner}`,
     ui.selectable ? 'is-selectable' : '',
     ui.selected ? 'is-selected' : '',
+    ui.planned ? 'is-planned' : '',
+    ui.lifted ? 'is-lifted' : '',
     ui.attacking ? 'is-attacking' : '',
+    ui.thicket ? 'has-thicket' : '',
     ui.target ? 'is-target' : '',
     ui.hot ? 'is-drop-hover' : '',
     ui.dim ? 'is-dim' : '',
@@ -131,7 +194,8 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }
       {...lp}
     >
       <div
-        class={`spirit-pulse ${pulse ? `fx-${pulse.cls}` : ''}`}
+        key={ui.shake ? `shake-${ui.shake}` : 'still'}
+        class={`spirit-pulse ${pulse ? `fx-${pulse.cls}` : ''} ${ui.shake ? 'fx-refuse' : ''}`}
         style={pulse ? ({ '--fx-delay': `${pulse.delay}ms` } as JSX.CSSProperties) : undefined}
       >
         <div
@@ -172,14 +236,42 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap }
               🌵
             </span>
           )}
+          {fizzle && <span class="spirit-fizzle" data-testid="fizzle" style={{ '--fx-delay': `${fizzle.delay}ms` } as JSX.CSSProperties} aria-hidden="true" />}
         </div>
       </div>
+      {ui.lifted && (
+        <span class="sword-ribbon" data-testid="sword-ribbon" aria-hidden="true">
+          ⚔
+        </span>
+      )}
       {ui.pair && (
-        <span class={`pair-badge pair-${ui.pair.role}`} style={{ '--pair': ui.pair.color } as JSX.CSSProperties}>
+        <span class={`pair-badge pair-${ui.pair.role}`} style={{ '--pair': ui.pair.color } as JSX.CSSProperties} data-testid="pair-badge">
           <span aria-hidden="true">{ui.pair.role === 'attacker' ? '⚔' : '🛡'}</span>
           {ui.pair.n}
         </span>
       )}
+      {ui.glimpse && <GlimpseMarker name={def.name} g={ui.glimpse} />}
+      {ui.thicket && (
+        <span class="thicket" data-testid="thicket" aria-label={ui.thicket.chip}>
+          <span class="thicket-fan" aria-hidden="true">
+            {ui.thicket.fan.map((d, i) => (
+              <span key={i} class="thicket-fan-card">
+                <CardArt def={getCardDef(d)} variant="portrait" />
+              </span>
+            ))}
+            {ui.thicket.more > 0 && <span class="thicket-fan-more">+{ui.thicket.more}</span>}
+          </span>
+          <span class="thicket-chip" data-testid="thicket-chip" data-text={ui.thicket.chip}>
+            <span class="thicket-chip-top">
+              <BrambleIcon />×{ui.thicket.count}
+            </span>
+            <span class="thicket-chip-vs">
+              {ui.thicket.power} vs {ui.thicket.toughness}
+            </span>
+          </span>
+        </span>
+      )}
+      {ui.gem && !ghost && <SpurGemButton state={ui.gem} name={def.name} onTap={(el) => onGem?.(view.uid, el)} />}
       {ghost?.kind === 'perennial' && (
         <span class="spirit-perennial" style={{ '--ghost-delay': `${ghost.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
           🔁
@@ -212,6 +304,10 @@ export interface FieldProps {
   class?: string;
   /** Drop zone for a dragged card: shown while one is held ('hot': over it now). */
   drop?: { label: string; hot: boolean } | null;
+  /** A Spur gem was tapped (5.7). */
+  onGem?: (uid: string, el: HTMLElement) => void;
+  /** Block mode (LR-03): these tiles (the attackers) are scrolled into view. */
+  focus?: readonly string[];
 }
 
 const GAP = 6;
@@ -219,43 +315,124 @@ const GAP = 6;
 const ROW_GAP = 18;
 const MAX_W = 104;
 const MIN_W = 56;
+/** LR-03: compact tiles (no name line) before any scroll. */
+export const COMPACT_W = 48;
 /** Spirit tile aspect (height / width). */
 export const TILE_RATIO = 1.3;
+/** A compact tile's aspect: the name line is hidden. */
+export const COMPACT_RATIO = 1.12;
+/** The gap between two rows of compact tiles (duel.css: `.field-row.is-wrapped.is-compact`). */
+const COMPACT_ROW_GAP = 10;
 
-interface TileFit {
+export interface TileFit {
   w: number;
   rows: number;
   perRow: number;
+  compact: boolean;
+  scrolls: boolean;
 }
 
 /**
- * Picks the tile width for n spirits in a w x h field: one row (scrolling sideways past
- * MIN_W), or two rows when the field is tall enough that it gives clearly bigger tiles.
+ * LR-03: the tile size for n spirits in a w × h field. One row while tiles stay at least
+ * MIN_W; else two rows when the field is tall enough for them at MIN_W or more (or one row
+ * gives clearly smaller tiles); else compact 48 px tiles (one row, then two); only then a
+ * sideways scroll.
  */
-function fitTiles(n: number, width: number, height: number): TileFit {
-  const fit = (rows: number) => {
+export function fitTiles(n: number, width: number, height: number): TileFit {
+  const fit = (rows: number, ratio: number) => {
     const perRow = Math.ceil(n / rows);
-    // Vertical room: row padding (14+14) plus the gap between rows.
-    const byHeight = height > 0 ? (height - 28 - ROW_GAP * (rows - 1)) / rows / TILE_RATIO : MAX_W;
+    // Vertical room: row padding (14+14) plus the gap between rows (narrower between compact
+    // rows: the badges sit inside the tiles, LR-10).
+    const gap = ratio === COMPACT_RATIO ? COMPACT_ROW_GAP : ROW_GAP;
+    const byHeight = height > 0 ? (height - 28 - gap * (rows - 1)) / rows / ratio : MAX_W;
     const byWidth = width > 0 ? (width - 16 - GAP * (perRow - 1)) / perRow : MAX_W;
     return { rows, perRow, raw: Math.min(MAX_W, byHeight, byWidth) };
   };
-  const one = fit(1);
-  const two = n >= 4 ? fit(2) : null;
-  const best = two && two.raw >= 60 && two.raw > one.raw + 6 ? two : one;
-  return { w: Math.floor(Math.max(MIN_W, best.raw)), rows: best.rows, perRow: best.perRow };
+  const one = fit(1, TILE_RATIO);
+  const two = n >= 4 ? fit(2, TILE_RATIO) : null;
+  if (one.raw >= MIN_W && !(two && two.raw >= 60 && two.raw > one.raw + 6)) return { w: Math.floor(one.raw), rows: 1, perRow: n, compact: false, scrolls: false };
+  if (two && two.raw >= MIN_W) return { w: Math.floor(two.raw), rows: 2, perRow: two.perRow, compact: false, scrolls: false };
+  const cOne = fit(1, COMPACT_RATIO);
+  if (cOne.raw >= COMPACT_W) return { w: Math.floor(Math.min(cOne.raw, MIN_W - 1)), rows: 1, perRow: n, compact: true, scrolls: false };
+  const cTwo = n >= 2 ? fit(2, COMPACT_RATIO) : null;
+  if (cTwo && cTwo.raw >= COMPACT_W) return { w: Math.floor(Math.min(cTwo.raw, MIN_W - 1)), rows: 2, perRow: cTwo.perRow, compact: true, scrolls: false };
+  // Nothing fits: compact tiles in one row that scrolls sideways (edge fades and "+N ›").
+  return { w: COMPACT_W, rows: 1, perRow: n, compact: true, scrolls: width > 0 };
 }
 
-/** A battlefield. Tiles shrink to fit, wrap to two rows when tall enough, else scroll sideways. */
-export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, emptyText, class: cls, drop }: FieldProps) {
+/** Room kept between a Thicket chip and the field's (or the screen's) edge. */
+const EDGE_ROOM = 4;
+
+/**
+ * P4-PROD-03: how far to slide a box spanning `left`–`right` so that it stays inside `lo`–`hi`
+ * (0 when it already does). A Thicket's fan and chip are wider than a tile; centred under a
+ * tile at the end of a row they would run past the screen's edge and make the duel scroll
+ * sideways. A box wider than the room keeps its left edge in.
+ */
+export function edgeShift(left: number, right: number, lo: number, hi: number): number {
+  if (right - left > hi - lo) return lo - left;
+  if (left < lo) return lo - left;
+  if (right > hi) return hi - right;
+  return 0;
+}
+
+/** Slide each Thicket (fan and chip) of a field back inside the field and the screen. */
+function keepThicketsIn(root: HTMLElement): void {
+  const els = root.querySelectorAll<HTMLElement>('.thicket');
+  if (els.length === 0) return;
+  const fr = root.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  const lo = Math.max(fr.left, 0) + EDGE_ROOM;
+  const hi = Math.min(fr.right, vw) - EDGE_ROOM;
+  for (const el of els) {
+    el.style.removeProperty('--thicket-dx');
+    const r = el.getBoundingClientRect();
+    const dx = Math.round(edgeShift(r.left, r.right, lo, hi));
+    if (dx !== 0) el.style.setProperty('--thicket-dx', `${dx}px`);
+  }
+}
+
+/** A battlefield (LR-03): tiles shrink to fit, wrap to two rows, go compact, and only then scroll. */
+export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, emptyText, class: cls, drop, onGem, focus }: FieldProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   const size = useElementSize(ref);
   const items = withGhosts(views, ghosts, owner);
   const n = Math.max(1, items.length);
   const layout = fitTiles(n, size.width, size.height);
   const w = layout.w;
   const wrapped = layout.rows > 1;
-  const scrolls = !wrapped && size.width > 0 && n * w + GAP * (n - 1) + 16 > size.width + 1;
+  const scrolls = layout.scrolls && n * w + GAP * (n - 1) + 16 > size.width + 1;
+  // Edge fades and the "+N ›" chip: how many tiles are hidden past the right edge.
+  const [hidden, setHidden] = useState({ left: false, right: 0 });
+  const measure = () => {
+    const row = rowRef.current;
+    if (!row || !scrolls) {
+      setHidden((h) => (h.left || h.right ? { left: false, right: 0 } : h));
+      return;
+    }
+    const rr = row.getBoundingClientRect();
+    let right = 0;
+    for (const el of Array.from(row.children) as HTMLElement[]) {
+      const r = el.getBoundingClientRect();
+      if (r.left + r.width / 2 > rr.right) right++;
+    }
+    const left = row.scrollLeft > 4;
+    setHidden((h) => (h.left === left && h.right === right ? h : { left, right }));
+  };
+  useLayoutEffect(measure, [scrolls, items.length, size.width, w]);
+  // Every render: a Thicket may have appeared, or the tiles moved (P4-PROD-03).
+  useLayoutEffect(() => {
+    if (ref.current) keepThicketsIn(ref.current);
+  });
+  // Block mode: bring the attackers into view (LR-03).
+  const focusKey = (focus ?? []).join(',');
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row || !scrolls || !focus || focus.length === 0) return;
+    const first = row.querySelector(`[data-uid="${focus[0]}"]`) as HTMLElement | null;
+    if (first) row.scrollTo({ left: Math.max(0, first.offsetLeft - 12), behavior: 'smooth' });
+  }, [focusKey, scrolls]);
 
   const marksBy = new Map<string, MarkFx[]>();
   for (const m of marks) {
@@ -273,9 +450,16 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
   }
 
   return (
-    <div class={`field field-${owner} ${drop ? 'is-drop-zone' : ''} ${drop?.hot ? 'is-drop-hot' : ''} ${cls ?? ''}`} ref={ref} data-testid={`field-${owner}`}>
+    <div
+      class={`field field-${owner} ${drop ? 'is-drop-zone' : ''} ${drop?.hot ? 'is-drop-hot' : ''} ${hidden.left ? 'fade-left' : ''} ${hidden.right > 0 ? 'fade-right' : ''} ${cls ?? ''}`}
+      ref={ref}
+      data-testid={`field-${owner}`}
+      data-layout={`${layout.rows}${layout.compact ? 'c' : ''}${scrolls ? 's' : ''}`}
+    >
       <div
-        class={`field-row ${scrolls ? 'is-scrolling' : ''} ${wrapped ? 'is-wrapped' : ''} ${w < 72 ? 'is-tight' : ''}`}
+        ref={rowRef}
+        onScroll={measure}
+        class={`field-row ${scrolls ? 'is-scrolling' : ''} ${wrapped ? 'is-wrapped' : ''} ${w < 72 ? 'is-tight' : ''} ${layout.compact ? 'is-compact' : ''}`}
         style={wrapped ? { maxWidth: `${layout.perRow * w + GAP * (layout.perRow - 1) + 17}px` } : undefined}
       >
         {items.map(({ view, ghost }) => (
@@ -288,9 +472,20 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
             marks={marksBy.get(view.uid)}
             floats={floatsBy.get(view.uid)}
             onTap={(uid) => onTap(uid, owner)}
+            onGem={onGem}
           />
         ))}
       </div>
+      {hidden.right > 0 && (
+        <button
+          type="button"
+          class="field-more"
+          data-testid="field-more"
+          onClick={() => rowRef.current?.scrollBy({ left: Math.max(120, (rowRef.current?.clientWidth ?? 240) - 60), behavior: 'smooth' })}
+        >
+          {GLIMPSE.more(hidden.right)}
+        </button>
+      )}
       {items.length === 0 && !drop && <div class="field-empty">{emptyText}</div>}
       {drop && (
         <div class="drop-zone" aria-hidden="true" data-testid="drop-zone">

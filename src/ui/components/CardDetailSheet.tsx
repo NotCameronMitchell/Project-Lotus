@@ -6,6 +6,7 @@ import { CardFace } from './CardFace';
 import { ElementBadge } from './ElementBadge';
 import { KeywordGlossary } from './KeywordChips';
 import { Sheet } from './Sheet';
+import { STATIC } from '../duel/copy';
 
 export interface CardDetailOptions {
   /** Current stats (battlefield); default = printed. */
@@ -22,6 +23,11 @@ export interface CardDetailOptions {
    */
   compact?: boolean;
   cardWidth?: number;
+  /**
+   * The duel's `Spur` button (plan 5.7): shown when the card's Spur can be used now. Its tap
+   * closes the sheet, then runs `onSpur` (which enters target mode for a targeted Spur).
+   */
+  spur?: { label: string; text: string; onSpur: () => void };
 }
 
 interface DetailRequest extends CardDetailOptions {
@@ -112,6 +118,11 @@ export function cardKindLabel(def: CardDef): string {
 }
 
 /** Body of the detail view: big card, elements/rarity, keyword glossary, tokens. */
+/** An offering rite (R-B3): it offers up spirits as it is cast (3.3 item 6). */
+export function isOfferingRite(def: CardDef): boolean {
+  return def.type === 'rite' && (def.effects ?? []).some((e) => e.kind === 'sacrifice' && e.count > 0);
+}
+
 export function CardDetailBody({ def, options = {} }: { def: CardDef; options?: CardDetailOptions }) {
   const keywords = relatedKeywords(def, options.keywords ?? []);
   const tokens = relatedTokens(def);
@@ -130,6 +141,11 @@ export function CardDetailBody({ def, options = {} }: { def: CardDef; options?: 
             keywords={options.keywords}
           />
         </div>
+        {isOfferingRite(def) && (
+          <p class="small muted card-detail-note" data-testid="offering-detail">
+            {STATIC.offeringDetail}
+          </p>
+        )}
       </div>
     );
   }
@@ -171,6 +187,11 @@ export function CardDetailBody({ def, options = {} }: { def: CardDef; options?: 
           )}
         </section>
       )}
+      {isOfferingRite(def) && (
+        <p class="small muted card-detail-note" data-testid="offering-detail">
+          {STATIC.offeringDetail}
+        </p>
+      )}
       {def.rarity === 'mythic' && !def.token && (
         <p class="small muted card-detail-note">Mythic: a primal card of great power. At most one copy per deck.</p>
       )}
@@ -201,14 +222,33 @@ export interface CardDetailSheetProps extends CardDetailOptions {
 }
 
 /** Controlled card detail sheet (most screens can just use showCardDetail instead). */
-export function CardDetailSheet({ card, open, onClose, actions, ...options }: CardDetailSheetProps) {
+export function CardDetailSheet({ card, open, onClose, actions, spur, ...options }: CardDetailSheetProps) {
   const def = card === null ? undefined : typeof card === 'string' ? lookup(card) : card;
+  const footer = spur ? (
+    <div class="detail-spur" data-testid="detail-spur">
+      <div class="detail-spur-text small">{spur.text}</div>
+      <button
+        type="button"
+        class="btn btn-primary btn-md btn-block"
+        data-testid="detail-spur-button"
+        onClick={() => {
+          onClose();
+          spur.onSpur();
+        }}
+      >
+        ✴️ {spur.label}
+      </button>
+      {actions}
+    </div>
+  ) : (
+    actions
+  );
   return (
     <Sheet
       open={open && !!def}
       onClose={onClose}
       title={def?.name}
-      footer={actions}
+      footer={footer}
       class={`card-detail-sheet${options.compact ? ' is-compact' : ''}`}
     >
       {def && <CardDetailBody def={def} options={options} />}

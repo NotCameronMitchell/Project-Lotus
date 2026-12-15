@@ -1,3 +1,4 @@
+import { riteSpeed } from './speed';
 import type {
   Ability,
   CardDef,
@@ -54,7 +55,8 @@ export const fx = {
   exhaust: (to: Selector): Effect => ({ kind: 'exhaust', to }),
   summon: (tokenId: string, count: number): Effect => ({ kind: 'summon', token: tokenId, count }),
   drain: (amount: number): Effect => ({ kind: 'drain', amount }),
-  loseLife: (amount: number): Effect => ({ kind: 'loseLife', amount }),
+  /** You lose life; `'opponent'`: your opponent loses it (not damage). */
+  loseLife: (amount: number, to?: 'opponent'): Effect => (to ? { kind: 'loseLife', amount, to } : { kind: 'loseLife', amount }),
   ramp: (exhausted: boolean): Effect => ({ kind: 'rampShrine', exhausted }),
   recall: (): Effect => ({ kind: 'recall' }),
   /** Omit element for energy of any element. */
@@ -67,6 +69,20 @@ export const fx = {
 };
 
 export const on = (trigger: TriggerKind, ...effects: Effect[]): Ability => ({ kind: 'trigger', on: trigger, effects });
+
+/**
+ * A Spur (plan R-S5): using it always exhausts its card, plus `cost` energy and/or
+ * `life` life. Text: "Spur 1🔥: …", "Spur, lose 2 life: …", "Spur: …" (R-S8).
+ */
+export const spur = (spec: { cost?: Cost; life?: number; target?: TargetSpec }, ...effects: Effect[]): Ability => {
+  const ab: Extract<Ability, { kind: 'spur' }> = { kind: 'spur', cost: spec.cost ?? { generic: 0, pips: [] }, effects };
+  if (spec.life !== undefined) ab.life = spec.life;
+  if (spec.target) ab.target = spec.target;
+  return ab;
+};
+
+/** A Nip (plan R-N1): nip the targeted budding item; with `stake`, unless its caster stakes that much. */
+export const nip = (stake?: number): Effect => (stake === undefined ? { kind: 'nip', to: 'target' } : { kind: 'nip', to: 'target', stake });
 export const anthem = (power: number, toughness: number, element?: Element): Ability =>
   element ? { kind: 'anthem', element, power, toughness } : { kind: 'anthem', power, toughness };
 
@@ -82,6 +98,14 @@ export const tgt = {
   any: (): TargetSpec => ({ side: 'any', kinds: ['spirit', 'player'] }),
   /** An enemy spirit or the enemy player. */
   enemy: (): TargetSpec => ({ side: 'enemy', kinds: ['spirit', 'player'] }),
+  /**
+   * A budding enemy item, for Nips (plan R-N1, R-N6). `budTypes` names what it can hit:
+   * card types (`rite`, `spirit`, `talisman`), `spur` and `trigger` (an ability).
+   */
+  budding: (
+    budTypes: NonNullable<TargetSpec['budTypes']>,
+    limits: Pick<TargetSpec, 'maxCost' | 'budAimedAtYours'> = {},
+  ): TargetSpec => ({ side: 'enemy', kinds: ['bud'], budTypes: [...budTypes], ...limits }),
 };
 
 export interface CommonSpec {
@@ -141,6 +165,8 @@ export function rite(r: RiteSpec): CardDef {
   };
   if (r.target) def.target = r.target;
   if (r.unlock) def.unlock = r.unlock;
+  // Plan R-S2: every rite's speed is derived from its data, with no overrides.
+  def.speed = riteSpeed(def);
   return def;
 }
 

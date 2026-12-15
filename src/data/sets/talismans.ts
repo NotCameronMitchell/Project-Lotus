@@ -1,5 +1,5 @@
 import type { CardDef } from '../../engine/types';
-import { TI, SH, EM, ST, ANY_ELEMENT, cost, fx, on, anthem, talisman } from '../builders';
+import { TI, SH, EM, ST, ANY_ELEMENT, cost, fx, on, spur, anthem, talisman } from '../builders';
 
 /*
  * Expansion cards: talismans (v0.2).
@@ -31,7 +31,7 @@ export const TALISMAN_SET: CardDef[] = [
     name: 'Patient Water-Clock',
     cost: cost(2),
     rarity: 'common',
-    abilities: [on('dawn', fx.heal(1, 'you'))],
+    abilities: [on('dawn', fx.heal(1, 'you')), spur({ cost: cost(3) }, fx.draw(1), fx.loseLife(1))],
     glyph: '🕰️',
     flavor: 'One drop for every morning. The garden has never once been in a hurry.',
   }),

@@ -47,6 +47,7 @@ import {
   startDuel,
   startingLives,
   startRun,
+  THORN_RULES,
   UNLOCKS,
   updateDuel,
   upgradeCost,
@@ -140,7 +141,17 @@ describe('meta & upgrades', () => {
         bossesBeaten: 0,
         winsByElement: { bloom: 0, tide: 0, shade: 0, ember: 0, stone: 0 },
       },
-      settings: { fastAnimations: false, sound: true },
+      settings: {
+        fastAnimations: false,
+        sfxVolume: 0.7,
+        music: false,
+        haptics: true,
+        calmMotion: 'system',
+        wake: 'light',
+        tips: true,
+        autoEnd: true,
+      },
+      seenNotes: [],
     });
     expect(newMeta()).not.toBe(m);
   });
@@ -177,6 +188,18 @@ describe('meta & upgrades', () => {
       const n = CARDS.filter((c) => c.unlock === `${e}_seeds`).length;
       expect(UNLOCKS.find((u) => u.id === `${e}_seeds`)!.reward).toContain(`Adds ${n} `);
     }
+  });
+
+  it('Lotus Tree text uses the 0b set B meta labels, never the retired ones (FC-28)', () => {
+    // Draft -> Sowing, Reroll -> Reseed, Mulligan -> Replant, Codex -> Herbarium, The Gauntlet -> The Moonpath.
+    const retired = /\b(draft\w*|reroll\w*|mulligan\w*|gauntlet|codex)\b/i;
+    const texts = [
+      ...UPGRADES.flatMap((u) => [u.name, u.text]),
+      ...UNLOCKS.flatMap((u) => [u.name, u.condition, u.reward]),
+      ...THORN_RULES,
+    ];
+    for (const t of texts) expect(retired.test(t), t).toBe(false);
+    expect(UNLOCKS.find((u) => u.id === 'bloom_seeds')!.reward).toMatch(/^Adds \d+ Bloom cards? to your Sowing and Harvest offers\.$/);
   });
 
   it('buys upgrades level by level, charging the listed costs, up to the cap', () => {
@@ -1278,7 +1301,29 @@ describe('persistence', () => {
       bossesBeaten: 0,
       winsByElement: { bloom: 0, tide: 0, shade: 0, ember: 3, stone: 0 },
     });
-    expect(m.settings).toEqual({ fastAnimations: false, sound: true });
+    expect(m.settings).toEqual(newMeta().settings);
+    expect(m.seenNotes).toEqual([]);
+  });
+
+  it('migrates the v0.2 sound flag to sfxVolume and normalises the other settings', () => {
+    const ls = new FakeStorage();
+    vi.stubGlobal('localStorage', ls);
+    const save = (settings: unknown, extra: Record<string, unknown> = {}) =>
+      ls.setItem(META_KEY, JSON.stringify({ version: 1, settings, ...extra }));
+    save({ fastAnimations: true, sound: false });
+    expect(loadMeta().settings).toEqual({ ...newMeta().settings, fastAnimations: true, sfxVolume: 0 });
+    save({ sound: true });
+    expect(loadMeta().settings.sfxVolume).toBe(0.7);
+    save({ sound: false, sfxVolume: 0.4 });
+    expect(loadMeta().settings.sfxVolume).toBe(0.4);
+    save({ sfxVolume: 3, music: 'yes', haptics: false, calmMotion: 'on', wake: 'loud', tips: false, autoEnd: 0 });
+    expect(loadMeta().settings).toEqual({ ...newMeta().settings, sfxVolume: 1, haptics: false, calmMotion: 'on', tips: false });
+    save({ wake: 'wide', calmMotion: 'sometimes' }, { seenNotes: ['bud', 7, 'bud', 'nip'] });
+    const m = loadMeta();
+    expect(m.settings.wake).toBe('wide');
+    expect(m.settings.calmMotion).toBe('system');
+    expect(m.seenNotes).toEqual(['bud', 'nip']);
+    expect('sound' in m.settings).toBe(false);
   });
 
   it('a duel that cannot be resumed falls back to the ladder', () => {

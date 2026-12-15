@@ -13,7 +13,7 @@ import {
   type TriggerKind,
 } from '../../engine/types';
 import { applyAction, couldBlock, getSpiritView, getValidTargets, needsTarget } from '../../engine';
-import { build, castCard, spiritRef, uidIn } from '../../engine/testkit';
+import { build, castAndUnfurl, passAll, spiritRef, uidIn } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
 import { CARDS, GAME_DB, describeCard, initGameDb } from '../index';
 import { ECHOES_SHADE } from './echoes_shade';
@@ -131,7 +131,7 @@ function effectProblem(e: Effect): string | null {
 const KW_VALUE: Record<Keyword, number> = {
   swift: 1, drift: 1.5, canopy: 0.5, rooted: -2, overgrow: 0.5, venom: 1.5, lifebond: 1, vigil: 0.5,
   quickstrike: 1.5, ward: 1,
-  twinstrike: 2.5, everlasting: 2, phantom: 2, dread: 1, thorns: 1, kindle: 1, perennial: 1.5,
+  twinstrike: 2.5, everlasting: 2, phantom: 2, dread: 1, thorns: 1, kindle: 1, perennial: 1.5, windsown: 0.5,
 };
 const TRIGGER_WEIGHT: Record<TriggerKind, number> = {
   arrive: 1, fall: 0.75, strike: 0.75, attack: 0.75, dawn: 1.5, riteCast: 1.25, allyArrive: 1.25, allyFall: 1,
@@ -165,6 +165,7 @@ function effectValue(e: Effect): number {
     case 'wheel': return 4;
     case 'sacrifice': return -1.5 * e.count;
     case 'search': return 1.5;
+    case 'nip': return 0; // compile-only (WP-01): no v0.2 card nips
   }
 }
 /** Elder rares and the one mythic get a little extra room, as in data.test.ts. */
@@ -174,7 +175,7 @@ function spiritScore(c: CardDef): number {
   for (const k of c.keywords ?? []) score += KW_VALUE[k];
   for (const a of c.abilities ?? []) {
     if (a.kind === 'anthem') score += (a.power + a.toughness) * 1.25;
-    else score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
+    else if (a.kind === 'trigger') score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
   }
   return score;
 }
@@ -281,10 +282,17 @@ describe(`Echoes ${ELEMENT} set`, () => {
           expect(TRIGGERS, c.id).toContain(a.on);
           expect(a.effects.length, c.id).toBeGreaterThan(0);
           expect(Object.keys(a).sort(), c.id).toEqual(['effects', 'kind', 'on']);
+        } else if (a.kind === 'spur') {
+          // A Spur (plan R-S5): one per card, energy and/or life cost, effects checked like any other.
+          expect(a.effects.length, c.id).toBeGreaterThan(0);
+          expect(a.cost.generic >= 0 && a.cost.pips.every((p) => ELEMENTS.includes(p)), c.id).toBe(true);
+          for (const e of a.effects) expect(effectProblem(e), `${c.id}: ${JSON.stringify(e)}`).toBeNull();
         } else {
           expect(a.kind, c.id).toBe('anthem');
-          expect(isInt(a.power) && isInt(a.toughness), c.id).toBe(true);
-          if (a.element) expect(ELEMENTS, c.id).toContain(a.element);
+          if (a.kind === 'anthem') {
+            expect(isInt(a.power) && isInt(a.toughness), c.id).toBe(true);
+            if (a.element) expect(ELEMENTS, c.id).toContain(a.element);
+          }
         }
       }
       for (const { effect } of effectsOf(c)) expect(effectProblem(effect), `${c.id}: ${JSON.stringify(effect)}`).toBeNull();
@@ -402,7 +410,7 @@ describe(`Echoes ${ELEMENT} set`, () => {
 describe('Echoes Shade identity', () => {
   const all = SET.flatMap((c) => effectsOf(c).map((x) => ({ ...x, card: c })));
 
-  it('keeps its weaknesses: no healing besides drain, no direct damage, no bounce, no evasion besides Daunting', () => {
+  it('keeps its weaknesses: no healing besides drain, no direct damage, no bounce, no evasion besides Looming', () => {
     for (const { effect, card: c } of all) {
       expect(['heal', 'damage', 'bounce', 'rampShrine'], c.id).not.toContain(effect.kind);
       if (effect.kind === 'grantKeyword') expect(['drift', 'phantom', 'lifebond'], c.id).not.toContain(effect.keyword);
@@ -434,7 +442,7 @@ describe('Echoes Shade identity', () => {
     expect(rites.some((c) => totalCost(c) === 1 && c.effects!.some((e) => e.kind === 'buff' && e.power <= -2 && e.toughness <= -2))).toBe(true);
   });
 
-  it('uses the Echoes keywords that fit Shade: Daunting horrors, Perennial and Everlasting', () => {
+  it('uses the Echoes keywords that fit Shade: Looming horrors, Perennial and Everlasting', () => {
     expect(keywordUses('dread')).toBeGreaterThanOrEqual(3);
     expect(keywordUses('perennial')).toBeGreaterThanOrEqual(1);
     expect(keywordUses('everlasting')).toBeGreaterThanOrEqual(1);
@@ -497,7 +505,7 @@ describe('Echoes Shade cards in the engine', () => {
     const uid = uidIn(state, 'player', 'hand', c.id);
     const targets = getValidTargets(state, 'player', uid);
     if (needsTarget(c)) expect(targets.length, c.id).toBeGreaterThan(0);
-    state = applyAction(state, { type: 'cast', player: 'player', uid, ...(needsTarget(c) ? { target: targets[0] } : {}) });
+    state = castAndUnfurl(state, c.id, needsTarget(c) ? targets[0] : undefined);
     const me = state.players.player;
     expect(me.hand.some((x) => x.uid === uid), c.id).toBe(false);
     if (c.type === 'rite') expect(me.graveyard.some((x) => x.uid === uid), c.id).toBe(true);
@@ -514,7 +522,7 @@ describe('Echoes Shade cards in the engine', () => {
       },
       enemy: { spirits: ['fernback_elk', 'dewmoss_sprite'] },
     });
-    s = castCard(s, 'ec_sh_the_lanternless_night');
+    s = castAndUnfurl(s, 'ec_sh_the_lanternless_night');
     expect(spiritIds(s, 'player')).toEqual(['ec_sh_countess_of_the_unlit_hall']);
     expect(spiritIds(s, 'enemy')).toEqual([]);
     expect(handIds(s, 'player')).toContain('ec_sh_ninelife_gravecat');
@@ -531,22 +539,22 @@ describe('Echoes Shade cards in the engine', () => {
     });
     const targets = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'ec_sh_the_sand_runs_out'));
     expect(targets).toEqual([spiritRef(sp(s, 'enemy', 'fernback_elk'))]);
-    const after = castCard(s, 'ec_sh_the_sand_runs_out', targets[0]);
+    const after = castAndUnfurl(s, 'ec_sh_the_sand_runs_out', targets[0]);
     expect(spiritIds(after, 'enemy')).toEqual(['sh_bogmaw_crocodile']);
   });
 
   it('Gravemoor Troll eats a spirit on arrival, but not an Everlasting one', () => {
     let s = duel({ player: { hand: ['ec_sh_gravemoor_troll'] }, enemy: { spirits: ['fernback_elk'] } });
-    s = castCard(s, 'ec_sh_gravemoor_troll', spiritRef(sp(s, 'enemy', 'fernback_elk')));
+    s = castAndUnfurl(s, 'ec_sh_gravemoor_troll', spiritRef(sp(s, 'enemy', 'fernback_elk')));
     expect(spiritIds(s, 'enemy')).toEqual([]);
     let t = duel({ player: { hand: ['ec_sh_gravemoor_troll'] }, enemy: { spirits: ['ec_sh_countess_of_the_unlit_hall'] } });
-    t = castCard(t, 'ec_sh_gravemoor_troll', spiritRef(sp(t, 'enemy', 'ec_sh_countess_of_the_unlit_hall')));
+    t = castAndUnfurl(t, 'ec_sh_gravemoor_troll', spiritRef(sp(t, 'enemy', 'ec_sh_countess_of_the_unlit_hall')));
     expect(spiritIds(t, 'enemy')).toEqual(['ec_sh_countess_of_the_unlit_hall']);
   });
 
   it('Libation of Night turns 1 energy and 2 life into 3 Shade energy', () => {
     let s = duel({ player: { hand: ['ec_sh_libation_of_night'], shrines: SHRINES(1) } });
-    s = castCard(s, 'ec_sh_libation_of_night');
+    s = castAndUnfurl(s, 'ec_sh_libation_of_night');
     expect(s.players.player.pool).toEqual(['shade', 'shade', 'shade']);
     expect(s.players.player.life).toBe(18);
   });
@@ -555,7 +563,7 @@ describe('Echoes Shade cards in the engine', () => {
     let s = duel({
       player: { hand: ['ec_sh_moonless_errand'], deck: ['shrine_shade', 'gloomcap_mite', 'sip_of_dusk', 'shrine_shade'] },
     });
-    s = castCard(s, 'ec_sh_moonless_errand');
+    s = castAndUnfurl(s, 'ec_sh_moonless_errand');
     expect(handIds(s, 'player').sort()).toEqual(['gloomcap_mite', 'sip_of_dusk']);
     expect(s.players.player.deck.map((c) => c.defId)).toEqual(['shrine_shade', 'shrine_shade']);
     expect(s.players.player.life).toBe(17);
@@ -565,26 +573,26 @@ describe('Echoes Shade cards in the engine', () => {
     let s = duel({
       player: { hand: ['ec_sh_barrowlight_necromancer', 'ec_sh_fen_fever'], graveyard: ['pactbound_shadow'], spirits: ['gloomcap_mite'] },
     });
-    s = castCard(s, 'ec_sh_barrowlight_necromancer');
+    s = castAndUnfurl(s, 'ec_sh_barrowlight_necromancer');
     expect(handIds(s, 'player')).toContain('pactbound_shadow');
     // Fen Fever: the 1/1 mite falls, the necromancer brings it back
-    s = castCard(s, 'ec_sh_fen_fever');
+    s = castAndUnfurl(s, 'ec_sh_fen_fever');
     expect(spiritIds(s, 'player')).toEqual(['ec_sh_barrowlight_necromancer']);
     expect(handIds(s, 'player')).toContain('gloomcap_mite');
   });
 
   it('Blackpetal Kiss shrinks a spirit to death', () => {
     let s = duel({ player: { hand: ['ec_sh_blackpetal_kiss'] }, enemy: { spirits: ['dewmoss_sprite', 'fernback_elk'] } });
-    s = castCard(s, 'ec_sh_blackpetal_kiss', spiritRef(sp(s, 'enemy', 'dewmoss_sprite')));
+    s = castAndUnfurl(s, 'ec_sh_blackpetal_kiss', spiritRef(sp(s, 'enemy', 'dewmoss_sprite')));
     expect(spiritIds(s, 'enemy')).toEqual(['fernback_elk']);
   });
 
-  it('Umbravore has Daunting, makes the opponent discard on arrival and draws at dawn for 1 life', () => {
+  it('Umbravore has Looming, makes the opponent discard on arrival and draws at dawn for 1 life', () => {
     let s = duel({
       player: { hand: ['ec_sh_umbravore_the_lantern_eater'] },
       enemy: { hand: ['shrine_bloom', 'shrine_bloom'], spirits: ['dewmoss_sprite', 'sh_bogmaw_crocodile'] },
     });
-    s = castCard(s, 'ec_sh_umbravore_the_lantern_eater');
+    s = castAndUnfurl(s, 'ec_sh_umbravore_the_lantern_eater');
     expect(s.players.enemy.hand).toHaveLength(1);
     const demon = sp(s, 'player', 'ec_sh_umbravore_the_lantern_eater');
     expect(getSpiritView(s, demon).keywords).toContain('dread');
@@ -592,8 +600,8 @@ describe('Echoes Shade cards in the engine', () => {
     expect(couldBlock(s, sp(s, 'enemy', 'sh_bogmaw_crocodile'), demon)).toBe(true);
     // pass the turn back: at the player's dawn, draw 1 extra and lose 1 life
     const handBefore = s.players.player.hand.length;
-    s = applyAction(s, { type: 'endTurn', player: 'player' });
-    s = applyAction(s, { type: 'endTurn', player: 'enemy' });
+    s = passAll(applyAction(s, { type: 'endTurn', player: 'player' }));
+    s = passAll(applyAction(s, { type: 'endTurn', player: 'enemy' }));
     expect(s.active).toBe('player');
     expect(s.players.player.life).toBe(19);
     expect(s.players.player.hand.length).toBe(handBefore + 2);

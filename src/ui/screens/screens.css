@@ -812,6 +812,11 @@ button.path-node-btn:active {
   animation: glow calc(1800ms * var(--anim)) ease-in-out infinite;
 }
 
+/* Calm motion (6.8; the root class, see styles.css): the current dot stops pulsing. */
+:root.calm-motion .path-node.is-current .path-dot {
+  animation: none;
+}
+
 .path-node.is-future .path-node-btn {
   opacity: 0.55;
 }
@@ -1709,6 +1714,7 @@ button.status-cell:active {
      card's own (5:7); `auto` keeps the real size once a card has been shown. */
   content-visibility: auto;
   contain-intrinsic-size: auto var(--slot-w, 110px) auto calc(var(--slot-w, 110px) * 1.4);
+  /* The slot carries data-fit-defer (cardFit.ts): its face's text fit waits until it nears the screen. */
 }
 
 .codex-slot.is-locked .card {
@@ -1754,6 +1760,11 @@ button.status-cell:active {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+/* A card's set (Echoes, Small Hours) in its Herbarium details, above any lock note. */
+.codex-set-note + .lock-note {
+  margin-top: 8px;
 }
 
 .lock-note-icon {
@@ -1856,4 +1867,134 @@ button.status-cell:active {
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #ffffff, #c9ccd8 45%, #7d8096 100%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+/* ---------- settings (5.10) ---------- */
+
+/* A row whose control sits under its text (calm motion, wake). */
+.settings-choice {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.settings-choice .segmented {
+  display: flex;
+  width: 100%;
+}
+
+.settings-choice .segment {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.settings-slider {
+  gap: 14px;
+}
+
+.settings-slider input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--accent);
+  background: transparent;
+}
+
+.settings-slider-value {
+  flex: 0 0 auto;
+  min-width: 3ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+/* Data rows are buttons dressed as list rows. */
+.settings-row-button {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-row-button:active {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.list .settings-row-button + .settings-row-button {
+  border-top: 1px solid var(--panel-border);
+}
+
+/* Reset is quiet: a plain row whose title is tinted, behind a double confirm. */
+.settings-danger-title {
+  color: var(--danger);
+  font-weight: 650;
+}
+
+/* ---------- ?sfx sound board ---------- */
+.sfx-board .screen-body {
+  padding-bottom: 32px;
+}
+
+.sfx-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  font-size: 14px;
+}
+
+.sfx-stat-row.is-bad strong {
+  color: var(--danger);
+}
+
+.sfx-stat-row input[type='range'] {
+  flex: 1 1 auto;
+  max-width: 60%;
+  height: 44px;
+  accent-color: var(--accent);
+}
+
+.sfx-cues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sfx-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sfx-family {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.sfx-family-name {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.sfx-variant {
+  min-width: 44px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.sfx-note {
+  color: var(--gold);
 }

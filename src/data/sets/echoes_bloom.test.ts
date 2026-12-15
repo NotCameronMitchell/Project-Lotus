@@ -11,8 +11,8 @@ import {
   type Selector,
   type TriggerKind,
 } from '../../engine/types';
-import { applyAction, getValidTargets, needsTarget } from '../../engine';
-import { build, uidIn } from '../../engine/testkit';
+import { getValidTargets, needsTarget } from '../../engine';
+import { build, castAndUnfurl, uidIn } from '../../engine/testkit';
 import { CARDS, GAME_DB, describeCard, initGameDb } from '../index';
 import { ECHOES_BLOOM } from './echoes_bloom';
 
@@ -127,7 +127,7 @@ function effectProblem(e: Effect): string | null {
 const KW_VALUE: Record<Keyword, number> = {
   swift: 1, drift: 1.5, canopy: 0.5, rooted: -2, overgrow: 0.5, venom: 1.5, lifebond: 1, vigil: 0.5,
   quickstrike: 1, ward: 1,
-  twinstrike: 2, everlasting: 2, phantom: 2, dread: 1, thorns: 1, kindle: 1, perennial: 1.5,
+  twinstrike: 2, everlasting: 2, phantom: 2, dread: 1, thorns: 1, kindle: 1, perennial: 1.5, windsown: 0.5,
 };
 const TRIGGER_WEIGHT: Record<TriggerKind, number> = {
   arrive: 1, fall: 0.75, strike: 0.75, attack: 0.75, dawn: 1.5, riteCast: 1.25, allyArrive: 1.25, allyFall: 1,
@@ -161,6 +161,7 @@ function effectValue(e: Effect): number {
     case 'wheel': return 4;
     case 'sacrifice': return -1.5 * e.count;
     case 'search': return 1.5;
+    case 'nip': return 0; // compile-only (WP-01): no v0.2 card nips
   }
 }
 /** Elder rares and the one mythic get a little extra room, as in data.test.ts. */
@@ -170,7 +171,7 @@ function spiritScore(c: CardDef): number {
   for (const k of c.keywords ?? []) score += KW_VALUE[k];
   for (const a of c.abilities ?? []) {
     if (a.kind === 'anthem') score += (a.power + a.toughness) * 1.25;
-    else score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
+    else if (a.kind === 'trigger') score += a.effects.reduce((s, e) => s + effectValue(e), 0) * TRIGGER_WEIGHT[a.on];
   }
   return score;
 }
@@ -272,10 +273,17 @@ describe(`Echoes ${ELEMENT} set`, () => {
           expect(TRIGGERS, c.id).toContain(a.on);
           expect(a.effects.length, c.id).toBeGreaterThan(0);
           expect(Object.keys(a).sort(), c.id).toEqual(['effects', 'kind', 'on']);
+        } else if (a.kind === 'spur') {
+          // A Spur (plan R-S5): one per card, energy and/or life cost, effects checked like any other.
+          expect(a.effects.length, c.id).toBeGreaterThan(0);
+          expect(a.cost.generic >= 0 && a.cost.pips.every((p) => ELEMENTS.includes(p)), c.id).toBe(true);
+          for (const e of a.effects) expect(effectProblem(e), `${c.id}: ${JSON.stringify(e)}`).toBeNull();
         } else {
           expect(a.kind, c.id).toBe('anthem');
-          expect(isInt(a.power) && isInt(a.toughness), c.id).toBe(true);
-          if (a.element) expect(ELEMENTS, c.id).toContain(a.element);
+          if (a.kind === 'anthem') {
+            expect(isInt(a.power) && isInt(a.toughness), c.id).toBe(true);
+            if (a.element) expect(ELEMENTS, c.id).toContain(a.element);
+          }
         }
       }
       for (const { effect } of effectsOf(c)) expect(effectProblem(effect), `${c.id}: ${JSON.stringify(effect)}`).toBeNull();
@@ -359,7 +367,7 @@ describe(`Echoes ${ELEMENT} set`, () => {
   });
 
   it('uses the Echoes keywords', () => {
-    // Three, not four: Daunting is evasion, which Bloom never gets (DESIGN section 3).
+    // Three, not four: Looming is evasion, which Bloom never gets (DESIGN section 3).
     const used = NEW_KEYWORDS.filter((k) => keywordUses(k) > 0);
     expect(used.length).toBeGreaterThanOrEqual(3);
   });
@@ -391,7 +399,7 @@ describe(`Echoes ${ELEMENT} set`, () => {
 describe('Echoes Bloom identity', () => {
   const all = SET.flatMap((c) => effectsOf(c).map((x) => ({ ...x, card: c })));
 
-  it('keeps its weaknesses: no removal, card draw or evasion (Drift, Phantom, Daunting)', () => {
+  it('keeps its weaknesses: no removal, card draw or evasion (Drift, Phantom, Looming)', () => {
     for (const { effect, card } of all) {
       expect(['destroy', 'damage', 'drain', 'bounce', 'exhaust', 'draw', 'discard', 'sacrifice'], card.id).not.toContain(
         effect.kind,
@@ -432,7 +440,7 @@ describe('Echoes Bloom identity', () => {
     expect(all.some(({ effect }) => effect.kind === 'search' && effect.cardType === 'spirit')).toBe(true);
   });
 
-  it('leans on synergy: tokens, ramp, Canopy, Thorns and Perennial', () => {
+  it('leans on synergy: tokens, ramp, Canopy, Nettle and Perennial', () => {
     expect(all.filter(({ effect }) => effect.kind === 'summon').length).toBeGreaterThanOrEqual(3);
     expect(all.filter(({ effect }) => effect.kind === 'rampShrine' || effect.kind === 'addEnergy').length).toBeGreaterThanOrEqual(
       3,
@@ -464,7 +472,8 @@ function cast(id: string): DuelState {
   const targets = getValidTargets(state, 'player', uid);
   if (needsTarget(c)) expect(targets.length, id).toBeGreaterThan(0);
   // Rites aimed at enemies take the first enemy spirit; friendly ones take my spirit.
-  return applyAction(state, { type: 'cast', player: 'player', uid, ...(needsTarget(c) ? { target: targets[0] } : {}) });
+  // The cast answers any choice it opens and unfurls (testkit castAndUnfurl).
+  return castAndUnfurl(state, id, needsTarget(c) ? targets[0] : undefined);
 }
 
 describe('Echoes Bloom cards in the engine', () => {

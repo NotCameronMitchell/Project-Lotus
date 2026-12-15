@@ -25,6 +25,8 @@
  *   BAL_JSON=path      also write the aggregated numbers as JSON (for before/after comparisons)
  *   BAL_PLANS=a,b      only these plans (e.g. "bloom+tide,mono-ember")
  *   BAL_DEBUG=n        print the first n runs (duel results and final deck with ratings)
+ *   BAL_PROXY=n        seeds per plan whose duels are replayed by the AI-proxy wake pass
+ *                      (plan 4.5: real Light-sleep stops on the player seat; default 3, quick 2; 0 = off)
  * Internal (child processes): BAL_SHARD=i/n, BAL_OUT=path, BAL_PARENT=pid.
  */
 import { spawn } from 'node:child_process';
@@ -32,8 +34,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { chooseAiAction } from '../ai';
+import { chooseAiActionTraced } from '../ai';
 import { spiritValue } from '../ai/eval';
+import { DuelMeter, metricsLines, proxyLines, proxyPass, proxyTotals, type DuelMetrics, type ProxyMetrics } from '../ai/metrics';
 import { GAME_DB, OPPONENTS, initGameDb } from '../data';
 import { applyAction, whoMustAct } from '../engine';
 import { ELEMENTS, UNLOCK_IDS } from '../engine/types';
@@ -73,7 +76,10 @@ const WORKERS = Math.max(1, Math.min(8, Number(process.env.BAL_WORKERS ?? Math.m
 const UNLOCKS: 'all' | 'none' = process.env.BAL_UNLOCKS === 'none' ? 'none' : 'all';
 const PLAYER_STYLE = (process.env.BAL_STYLE ?? 'midrange') as AiStyle;
 const SHARD = process.env.BAL_SHARD;
-const MAX_ACTIONS = 3000;
+/** Seeds per plan replayed by the AI-proxy wake pass (plan 4.5); its duels never feed the balance numbers. */
+const PROXY_SEEDS = Math.max(0, Number(process.env.BAL_PROXY ?? (QUICK ? 2 : 3)));
+/** Per duel (plan 4.5). A duel that reaches it is reported on its own and not scored. */
+const MAX_ACTIONS = 6000;
 const SEED_BASE = 0x51a7e;
 
 interface Plan {
@@ -156,7 +162,7 @@ function effectRating(e: Effect, isRiteTarget: boolean): number {
     case 'drain':
       return 1.6 * e.amount;
     case 'loseLife':
-      return -0.6 * e.amount;
+      return e.to === 'opponent' ? 1.1 * e.amount : -0.6 * e.amount;
     case 'rampShrine':
       return 3;
     case 'recall':
@@ -171,6 +177,8 @@ function effectRating(e: Effect, isRiteTarget: boolean): number {
       return -2.5 * e.count;
     case 'search':
       return 2.4;
+    case 'nip':
+      return 0; // compile-only (WP-01): no v0.2 card nips
   }
 }
 
@@ -198,12 +206,12 @@ export function cardRating(def: CardDef): number {
     const p = def.power ?? 0;
     const t = def.toughness ?? 0;
     v = spiritValue({ ...def, abilities: [] }, p, t, def.keywords ?? [], false, COUNTS);
-    // Measured in AI-vs-AI runs: sturdy bodies and Lifebond outperform the AI's own
+    // Measured in AI-vs-AI runs: sturdy bodies and Heartsap outperform the AI's own
     // estimate; cheap small spirits underperform (duels run long).
     v += 0.35 * Math.min(t, 6) + (def.keywords?.includes('lifebond') ? 0.8 * p : 0) - (c <= 2 ? 0.8 : 0);
     for (const ab of def.abilities ?? []) {
       if (ab.kind === 'anthem') v += 1.2 * (ab.power + ab.toughness) * (ab.element ? 1.6 : 2);
-      else v += TRIGGER_RATE[ab.on] * ab.effects.reduce((s, e) => s + effectRating(e, false), 0);
+      else if (ab.kind === 'trigger') v += TRIGGER_RATE[ab.on] * ab.effects.reduce((s, e) => s + effectRating(e, false), 0);
     }
   } else if (def.type === 'rite') {
     v = 0.6 + (def.effects ?? []).reduce((s, e) => s + effectRating(e, true), 0);
@@ -214,7 +222,7 @@ export function cardRating(def: CardDef): number {
     v = def.produces && def.produces.length > 0 ? 3.2 + (def.produces.length > 1 ? 0.6 : 0) : 0.4;
     for (const ab of def.abilities ?? []) {
       if (ab.kind === 'anthem') v += 1.2 * (ab.power + ab.toughness) * 2.5;
-      else v += 1.5 * TRIGGER_RATE[ab.on] * ab.effects.reduce((s, e) => s + effectRating(e, false), 0);
+      else if (ab.kind === 'trigger') v += 1.5 * TRIGGER_RATE[ab.on] * ab.effects.reduce((s, e) => s + effectRating(e, false), 0);
     }
   } else {
     // Dual shrines: a basic shrine upgrade, worth a late pick only.
@@ -336,6 +344,22 @@ interface DuelRecord {
   /** Distinct non-shrine card ids the player saw (drew into hand or searched) this duel. */
   seen: string[];
   capped: boolean;
+  /** Every engine action either seat sent (plan 2.5), `pass` and choice answers included. */
+  actions: number;
+  /** Of those: passes, and choice answers (stake, order, aim). */
+  passes: number;
+  answers: number;
+  /** Spurs used and Nips that landed, both seats. */
+  spurs: number;
+  nips: number;
+  /** Abilities stopped by the 200-per-turn valve (R-G12, `triggerFaded`): must stay 0 with real cards (plan 8.1). */
+  faded: number;
+  /** The 4.5 / round-2 counters (ai/metrics.ts). */
+  metrics: DuelMetrics;
+  /** Time of each AI decision, ms (the sim's timing log). */
+  ms: number[];
+  /** The AI-proxy wake pass's replay of this duel from the same start (plan 4.5), when sampled. */
+  proxy?: ProxyMetrics;
 }
 
 interface RunRecord {
@@ -355,7 +379,7 @@ function simMeta(): MetaState {
   return { ...m, unlocks };
 }
 
-function playRun(plan: Plan, seed: number): RunRecord {
+function playRun(plan: Plan, seed: number, proxy = false): RunRecord {
   let meta = simMeta();
   let run: RunState;
   ({ run, meta } = startRun(meta, seed, 0));
@@ -395,14 +419,33 @@ function playRun(plan: Plan, seed: number): RunRecord {
     run = startDuel(run, meta);
     const opp = currentOpponent(run);
     let s = run.duel!;
+    const start = s;
+    const styles = { player: PLAYER_STYLE, enemy: opp.aiStyle } as const;
+    const meter = new DuelMeter();
+    const applyOpts = { onSay: meter.onSay };
+    const ms: number[] = [];
     const casts = new Set<string>();
     const enemyCasts = new Set<string>();
     let actions = 0;
+    const sent: Record<string, number> = {};
+    let nips = 0;
+    let faded = 0;
     while (s.phase !== 'ended' && actions < MAX_ACTIONS) {
       const who = whoMustAct(s)!;
-      s = applyAction(s, chooseAiAction(s, who, who === 'player' ? PLAYER_STYLE : opp.aiStyle));
+      const t0 = performance.now();
+      const trace = chooseAiActionTraced(s, who, styles[who]);
+      ms.push(Math.round((performance.now() - t0) * 1000) / 1000);
+      const a = trace.action;
+      const before = s;
+      s = applyAction(s, a, applyOpts);
+      meter.record(before, who, a, s, trace);
       actions++;
-      for (const ev of s.events) if (ev.type === 'cast') (ev.player === 'player' ? casts : enemyCasts).add(ev.defId);
+      sent[a.type] = (sent[a.type] ?? 0) + 1;
+      for (const ev of s.events) {
+        if (ev.type === 'cast') (ev.player === 'player' ? casts : enemyCasts).add(ev.defId);
+        else if (ev.type === 'nipped') nips++;
+        else if (ev.type === 'triggerFaded') faded++;
+      }
     }
     const capped = s.phase !== 'ended';
     const left = new Map<string, number>();
@@ -410,6 +453,8 @@ function playRun(plan: Plan, seed: number): RunRecord {
     const total = new Map<string, number>();
     for (const id of run.deck) total.set(id, (total.get(id) ?? 0) + 1);
     const seen = [...total.entries()].filter(([id, n]) => card(id).type !== 'shrine' && n > (left.get(id) ?? 0)).map(([id]) => id);
+    // The run still has to go on: a capped duel resolves as a loss for the run, but it is
+    // left out of every duel statistic (report()).
     if (capped) s = { ...s, phase: 'ended', winner: 'enemy' };
     duels.push({
       pos,
@@ -422,6 +467,15 @@ function playRun(plan: Plan, seed: number): RunRecord {
       deck: [...new Set(run.deck.filter((id) => card(id).type !== 'shrine'))],
       seen,
       capped,
+      actions,
+      passes: sent.pass ?? 0,
+      answers: (sent.stake ?? 0) + (sent.orderTriggers ?? 0) + (sent.aim ?? 0),
+      spurs: sent.spur ?? 0,
+      nips,
+      faded,
+      metrics: meter.m,
+      ms,
+      ...(proxy ? { proxy: proxyPass(start, styles, MAX_ACTIONS) } : {}),
     });
     run = updateDuel(run, s);
     ({ run, meta } = resolveDuel(run, meta));
@@ -451,7 +505,7 @@ function runShard(index: number, count: number): RunRecord[] {
   for (const [k, { plan, seed }] of workItems().entries()) {
     if (k % count !== index) continue;
     if (k % 50 === index && parentGone()) process.exit(1);
-    out.push(playRun(plan, seed));
+    out.push(playRun(plan, seed, Math.floor(k / PLANS.length) < PROXY_SEEDS));
   }
   return out;
 }
@@ -528,7 +582,11 @@ export interface BalanceSummary {
   opponents: Record<string, { tier: string; byPos: Record<number, [number, number]> }>;
 }
 
-function report(records: RunRecord[], seconds: number): { text: string; summary: BalanceSummary } {
+function report(allRecords: RunRecord[], seconds: number): { text: string; summary: BalanceSummary } {
+  // Capped duels are reported on their own and left out of every duel statistic (plan 4.5).
+  const allDuels = allRecords.flatMap((r) => r.duels);
+  const capped = allDuels.filter((d) => d.capped).length;
+  const records = allRecords.map((r) => ({ ...r, duels: r.duels.filter((d) => !d.capped) }));
   const L: string[] = [];
   const byPlan = new Map<string, Agg>(PLANS.map((p) => [p.id, newAgg()]));
   for (const r of records) addRun(byPlan.get(r.plan)!, r);
@@ -543,13 +601,30 @@ function report(records: RunRecord[], seconds: number): { text: string; summary:
     cards: {},
     opponents: {},
   };
-  const duelCount = records.reduce((s, r) => s + r.duels.length, 0);
-  const capped = records.reduce((s, r) => s + r.duels.filter((d) => d.capped).length, 0);
+  const duelCount = allDuels.length;
   L.push('');
   L.push(
     `=== Project Lotus RUN balance sim: ${records.length} runs (${SEEDS} seeds x ${PLANS.length} plans), ${duelCount} duels, unlocks ${UNLOCKS}, player AI ${PLAYER_STYLE}, ${seconds.toFixed(0)} s ===`,
   );
-  if (capped > 0) L.push(`WARNING: ${capped} duels hit the action cap (counted as losses)`);
+  const n = Math.max(1, allDuels.length);
+  const perDuel = (f: (d: DuelRecord) => number) => (allDuels.reduce((x, d) => x + f(d), 0) / n).toFixed(2);
+  const sortedActions = allDuels.map((d) => d.actions).sort((x, y) => x - y);
+  L.push(
+    `actions/duel (every action either seat sends, pass and choice answers included): avg ${perDuel((d) => d.actions)}, ` +
+      `median ${sortedActions[Math.floor(sortedActions.length / 2)] ?? 0}, p95 ${sortedActions[Math.floor(sortedActions.length * 0.95)] ?? 0}, max ${sortedActions.at(-1) ?? 0} | ` +
+      `per duel: passes ${perDuel((d) => d.passes)}, choice answers ${perDuel((d) => d.answers)}, Spurs ${perDuel((d) => d.spurs)}, Nips ${perDuel((d) => d.nips)}`,
+  );
+  L.push(`capped duels (action cap ${MAX_ACTIONS}, not scored): ${capped} of ${allDuels.length} (${pct(capped, allDuels.length).trim()})`);
+  L.push(`abilities faded by the 200-per-turn valve (R-G12; must stay 0): ${allDuels.reduce((x, d) => x + (d.faded ?? 0), 0)}`);
+  // Plan 4.5 / 8.4 (WP-07): the round-2 counters of the scored duels, and the AI-proxy wake pass.
+  const scoredDuels = records.flatMap((r) => r.duels);
+  L.push(...metricsLines(scoredDuels.map((d) => d.metrics), scoredDuels.flatMap((d) => d.ms)));
+  const proxies = allDuels.flatMap((d) => (d.proxy ? [d.proxy] : []));
+  if (proxies.length > 0) {
+    L.push(...proxyLines(proxies, `drafted decks, ${PROXY_SEEDS} seeds per plan`));
+    const ruo = allDuels.filter((d) => d.proxy && d.opp === 'old_ruo').map((d) => d.proxy!);
+    if (ruo.length > 0) L.push(`  Stake prompts per duel against Old Ruo (target <= 0.5): ${(ruo.reduce((x, p) => x + p.stakePrompts, 0) / ruo.length).toFixed(2)} (${ruo.length} duels)`);
+  }
   const slotHeader = 'd1     d2     d3     ELITE1 d5     d6     ELITE2 BOSS';
   L.push('');
   L.push(`plan            run win  duels won  | duel win rate by gauntlet slot (all attempts)`);
@@ -767,5 +842,30 @@ describe('run balance simulation', () => {
     process.stdout.write(text);
     if (process.env.BAL_JSON) writeFileSync(process.env.BAL_JSON, JSON.stringify(summary, null, 1));
     expect(records.length).toBe(SEEDS * PLANS.length);
+    const duels = records.flatMap((r) => r.duels);
+    expect(duels.filter((d) => d.capped).length / Math.max(1, duels.length)).toBeLessThanOrEqual(0.01);
+    // From P3 on (plan 8.1): real cards never reach the valve.
+    expect(duels.reduce((x, d) => x + (d.faded ?? 0), 0)).toBe(0);
+    // Plan 8.3 (WP-07): no AI decision fell back after an error or an illegal choice; the human
+    // seat's order sheets stay rare on drafted decks (8.4: <= 0.3 per duel).
+    expect(duels.reduce((x, d) => x + d.metrics.faults, 0)).toBe(0);
+    const scored = duels.filter((d) => !d.capped);
+    expect(scored.reduce((x, d) => x + d.metrics.choices.player.order, 0) / Math.max(1, scored.length)).toBeLessThanOrEqual(0.3);
+    const proxies = duels.flatMap((d) => (d.proxy ? [d.proxy] : []));
+    if (proxies.length > 0) {
+      // 8.4: AI-proxy wakes under Light sleep (R-A3a applies above 1.0), enemy-ability wakes, sheets.
+      const t = proxyTotals(proxies);
+      expect(t.wakesPerRound).toBeLessThanOrEqual(1.0);
+      expect(t.abilityWakesPerRound).toBeLessThanOrEqual(0.15);
+      expect(t.sheetsPerDuel).toBeLessThanOrEqual(0.3);
+    }
+    // 8.3 (WP-07): the default quick sim's pair-average run win stays within 22–50% (the full
+    // sim's 30–45% band is WP-09's and R1's).
+    if (QUICK && !process.env.BAL_SEEDS && !process.env.BAL_PLANS && UNLOCKS === 'all' && PLAYER_STYLE === 'midrange') {
+      const pairs = PLANS.filter((p) => p.id.includes('+')).map((p) => summary.plans[p.id].runWin);
+      const pairAvg = pairs.reduce((a, b) => a + b, 0) / Math.max(1, pairs.length);
+      expect(pairAvg).toBeGreaterThanOrEqual(0.22);
+      expect(pairAvg).toBeLessThanOrEqual(0.5);
+    }
   }, TIMEOUT_MS);
 });

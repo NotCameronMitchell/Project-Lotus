@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks';
+import { buzz, isHapticSwitchEvent } from '../feel/haptics';
 
 export interface LongPressOptions {
   /** Hold duration before the long press fires. Default 450ms. */
@@ -63,6 +64,8 @@ export function useLongPress(
   const swallowNextClick = () => {
     if (typeof document === 'undefined') return;
     const onClick = (ev: Event) => {
+      // The haptic switch's own synthetic click is not the release click.
+      if (isHapticSwitchEvent(ev)) return;
       ev.preventDefault();
       ev.stopPropagation();
       done();
@@ -87,12 +90,10 @@ export function useLongPress(
         timer.current = null;
         start.current = null;
         fired.current = true;
+        // A light pattern (6.11). On iOS the tick needs a gesture, which a held
+        // press is not, so only Android feels this one.
+        buzz('light');
         swallowNextClick();
-        try {
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(12);
-        } catch {
-          /* ignore */
-        }
         cbRef.current?.(e);
       }, ms);
     },

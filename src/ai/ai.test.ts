@@ -1,13 +1,57 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CARDS, initGameDb, OPPONENTS } from '../data';
 import { applyAction, createDuel, ELEMENTS, validateAction, whoMustAct } from '../engine';
-import type { Action, AiStyle, CardDef, DuelState, Element, PlayerId } from '../engine';
+import type { Action, AiStyle, ApplyOptions, CardDef, DuelState, Element, PlayerId, TargetRef } from '../engine';
 import { Rng } from '../engine/rng';
-import { build, uidIn, type BuildSpec } from '../engine/testkit';
+import { build, spiritRef, uidIn, type BuildSpec } from '../engine/testkit';
 import { clash, type Unit } from './combat';
 import { evaluate, guaranteedDamage, makeCtx } from './eval';
-import { chooseAiAction } from './index';
+import { aiFaults, chooseAiAction, chooseAiActionTraced, type AiTrace } from './index';
 import { playDuel } from './selfplay';
+
+/**
+ * The no-peek spy (plan 4.5 test 1): the engine functions the AI may call are wrapped so a test
+ * can see every `getLegalActions` and `hasOptions` call (and for whom), and every simulation the
+ * AI runs with `assumePass: 'both'` gets the engine's `onOptionsCheck` hook (2.2), which reports
+ * any `hasOptions` or `blockStepWakes` check inside `applyAction`. `planAttack` is counted too
+ * (4.2: the Rustle prediction never uses it). The wrappers change no result.
+ */
+const spy = vi.hoisted(() => ({ on: false, calls: [] as string[], bothSims: 0, planAttack: 0 }));
+vi.mock('../engine', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../engine')>();
+  const note = (what: string, p: string): void => {
+    if (spy.on) spy.calls.push(`${what}:${p}`);
+  };
+  const getLegalActions: typeof mod.getLegalActions = (s, p) => {
+    note('getLegalActions', p);
+    return mod.getLegalActions(s, p);
+  };
+  const hasOptions: typeof mod.hasOptions = (s, p) => {
+    note('hasOptions', p);
+    return mod.hasOptions(s, p);
+  };
+  const applyAction: typeof mod.applyAction = (s, a, opts) => {
+    if (spy.on && opts?.assumePass === 'both') {
+      spy.bothSims++;
+      return mod.applyAction(s, a, { ...opts, onOptionsCheck: (p) => note('optionsCheck', p) });
+    }
+    return mod.applyAction(s, a, opts);
+  };
+  return { ...mod, getLegalActions, hasOptions, applyAction };
+});
+vi.mock('./combat', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('./combat')>();
+  const planAttack: typeof mod.planAttack = (...args) => {
+    if (spy.on) spy.planAttack++;
+    return mod.planAttack(...args);
+  };
+  const planAttackFromMain: typeof mod.planAttackFromMain = (...args) => {
+    if (spy.on) spy.planAttack++;
+    return mod.planAttackFromMain(...args);
+  };
+  return { ...mod, planAttack, planAttackFromMain };
+});
 
 beforeAll(initGameDb);
 
@@ -22,6 +66,9 @@ function setup(spec: BuildSpec): DuelState {
 const sp = (s: DuelState, p: PlayerId, defId: string, n = 0) => uidIn(s, p, 'spirits', defId, n);
 /** Printed power of a card (tests below derive life totals from it so stat tuning does not break them). */
 const powerOf = (defId: string) => CARDS.find((c) => c.id === defId)!.power!;
+
+/** Both seats pass without being asked (plan R-A5), so a test can step through the windows to the decision it checks. */
+const QUIET: ApplyOptions = { assumePass: 'both' };
 
 function act(s: DuelState, p: PlayerId, style: AiStyle): Action {
   const a = chooseAiAction(s, p, style);
@@ -259,15 +306,16 @@ describe('AI scenarios', () => {
   it('finds a survivable block that needs two changes at once (Canopy blocker on the Drift attacker)', () => {
     for (const style of STYLES) {
       let s = setup({ player: { spirits: ['token_wisp', 'ashtail_fox'] }, enemy: { life: 1, spirits: ['lilypad_sage', 'shrinegate_golem'] } });
-      s = applyAction(s, { type: 'goToCombat', player: 'player' });
-      s = applyAction(s, { type: 'declareAttackers', player: 'player', attackers: [sp(s, 'player', 'token_wisp'), sp(s, 'player', 'ashtail_fox')] });
+      // Both sides pass through the windows (plan R-A5): this test is about the block.
+      s = applyAction(s, { type: 'goToCombat', player: 'player' }, QUIET);
+      s = applyAction(s, { type: 'declareAttackers', player: 'player', attackers: [sp(s, 'player', 'token_wisp'), sp(s, 'player', 'ashtail_fox')] }, QUIET);
       const a = act(s, 'enemy', style);
       expect(a).toEqual({
         type: 'declareBlockers',
         player: 'enemy',
         blocks: { [sp(s, 'enemy', 'lilypad_sage')]: sp(s, 'player', 'token_wisp'), [sp(s, 'enemy', 'shrinegate_golem')]: sp(s, 'player', 'ashtail_fox') },
       });
-      expect(applyAction(s, a).winner).toBeNull();
+      expect(applyAction(s, a, QUIET).winner).toBeNull();
     }
   });
 
@@ -278,7 +326,7 @@ describe('AI scenarios', () => {
         enemy: { life: 3, spirits: ['token_wisp', 'ashtail_fox'] },
         player: { life: 1, spirits: ['lilypad_sage', 'shrinegate_golem', { defId: 'barkclad_ox', exhausted: true }] },
       });
-      s = applyAction(s, { type: 'goToCombat', player: 'enemy' });
+      s = applyAction(s, { type: 'goToCombat', player: 'enemy' }, QUIET);
       const a = act(s, 'enemy', style);
       expect(a.type).toBe('declareAttackers');
       if (a.type === 'declareAttackers') expect(a.attackers.length).toBeLessThan(2);
@@ -485,14 +533,14 @@ describe('AI scenarios: v0.2 mechanics', () => {
     }
   });
 
-  it("doesn't trade-block a Quickstrike attacker that strikes first, but blocks it with a spirit that survives", () => {
+  it("doesn't trade-block a Whipcrack attacker that strikes first, but blocks it with a spirit that survives", () => {
     for (const style of STYLES) {
       const attack = (blockers: string[]) => {
         let s = setup({ active: 'enemy', enemy: { spirits: ['em_flameblade_duelist'] }, player: { spirits: blockers } });
         s = applyAction(s, { type: 'goToCombat', player: 'enemy' });
         return applyAction(s, { type: 'declareAttackers', player: 'enemy', attackers: [sp(s, 'enemy', 'em_flameblade_duelist')] });
       };
-      // A 2/1 would die before dealing damage to the 3/2 Quickstrike duelist.
+      // A 2/1 would die before dealing damage to the 3/2 Whipcrack duelist.
       const s1 = attack(['kindle_newt']);
       expect(act(s1, 'player', style)).toEqual({ type: 'declareBlockers', player: 'player', blocks: {} });
       // A 3/4 survives the first strike and kills it.
@@ -505,7 +553,7 @@ describe('AI scenarios: v0.2 mechanics', () => {
     }
   });
 
-  it('takes lethal past blockers that cannot block Phantom or Daunting attackers', () => {
+  it('takes lethal past blockers that cannot block Phantom or Looming attackers', () => {
     for (const style of STYLES) {
       let s = setup({
         active: 'enemy',
@@ -516,7 +564,7 @@ describe('AI scenarios: v0.2 mechanics', () => {
       const a = act(s, 'enemy', style);
       expect(a.type === 'declareAttackers' && a.attackers.length).toBe(2);
       expect(applyAction(s, a).winner).toBe('enemy');
-      // A Daunting attacker can't be blocked by weaker spirits (the Elk and the Sprout have less power).
+      // A Looming attacker can't be blocked by weaker spirits (the Elk and the Sprout have less power).
       const stalker = powerOf('ec_sh_hollowhorn_stalker');
       expect(powerOf('fernback_elk')).toBeLessThan(stalker);
       let d = setup({ active: 'enemy', enemy: { spirits: ['ec_sh_hollowhorn_stalker'] }, player: { life: stalker, spirits: ['fernback_elk', 'token_sprout'] } });
@@ -527,7 +575,7 @@ describe('AI scenarios: v0.2 mechanics', () => {
     }
   });
 
-  it("doesn't attack an X/1 into a Thorns blocker", () => {
+  it("doesn't attack an X/1 into a Nettle blocker", () => {
     for (const style of STYLES) {
       let s = setup({ active: 'enemy', enemy: { spirits: ['kindle_newt'] }, player: { spirits: ['ec_st_ironquill_hedgehog'] } });
       s = applyAction(s, { type: 'goToCombat', player: 'enemy' });
@@ -554,22 +602,22 @@ describe('AI combat model (v0.2 keywords)', () => {
     ...kw,
   });
 
-  it('Quickstrike kills first; a first-step casualty deals no damage', () => {
+  it('Whipcrack kills first; a first-step casualty deals no damage', () => {
     expect(clash(unit(3, 2, { quick: true }), unit(2, 1))).toEqual({ attackerDies: false, blockerDies: true, excess: 0 });
     expect(clash(unit(2, 1), unit(3, 2, { quick: true }))).toEqual({ attackerDies: true, blockerDies: false, excess: 0 });
-    // Both Quickstrike: simultaneous again.
+    // Both Whipcrack: simultaneous again.
     expect(clash(unit(2, 2, { quick: true }), unit(2, 2, { quick: true }))).toEqual({ attackerDies: true, blockerDies: true, excess: 0 });
     // Without first strikers: the old simultaneous trade.
     expect(clash(unit(2, 2), unit(2, 2))).toEqual({ attackerDies: true, blockerDies: true, excess: 0 });
   });
 
-  it('Twofold deals damage twice; Thorns pricks back; Everlasting never falls to damage', () => {
-    // 2/2 Twofold vs 0/4: 2 + 2 = 4 damage.
+  it('Shears deals damage twice; Nettle pricks back; Everlasting never falls to damage', () => {
+    // 2/2 Shears vs 0/4: 2 + 2 = 4 damage.
     expect(clash(unit(2, 2, { twin: true }), unit(0, 4)).blockerDies).toBe(true);
     expect(clash(unit(2, 2), unit(0, 4)).blockerDies).toBe(false);
-    // Twofold vs a 2/2: kills it in the first step and takes nothing.
+    // Shears vs a 2/2: kills it in the first step and takes nothing.
     expect(clash(unit(2, 2, { twin: true }), unit(2, 2))).toEqual({ attackerDies: false, blockerDies: true, excess: 0 });
-    // Thorns: a 2/1 attacker dies to a 0/5 Thorns blocker; a Twofold 2/2 takes two pricks.
+    // Nettle: a 2/1 attacker dies to a 0/5 Nettle blocker; a Shears 2/2 takes two pricks.
     expect(clash(unit(2, 1), unit(0, 5, { thorns: true })).attackerDies).toBe(true);
     expect(clash(unit(2, 2, { twin: true }), unit(0, 5, { thorns: true })).attackerDies).toBe(true);
     expect(clash(unit(2, 2), unit(0, 5, { thorns: true })).attackerDies).toBe(false);
@@ -581,13 +629,13 @@ describe('AI combat model (v0.2 keywords)', () => {
     expect(clash(unit(3, 3, { overgrow: true, twin: true }), unit(1, 1)).excess).toBe(2 + 3);
   });
 
-  it('guaranteed damage counts Twofold twice and Phantom/Daunting past blockers that cannot block them', () => {
+  it('guaranteed damage counts Shears twice and Phantom/Looming past blockers that cannot block them', () => {
     const wall = { air: false, t: 5, p: 1 };
     expect(guaranteedDamage([{ p: 2, drift: false, overgrow: false }], [wall])).toBe(0);
     expect(guaranteedDamage([{ p: 2, drift: false, overgrow: false, phantom: true }], [wall])).toBe(2);
     expect(guaranteedDamage([{ p: 4, drift: false, overgrow: false, dread: 4 }], [wall])).toBe(4);
     expect(guaranteedDamage([{ p: 4, drift: false, overgrow: false, dread: 4 }], [{ air: false, t: 5, p: 4 }])).toBe(0);
-    // Twofold: an unblocked 3-power spirit deals 6.
+    // Shears: an unblocked 3-power spirit deals 6.
     expect(guaranteedDamage([{ p: 6, drift: false, overgrow: false }, { p: 1, drift: false, overgrow: false }], [wall])).toBe(1);
   });
 });
@@ -610,10 +658,10 @@ describe('AI performance', () => {
     };
     const times: number[] = [];
     for (const style of STYLES) times.push(timed(s, 'enemy', style));
-    const c = applyAction(s, { type: 'goToCombat', player: 'enemy' });
+    const c = applyAction(s, { type: 'goToCombat', player: 'enemy' }, QUIET);
     for (const style of STYLES) times.push(timed(c, 'enemy', style));
     const attackers = c.players.enemy.spirits.filter((x) => !x.defId.includes('pebble')).map((x) => x.uid);
-    const b = applyAction(c, { type: 'declareAttackers', player: 'enemy', attackers });
+    const b = applyAction(c, { type: 'declareAttackers', player: 'enemy', attackers }, QUIET);
     for (const style of STYLES) times.push(timed(b, 'player', style));
     console.log(`[ai perf] huge board decisions: ${times.map((t) => t.toFixed(1)).join(', ')} ms`);
     for (const t of times) expect(t).toBeLessThan(250);
@@ -728,6 +776,9 @@ describe('AI self-play fuzz', () => {
     const ids = OPPONENTS.map((o) => o.id);
     const times: number[] = [];
     let maxActions = 0;
+    let totalActions = 0;
+    let sims = 0;
+    const faults0 = aiFaults.count;
     const N = 120;
     for (let i = 0; i < N; i++) {
       // Deterministic pseudo-random pairing.
@@ -738,6 +789,10 @@ describe('AI self-play fuzz', () => {
       expect(r.final.phase).toBe('ended');
       expect(r.actions).toBeLessThan(3000);
       maxActions = Math.max(maxActions, r.actions);
+      totalActions += r.actions;
+      sims += r.metrics.sims;
+      expect(r.metrics.faults).toBe(0);
+      expect(r.decisionRows).toHaveLength(r.decisionMs.length);
       for (const t of r.decisionMs) times.push(t);
     }
     times.sort((x, y) => x - y);
@@ -745,9 +800,316 @@ describe('AI self-play fuzz', () => {
     const p99 = times[Math.floor(times.length * 0.99)];
     const max = times[times.length - 1];
     console.log(
-      `[ai fuzz] ${N} duels, ${times.length} decisions; median ${median.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms, max ${max.toFixed(1)} ms; most actions in a duel: ${maxActions}`,
+      `[ai fuzz] ${N} duels, ${times.length} decisions; median ${median.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms, max ${max.toFixed(1)} ms; ` +
+        `actions per duel ${(totalActions / N).toFixed(1)} (most ${maxActions}); sims per decision ${(sims / times.length).toFixed(1)}`,
     );
     expect(median).toBeLessThan(30);
     expect(max).toBeLessThan(250);
+    // Plan 2.5 / 8.4: every action either seat sends (pass and choice answers included) stays within 130 per duel.
+    expect(totalActions / N).toBeLessThanOrEqual(130);
+    expect(aiFaults.count).toBe(faults0);
   }, 300_000);
+});
+
+// ---------------------------------------------------------------------------
+// No peek, no leak (plan 4.5, 8.3 WP-07)
+// ---------------------------------------------------------------------------
+
+const otherSeat = (p: PlayerId): PlayerId => (p === 'player' ? 'enemy' : 'player');
+const DUEL_DECK = Array.from({ length: 10 }, (_, i) => (i % 2 === 0 ? 'kindle_newt' : 'shrine_ember'));
+/** Cards that can stand in for a hidden hand or deck: every non-token card. */
+const ANY_CARD = CARDS.filter((c) => !c.token).map((c) => c.id);
+
+/** One AI decision watched by the spy: what it called, for whom. */
+function spied(s: DuelState, who: PlayerId, style: AiStyle): { trace: AiTrace; calls: string[]; planAttack: number } {
+  spy.calls = [];
+  spy.planAttack = 0;
+  spy.on = true;
+  try {
+    const trace = chooseAiActionTraced(s, who, style);
+    return { trace, calls: spy.calls.slice(), planAttack: spy.planAttack };
+  } finally {
+    spy.on = false;
+  }
+}
+
+/** A position where the enemy seat (the AI) must act, the human seat's hidden cards to be varied. */
+interface Position {
+  s: DuelState;
+  style: AiStyle;
+  kind: string;
+}
+
+function kindOf(s: DuelState): string {
+  const c = s.choices[0];
+  if (c) return c.kind;
+  if (s.priority === 'enemy') {
+    if (s.bud.length > 0) return s.bud[s.bud.length - 1].source.kind === 'trigger' ? 'ability' : 'item';
+    if (s.resume !== null) return 'trigger-say';
+    if (s.phase === 'rustle' && s.active === 'player') return 'rustle-defend';
+    return s.phase;
+  }
+  return s.phase;
+}
+
+/**
+ * Steps a seeded AI-vs-AI duel (real engine, no assumed passes, so the engine stops for each
+ * seat where it holds options) and calls `visit` at every state where the enemy seat must act.
+ */
+function walkDuel(seed: number, decks: { player: string[]; enemy: string[] }, styles: Record<PlayerId, AiStyle>, visit: (s: DuelState) => void, maxActions = 500): void {
+  let s = createDuel({
+    seed,
+    playerDeck: decks.player,
+    enemyDeck: decks.enemy,
+    playerLife: 20,
+    enemyLife: 20,
+    playerRelics: [],
+    enemyRelics: [],
+    first: seed % 2 === 0 ? 'player' : 'enemy',
+    freeMulligans: 1,
+  });
+  for (let i = 0; i < maxActions && s.phase !== 'ended'; i++) {
+    const who = whoMustAct(s)!;
+    if (who === 'enemy') visit(s);
+    s = applyAction(s, chooseAiAction(s, who, styles[who]));
+  }
+}
+
+/** The human seat's hand and deck replaced by random cards (same uids, same counts): what the AI can't see. */
+function withHiddenCards(s: DuelState, rng: Rng): DuelState {
+  const ps = s.players.player;
+  const swap = (cs: typeof ps.hand) => cs.map((c) => ({ ...c, defId: rng.pick(ANY_CARD) }));
+  return { ...s, players: { ...s.players, player: { ...ps, hand: swap(ps.hand), deck: rng.shuffle(swap(ps.deck)) } } };
+}
+
+const handOf = (rng: Rng, n: number): string[] => Array.from({ length: n }, () => rng.pick(ANY_CARD));
+const pickSome = <T,>(rng: Rng, xs: readonly T[], min: number): T[] => {
+  const out = xs.filter(() => rng.next() < 0.5);
+  for (const x of xs) if (out.length < min && !out.includes(x)) out.push(x);
+  return out;
+};
+
+/** Constructed positions with open AI choices (order, aim, stake) and Rustle defences, randomised. */
+function constructedPositions(rng: Rng): Position[] {
+  const out: Position[] = [];
+  const style = (): AiStyle => rng.pick(STYLES);
+  const SMALL = ['kindle_newt', 'dewmoss_sprite', 'lantern_monk', 'ec_ti_veilfin_minnow', 'mistveil_swan'];
+  const BIG = ['peakwarden_colossus', 'barkclad_ox', 'bl_burlhide_rhino', 'st_ledgehorn_goat', 'granite_tortoise'];
+  for (let i = 0; i < 14; i++) {
+    // Order: a 1-damage sweeper kills Perennial cards and a recall beside Barrowlight Necromancer (R-G8).
+    const falling = pickSome(rng, ['ec_sh_ninelife_gravecat', 'ec_bl_hedgerow_rose', 'ec_ti_foamborn_pilgrim', 'sh_restless_revenant'], 1);
+    let s = setup({
+      active: 'player',
+      player: { hand: ['em_sparkfall_drizzle', ...handOf(rng, 1 + (i % 4))], shrines: ['shrine_ember', 'shrine_ember'], spirits: pickSome(rng, SMALL, 0), deck: DUEL_DECK },
+      enemy: { spirits: [...falling, 'ec_sh_barrowlight_necromancer', ...pickSome(rng, BIG, 0)], graveyard: pickSome(rng, ['kindle_newt', 'ashtail_fox', 'barkclad_ox'], 1), deck: DUEL_DECK },
+    });
+    s = applyAction(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'em_sparkfall_drizzle') }, { assumePass: 'player' });
+    if (s.choices[0]?.player === 'enemy') out.push({ s, style: style(), kind: 'order' });
+  }
+  for (let i = 0; i < 14; i++) {
+    // Aim: Whetclaw Badger's target bounced, two or more friendly spirits left (R-G9).
+    const mine = ['kindle_newt', ...pickSome(rng, [...SMALL.slice(1), ...BIG], 2)];
+    let s = setup({
+      active: 'enemy',
+      player: { hand: ['receding_wave', ...handOf(rng, i % 4)], shrines: ['shrine_tide', 'shrine_tide'], spirits: pickSome(rng, BIG, 0), deck: DUEL_DECK },
+      enemy: { hand: ['ec_st_whetclaw_badger'], shrines: ['shrine_stone', 'shrine_stone', 'shrine_stone', 'shrine_stone'], spirits: mine, deck: DUEL_DECK },
+    });
+    const newt = uidIn(s, 'enemy', 'spirits', 'kindle_newt');
+    s = applyAction(s, { type: 'cast', player: 'enemy', uid: uidIn(s, 'enemy', 'hand', 'ec_st_whetclaw_badger'), target: spiritRef(newt) });
+    s = applyAction(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'receding_wave'), target: spiritRef(newt) }, { assumePass: 'player' });
+    if (s.choices[0]?.kind === 'aim') out.push({ s, style: style(), kind: 'aim' });
+  }
+  for (let i = 0; i < 14; i++) {
+    // Stake: the enemy's Cinder Arrow facing the human's What the Heron Asks (R-N3).
+    let s = setup({
+      active: 'enemy',
+      enemy: { hand: ['cinder_arrow', ...pickSome(rng, ['molten_verdict', 'ember_flick', 'barkclad_ox'], 0)], shrines: Array(4 + (i % 3)).fill('shrine_ember'), spirits: pickSome(rng, BIG, 0), deck: DUEL_DECK },
+      player: { life: 3 + i, hand: ['bd_what_the_heron_asks', ...handOf(rng, i % 3)], shrines: ['shrine_tide', 'shrine_tide'], spirits: pickSome(rng, SMALL, 1), deck: DUEL_DECK },
+    });
+    const target: TargetRef = rng.next() < 0.5 ? { kind: 'player', player: 'player' } : spiritRef(s.players.player.spirits[0].uid);
+    s = applyAction(s, { type: 'cast', player: 'enemy', uid: uidIn(s, 'enemy', 'hand', 'cinder_arrow'), target });
+    s = applyAction(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'bd_what_the_heron_asks'), target: { kind: 'bud', id: s.bud[0].id } });
+    for (let k = 0; k < 6 && s.priority !== null && s.choices.length === 0; k++) s = applyAction(s, { type: 'pass', player: s.priority });
+    if (s.choices[0]?.kind === 'stake') out.push({ s, style: style(), kind: 'stake' });
+  }
+  for (let i = 0; i < 14; i++) {
+    // Rustle, defending: the human goes to combat; the enemy holds a Windsown answer (4.2's greedy prediction).
+    let s = setup({
+      active: 'player',
+      player: { spirits: pickSome(rng, [...SMALL, ...BIG], 1), hand: handOf(rng, 1 + (i % 3)), deck: DUEL_DECK },
+      enemy: {
+        spirits: pickSome(rng, [...SMALL, ...BIG], 0),
+        hand: pickSome(rng, ['cinder_arrow', 'st_gatelion_guardian', 'ember_flick', 'fernback_elk'], 1),
+        shrines: ['shrine_ember', 'shrine_ember', 'shrine_stone', 'shrine_bloom', 'shrine_bloom'],
+        deck: DUEL_DECK,
+      },
+    });
+    s = applyAction(s, { type: 'goToCombat', player: 'player' }, { assumePass: 'player' });
+    if (kindOf(s) === 'rustle-defend') out.push({ s, style: style(), kind: 'rustle-defend' });
+  }
+  return out;
+}
+
+/** 200+ positions: constructed choices and Rustle defences, then self-play positions of random decks. */
+function noPeekPositions(): Position[] {
+  const rng = new Rng(4545);
+  const out = constructedPositions(rng);
+  for (let i = 0; out.length < 220 && i < 40; i++) {
+    const p = randomDeck(rng);
+    const e = randomDeck(rng);
+    const styles = { player: STYLES[i % 3], enemy: STYLES[(i + 1) % 3] };
+    let k = 0;
+    walkDuel(7100 + i * 13, { player: p.deck, enemy: e.deck }, styles, (s) => {
+      const kind = kindOf(s);
+      const rare = kind !== 'main1' && kind !== 'main2' && kind !== 'mulligan';
+      if ((rare && k % 2 === 0) || k % 9 === 0) out.push({ s, style: styles.enemy, kind });
+      k++;
+    });
+  }
+  return out;
+}
+
+describe('AI no peek, no leak (plan 4.5)', () => {
+  let positions: Position[] = [];
+  beforeAll(() => {
+    positions = noPeekPositions();
+  });
+  afterEach(() => {
+    spy.on = false;
+    vi.restoreAllMocks();
+  });
+
+  it('builds 200+ positions, with order, aim and stake choices and Rustle defences among them', () => {
+    expect(positions.length).toBeGreaterThanOrEqual(200);
+    const kinds = new Map<string, number>();
+    for (const p of positions) kinds.set(p.kind, (kinds.get(p.kind) ?? 0) + 1);
+    console.log(`[no peek] ${positions.length} positions: ${[...kinds].map(([k, n]) => `${k} ${n}`).join(', ')}`);
+    for (const k of ['order', 'aim', 'stake', 'rustle-defend', 'declareAttackers', 'declareBlockers']) expect(kinds.get(k) ?? 0, k).toBeGreaterThanOrEqual(5);
+  });
+
+  it("never lists the human's actions or options, and no simulation checks anyone's options (the spy)", () => {
+    let own = 0;
+    for (const { s, style } of positions) {
+      for (const who of ['enemy', 'player'] as const) {
+        // The AI decides for the enemy seat; it also plays the human seat in self-play, from that seat's side.
+        if (who === 'player' && whoMustAct(s) !== 'player') continue;
+        const r = spied(s, who, style);
+        const human = otherSeat(who);
+        expect(r.calls.filter((c) => c === `getLegalActions:${human}` || c === `hasOptions:${human}`), JSON.stringify(r.trace.action)).toEqual([]);
+        // R-A5: inside `assumePass: 'both'` neither player's options (or block-step wake) are checked.
+        expect(r.calls.filter((c) => c.startsWith('optionsCheck:'))).toEqual([]);
+        if (r.calls.includes(`getLegalActions:${who}`)) own++;
+        if (r.trace.row === 'rustle-defend') expect(r.planAttack).toBe(0);
+      }
+    }
+    // The spy is wired: the AI did list its own actions and ran 'both' simulations under the hook.
+    expect(own).toBeGreaterThan(100);
+    expect(spy.bothSims).toBeGreaterThan(1000);
+  }, 120_000);
+
+  it("gives the same answer and sim count whatever the human holds (hand and deck)", () => {
+    const rng = new Rng(777);
+    let compared = 0;
+    for (const { s, style, kind } of positions) {
+      const base = chooseAiActionTraced(s, 'enemy', style);
+      expect(base.fault, kind).toBe(false);
+      for (let v = 0; v < 2; v++) {
+        const t = chooseAiActionTraced(withHiddenCards(s, rng), 'enemy', style);
+        expect({ kind, action: t.action, sims: t.sims, row: t.row }).toEqual({ kind, action: base.action, sims: base.sims, row: base.row });
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThanOrEqual(400);
+  }, 120_000);
+
+  it('response and choice decisions use deterministic sim caps: the same position, the same answer and sim count', () => {
+    for (const { s, style } of positions) {
+      const a = chooseAiActionTraced(s, 'enemy', style);
+      const b = chooseAiActionTraced(structuredClone(s), 'enemy', style);
+      expect(b).toEqual(a);
+    }
+  });
+
+  it('reads no clock outside its timing log: with a faked clock, answers are identical', () => {
+    const sample = positions.filter((_, i) => i % 4 === 0);
+    const real = sample.map(({ s, style }) => chooseAiActionTraced(s, 'enemy', style));
+    let t = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (t += 997_331));
+    vi.spyOn(Date, 'now').mockImplementation(() => (t += 86_400_000));
+    const faked = sample.map(({ s, style }) => chooseAiActionTraced(s, 'enemy', style));
+    vi.restoreAllMocks();
+    expect(faked).toEqual(real);
+    // And by source: only selfplay.ts (the timing log) and the sims read a clock.
+    const dir = new URL('.', import.meta.url);
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith('.ts') || f.endsWith('.test.ts') || f.endsWith('.sim.ts') || f === 'selfplay.ts') continue;
+      // Code only: comments may name what the code never does.
+      const src = readFileSync(new URL(f, dir), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      expect(src, f).not.toMatch(/performance\s*\.\s*now|Date\s*\.\s*now|new\s+Date\b|setTimeout|setInterval|Math\.random/);
+    }
+  });
+});
+
+describe('AI performance at 7v7 (plan 2.5, 8.4)', () => {
+  it('p95 <= 100 ms and every decision <= 250 ms in Node, order searches included', () => {
+    const rng = new Rng(9090);
+    const SPIRITS = ['barkclad_ox', 'fernback_elk', 'sparkcaller_imp', 'mistveil_swan', 'kindle_newt', 'gloomcap_mite', 'granite_tortoise', 'emberhorn_ram',
+      'pyre_wraith', 'skyfin_koi', 'nightshade_stalker', 'lantern_monk', 'peakwarden_colossus', 'ec_bl_mossback_silverback', 'st_gatelion_guardian',
+      'ec_sh_barrowlight_necromancer', 'ec_em_lanternfair_juggler', 'sh_mournscarab', 'bd_where_the_bees_winter', 'pillar_sage'];
+    const HAND = ['cinder_arrow', 'ember_flick', 'molten_verdict', 'ti_pearl_shroud', 'bd_the_bell_left_unrung', 'bd_lost_among_the_reeds', 'receding_wave',
+      'st_gatelion_guardian', 'kilnborn_shaman', 'barkclad_ox', 'shroud_of_ending', 'sap_surge'];
+    const SHRINES = ['shrine_ember', 'shrine_ember', 'shrine_tide', 'shrine_shade', 'shrine_stone', 'shrine_bloom', 'shrine_ember_stone'];
+    const times: number[] = [];
+    const timed = (s: DuelState, who: PlayerId, style: AiStyle): Action => {
+      const t0 = performance.now();
+      const a = chooseAiAction(s, who, style);
+      times.push(performance.now() - t0);
+      expect(validateAction(s, a)).toBeNull();
+      return a;
+    };
+    for (let i = 0; i < 8; i++) {
+      const style = STYLES[i % 3];
+      const pick7 = () => Array.from({ length: 7 }, () => rng.pick(SPIRITS));
+      const side = () => ({ spirits: pick7(), hand: Array.from({ length: 6 }, () => rng.pick(HAND)), shrines: SHRINES, deck: DUEL_DECK, talismans: ['bd_bone_wind_chime'] });
+      const s = setup({ active: 'enemy', enemy: side(), player: side() });
+      // Main phase, attack, the human's attack into it (blocks), and a say on the human's turn.
+      timed(s, 'enemy', style);
+      const c = applyAction(s, { type: 'goToCombat', player: 'enemy' }, QUIET);
+      if (whoMustAct(c) === 'enemy') timed(c, 'enemy', style);
+      const h = { ...s, active: 'player' as const };
+      const hc = applyAction(h, { type: 'goToCombat', player: 'player' }, { assumePass: 'player' });
+      if (whoMustAct(hc) === 'enemy') timed(hc, 'enemy', style);
+      const atk = applyAction(h, { type: 'goToCombat', player: 'player' }, QUIET);
+      const att = applyAction(atk, { type: 'declareAttackers', player: 'player', attackers: atk.players.player.spirits.map((x) => x.uid).slice(0, 4) }, { assumePass: 'player' });
+      if (whoMustAct(att) === 'enemy') timed(att, 'enemy', style);
+    }
+    // Order searches at 7v7: four distinct rows (24 orders) beside three survivors a side.
+    for (let i = 0; i < 6; i++) {
+      let s = setup({
+        active: 'player',
+        player: { hand: ['em_sparkfall_drizzle'], shrines: ['shrine_ember', 'shrine_ember'], spirits: ['peakwarden_colossus', 'barkclad_ox', 'granite_tortoise', 'bl_burlhide_rhino', 'st_ledgehorn_goat', 'skyfin_koi', 'fernback_elk'], deck: DUEL_DECK },
+        enemy: {
+          spirits: ['ec_sh_ninelife_gravecat', 'ec_bl_hedgerow_rose', 'sh_restless_revenant', 'ec_sh_barrowlight_necromancer', 'peakwarden_colossus', 'barkclad_ox', 'granite_tortoise'],
+          graveyard: ['kindle_newt', 'ashtail_fox'],
+          hand: ['cinder_arrow', 'molten_verdict'],
+          shrines: SHRINES,
+          deck: DUEL_DECK,
+        },
+      });
+      s = applyAction(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'em_sparkfall_drizzle') }, { assumePass: 'player' });
+      // It holds Windsown cards, so it first gets a say on the sweeper (timed too).
+      for (let k = 0; k < 4 && s.choices.length === 0 && s.priority === 'enemy'; k++) s = applyAction(s, timed(s, 'enemy', STYLES[i % 3]), { assumePass: 'player' });
+      expect(s.choices[0]).toMatchObject({ kind: 'order', player: 'enemy' });
+      const t = chooseAiActionTraced(s, 'enemy', STYLES[i % 3]);
+      expect(t.sims).toBeGreaterThan(6);
+      timed(s, 'enemy', STYLES[i % 3]);
+    }
+    times.sort((x, y) => x - y);
+    const p95 = times[Math.floor(times.length * 0.95)];
+    const max = times[times.length - 1];
+    console.log(`[ai perf 7v7] ${times.length} decisions: median ${times[Math.floor(times.length / 2)].toFixed(1)} ms, p95 ${p95.toFixed(1)} ms, max ${max.toFixed(1)} ms`);
+    expect(times.length).toBeGreaterThanOrEqual(30);
+    expect(p95).toBeLessThanOrEqual(100);
+    expect(max).toBeLessThanOrEqual(250);
+  });
 });

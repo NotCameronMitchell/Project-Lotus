@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Keyword } from '../../engine';
-import { tileKeywords } from './Field';
+import { edgeShift, tileKeywords } from './Field';
 
 const KWS: Keyword[] = ['swift', 'drift', 'ward', 'thorns', 'venom', 'vigil', 'kindle'];
 
@@ -15,5 +15,19 @@ describe('tileKeywords', () => {
     // Narrow tiles: 2x2 at most.
     expect(tileKeywords(KWS.slice(0, 4), 70)).toEqual({ shown: KWS.slice(0, 4), more: 0, grid: true });
     expect(tileKeywords(KWS.slice(0, 6), 70)).toEqual({ shown: KWS.slice(0, 3), more: 3, grid: true });
+  });
+});
+
+describe('edgeShift (P4-PROD-03: a Thicket chip stays on screen)', () => {
+  it('leaves a box that fits alone, and slides one that sticks out back inside', () => {
+    expect(edgeShift(100, 200, 4, 386)).toBe(0);
+    // The last tile of a row at 390: its centred chip would end at 395.
+    expect(edgeShift(295, 395, 4, 386)).toBe(-9);
+    // The first tile: it would start at -6.
+    expect(edgeShift(-6, 94, 4, 356)).toBe(10);
+  });
+
+  it('a box wider than the room keeps its left edge in', () => {
+    expect(edgeShift(-20, 400, 4, 356)).toBe(24);
   });
 });

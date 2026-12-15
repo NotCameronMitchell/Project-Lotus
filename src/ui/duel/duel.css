@@ -902,10 +902,12 @@
     0 8px 18px rgba(0, 0, 0, 0.55);
 }
 
-/* pairing badges: ⚔N on attackers, 🛡N on their blockers */
+/* Pairing badges: ⚔N on attackers, 🛡N on their blockers. LR-10: they sit inside the tile's
+   footprint (top centre of the art), leaving its edges to the Thicket fan and the ribbon. */
 .pair-badge {
   position: absolute;
   left: 50%;
+  top: 4cqw;
   z-index: 4;
   display: inline-flex;
   align-items: center;
@@ -926,30 +928,14 @@
   pointer-events: none;
 }
 
-.spirit-enemy .pair-badge {
-  bottom: -15px;
-}
-
-/* An enemy attacker's badge hangs below the tile, often over the phase bar: lift the tile above it. */
-.spirit-enemy:has(> .pair-badge) {
+/* An enemy attacker's Thicket hangs below the tile, often over the phase bar: lift it above. */
+.spirit-enemy:has(> .thicket),
+.spirit-enemy.is-lifted {
   z-index: 7;
-}
-
-.spirit-player .pair-badge {
-  top: -15px;
 }
 
 .field-row.is-tight .pair-badge {
   padding: 0 5px 0 3px;
-  font-size: 10.5px;
-}
-
-.field-row.is-tight .spirit-enemy .pair-badge {
-  bottom: -13px;
-}
-
-.field-row.is-tight .spirit-player .pair-badge {
-  top: -13px;
 }
 
 /* ghosts: spirits that just left */
@@ -982,7 +968,7 @@
   animation: perennial-mark calc(860ms * var(--anim)) ease-out var(--ghost-delay, 0ms) both;
 }
 
-/* Thorns: the spirit pricks back whoever hit it. */
+/* Nettle: the spirit pricks back whoever hit it. */
 .spirit-thorns {
   position: absolute;
   inset: -6px;
@@ -2171,16 +2157,16 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .spirit.is-selectable .spirit-body,
-  .spirit.is-target .spirit-body,
-  .portrait.is-target .portrait-ring,
-  .spirit-sleepy,
-  .block-line,
-  .thinking-dots i,
-  .portrait-incoming {
-    animation: none;
-  }
+/* Calm motion (6.8; the root class, see styles.css): the duel's ambient loops freeze. */
+:root.calm-motion .spirit.is-selectable .spirit-body,
+:root.calm-motion .spirit.is-target .spirit-body,
+:root.calm-motion .portrait.is-target .portrait-ring,
+:root.calm-motion .spirit-sleepy,
+:root.calm-motion .block-line,
+:root.calm-motion .thinking-dots i,
+:root.calm-motion .portrait-incoming,
+:root.calm-motion .hand-slot .card.is-glow {
+  animation: none;
 }
 
 /* ---------- drag to play ---------- */
@@ -2881,15 +2867,14 @@ html.is-card-dragging * {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .pool-chip,
-  .drag-ghost-inner {
-    animation: none;
-  }
-  .vortex-swirl,
-  .vortex-core {
-    animation-duration: 1ms;
-  }
+/* Calm motion (6.8; the root class, see styles.css). */
+:root.calm-motion .pool-chip,
+:root.calm-motion .drag-ghost-inner {
+  animation: none;
+}
+:root.calm-motion .vortex-swirl,
+:root.calm-motion .vortex-core {
+  animation-duration: 1ms;
 }
 
 /* Narrow phones (360–380px): everything in the player bar must fit. */
@@ -2984,4 +2969,1959 @@ html.is-card-dragging * {
     display: inline-block;
     transform: rotate(-90deg);
   }
+}
+
+/* =====================================================================
+   WP-06 (v0.3): the Bud, stops, Spurs, the phase bar (plan 5.2–5.8, 5.12)
+   ===================================================================== */
+
+/* ---------- phase bar: Bud slot, day track, wrap, buttons ---------- */
+.phase-bud-slot {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.phase-bud-slot:empty {
+  display: none;
+}
+
+/* A long "Budding · <name>" title wraps to two lines; card names are never cut. A word
+   breaks only when it can't fit a line by itself (never a short one such as "Block"). */
+.phase-title {
+  white-space: normal;
+}
+
+.phase-title-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+
+/* A hint that doesn't fit one line takes two while the title takes one (PhaseBar's fitHint):
+   "Lost Among the Reeds → your Cinder Arrow" keeps its target (P3-PROD-08). */
+.phase-hint.is-two-line {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.25;
+}
+
+/* Two buttons (attack and block modes): the secondary's label wraps word by word
+   ("No / blocks"), so the title and the how-to hint keep their room (P3-PROD-02). */
+.phase-bar.is-wide-actions .phase-btn-secondary {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.phase-bar.is-wide-actions .phase-btn-secondary .btn-label {
+  width: min-content;
+}
+
+.day-track {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 3px;
+}
+
+.day-track i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.day-track i.is-lit {
+  background: var(--gold);
+  box-shadow: 0 0 6px rgba(246, 213, 142, 0.8);
+}
+
+.phase-actions .btn {
+  min-height: 44px;
+}
+
+.phase-btn-main.is-pressed {
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.45),
+    0 0 0 2px rgba(246, 213, 142, 0.7);
+  transform: translateY(1px);
+}
+
+.phase-btn-main.is-disabled.can-hold {
+  opacity: 0.72;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.duel-screen.is-fast-forward .phase-btn-main.can-hold {
+  opacity: 1;
+  box-shadow: 0 0 0 2px rgba(111, 224, 214, 0.7);
+}
+
+.phase-btn-main.is-armed,
+.phase-btn-secondary.is-armed {
+  background: linear-gradient(135deg, #ff8f6b, #e2556f);
+  color: #fff;
+  border-color: rgba(255, 200, 190, 0.9);
+}
+
+.has-ring {
+  position: relative;
+  overflow: hidden;
+}
+
+.auto-end-ring {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--gold);
+  transform-origin: left center;
+  animation: auto-end-ring var(--ring-ms, 1000ms) linear both;
+}
+
+@keyframes auto-end-ring {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.phase-bar.is-wake {
+  animation: wake-pulse 900ms ease-out both;
+}
+
+@keyframes wake-pulse {
+  0%,
+  100% {
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  }
+  30% {
+    box-shadow:
+      0 0 0 4px rgba(255, 107, 125, 0.75),
+      0 0 30px rgba(255, 107, 125, 0.6);
+  }
+}
+
+/* ---------- the Bud chip, fan and animations (5.4) ---------- */
+.bud-icon {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.bud-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 14px;
+  border: 2px solid var(--gold);
+  background: rgba(22, 13, 44, 0.9);
+  color: #ffe9b8;
+  font-weight: 900;
+  font-size: 13px;
+  touch-action: manipulation;
+}
+
+/* "Bud ×2" at 390, the word above the glyph and count so the chip stays as narrow as the
+   compact one and long Budding titles keep their room (5.2); glyph and count only at 360 (5.12). */
+.bud-chip:not(.is-compact) {
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 6px;
+}
+
+.bud-chip-word {
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.03em;
+}
+
+.bud-chip-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.bud-chip.is-compact .bud-chip-word {
+  display: none;
+}
+
+.bud-chip.is-theirs {
+  border-color: #b48cff;
+  color: #e3d2ff;
+  box-shadow: 0 0 10px rgba(180, 140, 255, 0.45);
+}
+
+.bud-chip.is-pulsing {
+  animation: bud-pulse 600ms ease-out var(--fx-delay, 0ms) 2;
+}
+
+.bud-chip.is-target {
+  box-shadow: 0 0 0 3px rgba(246, 213, 142, 0.7);
+}
+
+@keyframes bud-pulse {
+  50% {
+    transform: scale(1.14);
+    box-shadow: 0 0 18px rgba(180, 140, 255, 0.85);
+  }
+}
+
+.bud-fan {
+  position: relative;
+  z-index: 8;
+  height: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 0 14px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.bud-fan.is-open {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.bud-fan-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 58px;
+  min-height: 78px;
+  margin-bottom: 6px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 2px solid #b48cff;
+  background: rgba(30, 18, 58, 0.96);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.bud-fan-item.is-yours {
+  border-color: var(--gold);
+}
+
+.bud-fan-item.is-dim {
+  opacity: 0.45;
+}
+
+.bud-fan-item.is-target {
+  box-shadow: 0 0 14px rgba(246, 213, 142, 0.75);
+}
+
+.bud-fan-item.is-drop-hover {
+  transform: translateY(-4px) scale(1.06);
+  box-shadow: 0 0 20px rgba(246, 213, 142, 1);
+}
+
+.bud-fan-art {
+  display: block;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.bud-fan-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bud-fan-name {
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.bud-fan-more {
+  align-self: center;
+  margin-bottom: 30px;
+  font-weight: 900;
+  color: var(--text-dim);
+}
+
+.bud-fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bud-fx {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  animation-duration: var(--fx-dur, 250ms);
+  animation-delay: var(--fx-delay, 0ms);
+  animation-fill-mode: both;
+}
+
+.bud-fx-peel {
+  animation-name: bud-peel;
+}
+
+.bud-fx-pinch {
+  animation-name: bud-pinch;
+}
+
+.bud-fx-sink {
+  animation-name: bud-sink;
+}
+
+.bud-fx-pulse {
+  display: none;
+}
+
+@keyframes bud-peel {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -90%) scale(1.25) rotate(-8deg);
+  }
+}
+
+@keyframes bud-pinch {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+    filter: none;
+  }
+  60% {
+    transform: translate(-50%, -50%) scale(0.7, 0.4);
+    filter: saturate(0.2) brightness(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.2, 0.1);
+  }
+}
+
+@keyframes bud-sink {
+  from {
+    opacity: 1;
+    filter: grayscale(0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, 0%);
+    filter: grayscale(1);
+  }
+}
+
+/* ---------- the Bud sheet ---------- */
+.bud-reminder {
+  margin: 0 0 10px;
+  color: var(--text-dim);
+}
+
+.bud-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bud-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1px solid #b48cff;
+  background: rgba(40, 24, 72, 0.8);
+  color: var(--text);
+  text-align: left;
+}
+
+.bud-row.is-yours {
+  border-color: rgba(246, 213, 142, 0.7);
+}
+
+.bud-row.is-target {
+  box-shadow: 0 0 14px rgba(246, 213, 142, 0.8);
+}
+
+.bud-row-art {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.bud-row-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bud-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bud-row-name {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.bud-row-cost {
+  flex: 0 0 auto;
+}
+
+/* ---------- the hand: Windsown glyph, reason glyphs (5.5, FC-06) ---------- */
+.hand-slot {
+  position: relative;
+}
+
+.hand-windsown {
+  position: absolute;
+  top: -4px;
+  right: -3px;
+  z-index: 2;
+  font-size: 13px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+  pointer-events: none;
+}
+
+.hand-slot.is-reason-dim .card {
+  opacity: 0.8;
+  filter: saturate(0.75);
+}
+
+.hand-reason {
+  position: absolute;
+  left: 2px;
+  bottom: 4px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 3px;
+  border-radius: 10px;
+  background: rgba(14, 8, 30, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #ffe9b8;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* ---------- Spur gems (5.7): a 44 px hit area ---------- */
+.spur-gem {
+  position: absolute;
+  left: 50%;
+  bottom: -20px;
+  z-index: 5;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+
+.spur-gem-face {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 220, 150, 0.95), rgba(220, 120, 40, 0.9));
+  box-shadow:
+    0 0 10px rgba(255, 200, 120, 0.9),
+    0 2px 4px rgba(0, 0, 0, 0.6);
+  font-size: 14px;
+  animation: gem-glow 1600ms ease-in-out infinite;
+}
+
+.spur-gem.is-sick .spur-gem-face {
+  background: rgba(120, 110, 140, 0.85);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+  filter: grayscale(1);
+  animation: none;
+}
+
+.spur-gem-sick {
+  position: absolute;
+  right: -8px;
+  top: -8px;
+  font-size: 11px;
+  filter: none;
+}
+
+@keyframes gem-glow {
+  50% {
+    box-shadow:
+      0 0 18px rgba(255, 210, 130, 1),
+      0 2px 4px rgba(0, 0, 0, 0.6);
+  }
+}
+
+.talisman-slot {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.talisman-row-player .talisman-chip {
+  height: 44px;
+}
+
+/* A talisman's Spur gem sits beside its chip, overlapping its edge by 8 px only, so the chip
+   keeps a 44 px tap area for its details next to the 44 px gem (P3-PROD-09). */
+.talisman-chip.has-gem {
+  min-width: 52px;
+}
+
+.talisman-slot .spur-gem {
+  position: relative;
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+  flex: 0 0 auto;
+  margin-left: -8px;
+}
+
+.spur-popover {
+  position: fixed;
+  z-index: 70;
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(58, 40, 104, 0.98), rgba(30, 20, 58, 0.98));
+  border: 1px solid var(--gold);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spur-popover-name {
+  font-weight: 900;
+}
+
+.spur-popover-text {
+  font-size: 14px;
+}
+
+.spur-popover .btn {
+  min-height: 44px;
+}
+
+.detail-spur {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---------- enemy bar: LR-05 pips, the Till dawn pill (5.8) ---------- */
+.enemy-pips {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.enemy-pip {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid var(--el-a, rgba(255, 255, 255, 0.6));
+  background: rgba(0, 0, 0, 0.25);
+  box-sizing: border-box;
+}
+
+.enemy-pip.is-on {
+  background: radial-gradient(circle at 35% 30%, var(--el-a, #fff), var(--el-b, rgba(255, 255, 255, 0.7)));
+}
+
+.enemy-pip.is-talisman {
+  border-radius: 4px;
+}
+
+.enemy-pips-num {
+  font-weight: 900;
+  font-size: 13px;
+}
+
+.enemy-pips.is-threat .enemy-pip.is-on {
+  box-shadow: 0 0 8px rgba(180, 140, 255, 0.95);
+  animation: pip-threat 1800ms ease-in-out infinite;
+}
+
+@keyframes pip-threat {
+  50% {
+    box-shadow: 0 0 14px rgba(200, 160, 255, 1);
+  }
+}
+
+.enemy-bar {
+  position: relative;
+}
+
+.till-dawn-pill {
+  flex: 0 0 auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  min-width: 44px;
+  margin-left: auto;
+  padding: 0 12px;
+  border-radius: 22px;
+  border: 1px solid rgba(180, 160, 255, 0.6);
+  background: rgba(30, 20, 60, 0.85);
+  color: #e3d2ff;
+  font-weight: 800;
+  font-size: 13px;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.till-dawn-pill.is-on {
+  background: linear-gradient(135deg, #5d4bb0, #2f2470);
+  border-color: var(--gold);
+  color: #fff3d0;
+  box-shadow: 0 0 12px rgba(180, 160, 255, 0.7);
+}
+
+/* ---------- queued banners, enemy casts, the recap ---------- */
+.callout {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  z-index: 30;
+  transform: translate(-50%, -50%);
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(22, 13, 44, 0.95);
+  border: 1px solid var(--panel-border-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  font-weight: 900;
+  font-size: 17px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: callout 900ms ease-out var(--fx-delay, 0ms) both;
+}
+
+.callout.is-theirs {
+  color: #ffd3dc;
+  border-color: rgba(255, 120, 150, 0.7);
+}
+
+.callout.is-mine {
+  color: #d4fff9;
+  border-color: rgba(111, 224, 214, 0.7);
+}
+
+@keyframes callout {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.92);
+  }
+  15%,
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -60%) scale(0.98);
+  }
+}
+
+/* AF-03: an enemy cast rises from the enemy hand, holds in the enemy's half beside its
+   caption (never over the phase bar, 5.12: the screen measures the band between the enemy
+   bar and the phase bar), then docks into the Bud chip. Press it to hold it longer. */
+.spot.spot-enemy.is-budding {
+  top: 26%;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+  touch-action: none;
+  animation:
+    spot-rise var(--rise, 350ms) ease-out var(--fx-delay, 0ms) both,
+    spot-dock var(--dock, 250ms) ease-in calc(var(--fx-delay, 0ms) + var(--rise, 350ms) + var(--hold, 800ms)) forwards;
+}
+
+.spot.spot-enemy.is-budding.has-band {
+  top: calc(var(--band-top) + var(--band-h) / 2);
+}
+
+/* Your own cast mirrors it in your half (between the phase bar and your energy row), so it
+   never covers the phase bar while the enemy considers it (P3-PROD-04). */
+.spot.spot-player.has-band {
+  top: calc(var(--band-top) + var(--band-h) / 2);
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  animation-name: spot-own;
+}
+
+/* As `spot`, but it pops less and fades where it stands (no upward drift into the bar). */
+@keyframes spot-own {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.02);
+  }
+  24% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+}
+
+.spot-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 170px;
+}
+
+.spot-side .spot-detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 170px;
+  font-size: 13px;
+}
+
+.spot.is-held {
+  animation-play-state: paused;
+}
+
+@keyframes spot-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -110%) scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes spot-dock {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dock-x, -120px)), calc(-50% + var(--dock-y, 120px))) scale(0.15);
+  }
+}
+
+.target-line {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  animation: target-line var(--spot-dur, 1400ms) linear var(--fx-delay, 0ms) both;
+}
+
+.target-line line {
+  stroke: rgba(255, 140, 170, 0.9);
+  stroke-width: 2.5;
+  stroke-dasharray: 7 6;
+}
+
+.target-line circle {
+  fill: none;
+  stroke: rgba(255, 140, 170, 0.95);
+  stroke-width: 2.5;
+}
+
+@keyframes target-line {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Over the enemy bar (5 s, or until tapped), never over the board's spirits. */
+.slept-recap {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 4px);
+  z-index: 65;
+  transform: translateX(-50%);
+  max-width: min(92vw, 420px);
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(180, 160, 255, 0.6);
+  background: rgba(30, 20, 60, 0.97);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------- the duel menu's settings ---------- */
+.duel-menu-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 2px 10px;
+}
+
+/* ---------- 360×640 (5.12) ---------- */
+@media (max-width: 360px) {
+  .till-dawn-label {
+    display: none;
+  }
+
+  .till-dawn-pill {
+    padding: 0;
+    justify-content: center;
+  }
+
+  .phase-bar {
+    gap: 6px;
+    padding-left: 8px;
+  }
+
+  .phase-title {
+    font-size: 14px;
+  }
+
+  .phase-btn-main {
+    min-width: 88px;
+    padding: 8px 10px;
+  }
+
+  /* Two buttons at 360: no glyph on the primary ("Confirm blocks" keeps its "take N" line). */
+  .phase-bar.is-wide-actions .phase-btn-main .btn-icon {
+    display: none;
+  }
+}
+
+.callout-text,
+.callout-sub {
+  display: block;
+  text-align: center;
+}
+
+.callout-sub {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.bud-row-sub,
+.bud-row-life {
+  display: block;
+}
+
+.duel-menu-turn {
+  margin: 0 0 8px;
+}
+
+/* Calm motion (6.8): the WP-06 loops freeze too (the Spur gem glow, the threat pips, the
+   Bud chip's pulse, the wake pulse); state still shows through colour and borders. */
+:root.calm-motion .spur-gem-face,
+:root.calm-motion .enemy-pips.is-threat .enemy-pip.is-on,
+:root.calm-motion .bud-chip.is-pulsing,
+:root.calm-motion .phase-bar.is-wake {
+  animation: none;
+}
+
+/* ==========================================================================
+   WP-08: combat (5.6: pre-selection, Thickets, the Glimpse, the Rake sheet; LR-03, LR-10,
+   LR-22) and the round-2 choice surfaces (5.4a–5.4d: ability rows, the order sheet,
+   re-aiming, the stake prompt).
+   ========================================================================== */
+
+/* ---------- LR-03: compact tiles (no name line) before any sideways scroll ---------- */
+.field-row.is-compact .spirit {
+  height: calc(var(--sw) * 1.12);
+}
+
+.field-row.is-compact .spirit-name {
+  display: none;
+}
+
+.field-row.is-compact .spirit-art {
+  inset: 0;
+}
+
+.field-row.is-compact .spirit-pt {
+  bottom: 3cqw;
+}
+
+/* Edge fades over a row that scrolls, and the "+2 ›" chip (44 px to tap). */
+.field.fade-left::before,
+.field.fade-right::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 30px;
+  pointer-events: none;
+}
+
+.field.fade-left::before {
+  left: 0;
+  background: linear-gradient(90deg, rgba(11, 8, 22, 0.85), transparent);
+}
+
+.field.fade-right::after {
+  right: 0;
+  background: linear-gradient(270deg, rgba(11, 8, 22, 0.85), transparent);
+}
+
+.field-more {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  z-index: 8;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  border: 1px solid rgba(246, 213, 142, 0.7);
+  background: rgba(30, 20, 58, 0.94);
+  color: var(--gold);
+  font-size: 14px;
+  font-weight: 900;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- FC-05 / LR-10: planned and lifted attackers ---------- */
+.spirit.is-planned .spirit-body {
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 16px 4px rgba(246, 213, 142, 0.6),
+    0 8px 18px rgba(0, 0, 0, 0.55);
+}
+
+.spirit-player.is-lifted {
+  transform: translateY(-12px) scale(1.05);
+}
+
+.spirit-enemy.is-lifted {
+  transform: translateY(10px) scale(1.06);
+}
+
+.spirit.is-lifted .spirit-body {
+  filter: none;
+}
+
+/* The sword ribbon: a small gold tag on the lifted attacker's top-left corner. */
+.sword-ribbon {
+  position: absolute;
+  top: -7px;
+  left: -5px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  padding-bottom: 3px;
+  font-size: 13px;
+  line-height: 1;
+  color: #2a1606;
+  background: linear-gradient(180deg, #ffe7a8, #e6b24c);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+  pointer-events: none;
+}
+
+/* An illegal tap (a join that can't be, 5.6): the tile shakes. */
+.spirit-pulse.fx-refuse {
+  animation: shake calc(380ms * var(--anim)) ease-in-out both;
+}
+
+/* An ability that finds no target: a grey puff on its source (5.4a). */
+.spirit-fizzle {
+  position: absolute;
+  inset: 15%;
+  z-index: 5;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(220, 214, 240, 0.85), rgba(160, 150, 190, 0.35) 55%, transparent 72%);
+  animation: fizzle-puff calc(560ms * var(--anim)) ease-out var(--fx-delay, 0ms) both;
+}
+
+@keyframes fizzle-puff {
+  from {
+    opacity: 0.95;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+/* ---------- Thickets (5.6): the blockers fanned on the attacker, and the chip ---------- */
+.thicket {
+  position: absolute;
+  left: 50%;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  /* Centred under its tile; Field.tsx slides it back inside the screen at a row's end (P4-PROD-03). */
+  transform: translateX(calc(-50% + var(--thicket-dx, 0px)));
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* It hangs off the tile's lower edge: an enemy attacker's just above the phase bar (the tile is
+   lifted over it), yours below the tile, clear of the bar it sits under. */
+.spirit .thicket {
+  bottom: -16px;
+}
+
+.thicket-fan {
+  display: inline-flex;
+  align-items: center;
+}
+
+.thicket-fan-card {
+  position: relative;
+  width: 20px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 5px;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  background: #241a46;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.55);
+}
+
+.thicket-fan-card + .thicket-fan-card {
+  margin-left: -9px;
+}
+
+.thicket-fan-card:nth-child(1) {
+  transform: rotate(-8deg);
+}
+
+.thicket-fan-card:nth-child(3) {
+  transform: rotate(8deg);
+}
+
+.thicket-fan-card .card-art-img,
+.thicket-fan-card img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thicket-fan-more {
+  margin-left: 2px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.thicket-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.15;
+  color: #e9ffd9;
+  background: rgba(28, 52, 30, 0.95);
+  border: 1px solid rgba(150, 230, 120, 0.85);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+.thicket-chip-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.bramble-icon {
+  flex: 0 0 auto;
+  color: #9fe68a;
+}
+
+/* ---------- the Glimpse (5.6, FC-02, LR-10): inside the tile, at least 12 px ---------- */
+.glimpse-mark {
+  position: absolute;
+  left: 50%;
+  top: 37%;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 6px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  font-size: max(13px, 16cqw);
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgba(16, 10, 32, 0.86);
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.glimpse-mark.is-dmg {
+  color: #ffd3dc;
+  border-color: rgba(255, 140, 160, 0.9);
+}
+
+.glimpse-mark.is-fall {
+  background: rgba(70, 14, 34, 0.9);
+  border-color: #ff6b7d;
+}
+
+.glimpse-mark.is-unsure {
+  color: var(--gold);
+  border-color: rgba(246, 213, 142, 0.9);
+  border-style: dashed;
+}
+
+/* The life chips: each player's delta (or `?`), and "Lethal!" on your life badge (LR-22). */
+.portrait-glimpse {
+  position: absolute;
+  right: -8px;
+  top: -7px;
+  z-index: 2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgba(214, 58, 100, 0.92);
+  border: 1px solid rgba(255, 200, 210, 0.6);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.portrait-glimpse.is-lethal {
+  background: #ff2f55;
+}
+
+.portrait-lethal {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  z-index: 3;
+  padding: 1px 7px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: #fff;
+  background: #e0213f;
+  border: 1px solid rgba(255, 220, 226, 0.85);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.5),
+    0 0 10px rgba(255, 47, 85, 0.7);
+  pointer-events: none;
+  animation: pulse calc(1000ms * var(--anim)) ease-in-out infinite;
+}
+
+/* ---------- payment preview: the sources a Stake would spend (5.4d) ---------- */
+.shrine-chip.is-paying,
+.talisman-chip.is-paying {
+  outline: 2px dashed var(--gold);
+  outline-offset: 2px;
+  box-shadow: 0 0 12px rgba(246, 213, 142, 0.55);
+}
+
+/* ---------- the Bud sheet: ability rows (5.4a) ---------- */
+.bud-li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Items of one batch: a thin bracket on the left (labelled by owner when both sides budded). */
+.bud-li.in-bracket {
+  padding-left: 10px;
+}
+
+.bud-li.in-bracket::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: rgba(214, 190, 255, 0.45);
+}
+
+.bud-li.bracket-first::before {
+  top: 6px;
+  border-top-left-radius: 4px;
+}
+
+.bud-li.bracket-last::before {
+  bottom: 6px;
+}
+
+.bud-bracket-owner {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-dim);
+  letter-spacing: 0.02em;
+}
+
+.bud-row.is-ability {
+  border-style: dashed;
+}
+
+/* An echo of the card at 80%, with a dashed outline (never mistaken for a cast card). */
+.bud-row-art.is-echo {
+  width: 32px;
+  height: 35px;
+  margin: 0 4px;
+  outline: 1.5px dashed rgba(246, 213, 142, 0.75);
+  outline-offset: 2px;
+  opacity: 0.92;
+}
+
+.bud-row-copies {
+  color: var(--gold);
+  font-weight: 900;
+}
+
+.bud-row-line {
+  font-size: 13px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.bud-row-sep {
+  color: var(--text-dim);
+}
+
+/* An ability row's "Card · Label → target" (5.4a, P4-PROD-06): the name and the label line flow
+   on one line when they fit and wrap to two when not. Each part opens with its "·" in a 14 px
+   slot; the flow is pulled 14 px left into a clipped margin, so the "·" of whichever part starts
+   a line (the name always, the label line when it wraps) is clipped, and only the "·" between
+   the two on one line shows. */
+.bud-row-head {
+  display: block;
+  overflow: hidden;
+}
+
+.bud-row-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-left: -14px;
+}
+
+/* The "·" hangs in the part's left padding, so a part's own wrapped lines start in view. */
+.bud-row-flow > .bud-row-name,
+.bud-row-flow > .bud-row-line {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding-left: 14px;
+}
+
+.bud-row-flow .bud-row-sep {
+  display: inline-block;
+  width: 14px;
+  margin-left: -14px;
+  text-align: center;
+  font-weight: 400;
+}
+
+.bud-ribbon {
+  display: inline-block;
+  padding: 0 7px 0 6px;
+  margin-right: 1px;
+  border-radius: 3px 10px 10px 3px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 18px;
+  white-space: nowrap;
+  vertical-align: 1px;
+  color: #2a1606;
+  background: linear-gradient(90deg, #f6d58e, #e9b862);
+}
+
+.bud-row.is-theirs .bud-ribbon {
+  color: #fff;
+  background: linear-gradient(90deg, #a67ff0, #7a55c8);
+}
+
+.bud-row-ability {
+  font-style: italic;
+  color: var(--text-dim);
+}
+
+/* ---------- the order sheet (5.4b) ---------- */
+.order-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+/* It does nothing when tapped (no dismiss). */
+.order-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 3, 14, 0.5);
+  animation: fade-in calc(200ms * var(--anim)) ease-out both;
+  transition: background calc(200ms * var(--anim)) ease;
+}
+
+.order-layer:has(.order-sheet.is-peek) .order-backdrop {
+  background: rgba(6, 3, 14, 0.12);
+}
+
+.order-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--app-max);
+  max-height: 60vh;
+  max-height: 60dvh;
+  padding: 0 0 var(--safe-bottom);
+  border-radius: 22px 22px 0 0;
+  border: 1px solid var(--panel-border-strong);
+  border-bottom: 0;
+  background:
+    radial-gradient(120% 50% at 50% 0%, rgba(180, 140, 255, 0.16), transparent 60%),
+    linear-gradient(180deg, #241a46, #160f2c);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  animation: slide-up calc(260ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (max-height: 700px) {
+  .order-sheet {
+    max-height: 70vh;
+    max-height: 70dvh;
+  }
+}
+
+/* The 25% peek: the title and the button stay, the rows fold away. */
+.order-sheet.is-peek {
+  max-height: 25vh;
+  max-height: 25dvh;
+}
+
+.order-sheet.is-peek .order-instruction,
+.order-sheet.is-peek .order-rows {
+  display: none;
+}
+
+.order-handle {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0 12px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.order-handle-bar {
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.order-title {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 16px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.order-instruction {
+  flex: 0 0 auto;
+  margin: 2px 0 0;
+  padding: 0 16px;
+  color: var(--text-dim);
+}
+
+.order-rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 8px 0 0;
+  padding: 0 10px 8px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.order-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 5px 6px 5px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(246, 213, 142, 0.6);
+  background: rgba(40, 24, 72, 0.85);
+}
+
+.order-row.is-locked {
+  justify-content: center;
+  min-height: 44px;
+  border: 1px dashed rgba(214, 190, 255, 0.35);
+  background: rgba(30, 22, 52, 0.6);
+  color: var(--text-dim);
+  opacity: 0.8;
+}
+
+/* A thin divider between their locked row and yours. */
+.order-row.is-locked.is-top {
+  margin-bottom: 5px;
+}
+
+.order-row.is-locked.is-top::after,
+.order-row.is-locked.is-bottom::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  height: 1px;
+  background: rgba(214, 190, 255, 0.3);
+}
+
+.order-row.is-locked {
+  position: relative;
+}
+
+.order-row.is-locked.is-top::after {
+  bottom: -9px;
+}
+
+.order-row.is-locked.is-bottom {
+  margin-top: 5px;
+}
+
+.order-row.is-locked.is-bottom::before {
+  top: -9px;
+}
+
+.order-locked-text {
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.order-mini {
+  flex: 0 0 auto;
+  position: relative;
+  width: 44px;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1.5px dashed rgba(246, 213, 142, 0.75);
+  background: #241a46;
+  cursor: pointer;
+}
+
+.order-mini .card-art-img,
+.order-mini img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.order-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.order-name {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.order-copies {
+  color: var(--gold);
+  font-weight: 900;
+}
+
+.order-line {
+  font-size: 13px;
+  line-height: 1.25;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.order-split {
+  flex: 0 0 auto;
+  min-width: 52px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(214, 190, 255, 0.45);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.order-up,
+.order-up-spacer {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+}
+
+.order-up {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1px solid rgba(246, 213, 142, 0.6);
+  background: rgba(246, 213, 142, 0.12);
+  color: var(--gold);
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.order-up:active,
+.order-split:active {
+  transform: scale(0.94);
+}
+
+/* `Let them bud` sits where the phase bar's primary does: bottom right, 44 px. */
+.order-foot {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--panel-border);
+}
+
+/* ---------- re-aiming an ability (5.4c) ---------- */
+.aim-banner {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  z-index: 9;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.aim-banner.is-bottom {
+  top: auto;
+  bottom: 6px;
+}
+
+.aim-banner-text {
+  display: block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--gold);
+  background: rgba(30, 20, 58, 0.94);
+  border: 1px solid rgba(246, 213, 142, 0.8);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.5),
+    0 0 14px rgba(246, 213, 142, 0.3);
+}
+
+.aim-banner-text.is-shaking {
+  animation: shake calc(380ms * var(--anim)) ease-in-out both;
+}
+
+/* ---------- the stake prompt (5.4d): a compact card, at most 30% of the height ---------- */
+.stake-prompt {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(min(100vw, var(--app-max)) - 16px);
+  max-height: 30vh;
+  max-height: 30dvh;
+  margin: 0 auto;
+  padding: 8px 12px 8px 8px;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid rgba(246, 213, 142, 0.75);
+  background: linear-gradient(135deg, rgba(56, 38, 96, 0.98), rgba(32, 20, 60, 0.98));
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.55),
+    0 0 18px rgba(246, 213, 142, 0.22);
+  animation: card-pop calc(220ms * var(--anim)) ease-out both;
+}
+
+.stake-prompt.is-measuring {
+  top: 0;
+  visibility: hidden;
+}
+
+.stake-mini {
+  flex: 0 0 auto;
+  position: relative;
+  width: 40px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: #241a46;
+}
+
+.stake-mini .card-art-img,
+.stake-mini img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.stake-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stake-question {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.stake-subline {
+  color: var(--text-dim);
+  line-height: 1.25;
+}
+
+/* The preview row stays on one line (5.12). */
+.stake-preview {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--gold);
+  font-weight: 800;
+}
+
+.stake-preview-label {
+  margin-right: 2px;
+}
+
+.stake-pip {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff3c4, #e2a94a 70%);
+  box-shadow: 0 0 6px rgba(246, 213, 142, 0.7);
+}
+
+.stake-pip.is-pool {
+  background: radial-gradient(circle at 35% 30%, #e7fffb, #3fbfb3 70%);
+  box-shadow: 0 0 6px rgba(111, 224, 214, 0.7);
+}
+
+/* While it's up, the phase bar holds only the two answers (its title is hidden). */
+.phase-bar.is-title-hidden .phase-info {
+  min-height: 1px;
+}
+
+/* ---------- the Rake sheet (5.6, R-K6–R-K8): it scrolls inside at 360×640 ---------- */
+.sheet.rake-sheet {
+  max-height: 78vh;
+  max-height: 78dvh;
+}
+
+.rake-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-weight: 800;
+}
+
+.rake-attacker {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rake-left {
+  flex: 0 0 auto;
+  color: var(--good);
+}
+
+.rake-left.is-off {
+  color: var(--gold);
+}
+
+.rake-how {
+  margin: 4px 0 10px;
+}
+
+.rake-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rake-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 10px 6px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(214, 190, 255, 0.35);
+  background: rgba(40, 24, 72, 0.8);
+  color: var(--text);
+  text-align: left;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.rake-row:active:not(.is-disabled) {
+  transform: scale(0.98);
+}
+
+.rake-row.is-disabled {
+  opacity: 0.5;
+  filter: saturate(0.4);
+}
+
+.rake-row-art {
+  flex: 0 0 auto;
+  position: relative;
+  width: 36px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #241a46;
+}
+
+.rake-row-art .card-art-img,
+.rake-row-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.rake-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rake-row-name {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.rake-row-sub {
+  color: var(--text-dim);
+}
+
+.rake-row-warn {
+  color: #b9f0a2;
+}
+
+.rake-row-n {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rake-pips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+  max-width: 64px;
+}
+
+.rake-pip {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+}
+
+.rake-pip.is-needed {
+  border-color: rgba(255, 140, 160, 0.8);
+}
+
+.rake-pip.is-on {
+  border-color: #fff;
+  background: #ff8ca0;
+}
+
+.rake-row-num {
+  min-width: 22px;
+  font-size: 18px;
+  font-weight: 900;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.rake-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rake-foot .btn {
+  min-height: 44px;
+}
+
+/* Calm motion: the WP-08 loops freeze too. */
+:root.calm-motion .portrait-lethal,
+:root.calm-motion .aim-banner-text.is-shaking {
+  animation: none;
+}
+
+/* LR-22: beside `No blocks`, `Confirm blocks` wraps word by word ("Confirm / blocks"), and a
+   how-to that still needs a third line gets it while the day track folds away. */
+.phase-bar.is-wide-actions [data-testid='confirm-blocks'] .btn-label {
+  width: min-content;
+  line-height: 1.1;
+}
+
+.phase-hint.is-three-line {
+  -webkit-line-clamp: 3;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.phase-bar.has-three-line-hint .day-track {
+  display: none;
+}
+
+/* Two rows of compact tiles sit closer (Field.tsx's COMPACT_ROW_GAP). */
+.field-row.is-wrapped.is-compact {
+  row-gap: 10px;
+}
+
+/* The stake prompt hides the bar's title (5.4d): `hidden` beats the flex display. */
+.phase-title[hidden],
+.phase-hint[hidden] {
+  display: none;
 }

@@ -8,10 +8,11 @@
  */
 import { useLayoutEffect, useReducer, useRef } from 'preact/hooks';
 import { initGameDb } from '../data';
-import { applyAction, validateAction } from '../engine';
-import type { Action, DuelState, Element, MetaState, RunState } from '../engine';
+import { applyAction, hasSay, validateAction } from '../engine';
+import type { Action, DuelState, Element, MetaState, RunState, StopPolicy } from '../engine';
 import * as R from '../run';
 import type { RunSummary } from '../run';
+import { noteSays, recordSays } from './duel/pacing';
 
 export type Screen = 'home' | 'run' | 'tree' | 'codex' | 'settings' | 'deck';
 
@@ -28,9 +29,57 @@ export interface AppState {
    * window, so the run screens remount from the new state.
    */
   syncRev: number;
+  /**
+   * The duel's one-shot stop controls (plan 5.8, R-A6): Slip in and Till dawn. Session
+   * state, never saved: with `meta.settings.wake` they make the `stops` passed with every
+   * `applyAction`.
+   */
+  stops: DuelStops;
+}
+
+/** Slip in and Till dawn (plan 5.8). */
+export interface DuelStops {
+  slipIn: boolean;
+  tillDawn: boolean;
+}
+
+export const NO_STOPS: DuelStops = { slipIn: false, tillDawn: false };
+
+/** The human's stop settings for `applyAction` (plan R-A6): the wake setting plus Slip in and Till dawn. */
+export function stopPolicy(s: Pick<AppState, 'meta' | 'stops'> = getState()): StopPolicy {
+  const wake = s.meta.settings.wake === 'wide' ? 'wide' : 'light';
+  return { wake, slipIn: s.stops.slipIn, tillDawn: s.stops.tillDawn };
+}
+
+/**
+ * The stop controls after an action (plan 5.8): Slip in lasts until the human is woken (holds
+ * the say on the enemy's turn) or their turn begins; Till dawn until their turn begins.
+ */
+export function stopsAfter(stops: DuelStops, prev: DuelState, next: DuelState): DuelStops {
+  if (!stops.slipIn && !stops.tillDawn) return stops;
+  const myTurnBegan =
+    next.phase === 'ended' ||
+    (next.active === 'player' && (prev.active !== 'player' || next.events.some((e) => e.type === 'turnStart' && e.player === 'player')));
+  const woken = next.active === 'enemy' && hasSay(next, 'player') && next.priority === 'player';
+  const slipIn = stops.slipIn && !myTurnBegan && !woken;
+  const tillDawn = stops.tillDawn && !myTurnBegan;
+  return slipIn === stops.slipIn && tillDawn === stops.tillDawn ? stops : { slipIn, tillDawn };
 }
 
 export type Settings = MetaState['settings'];
+
+/** The volume Sound turns back on at (5.10): the default until the player sets one. */
+export const DEFAULT_VOLUME = 0.7;
+
+/** The last non-zero sound volume this session (kept by `setSettings`, used by `setSound`). */
+let lastVolume = DEFAULT_VOLUME;
+
+/** The volume after turning Sound on or off: on keeps a non-zero volume, or restores `last`. */
+export function soundVolume(on: boolean, current: number, last: number): number {
+  if (!on) return 0;
+  if (current > 0) return current;
+  return last > 0 ? last : DEFAULT_VOLUME;
+}
 
 // ---------------------------------------------------------------------------
 // Core store
@@ -61,7 +110,7 @@ function initialState(): AppState {
   }
   seen = readSaved();
   installCrossWindowSync();
-  return { meta, run, screen: restoreScreen(run), summary: null, toast: null, syncRev: 0 };
+  return { meta, run, screen: restoreScreen(run), summary: null, toast: null, syncRev: 0, stops: NO_STOPS };
 }
 
 // ---------------------------------------------------------------------------
@@ -211,6 +260,21 @@ function setState(patch: Partial<AppState>): void {
 }
 
 /**
+ * Smoke builds only (the dev hooks of plan 5.12, `loadFixture` in duel/devHooks.ts): put a hand-built
+ * duel into the current run (which must be at its duel stage), optionally against another
+ * opponent, clear the stop controls and remount the duel screen. Never called by the game.
+ */
+export function devLoadDuel(duel: DuelState, opponentId?: string): void {
+  const s = getState();
+  const run = s.run;
+  if (!run || run.stage !== 'duel') throw new Error('devLoadDuel: no run at its duel stage');
+  const gauntlet = opponentId
+    ? run.gauntlet.map((g, i) => (i === run.position ? { ...g, opponentId } : g))
+    : run.gauntlet;
+  setState({ run: { ...run, gauntlet, duel }, screen: 'run', stops: NO_STOPS, toast: null, syncRev: s.syncRev + 1 });
+}
+
+/**
  * Read the store from a component and re-render when the selected value changes
  * (compared with Object.is). Without a selector, re-renders on every change.
  *
@@ -356,22 +420,23 @@ export const actions = {
   },
 
   draftPick(cardId: string): void {
-    withRun('Draft', (run, meta) => R.draftPick(run, meta, cardId));
+    withRun('Sowing', (run, meta) => R.draftPick(run, meta, cardId));
   },
 
-  /** Spend a reroll on the current draft or reward card offer. */
+  /** Spend a reroll (a Reseed) on the current Sowing or Harvest card offer. */
   reroll(): void {
     const { run, meta } = getState();
     if (!run) return;
-    guard('Reroll', () => {
+    guard('Reseed', () => {
       const next = R.rerollOffer(run, meta);
-      if (!next) showToast(run.rerolls > 0 ? 'Nothing to reroll' : 'No rerolls left');
+      if (!next) showToast(run.rerolls > 0 ? 'Nothing to reseed' : 'No reseeds left');
       else setState({ run: next });
     });
   },
 
   /** From the ladder: create the duel for the current gauntlet slot. */
   startDuel(): void {
+    if (getState().stops !== NO_STOPS) setState({ stops: NO_STOPS });
     withRun('Start duel', (run, meta) => R.startDuel(run, meta));
   },
 
@@ -391,11 +456,50 @@ export const actions = {
         showToast(reason);
         return null;
       }
-      const nextDuel = applyAction(duel, action);
-      setState({ run: R.updateDuel(run, nextDuel) });
+      const s = getState();
+      // The enemy's says inside the action, judged at each say, pace its decision beats (5.3, K4).
+      const says = recordSays();
+      const nextDuel = applyAction(duel, action, { stops: stopPolicy(s), onSay: says.onSay });
+      noteSays(nextDuel, says.marks);
+      const stops = stopsAfter(s.stops, duel, nextDuel);
+      setState(stops === s.stops ? { run: R.updateDuel(run, nextDuel) } : { run: R.updateDuel(run, nextDuel), stops });
       return nextDuel;
     });
     return result ?? null;
+  },
+
+  /**
+   * Slip in (plan 5.8): on the enemy's turn, stop at the next say where the human holds an
+   * option. Only on the enemy's turn (the engine ignores it on the human's, R-A3).
+   */
+  slipIn(on = true): void {
+    const s = getState();
+    const duel = s.run?.duel;
+    if (on && (!duel || duel.active !== 'enemy' || duel.winner)) return;
+    if (s.stops.slipIn === on) return;
+    setState({ stops: { ...s.stops, slipIn: on } });
+  },
+
+  /**
+   * Till dawn (plan 5.8, R-P8): no pauses until the human's next Dawn. Enemy turn only;
+   * tapping it again cancels it. With the say (never during a choice) it also passes.
+   */
+  tillDawn(): void {
+    const s = getState();
+    const duel = s.run?.duel;
+    if (s.stops.tillDawn) {
+      setState({ stops: { ...s.stops, tillDawn: false } });
+      return;
+    }
+    if (!duel || duel.active !== 'enemy' || duel.winner) return;
+    setState({ stops: { slipIn: false, tillDawn: true } });
+    if (hasSay(duel, 'player') && duel.priority === 'player') actions.duelAction({ type: 'pass', player: 'player' });
+  },
+
+  /** Clear Slip in and Till dawn (a new duel, or leaving one). */
+  resetStops(): void {
+    const s = getState();
+    if (s.stops.slipIn || s.stops.tillDawn) setState({ stops: NO_STOPS });
   },
 
   /**
@@ -415,7 +519,7 @@ export const actions = {
 
   /** Take a reward card, or pass null to skip it for petals. */
   pickRewardCard(cardId: string | null): void {
-    withRun('Reward', (run) => R.pickRewardCard(run, cardId));
+    withRun('Harvest', (run) => R.pickRewardCard(run, cardId));
   },
 
   pickRelic(relicId: string): void {
@@ -469,7 +573,18 @@ export const actions = {
 
   setSettings(partial: Partial<Settings>): void {
     const { meta } = getState();
+    if (meta.settings.sfxVolume > 0) lastVolume = meta.settings.sfxVolume;
+    if (partial.sfxVolume !== undefined && partial.sfxVolume > 0) lastVolume = partial.sfxVolume;
     setState({ meta: { ...meta, settings: { ...meta.settings, ...partial } } });
+  },
+
+  /**
+   * Sound on or off (5.10), from the Settings screen or the duel menu: off sets the volume to
+   * 0, on restores the last volume the player chose (P3-PROD-05), else the default.
+   */
+  setSound(on: boolean): void {
+    const cur = getState().meta.settings.sfxVolume;
+    actions.setSettings({ sfxVolume: soundVolume(on, cur, lastVolume) });
   },
 
   showToast(text: string): void {

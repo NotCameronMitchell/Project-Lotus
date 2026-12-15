@@ -53,7 +53,9 @@ export const KEYWORDS = [
   'thorns',
   'kindle',
   'perennial',
+  'windsown',
 ] as const;
+/** Keyword ids are internal and saved in duel state: renames touch KEYWORD_INFO only (plan 0b). */
 export type Keyword = (typeof KEYWORDS)[number];
 
 /**
@@ -62,24 +64,24 @@ export type Keyword = (typeof KEYWORDS)[number];
  * keyword, mechanic or card name of another card game (see data.test.ts).
  */
 export const KEYWORD_INFO: Record<Keyword, { name: string; glyph: string; text: string }> = {
-  swift: { name: 'Swift', glyph: '⚡', text: 'Can attack the turn it arrives.' },
+  swift: { name: 'Swift', glyph: '⚡', text: 'Can attack and Spur the turn it arrives.' },
   drift: { name: 'Drift', glyph: '🪶', text: 'Can only be blocked by spirits with Drift or Canopy.' },
   canopy: { name: 'Canopy', glyph: '🌳', text: 'Can block spirits with Drift.' },
   rooted: { name: 'Rooted', glyph: '⚓', text: "Can't attack." },
-  overgrow: { name: 'Overgrow', glyph: '🌿', text: 'Excess combat damage to its blocker hits the defending player.' },
+  overgrow: { name: 'Overgrow', glyph: '🌿', text: 'Excess combat damage to its blockers hits the defending player.' },
   venom: { name: 'Blightsting', glyph: '☠️', text: 'Any damage it deals to a spirit destroys that spirit.' },
-  lifebond: { name: 'Lifebond', glyph: '💗', text: 'Damage it deals also heals its controller by that much.' },
-  vigil: { name: 'Vigil', glyph: '👁️', text: "Attacking doesn't exhaust it." },
+  lifebond: { name: 'Heartsap', glyph: '💗', text: 'Damage it deals also heals its controller by that much.' },
+  vigil: { name: 'Unbowed', glyph: '👁️', text: "Attacking doesn't exhaust it." },
   quickstrike: {
-    name: 'Quickstrike',
+    name: 'Whipcrack',
     glyph: '🗡️',
-    text: 'Deals combat damage before spirits without Quickstrike.',
+    text: 'Deals combat damage before spirits without Whipcrack.',
   },
-  ward: { name: 'Veiled', glyph: '🛡️', text: "Can't be the target of your opponent's rites or abilities." },
+  ward: { name: 'Veiled', glyph: '🛡️', text: "Can't be the target of your opponent's rites, Spurs or abilities." },
   twinstrike: {
-    name: 'Twofold',
+    name: 'Shears',
     glyph: '⚔️',
-    text: 'Deals combat damage twice: first with Quickstrike spirits, then again at the normal time.',
+    text: 'Deals combat damage twice: first alongside Whipcrack spirits, then again at the normal time.',
   },
   everlasting: {
     name: 'Everlasting',
@@ -87,14 +89,15 @@ export const KEYWORD_INFO: Record<Keyword, { name: string; glyph: string; text: 
     text: "Can't be destroyed by damage, Blightsting or destroy effects.",
   },
   phantom: { name: 'Phantom', glyph: '👻', text: "Can't be blocked." },
-  dread: { name: 'Daunting', glyph: '😱', text: "Can't be blocked by spirits with less power." },
+  dread: { name: 'Looming', glyph: '😱', text: "Can't be blocked by spirits with less power." },
   thorns: {
-    name: 'Thorns',
+    name: 'Nettle',
     glyph: '🌵',
     text: 'Whenever a spirit deals combat damage to this, this deals 1 damage to that spirit.',
   },
-  kindle: { name: 'Riteflare', glyph: '🕯️', text: 'After each rite you cast resolves, this gets +1/+1 this turn.' },
+  kindle: { name: 'Riteflare', glyph: '🕯️', text: 'After each rite you cast unfurls, this gets +1/+1 this turn.' },
   perennial: { name: 'Perennial', glyph: '🔁', text: "When this falls, return it to its owner's hand." },
+  windsown: { name: 'Windsown', glyph: '🌬️', text: 'You may cast this spirit whenever you could cast a Windsown rite.' },
 };
 
 // ---------------------------------------------------------------------------
@@ -110,15 +113,28 @@ export interface Cost {
 export interface TargetSpec {
   /** Whose things may be targeted, relative to the card's controller. */
   side: 'enemy' | 'friendly' | 'any';
-  /** What may be targeted. */
-  kinds: Array<'spirit' | 'player'>;
+  /** What may be targeted ('bud': an item in the Bud, for Nips; plan R-N1). */
+  kinds: Array<'spirit' | 'player' | 'bud'>;
   /** Spirit targets only: current power must be <= this. */
   maxPower?: number;
   /** Spirit targets only: must currently be exhausted. */
   exhaustedOnly?: boolean;
+  /**
+   * Bud targets only: what kind of budding item may be targeted. 'trigger' = an
+   * ability (player text: "ability"; plan R-N6). Omitted = any card (rite, spirit, talisman).
+   */
+  budTypes?: Array<'rite' | 'spirit' | 'talisman' | 'spur' | 'trigger'>;
+  /** Bud targets only: the budding card's total cost must be <= this (Spurs and abilities never match). */
+  maxCost?: number;
+  /** Bud targets only: the item targets a spirit you control (spirit targets only, never a player). */
+  budAimedAtYours?: boolean;
 }
 
-export type TargetRef = { kind: 'player'; player: PlayerId } | { kind: 'spirit'; uid: string };
+/** A chosen target: a player, a spirit on the battlefield, or an item in the Bud (by its id). */
+export type TargetRef =
+  | { kind: 'player'; player: PlayerId }
+  | { kind: 'spirit'; uid: string }
+  | { kind: 'bud'; id: string };
 
 /**
  * Who an effect applies to. Relative to the effect's controller ("you").
@@ -160,8 +176,11 @@ export type Effect =
   | { kind: 'summon'; token: string; count: number }
   /** Opponent loses `amount` life and you gain `amount`. */
   | { kind: 'drain'; amount: number }
-  /** You lose life (a cost-like drawback, not damage). */
-  | { kind: 'loseLife'; amount: number }
+  /**
+   * You lose life (a cost-like drawback, not damage). With `to: 'opponent'` your opponent
+   * loses it instead, also not damage (plan 3.2, Silt Settles Over It: "Its caster loses 2 life.").
+   */
+  | { kind: 'loseLife'; amount: number; to?: 'opponent' }
   /** Put a shrine card from your deck onto the battlefield (exhausted unless stated). */
   | { kind: 'rampShrine'; exhausted: boolean }
   /** Return a random spirit card from your Fallen pile (graveyard) to your hand. */
@@ -182,7 +201,12 @@ export type Effect =
    */
   | { kind: 'sacrifice'; count: number }
   /** Put a random card of `cardType` from your deck into your hand. */
-  | { kind: 'search'; cardType: CardType };
+  | { kind: 'search'; cardType: CardType }
+  /**
+   * Nip the targeted Bud item: it leaves the Bud without effect (plan R-N1, R-N2).
+   * With `stake`, its controller may pay that much generic energy to keep it budding (R-N3).
+   */
+  | { kind: 'nip'; to: 'target'; stake?: number };
 
 /**
  * arrive / fall / strike / attack / dawn: about this spirit (dawn: its controller's dawn).
@@ -198,7 +222,15 @@ export type Ability =
    * Static: other spirits you control (optionally only of `element`) get +power/+toughness.
    * On a talisman it applies to all spirits you control (there is no "other").
    */
-  | { kind: 'anthem'; element?: Element; power: number; toughness: number };
+  | { kind: 'anthem'; element?: Element; power: number; toughness: number }
+  /**
+   * Spur (activated ability; plan R-S5): using it always exhausts its card, plus
+   * `cost` energy and/or `life` life. Its effects bud, and unfurl even if the card left.
+   */
+  | { kind: 'spur'; cost: Cost; life?: number; target?: TargetSpec; effects: Effect[] };
+
+/** Rite speed (plan R-S1, R-S2): Windsown rites can be cast whenever you have a say; Handsown ones only in your own quiet main phase. */
+export type RiteSpeed = 'windsown' | 'handsown';
 
 // ---------------------------------------------------------------------------
 // Card definitions (static data)
@@ -265,6 +297,8 @@ export interface CardDef {
   entersExhausted?: boolean;
   /** If set, the card is only in the draft pool once this unlock is owned. */
   unlock?: UnlockId;
+  /** Rites only; set by the builder from riteSpeed() (plan R-S2). A rite without it counts as Handsown. */
+  speed?: RiteSpeed;
 }
 
 // ---------------------------------------------------------------------------
@@ -421,17 +455,137 @@ export type Phase =
   /** Player may keep or mulligan; only the player acts. */
   | 'mulligan'
   | 'main1'
+  /** Window before attackers are declared (the non-active player has the first say). */
+  | 'rustle'
   /** Active player chooses attackers. */
   | 'declareAttackers'
   /** Defending (non-active) player chooses blockers. */
   | 'declareBlockers'
+  /** Window after blocks, before damage (the active player has the first say). */
+  | 'brink'
   | 'main2'
+  /** Window after endTurn, before cleanup (the non-active player has the first say). */
+  | 'dusk'
   | 'ended';
+
+/** The phases that are windows (plan 1.2): play leaves them only by two passes in a row. */
+export const WINDOW_PHASES = ['rustle', 'brink', 'dusk'] as const;
+export type WindowPhase = (typeof WINDOW_PHASES)[number];
+
+// ---------------------------------------------------------------------------
+// The Bud (stack), choices and stops (plan 2.1)
+// ---------------------------------------------------------------------------
+
+/** Most cards and Spurs the Bud can hold (abilities don't count; plan R-P9). */
+export const MAX_BUD = 12;
+/** Guard on engine auto-passes within one applyAction (plan R-C3); hitting it is an engine bug. */
+export const MAX_AUTO_PASSES = 1000;
+/** Abilities that may bud in one turn; from the 201st on they fade (plan R-G12). */
+export const MAX_TRIGGERS_PER_TURN = 200;
+/** At the cleanup of this turn the duel ends: the enemy wins (plan R-T2 step 5). */
+export const TURN_CAP = 80;
+
+/** What is budding. */
+export type BudSource =
+  /** A rite, spirit or talisman being cast (the hand instance). */
+  | { kind: 'card'; card: CardInstance }
+  /** A Spur use: `uid` = the source permanent, `index` = the ability index on its card. */
+  | { kind: 'spur'; uid: string; defId: string; index: number }
+  /**
+   * An ability (plan R-G5): `uid` = its source (for fall and Perennial, the fallen card's uid).
+   * Builtins: kindle = Riteflare (on 'riteCast'), perennial = Perennial (on 'fall'),
+   * thorns = Nettle's prick (on 'prick'), whose `prick` record names the spirit it hits and the
+   * Nettle spirit's Blightsting and Heartsap at the blow (R-K4, R-G10).
+   */
+  | {
+      kind: 'trigger';
+      on: TriggerKind | 'prick';
+      uid: string;
+      defId: string;
+      builtin?: 'kindle' | 'perennial' | 'thorns';
+      prick?: { hit: string; venom: boolean; heartsap: boolean };
+    };
+
+export interface BudItem {
+  /** `b${nextUid++}` (the same counter as card uids; never reused). */
+  id: string;
+  /** The id of the first item put on the Bud by the same flush (R-G5); a card or Spur: its own id. */
+  batch: string;
+  controller: PlayerId;
+  source: BudSource;
+  /** Abilities: set when it buds (R-G9); absent while an `aim` choice for it is open. */
+  target?: TargetRef;
+  /** Spirit uids offered at cast (R-B3); the unfurl skips `sacrifice` effects when set. */
+  offeringPaid?: string[];
+}
+
+/** A decision that holds play until answered (plan R-P10). The head of `DuelState.choices` is current. */
+export type Choice =
+  /** R-G8: a contiguous run of `player`'s ability items, in unfurl order (first = unfurls first). */
+  | { kind: 'order'; player: PlayerId; ids: string[] }
+  /** R-G9: an unaimed ability item and its legal targets (targetsForSpec order). */
+  | { kind: 'aim'; player: PlayerId; id: string; targets: TargetRef[] }
+  /**
+   * R-N3: the item facing the Stake; `by` = the Nip's controller, whose unfurl finishes after
+   * the answer; nipUid/nipDefId = the Nip card, already in `by`'s Fallen pile.
+   */
+  | { kind: 'stake'; player: PlayerId; id: string; amount: number; by: PlayerId; nipUid: string; nipDefId: string };
+
+/** What a trigger-only say continues with once the Bud is empty (plan R-P11). */
+export type ResumeStep = 'draw' | 'blocks' | 'damage2' | 'main2' | 'cleanup';
+
+/** The phase each `resume` value is paired with (plan R-P11's table). */
+export const RESUME_PHASE: Record<ResumeStep, Phase> = {
+  draw: 'main1',
+  blocks: 'declareAttackers',
+  damage2: 'brink',
+  main2: 'brink',
+  cleanup: 'dusk',
+};
+
+/** A manual Rake (damage split) for one attacker (plan R-K8). */
+export interface RakeSplit {
+  blockers: Record<string, number>;
+  toPlayer: number;
+}
 
 export interface CombatState {
   attackers: string[];
-  /** blocker uid -> attacker uid */
+  /** blocker uid -> attacker uid (many blockers may share an attacker: a Thicket) */
   blocks: Record<string, string>;
+  /** Attackers that had >= 1 blocker at declaration; never shrinks (R-K3). */
+  blocked: string[];
+  /** Manual Rake splits by attacker uid (R-K8). */
+  rake: Record<string, RakeSplit>;
+  /** Uids that deal damage in step 2, fixed when two-step damage begins; null otherwise (R-K5). */
+  second: string[] | null;
+}
+
+/** The human's stop settings, passed with every applyAction (plan R-A6). */
+export interface StopPolicy {
+  /** Light sleep or Wide awake. */
+  wake: 'light' | 'wide';
+  /** One-shot stop (Slip in). */
+  slipIn: boolean;
+  /** No pauses until the human's next Dawn (Till dawn); a stop setting, never engine state. */
+  tillDawn: boolean;
+}
+
+export interface ApplyOptions {
+  stops?: StopPolicy;
+  /** Players who pass (and take every choice's assumed answer) without being asked (R-A5). */
+  assumePass?: PlayerId | 'both';
+  /** Test hook: called whenever the engine evaluates hasOptions or blockStepWakes inside applyAction (2.2). */
+  onOptionsCheck?: (player: PlayerId) => void;
+  /**
+   * UI hook (5.3, K4): called at every say inside `applyAction` where a player who is not
+   * assumed holds the say, before the engine decides whether to stop there (R-A1).
+   * `state.priority` is that player and `state.events.length` is the index the `passed`
+   * event takes if the engine passes for them. The state is the engine's working copy:
+   * read it synchronously, never change it, and clone what you keep. It decides nothing:
+   * outcomes and stops are the same with or without it (2.3).
+   */
+  onSay?: (state: Readonly<DuelState>) => void;
 }
 
 /** Events emitted by applyAction, for UI animation & the log. Cleared at the start of each applyAction. */
@@ -440,8 +594,10 @@ export type GameEvent =
   | { type: 'draw'; player: PlayerId; count: number }
   | { type: 'wilt'; player: PlayerId; amount: number }
   | { type: 'shrinePlayed'; player: PlayerId; uid: string; defId: string }
+  /** Fires when the item buds (plan R-B6). */
   | { type: 'cast'; player: PlayerId; uid: string; defId: string; target?: TargetRef }
-  | { type: 'spiritArrived'; player: PlayerId; uid: string; defId: string }
+  /** `fromUid`: the hand uid, when the spirit arrived with a fresh uid (R-B4). */
+  | { type: 'spiritArrived'; player: PlayerId; uid: string; defId: string; fromUid?: string }
   | { type: 'attack'; player: PlayerId; attackers: string[] }
   | { type: 'block'; player: PlayerId; blocks: Record<string, string> }
   | { type: 'damage'; target: TargetRef; amount: number; source?: string }
@@ -452,12 +608,39 @@ export type GameEvent =
   | { type: 'bounced'; uid: string; defId: string; owner: PlayerId }
   | { type: 'discard'; player: PlayerId; defId: string }
   | { type: 'recall'; player: PlayerId; defId: string }
-  | { type: 'talismanArrived'; player: PlayerId; uid: string; defId: string }
+  | { type: 'talismanArrived'; player: PlayerId; uid: string; defId: string; fromUid?: string }
   | { type: 'energyAdded'; player: PlayerId; amount: number; element?: Element }
   | { type: 'extraTurn'; player: PlayerId }
   | { type: 'wheel'; draw: number }
   | { type: 'search'; player: PlayerId; defId: string }
-  | { type: 'gameOver'; winner: PlayerId };
+  | { type: 'gameOver'; winner: PlayerId }
+  // The Bud (plan 2.1). 'budAdded', 'unfurled', 'dropped' and 'nipped' also cover ability items (defId = the source card).
+  | { type: 'budAdded'; item: BudItem; player: PlayerId }
+  | { type: 'unfurled'; id: string; player: PlayerId; defId: string }
+  | { type: 'dropped'; id: string; player: PlayerId; defId: string }
+  | { type: 'nipped'; id: string; by: PlayerId; defId: string }
+  | { type: 'staked'; id: string; player: PlayerId; amount: number }
+  | { type: 'windowOpened'; phase: WindowPhase; player: PlayerId }
+  /** No flag saying whether the engine or the AI passed: who decided must not reach the UI (K4). */
+  | { type: 'passed'; player: PlayerId }
+  /** A Nettle prick unfurled. */
+  | { type: 'prick'; uid: string; amount: number }
+  | { type: 'offered'; uid: string; defId: string; owner: PlayerId }
+  /** Perennial returned a card to its owner's hand. */
+  | { type: 'returned'; player: PlayerId; defId: string }
+  // Round 2 (choices and the valve).
+  /** A choice opened (R-P10). */
+  | { type: 'choice'; choice: Choice }
+  /** orderTriggers answered (R-G8). */
+  | { type: 'reordered'; player: PlayerId; ids: string[] }
+  /** aim answered or automatic (R-G9). */
+  | { type: 'aimed'; id: string; target: TargetRef }
+  /** An ability found no target and didn't bud (R-G9). */
+  | { type: 'noTarget'; player: PlayerId; defId: string }
+  /** R-N3: the Stake was declined, by choice or because it couldn't be paid. */
+  | { type: 'stakeDeclined'; id: string; player: PlayerId; amount: number }
+  /** R-G12: the per-turn valve stopped an ability from budding. */
+  | { type: 'triggerFaded'; player: PlayerId; defId: string };
 
 export interface LogEntry {
   turn: number;
@@ -465,7 +648,8 @@ export interface LogEntry {
 }
 
 export interface DuelState {
-  version: 1;
+  /** Save format: 2 since v0.3 (v1 duels are migrated on load; see run/storage.ts). */
+  version: 2;
   players: Record<PlayerId, PlayerState>;
   /** Starts at 1; increments every time a player's turn begins. */
   turn: number;
@@ -481,6 +665,24 @@ export interface DuelState {
   events: GameEvent[];
   /** Human-readable log, newest last, capped at ~200 entries. */
   log: LogEntry[];
+  /** The Bud, bottom -> top (the top item unfurls first). */
+  bud: BudItem[];
+  /** Who has the say; null = nobody holds it and the phase actor acts freely (R-P1). */
+  priority: PlayerId | null;
+  /** The last player who passed or added, with nothing added since (R-P4). */
+  passedBy: PlayerId | null;
+  /** The player whose addition is the newest move; null after any pass or unfurl; abilities never set it (R-P3, R-A3). */
+  lastAdd: PlayerId | null;
+  /** An enemy ability budded and the human hasn't passed since (R-A3). */
+  freshEnemyBud: boolean;
+  /** Copy key of the ability that last unfurled (R-A3, Wide awake). */
+  lastUnfurled: string | null;
+  /** Open decisions; [] = none (R-P10). */
+  choices: Choice[];
+  /** Non-null only during a trigger-only say (R-P11). */
+  resume: ResumeStep | null;
+  /** Abilities budded this turn, reset at Dawn (R-G12). */
+  turnTriggers: number;
 }
 
 export interface DuelConfig {
@@ -508,7 +710,18 @@ export type Action =
   /** Sent by the defending player. blocker uid -> attacker uid. */
   | { type: 'declareBlockers'; player: PlayerId; blocks: Record<string, string> }
   /** From main1 or main2: ends the turn (skipping combat if from main1). */
-  | { type: 'endTurn'; player: PlayerId };
+  | { type: 'endTurn'; player: PlayerId }
+  /** Let everything budding unfurl / let the window pass (Unfurl, To arms, To blows, To dawn). Only with the say. */
+  | { type: 'pass'; player: PlayerId }
+  /** Use the Spur at `index` of the permanent `uid`. */
+  | { type: 'spur'; player: PlayerId; uid: string; index: number; target?: TargetRef }
+  /** A manual Rake for an attacker at Brink (a free action: it doesn't pass the say; R-K8). */
+  | { type: 'rake'; player: PlayerId; attacker: string; blockers: Record<string, number>; toPlayer: number }
+  // The answers to choices (R-P10).
+  /** A permutation of the order choice's ids, in unfurl order. */
+  | { type: 'orderTriggers'; player: PlayerId; ids: string[] }
+  | { type: 'aim'; player: PlayerId; id: string; target: TargetRef }
+  | { type: 'stake'; player: PlayerId; pay: boolean };
 
 // ---------------------------------------------------------------------------
 // Run & meta (persistent) state
@@ -592,8 +805,24 @@ export interface MetaState {
     /** Elements (top-2 of the final deck) of each won run. */
     winsByElement: Record<Element, number>;
   };
+  /** Player settings (plan 5.10). The v0.2 `sound` flag migrates to `sfxVolume`. */
   settings: {
     fastAnimations: boolean;
-    sound: boolean;
+    /** Sound-effect volume, 0..1 (default 0.7). */
+    sfxVolume: number;
+    /** Music on/off (default false). */
+    music: boolean;
+    /** Haptics on/off (default true). */
+    haptics: boolean;
+    /** Calm motion: follow the system's reduced-motion setting, or force it on/off (default 'system'). */
+    calmMotion: 'system' | 'on' | 'off';
+    /** Stop setting: Light sleep or Wide awake (default 'light'). */
+    wake: 'light' | 'wide';
+    /** One-time tips on/off (default true; the toggle is shown from Drop 2). */
+    tips: boolean;
+    /** End the turn on its own when nothing is left to do (default true, FC-11). */
+    autoEnd: boolean;
   };
+  /** Ids of the Almanac notes already shown. */
+  seenNotes: string[];
 }

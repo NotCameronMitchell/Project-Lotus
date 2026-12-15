@@ -2,6 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 import { getGameDb } from '../../engine';
 import type { RelicDef } from '../../engine';
 import { skipPetals } from '../../run';
+import { feelState } from '../feel';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
 import { CardFace } from '../components/CardFace';
@@ -32,8 +33,8 @@ const REWARD_RESERVE = 470;
 function revealSoon(el: HTMLElement | null) {
   if (!el) return;
   requestAnimationFrame(() => {
-    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    // Calm motion (the setting, or "System" with the OS asking for reduced motion) jumps instead of scrolling.
+    el.scrollIntoView({ block: 'nearest', behavior: feelState().calm ? 'auto' : 'smooth' });
   });
 }
 
@@ -98,7 +99,7 @@ export function RewardScreen() {
   return (
     <div class="screen screen-fixed reward-screen" data-testid="reward-screen">
       <TopBar
-        title="Reward"
+        title="Harvest"
         onBack={() => actions.navigate('home')}
         backLabel="Home (your run is saved)"
         petals={false}
@@ -123,9 +124,9 @@ export function RewardScreen() {
         </header>
 
         {/* ---- card ---- */}
-        <section class="panel stack-sm reward-section" aria-label="Card reward">
+        <section class="panel stack-sm reward-section" aria-label="Card">
           <div class="row between">
-            <h2 class="h3">{cardDone ? 'Card reward' : 'Choose a card'}</h2>
+            <h2 class="h3">{cardDone ? 'Card' : 'Choose a card'}</h2>
             {!cardDone && (
               <Button
                 variant="ghost"
@@ -135,7 +136,7 @@ export function RewardScreen() {
                 onClick={() => actions.reroll()}
                 data-testid="reward-reroll"
               >
-                {run.rerolls} left
+                Reseed · {run.rerolls} left
               </Button>
             )}
           </div>
@@ -185,7 +186,7 @@ export function RewardScreen() {
                   <span class="good">✓</span> Skipped the card for <b class="gold">+{cardResult.petals} 🪷</b>.
                 </div>
               ) : (
-                <div class="small muted">✓ Card reward claimed.</div>
+                <div class="small muted">✓ Card taken.</div>
               )}
             </div>
           )}
@@ -193,7 +194,7 @@ export function RewardScreen() {
 
         {/* ---- relic (after elites) ---- */}
         {(relicOffer || takenRelic) && (
-          <section class="panel stack-sm reward-section panel-glow" aria-label="Relic reward">
+          <section class="panel stack-sm reward-section panel-glow" aria-label="Relic">
             <h2 class="h3">{relicOffer ? 'Choose a relic' : 'Relic'}</h2>
             {relicOffer ? (
               <>

@@ -188,7 +188,7 @@ export function DeckList({ deck, basics, view = 'list', onPick, canPick, rowTest
         </Section>
       )}
       {sections.spirits.length + sections.rites.length + sections.talismans.length + shrineEntries.length === 0 && (
-        <p class="small muted text-center deck-empty">No cards yet — draft some!</p>
+        <p class="small muted text-center deck-empty">No cards yet — sow some!</p>
       )}
     </div>
   );

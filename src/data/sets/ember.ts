@@ -5,7 +5,7 @@ import { EM, cost, fx, on, tgt, spirit, rite, talisman } from '../builders';
  * Expansion cards: Ember 🔥 (v0.2).
  *
  * Ember is the fast, reckless element: burn to spirits and players, Swift and
- * Quickstrike attackers, "whenever you cast a rite" payoffs (riteCast) that
+ * Whipcrack attackers, "whenever you cast a rite" payoffs (riteCast) that
  * heat up with every spell, letting your own spirits fall to fuel damage
  * (sacrifice), Cinder tokens and Overgrow. Weaknesses kept on purpose:
  * fragile bodies (toughness 4 at most), no card draw, no healing and no way
@@ -99,7 +99,7 @@ export const EMBER_SET: CardDef[] = [
   }),
   spirit({
     id: 'em_bonfire_hound',
-    name: 'Bonfire Hound',
+    name: 'Smoke-Pointer',
     cost: cost(2, EM),
     rarity: 'uncommon',
     power: 2,

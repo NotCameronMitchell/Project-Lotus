@@ -1,5 +1,5 @@
 import type { CardDef } from '../../engine/types';
-import { SH, cost, fx, on, tgt, spirit, rite, talisman } from '../builders';
+import { SH, cost, fx, on, spur, tgt, spirit, rite, talisman } from '../builders';
 
 /*
  * Expansion cards: Shade 🌑 (v0.2).
@@ -32,12 +32,12 @@ export const SHADE_SET: CardDef[] = [
   }),
   spirit({
     id: 'sh_duskstinger_scorpion',
-    name: 'Duskstinger Scorpion',
+    name: 'The Thing Underfoot',
     cost: cost(1, SH),
     rarity: 'common',
     power: 1,
     toughness: 3,
-    keywords: ['venom'],
+    keywords: ['windsown', 'venom'],
     glyph: '🦂',
     flavor: 'It waits under the lantern stones for a footstep that never comes twice.',
   }),
@@ -82,7 +82,10 @@ export const SHADE_SET: CardDef[] = [
     rarity: 'common',
     power: 2,
     toughness: 3,
-    abilities: [on('allyFall', fx.buff(1, 1, 'self', 'permanent'))],
+    abilities: [
+      on('allyFall', fx.buff(1, 1, 'self', 'permanent')),
+      spur({ life: 2, target: tgt.enemySpirit() }, fx.buff(-1, -1, 'target', 'turn')),
+    ],
     glyph: '🪲',
     flavor: 'Its shell grows one more black ring for every friend it buries.',
   }),
@@ -110,7 +113,7 @@ export const SHADE_SET: CardDef[] = [
   }),
   spirit({
     id: 'sh_bogmaw_crocodile',
-    name: 'Bogmaw Crocodile',
+    name: 'The Expensive Mouth',
     cost: cost(3, SH),
     rarity: 'common',
     power: 5,

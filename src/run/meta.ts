@@ -35,7 +35,7 @@ export const UPGRADES: UpgradeDef[] = [
     id: 'clear_water',
     name: 'Clear Water',
     glyph: '💧',
-    text: '+1 free mulligan in every duel.',
+    text: '+1 free replant in every duel.',
     maxLevel: 1,
     costs: [50],
   },
@@ -43,7 +43,7 @@ export const UPGRADES: UpgradeDef[] = [
     id: 'wandering_eye',
     name: 'Wandering Eye',
     glyph: '🧿',
-    text: '+1 reroll each run, usable on any card offer.',
+    text: '+1 reseed each run, usable on any card offer.',
     maxLevel: 3,
     costs: [30, 60, 100],
   },
@@ -59,7 +59,7 @@ export const UPGRADES: UpgradeDef[] = [
     id: 'keepsake',
     name: 'Keepsake',
     glyph: '🎀',
-    text: 'When your opening draft ends, gain a random common relic that suits your deck.',
+    text: 'When your opening Sowing ends, gain a random common relic that suits your deck.',
     maxLevel: 1,
     costs: [90],
   },
@@ -92,7 +92,7 @@ function seedsUnlock(e: Element): UnlockDef {
     name: `${info.name} Seeds`,
     glyph: info.glyph,
     condition: `Win 2 duels in one run with ${info.name} as one of your deck's two main elements.`,
-    reward: `Adds ${plural(cardsWithUnlock(`${e}_seeds` as UnlockId), `${info.name} card`)} to the draft pool.`,
+    reward: `Adds ${plural(cardsWithUnlock(`${e}_seeds` as UnlockId), `${info.name} card`)} to your Sowing and Harvest offers.`,
   };
 }
 
@@ -113,13 +113,13 @@ export const UNLOCKS: UnlockDef[] = [
     name: 'Elder Spirits',
     glyph: '🐉',
     condition: 'Beat an elite opponent.',
-    reward: `Adds ${plural(cardsWithUnlock('elder_spirits'), 'elder spirit')} to the draft pool.`,
+    reward: `Adds ${plural(cardsWithUnlock('elder_spirits'), 'elder spirit')} to your Sowing and Harvest offers.`,
   },
   {
     id: 'ancient_relics',
     name: 'Ancient Relics',
     glyph: '🏺',
-    condition: 'Beat a gauntlet boss.',
+    condition: 'Beat a Moonpath boss.',
     reward: `Adds ${plural(relicsWithUnlock('ancient_relics'), 'ancient relic')} to the relic pool.`,
   },
   ...[1, 2, 3, 4, 5].map(thornUnlock),
@@ -128,6 +128,9 @@ export const UNLOCKS: UnlockDef[] = [
 // ---------------------------------------------------------------------------
 // MetaState
 // ---------------------------------------------------------------------------
+
+/** Default sound-effect volume (also what the v0.2 `sound: true` migrates to). */
+const DEFAULT_SFX_VOLUME = 0.7;
 
 const zeroByElement = (): Record<Element, number> =>
   Object.fromEntries(ELEMENTS.map((e) => [e, 0])) as Record<Element, number>;
@@ -147,7 +150,17 @@ export function newMeta(): MetaState {
       bossesBeaten: 0,
       winsByElement: zeroByElement(),
     },
-    settings: { fastAnimations: false, sound: true },
+    settings: {
+      fastAnimations: false,
+      sfxVolume: DEFAULT_SFX_VOLUME,
+      music: false,
+      haptics: true,
+      calmMotion: 'system',
+      wake: 'light',
+      tips: true,
+      autoEnd: true,
+    },
+    seenNotes: [],
   };
 }
 
@@ -155,6 +168,19 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const count = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : fallback;
 const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+const oneOf = <T extends string>(v: unknown, options: readonly T[], fallback: T): T =>
+  (options as readonly unknown[]).includes(v) ? (v as T) : fallback;
+
+/**
+ * Sound-effect volume, clamped to 0..1. A save without `sfxVolume` migrates the
+ * v0.2 `sound` flag: false becomes 0, true (the old default) becomes 0.7.
+ */
+function sfxVolume(rset: Record<string, unknown>): number {
+  const v = rset.sfxVolume;
+  if (typeof v === 'number' && Number.isFinite(v)) return Math.max(0, Math.min(1, v));
+  if (rset.sound === false) return 0;
+  return DEFAULT_SFX_VOLUME;
+}
 
 /**
  * Turn parsed save data into a valid MetaState: missing or malformed fields take
@@ -187,6 +213,11 @@ export function normalizeMeta(raw: unknown): MetaState | null {
   for (const e of ELEMENTS) winsByElement[e] = count(rw[e], 0);
 
   const rset = isObj(raw.settings) ? raw.settings : {};
+
+  const seenNotes: string[] = [];
+  if (Array.isArray(raw.seenNotes)) {
+    for (const n of raw.seenNotes) if (typeof n === 'string' && !seenNotes.includes(n)) seenNotes.push(n);
+  }
   const hi = raw.highestThornWon;
 
   return {
@@ -206,8 +237,15 @@ export function normalizeMeta(raw: unknown): MetaState | null {
     },
     settings: {
       fastAnimations: bool(rset.fastAnimations, base.settings.fastAnimations),
-      sound: bool(rset.sound, base.settings.sound),
+      sfxVolume: sfxVolume(rset),
+      music: bool(rset.music, base.settings.music),
+      haptics: bool(rset.haptics, base.settings.haptics),
+      calmMotion: oneOf(rset.calmMotion, ['system', 'on', 'off'] as const, base.settings.calmMotion),
+      wake: oneOf(rset.wake, ['light', 'wide'] as const, base.settings.wake),
+      tips: bool(rset.tips, base.settings.tips),
+      autoEnd: bool(rset.autoEnd, base.settings.autoEnd),
     },
+    seenNotes,
   };
 }
 

@@ -101,10 +101,10 @@ const DUO: CardDef[] = [
     flavor: 'Every spirit that falls beside it becomes another candle burning in its grin.',
   }),
 
-  // --- Ember + Stone: the forge (Quickstrike, Swift, tempered blades) ---
+  // --- Ember + Stone: the forge (Whipcrack, Swift, tempered blades) ---
   spirit({
     id: 'mu_forgefist_gorilla',
-    name: 'Forgefist Gorilla',
+    name: 'Anvil-Watcher',
     cost: cost(1, EM, ST),
     rarity: 'uncommon',
     power: 3,
@@ -195,10 +195,10 @@ const DUO: CardDef[] = [
     flavor: 'The clouds gathered over the hot springs and came down scalding.',
   }),
 
-  // --- Shade + Stone: the tomb (Blightsting guards, Lifebond, sealing away) ---
+  // --- Shade + Stone: the tomb (Blightsting guards, Heartsap, sealing away) ---
   spirit({
     id: 'mu_barrowcat_sentinel',
-    name: 'Barrowcat Sentinel',
+    name: 'Tenth Life',
     cost: cost(2, SH, ST),
     rarity: 'rare',
     power: 2,
@@ -206,7 +206,7 @@ const DUO: CardDef[] = [
     keywords: ['venom', 'lifebond'],
     abilities: [on('fall', fx.drain(2))],
     glyph: '🐈',
-    flavor: 'It has guarded the old barrow for nine lives, and it means to guard it for a tenth.',
+    flavor: 'It has guarded the old barrow for nine lives.',
   }),
   rite({
     id: 'mu_seal_the_barrow',

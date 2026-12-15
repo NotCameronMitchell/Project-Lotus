@@ -40,10 +40,17 @@ export type Demand = Record<Element, number>;
 
 const zeroDemand = (): Demand => ({ bloom: 0, tide: 0, shade: 0, ember: 0, stone: 0 });
 
-/** Total pips per element over the spirits/rites/talismans in `hand`. */
-export function handDemand(hand: readonly CardInstance[]): Demand {
+/**
+ * Total pips per element over the spirits/rites/talismans in `hand`, or over a list of
+ * costs (the planner's look-ahead, plan R-B8, which may hold Spur costs too).
+ */
+export function handDemand(hand: readonly CardInstance[] | readonly Cost[]): Demand {
   const d = zeroDemand();
   for (const c of hand) {
+    if ('pips' in c) {
+      for (const e of c.pips) d[e]++;
+      continue;
+    }
     const def = getCardDef(c.defId);
     if (def.type === 'shrine') continue;
     for (const e of def.cost.pips) d[e]++;
@@ -434,18 +441,20 @@ export interface PaymentPlan {
 /**
  * Plan paying `cost` for player state `ps`. Floating pool entries and ready
  * sources are planned together (an element entry acts like a basic shrine, an
- * 'any' entry like a source of every element): the plan keeps the most other
- * hand cards (`hand`) payable, then spends the pool before sources, then the
+ * 'any' entry like a source of every element): the plan keeps the most of the
+ * `lookahead` costs payable, then spends the pool before sources, then the
  * least useful energy. So the pool is spent first unless keeping some of it
- * (and exhausting a shrine instead) lets another hand card still be cast.
- * Null if unpayable.
+ * (and exhausting a shrine instead) keeps another play payable.
+ * `lookahead` is built by the caller (plan R-B8): on the payer's own turn the
+ * other hand cards' costs (`handCosts`), on the opponent's turn only the
+ * Windsown cards in hand and the payer's Spurs. Null if unpayable.
  */
-export function planPlayerPayment(ps: PlayerState, cost: Cost, hand: readonly CardInstance[]): PaymentPlan | null {
+export function planPlayerPayment(ps: PlayerState, cost: Cost, lookahead: readonly Cost[]): PaymentPlan | null {
   const total = Math.max(0, cost.generic) + cost.pips.length;
   if (total === 0) return { pool: [], sources: [] };
   const sources = energySources(ps);
-  const demand = handDemand(hand);
-  const others = handCosts(hand);
+  const demand = handDemand(lookahead);
+  const others = lookahead;
   if (ps.pool.length === 0) {
     const plan = planPayment(sources, cost, demand, others);
     return plan ? { pool: [], sources: plan } : null;
@@ -475,6 +484,23 @@ export function planPlayerPayment(ps: PlayerState, cost: Cost, hand: readonly Ca
     else plan.sources.push(sources[ref[i]]);
   }
   return plan;
+}
+
+/**
+ * Plan paying `amount` generic energy pool first (a Stake, plan R-N3 step 5): the pool's
+ * element entries, then its 'any' entries, then ready sources chosen by the planner with
+ * the `lookahead` costs (R-B8; empty for an assumed player, R-N3 step 3). Null if unpayable.
+ */
+export function planPoolFirst(ps: PlayerState, amount: number, lookahead: readonly Cost[]): PaymentPlan | null {
+  if (amount <= 0) return { pool: [], sources: [] };
+  const pool: number[] = [];
+  for (let i = 0; i < ps.pool.length && pool.length < amount; i++) if (ps.pool[i] !== 'any') pool.push(i);
+  for (let i = 0; i < ps.pool.length && pool.length < amount; i++) if (ps.pool[i] === 'any') pool.push(i);
+  pool.sort((a, b) => a - b);
+  const rest = amount - pool.length;
+  if (rest === 0) return { pool, sources: [] };
+  const plan = planPayment(energySources(ps), { generic: rest, pips: [] }, handDemand(lookahead), lookahead);
+  return plan ? { pool, sources: plan } : null;
 }
 
 export function canPayCost(state: DuelState, player: PlayerId, cost: Cost): boolean {

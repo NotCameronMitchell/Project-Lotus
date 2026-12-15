@@ -38,7 +38,7 @@ describe('targeting', () => {
   });
 
   it('enumerates sides and kinds relative to the caster', () => {
-    const s = setup({ player: { hand: ['flare', 'mend', 'nip'], spirits: ['moss_bear'] }, enemy: { spirits: ['cinder_pup', 'big_oak'] } });
+    const s = setup({ player: { hand: ['flare', 'mend', 'peck'], spirits: ['moss_bear'] }, enemy: { spirits: ['cinder_pup', 'big_oak'] } });
     const flare = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'flare'));
     expect(flare).toHaveLength(5); // 2 enemy spirits + enemy + own spirit + you
     expect(flare).toContainEqual(playerRef('enemy'));
@@ -46,18 +46,18 @@ describe('targeting', () => {
     const mend = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'mend'));
     expect(mend).toEqual([spiritRef(sp(s, 'player', 'moss_bear')), playerRef('player')]);
     // maxPower 2: only the 2-power pup.
-    const nip = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'nip'));
-    expect(nip).toEqual([spiritRef(sp(s, 'enemy', 'cinder_pup'))]);
+    const peck = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'peck'));
+    expect(peck).toEqual([spiritRef(sp(s, 'enemy', 'cinder_pup'))]);
     expect(getValidTargets(s, 'player', 'nope')).toEqual([]);
     // From the enemy's point of view, 'enemy' means the player's things.
-    const e = setup({ active: 'enemy', enemy: { hand: ['nip'] }, player: { spirits: ['cinder_pup', 'moss_bear'] } });
-    expect(getValidTargets(e, 'enemy', uidIn(e, 'enemy', 'hand', 'nip'))).toEqual([spiritRef(sp(e, 'player', 'cinder_pup'))]);
+    const e = setup({ active: 'enemy', enemy: { hand: ['peck'] }, player: { spirits: ['cinder_pup', 'moss_bear'] } });
+    expect(getValidTargets(e, 'enemy', uidIn(e, 'enemy', 'hand', 'peck'))).toEqual([spiritRef(sp(e, 'player', 'cinder_pup'))]);
   });
 
   it('maxPower uses current computed power', () => {
-    const s = setup({ player: { hand: ['nip'] }, enemy: { spirits: ['cinder_pup', 'flame_herald'] } });
+    const s = setup({ player: { hand: ['peck'] }, enemy: { spirits: ['cinder_pup', 'flame_herald'] } });
     // Herald pumps the Ember pup to 3 power; the herald itself is 1 power.
-    const t = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'nip'));
+    const t = getValidTargets(s, 'player', uidIn(s, 'player', 'hand', 'peck'));
     expect(t).toEqual([spiritRef(sp(s, 'enemy', 'flame_herald'))]);
   });
 
@@ -73,7 +73,7 @@ describe('targeting', () => {
   });
 
   it('a rite with no legal target cannot be cast', () => {
-    const s = setup({ player: { hand: ['snare', 'nip'] }, enemy: { spirits: ['big_oak'] } });
+    const s = setup({ player: { hand: ['snare', 'peck'] }, enemy: { spirits: ['big_oak'] } });
     expect(getCastableCards(s, 'player')).toEqual([]);
     expect(validateAction(s, { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'snare') })).toMatch(/target/i);
     expect(getLegalActions(s, 'player').filter((a) => a.type === 'cast')).toEqual([]);
@@ -102,12 +102,15 @@ describe('targeting', () => {
       { type: 'cast', player: 'player', uid: uidIn(s, 'player', 'hand', 'bloom_mender', 1) },
     ]);
     s = castCard(s, 'bloom_mender');
-    expect(getSpiritView(s, m).power).toBe(1); // arrival did nothing
+    // WP-03 pin rewrite: the spirit arrives with a fresh uid (R-B4); read it from the battlefield.
+    const m1 = sp(s, 'player', 'bloom_mender');
+    expect(m1).not.toBe(m);
+    expect(getSpiritView(s, m1).power).toBe(1); // arrival did nothing
     // Now a friendly spirit exists: the second mender must target it.
     const m2 = uidIn(s, 'player', 'hand', 'bloom_mender');
     expect(validateAction(s, { type: 'cast', player: 'player', uid: m2 })).toMatch(/target/i);
-    s = castCard(s, 'bloom_mender', spiritRef(m));
-    expect(getSpiritView(s, m)).toMatchObject({ power: 2, toughness: 3 });
+    s = castCard(s, 'bloom_mender', spiritRef(m1));
+    expect(getSpiritView(s, m1)).toMatchObject({ power: 2, toughness: 3 });
   });
 
   it('a targeted arrival with no legal target does nothing at all (not even its untargeted effects)', () => {
@@ -148,7 +151,8 @@ describe('effects', () => {
     expect(s.log.some((l) => l.text === 'You cast Flare targeting Enemy.')).toBe(true);
     s = castCard(s, 'flare', spiritRef(sp(s, 'enemy', 'moss_bear')));
     expect(s.players.enemy.spirits).toHaveLength(0);
-    expect(s.events.map((e) => e.type)).toEqual(['cast', 'damage', 'spiritFell']);
+    // WP-03 pin rewrite: the cast buds and unfurls in one action; the effect events keep their order (2.3).
+    expect(s.events.map((e) => e.type)).toEqual(['cast', 'budAdded', 'passed', 'unfurled', 'damage', 'spiritFell']);
   });
 
   it('heal: players gain life uncapped; spirits lose damage', () => {
@@ -248,7 +252,10 @@ describe('effects', () => {
     expect(s.players.player.hand.find((c) => c.uid === bear)).toEqual({ uid: bear, defId: 'moss_bear', owner: 'player' });
     expect(s.events).toContainEqual({ type: 'bounced', uid: bear, defId: 'moss_bear', owner: 'player' });
     s = castCard(s, 'moss_bear');
-    expect(getSpiritView(s, bear)).toMatchObject({ power: 3, toughness: 3, damage: 0, keywords: [], arrivedThisTurn: true });
+    // WP-03 pin rewrite: re-cast, it is a new object with a fresh uid (R-B4).
+    const again = sp(s, 'player', 'moss_bear');
+    expect(again).not.toBe(bear);
+    expect(getSpiritView(s, again)).toMatchObject({ power: 3, toughness: 3, damage: 0, keywords: [], arrivedThisTurn: true });
     // Tokens vanish.
     const tok = s.players.enemy.spirits[0].uid;
     s = castCard(s, 'ebb', spiritRef(tok));

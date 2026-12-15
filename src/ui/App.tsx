@@ -1,6 +1,6 @@
 import { Component } from 'preact';
 import type { ComponentChildren } from 'preact';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { RunState } from '../engine';
 import { installBackNav, setScreenBack } from './backNav';
 import { actions, useStore } from './store';
@@ -8,6 +8,7 @@ import type { Screen } from './store';
 import { Button } from './components/Button';
 import { Gallery, isGalleryRequested } from './art/Gallery';
 import { CardDetailHost, closeCardDetail } from './components/CardDetailSheet';
+import { applyFeelSettings, installFeelListeners, prefersReducedMotion, watchReducedMotion } from './feel';
 import { Toast } from './components/Toast';
 import { CodexScreen } from './screens/CodexScreen';
 import { DeckScreen } from './screens/DeckScreen';
@@ -102,12 +103,19 @@ export function App() {
   if (SHOW_GALLERY) return <Gallery />;
   const screen = useStore((s) => s.screen);
   const run = useStore((s) => s.run);
-  const fast = useStore((s) => s.meta.settings.fastAnimations);
+  const settings = useStore((s) => s.meta.settings);
   const syncRev = useStore((s) => s.syncRev);
+  const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('fast-anim', fast);
-  }, [fast]);
+  // Feel (6.8–6.11): the audio unlock listener, the OS reduced-motion watch, and
+  // the settings pushed into sound, haptics and the root's motion class and tokens.
+  // A layout effect, so the calm-motion class and --anim are in place before the
+  // first paint (the CSS reads only the class, never the OS preference).
+  useEffect(() => installFeelListeners(), []);
+  useEffect(() => watchReducedMotion(setReducedMotion), []);
+  useLayoutEffect(() => {
+    applyFeelSettings(settings, reducedMotion);
+  }, [settings, reducedMotion]);
 
   // Android back / browser Back: sheets close themselves (see Sheet); otherwise go
   // up a level (deck → run, any other screen → Home). On Home, Back leaves the app.

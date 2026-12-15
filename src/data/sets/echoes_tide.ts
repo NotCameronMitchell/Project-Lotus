@@ -8,7 +8,7 @@ import { TI, cost, fx, on, tgt, spirit, rite } from '../builders';
  * in the language of the lotus garden: Phantom thieves that can't be blocked
  * (one that draws a card when it connects, one that also has Veiled), Riteflare
  * monks that grow with every rite, a cloud-fish that draws two on arrival, the
- * one-energy cantrip, a draw-two rite, a sea-horror with Daunting that sends a
+ * one-energy cantrip, a draw-two rite, a sea-horror with Looming that sends a
  * spirit home, a three-way tempo rite, a rite-fuelled dragon engine and a
  * one-sided mass return as the mythic.
  *

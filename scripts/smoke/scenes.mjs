@@ -1,0 +1,1660 @@
+/**
+ * The duel scenes of the smoke test (plan 5.12, WP-06), on the smoke build, which
+ * adds the dev-only `window.__lotusDev` hooks (src/ui/duel/devHooks.ts): each scene
+ * loads a hand-built duel against Old Ruo, scripts the enemy through the real driver
+ * (`enemyAction`, so its decisions keep their beats) and plays through the real
+ * controls. Run at 390x844 and 360x640; every scene checks the duel bars for
+ * overflow and 44 px tap targets.
+ *
+ * - Bud: you cast Cinder Arrow; Old Ruo nips it (enemyAction); "Old Ruo slips in!";
+ *   the Bud sheet lists both; you tap Unfurl; the Nip pinches your rite.
+ * - Slip in: on his turn you tap Slip in; you are woken at Rustle (the wake alert
+ *   plays) and cast Ember Flick there.
+ * - Spur: a Spur gem (44 px), its popover, `Spur`, a target, Unfurl: +1/+1.
+ * - Talisman gems (P3-PROD-09): beside each talisman's 44 px gem its chip keeps 44 px to tap,
+ *   and tapping it opens the card.
+ * - Till dawn: he casts at your spirit while you hold an answer; no wake, no alert,
+ *   no haptic; the "While you slept" recap shows at your Dawn and goes about 5 s later,
+ *   though you play a shrine meanwhile (P3-PROD-01).
+ * - Light sleep: holding no Windsown card, no stop at Rustle, Brink or Dusk.
+ * - Auto-end (FC-11): the ring shows; any tap cancels it; untouched it ends the turn.
+ * - Decision beat (5.3): you end your turn while he has ready energy, once holding a
+ *   Windsown trick he passes on and once holding none; both show "Old Ruo
+ *   considers…" at Dusk and reach his Dawn within 50 ms of each other.
+ *
+ * - Long title (5.2, the P3 gate): the longest card names budding, while he considers
+ *   and while you hold the say: "Budding · <name> → <target>" fits its two lines with
+ *   the card name whole (the font steps down, then the target is dropped).
+ *
+ * - Block bar (P3-PROD-02): "No blocks" and "Confirm blocks" leave the title whole and the
+ *   how-to hint readable at both sizes; one block is confirmed.
+ *
+ * WP-08 (5.6, 5.12 round 2), each checking no overflow, 44 px targets and the 12 px floor on
+ * its surface:
+ * - Thicket: on his turn you join two blockers on his Scorchhorn Bison ("Thicket ×2 · 5 vs 6",
+ *   the fan); an illegal join shakes with its reason; the Glimpse marks the outcome inside the
+ *   tiles (≥ 12 px) and your life chip; you unassign and re-join, then confirm.
+ * - Rake: FC-05's pre-selection (`Attack ×1`, no attack step), he blocks your Wildfire Wyrm
+ *   with five; at your Brink the `Rake` chip opens the sheet (needs, 🌵, `→ Old Ruo` locked;
+ *   it scrolls inside at 360×640); a tap adds 1, a long press clears, Auto, Confirm.
+ * - 8v8 (LR-03): he attacks with eight; every attacker shows while you block.
+ * - Order sheet: under Till dawn (quietly: no wake alert, Till dawn stays on) his Cinder Arrow
+ *   fells your Ninelife Gravecat beside Barrowlight Necromancer; the sheet's size, the 350 ms
+ *   debounce, the backdrop and a swipe-down doing nothing, the peek handle, ↑ on the recall
+ *   row, `Let them bud`, and the recall unfurling first.
+ * - Stake prompt: you cast Cinder Arrow at Old Ruo, he answers with What the Heron Asks; the
+ *   card (above the phase bar, the title hidden, the payment preview and its outlines, the
+ *   350 ms debounce, no timeout), `Stake 2`; then at his Pillar Sage (off the target),
+ *   `Don't stake`; the log lines of 5.9.
+ * - Re-aim: The Gleaner aimed at his Swan, which he returns to his hand; the banner, the
+ *   disabled primary, a stray tap's shake, then a glowing target.
+ * - Trigger-only say: under Wide awake, Pillar Sage's dawn ability at your Dawn: "Dawn ·
+ *   before the draw", `Unfurl`.
+ * - Ability rows: his Someone Brought Matches (its row wraps to two lines at 360, the
+ *   ribbon ≥ 12 px, the ability reminder), then Elder Solcinder fells your three Sprouts:
+ *   one "×3" recall row and no order sheet.
+ *
+ *
+ * P4 fixes:
+ * - Rustle re-confirm (P4-RULES-01): you plan two attackers and tap `Attack ×2`; at your Rustle
+ *   his Cinder Arrow fells one inside his one action; the other stays planned and waits for
+ *   your confirm.
+ * - Thicket at a row's end (P4-PROD-03): his five spirits fill a row edge to edge; his Bisons at
+ *   both ends are blocked by three each; neither chip runs past the screen and the duel never
+ *   scrolls sideways.
+ * - Block lines (P4-PROD-04): on the 8v8 board (two rows a side) each line ends on its own
+ *   attacker and blocker, not on a neighbouring row's tile.
+ * - The order sheet and the stake prompt (P4-PROD-01) appear only once the cast, the peel and the
+ *   fall under them have played; the order sheet's bar shows no button of its own (P4-PROD-05);
+ *   an ability row that wraps leaves no "·" at the start of its second line (P4-PROD-06).
+ *
+ * SMOKE_SCENES=thicket,rake,… runs only those scenes (the method names without "Scene").
+ */
+import { SmokeBase, fail, log } from './common.mjs';
+import { DuelBots } from './duel.mjs';
+
+const DECISION_BEAT_MS = 300;
+const SAME_SCHEDULE_MS = 50;
+
+export class Scenes extends DuelBots(SmokeBase) {
+  constructor(page, url, viewport) {
+    super(page, url);
+    this.viewport = viewport;
+    this.tag = viewport.join('x');
+    this.shotPrefix = `scene-${viewport[0]}-`;
+  }
+
+  async run() {
+    const { page } = this;
+    await page.goto(this.url, { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__lotusDev && !!window.__lotus?.store, null, { timeout: 20_000 });
+    // Fast animations (beats are never shortened by it); auto-end off except in its own scene.
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ fastAnimations: true, autoEnd: false }));
+    log(`scenes at ${this.tag}`);
+    const only = (process.env.SMOKE_SCENES ?? '').split(',').filter(Boolean);
+    const scenes = [
+      'bud',
+      'slipIn',
+      'spur',
+      'talismanGem',
+      'tillDawn',
+      'lightSleep',
+      'autoEnd',
+      'endTurnArm',
+      'decisionBeat',
+      'longTitle',
+      'blockBar',
+      // WP-08
+      'thicket',
+      'rake',
+      'eightByEight',
+      'order',
+      'stake',
+      'reaim',
+      'dawnSay',
+      'abilityRows',
+      // P4 fixes
+      'rustleConfirm',
+      'thicketEdge',
+      'blockLines',
+    ];
+    for (const name of scenes) {
+      if (only.length && !only.includes(name)) continue;
+      await this[`${name}Scene`]();
+      // Each scene leaves the default stops behind (Light sleep, no Slip in or Till dawn).
+      await page.evaluate(() => {
+        const a = window.__lotus.store.actions;
+        a.setSettings({ wake: 'light' });
+        a.resetStops?.();
+      });
+    }
+    const pacing = await page.evaluate(() => ({ ...window.__lotusDev.pacing }));
+    log(`  ${this.tag}: ${pacing.decisions} AI decisions, ${pacing.overruns} overran their beat (max compute ${pacing.maxComputeMs} ms)`);
+    if (pacing.overruns > 0) log(`  note: ${pacing.overruns} AI decisions overran a beat (a perf bug to look at, not a pacing failure)`);
+    this.checkErrors();
+  }
+
+  // ---- helpers ---------------------------------------------------------------
+
+  async load(name, opts = {}) {
+    const { page } = this;
+    await page.evaluate(([n, o]) => window.__lotusDev.loadFixture(n, o), [name, opts]);
+    await this.byTestId('duel-screen').waitFor();
+    await page.waitForFunction(() => {
+      const root = document.querySelector('[data-testid="duel-screen"]');
+      return root && root.getAttribute('data-phase') !== 'mulligan' && !document.querySelector('.duel-missing');
+    });
+    await this.watch();
+    await this.checkDuelBars(`${name} at ${this.tag}`);
+  }
+
+  /** Record the first time each fx / control appears (they can be brief). */
+  async watch() {
+    await this.page.evaluate(() => {
+      const seen = (window.__seen = {});
+      const ids = ['enemy-cast', 'target-line', 'bud-fx-pinch', 'bud-fx-peel', 'bud-fx-sink', 'callout', 'slept-recap', 'bud-chip'];
+      const check = () => {
+        for (const id of ids) if (!seen[id] && document.querySelector(`[data-testid="${id}"]`)) seen[id] = performance.now();
+      };
+      window.__seenObserver?.disconnect();
+      window.__seenObserver = new MutationObserver(check);
+      window.__seenObserver.observe(document.body, { childList: true, subtree: true });
+      check();
+    });
+  }
+
+  async seen(id) {
+    return this.page.evaluate((i) => !!window.__seen?.[i], id);
+  }
+
+  duel() {
+    return this.page.evaluate(() => window.__lotusDev.getDuel());
+  }
+
+  async waitDuel(fn, arg, timeout = 15_000, what = 'the duel state') {
+    try {
+      await this.page.waitForFunction(fn, arg, { timeout, polling: 50 });
+    } catch {
+      const d = await this.duel();
+      fail(`${this.tag}: timed out waiting for ${what} (turn ${d?.turn}, ${d?.phase}, active ${d?.active}, say ${d?.priority}, Bud ${d?.bud?.length})`);
+    }
+  }
+
+  async label(testId) {
+    const el = this.byTestId(testId);
+    await el.waitFor();
+    return el.getAttribute('data-label');
+  }
+
+  async expectText(testId, re, what) {
+    const el = this.byTestId(testId);
+    await el.waitFor();
+    const text = (await el.innerText()).trim();
+    if (!re.test(text)) fail(`${this.tag}: ${what}: "${text}" does not match ${re}`);
+    return text;
+  }
+
+  /** Tap Unfurl while you hold the say with something budding, until the Bud is empty. */
+  async unfurlAll(what) {
+    for (let i = 0; i < 8; i++) {
+      await this.waitDuel(
+        () => {
+          const d = window.__lotusDev.getDuel();
+          return !d || !!d.winner || d.bud.length === 0 || (d.priority === 'player' && !d.choices.length);
+        },
+        null,
+        15_000,
+        `the say with ${what} budding`,
+      );
+      const d = await this.duel();
+      if (!d || d.winner || d.bud.length === 0) return;
+      const { duel } = await this.info();
+      const main = this.byTestId('main-action');
+      await this.controlReady(main);
+      const label = await main.getAttribute('data-label');
+      if (label !== 'Unfurl') fail(`${this.tag}: with ${what} budding the primary reads "${label}", expected "Unfurl"`);
+      await this.tapControl(main, duel, 'Unfurl');
+    }
+    fail(`${this.tag}: the Bud never emptied (${what})`);
+  }
+
+  // ---- scenes ----------------------------------------------------------------
+
+  /** The Bud scene: cast, the enemy's Nip through enemyAction, Unfurl (5.4, AF-03). */
+  async budScene() {
+    const { page } = this;
+    await this.load('bud');
+    await page.evaluate(() =>
+      window.__lotusDev.enemyAction((s) => {
+        const top = s.bud[s.bud.length - 1];
+        const nip = s.players.enemy.hand.find((c) => c.defId === 'bd_lost_among_the_reeds');
+        return top && nip ? { type: 'cast', player: 'enemy', uid: nip.uid, target: { kind: 'bud', id: top.id } } : null;
+      }),
+    );
+    const arrow = (await this.duel()).players.player.hand.find((c) => c.defId === 'cinder_arrow').uid;
+    // P3-PROD-04: your own cast never covers the phase bar (sampled every frame for 6 s).
+    await page.evaluate(() => {
+      const rec = (window.__ownCast = { seen: false, over: 0 });
+      const t0 = performance.now();
+      const tick = () => {
+        const spot = document.querySelector('[data-testid="own-cast"]')?.getBoundingClientRect();
+        const bar = document.querySelector('[data-testid="phase-bar"]')?.getBoundingClientRect();
+        if (spot && bar && spot.width > 0) {
+          rec.seen = true;
+          const x = Math.min(spot.right, bar.right) - Math.max(spot.left, bar.left);
+          const y = Math.min(spot.bottom, bar.bottom) - Math.max(spot.top, bar.top);
+          if (x > 0 && y > 0) rec.over = Math.max(rec.over, Math.round(y));
+        }
+        if (performance.now() - t0 < 6_000) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await this.tapPlay(arrow, { kind: 'player', player: 'enemy' });
+    // He slips in: his Nip buds on top of your rite.
+    await this.waitDuel(() => window.__lotusDev.getDuel().bud.length === 2, null, 15_000, 'the Nip on the Bud');
+    await this.waitDuel(() => document.querySelector('[data-testid="bud-chip"]')?.getAttribute('data-count') === '2', null, 5_000, 'the Bud chip ×2');
+    // P3-PROD-07: "Bud ×2" at 390 (0b); the glyph and "×2" only at 360 (5.12).
+    const chip = (await this.byTestId('bud-chip').innerText()).replace(/\s+/g, ' ').trim();
+    const wantChip = this.viewport[0] <= 360 ? /^×2$/ : /^Bud ×2$/;
+    if (!wantChip.test(chip)) fail(`${this.tag}: the Bud chip reads "${chip}", expected ${wantChip}`);
+    await this.expectText('phase-title', /^Old Ruo slips in!$/, 'the title when he nips');
+    await this.expectText('phase-hint', /Lost Among the Reeds → your Cinder Arrow/, 'the aim line');
+    // P3-PROD-08: the aim line shows whole, its target included (two lines if it must).
+    const aim = await this.phaseText();
+    if (aim.hintCut) fail(`${this.tag}: the aim line "${aim.hint}" is cut off`);
+    if ((await this.label('main-action')) !== 'Unfurl') fail(`${this.tag}: the primary with his Nip budding is not "Unfurl"`);
+    if (!(await this.seen('enemy-cast'))) fail(`${this.tag}: his Nip was cast with no rise/hold/dock spotlight (AF-03)`);
+    const own = await page.evaluate(() => window.__ownCast);
+    if (!own.seen) fail(`${this.tag}: your Cinder Arrow was cast with no "You cast" spotlight`);
+    if (own.over > 2) fail(`${this.tag}: your "You cast" spotlight covers the phase bar by ${own.over} px`);
+    await this.checkDuelBars(`the Bud scene, budding, at ${this.tag}`);
+    await this.shot('bud-slips-in');
+    // The Bud sheet lists both, top first.
+    await this.tap(this.byTestId('bud-chip'));
+    await this.byTestId('bud-reminder').waitFor();
+    const rows = await page.locator('[data-testid="bud-row"]').allInnerTexts();
+    if (rows.length !== 2 || !/Lost Among the Reeds/.test(rows[0]) || !/Cinder Arrow/.test(rows[1])) {
+      fail(`${this.tag}: the Bud sheet rows read ${JSON.stringify(rows)}`);
+    }
+    await this.shot('bud-sheet');
+    await this.tap(this.byTestId('sheet-close'));
+    await page.locator('.overlay').waitFor({ state: 'detached' });
+    // Unfurl: the Nip unfurls and pinches your rite.
+    await this.unfurlAll('his Nip');
+    const d = await this.duel();
+    if (d.players.enemy.life !== 20) fail(`${this.tag}: the nipped Cinder Arrow still hit (enemy life ${d.players.enemy.life})`);
+    if (!d.players.player.graveyard.some((c) => c.defId === 'cinder_arrow')) fail(`${this.tag}: Cinder Arrow is not in your Fallen pile`);
+    await this.waitDuel(() => !!window.__seen['bud-fx-pinch'], null, 5_000, 'the pinch animation');
+    log(`  ${this.tag} Bud scene: cast → his Nip (enemyAction) → Unfurl: nipped, pinch shown`);
+  }
+
+  /** Slip in on the enemy's turn (5.8): woken at the next say where you hold an option. */
+  async slipInScene() {
+    const { page } = this;
+    await this.load('slipIn', { hold: true });
+    const slip = this.byTestId('slip-in');
+    await slip.waitFor();
+    if ((await slip.getAttribute('data-label')) !== 'Slip in') fail(`${this.tag}: the enemy-turn primary is not "Slip in"`);
+    await this.controlReady(slip);
+    await this.tap(slip);
+    await this.waitDuel(() => document.querySelector('[data-testid="duel-screen"]').dataset.slipIn === 'true', null, 5_000, 'Slip in set');
+    if ((await slip.getAttribute('aria-pressed')) !== 'true') fail(`${this.tag}: Slip in does not show as pressed`);
+    await this.shot('slip-in-set');
+    await page.evaluate(() => window.__lotusDev.holdEnemy(false));
+    await this.waitDuel(
+      () => {
+        const d = window.__lotusDev.getDuel();
+        return d.active === 'enemy' && d.priority === 'player';
+      },
+      null,
+      20_000,
+      'the wake on his turn',
+    );
+    const d = await this.duel();
+    await this.waitDuel(() => !document.querySelector('[data-testid="duel-screen"]').dataset.slipIn, null, 5_000, 'Slip in to clear once woken');
+    const wakes = await page.evaluate(() => window.__lotusDev.wakes());
+    if (wakes.alerts < 1) fail(`${this.tag}: woken by Slip in with no wake alert`);
+    await this.checkDuelBars(`Slip in, woken at ${d.phase}, at ${this.tag}`);
+    await this.shot(`slip-in-woken-${d.phase}`);
+    const flick = d.players.player.hand.find((c) => c.defId === 'ember_flick').uid;
+    await this.tapPlay(flick, null);
+    await this.unfurlAll('Ember Flick');
+    const after = await this.duel();
+    if (!after.players.player.graveyard.some((c) => c.defId === 'ember_flick')) fail(`${this.tag}: Ember Flick did not unfurl on his turn`);
+    log(`  ${this.tag} Slip in: woken at ${d.phase} on his turn, Ember Flick cast and unfurled`);
+  }
+
+  /** A Spur with a target (5.7): the gem, its popover, Spur, a target, Unfurl. */
+  async spurScene() {
+    const { page } = this;
+    await this.load('spur');
+    const d0 = await this.duel();
+    const bees = d0.players.player.spirits.find((s) => s.defId === 'bd_where_the_bees_winter').uid;
+    const swan = d0.players.player.spirits.find((s) => s.defId === 'mistveil_swan').uid;
+    const gem = page.locator(`[data-testid="spirit"][data-uid="${bees}"] [data-testid="spur-gem"]`);
+    await gem.waitFor();
+    const box = await gem.boundingBox();
+    if (!box || box.width < 43.5 || box.height < 43.5) fail(`${this.tag}: the Spur gem is ${box?.width}×${box?.height} px (44 px wanted)`);
+    if ((await gem.getAttribute('data-state')) !== 'ready') fail(`${this.tag}: the Spur gem is not ready`);
+    await this.tap(gem);
+    await this.byTestId('spur-popover').waitFor();
+    await this.shot('spur-popover');
+    await this.tap(this.byTestId('spur-use'));
+    await page.locator('.duel-screen.is-targeting').waitFor();
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${swan}"].is-target`));
+    await this.waitDuel(() => window.__lotusDev.getDuel().bud.length === 1 || !!window.__lotusDev.getDuel().players.player.spirits.find((s) => s.tempPower > 0), null, 10_000, 'the Spur on the Bud');
+    await this.checkDuelBars(`the Spur budding at ${this.tag}`);
+    await this.shot('spur-budding');
+    await this.unfurlAll('the Spur');
+    const s = (await this.duel()).players.player.spirits.find((x) => x.uid === swan);
+    if (s.tempPower !== 1 || s.tempToughness !== 1) fail(`${this.tag}: the Spur gave ${s.tempPower}/${s.tempToughness}, expected +1/+1`);
+    log(`  ${this.tag} Spur: gem → popover → Spur → target → Unfurl: +1/+1`);
+  }
+
+  /**
+   * P3-PROD-09: a talisman with a Spur keeps a 44 px tap area for its details beside its 44 px
+   * gem (three talismans, so the chips are compact); tapping the chip there opens its card.
+   */
+  async talismanGemScene() {
+    const { page } = this;
+    await this.load('talismanGems');
+    await page.locator('[data-testid="talismans-player"] [data-testid="spur-gem"]').first().waitFor();
+    const slots = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="talismans-player"] .talisman-slot')].map((slot) => {
+        const chip = slot.querySelector('[data-testid="talisman"]').getBoundingClientRect();
+        const g = slot.querySelector('[data-testid="spur-gem"]')?.getBoundingClientRect();
+        const covered = g ? Math.max(0, Math.min(chip.right, g.right) - Math.max(chip.left, g.left)) : 0;
+        return { chip: Math.round(chip.width), free: Math.round(chip.width - covered), h: Math.round(chip.height), gem: g ? [Math.round(g.width), Math.round(g.height)] : null };
+      }),
+    );
+    const withGem = slots.filter((x) => x.gem);
+    if (withGem.length < 3) fail(`${this.tag}: expected 3 talisman Spur gems, saw ${withGem.length}`);
+    for (const x of withGem) {
+      if (x.gem[0] < 43.5 || x.gem[1] < 43.5) fail(`${this.tag}: a talisman's Spur gem is ${x.gem.join('×')} px (44 wanted)`);
+      if (x.free < 44 || x.h < 44) fail(`${this.tag}: a talisman chip keeps only ${x.free}×${x.h} px to tap beside its gem (44 wanted)`);
+    }
+    await this.checkDuelBars(`talisman gems at ${this.tag}`);
+    await this.shot('talisman-gems');
+    // The chip's free part opens its card (not the Spur popover).
+    const first = page.locator('[data-testid="talismans-player"] [data-testid="talisman"]').first();
+    await this.tap(first, { position: { x: 14, y: 22 } });
+    await this.byTestId('sheet-close').waitFor({ timeout: 5_000 });
+    if (await this.visible(this.byTestId('spur-popover'))) fail(`${this.tag}: tapping a talisman chip opened the Spur popover`);
+    await this.tap(this.byTestId('sheet-close'));
+    await page.locator('.overlay').waitFor({ state: 'detached' });
+    log(`  ${this.tag} talisman gems: chips keep ${withGem.map((x) => `${x.free}`).join('/')} px to tap beside 44 px gems`);
+  }
+
+  /** Till dawn (5.8, R-P8): no wake, no alert, no haptic through his turn. */
+  async tillDawnScene() {
+    const { page } = this;
+    await this.load('tillDawn', { hold: true });
+    await page.evaluate(() =>
+      window.__lotusDev.enemyAction((s) => {
+        const arrow = s.players.enemy.hand.find((c) => c.defId === 'cinder_arrow');
+        const swan = s.players.player.spirits[0];
+        return arrow && swan ? { type: 'cast', player: 'enemy', uid: arrow.uid, target: { kind: 'spirit', uid: swan.uid } } : null;
+      }),
+    );
+    const pill = this.byTestId('till-dawn');
+    await pill.waitFor();
+    const box = await pill.boundingBox();
+    if (!box || box.height < 43.5 || box.width < 43.5) fail(`${this.tag}: the Till dawn pill is ${box?.width}×${box?.height} px`);
+    await this.tap(pill);
+    await this.waitDuel(() => document.querySelector('[data-testid="duel-screen"]').dataset.tillDawn === 'true', null, 5_000, 'Till dawn set');
+    if ((await pill.getAttribute('aria-pressed')) !== 'true') fail(`${this.tag}: Till dawn does not show as pressed`);
+    await this.shot('till-dawn-set');
+    await page.evaluate(() => window.__lotusDev.holdEnemy(false));
+    await this.waitDuel(
+      () => {
+        const d = window.__lotusDev.getDuel();
+        return d.active === 'player' && d.phase === 'main1' && d.priority === null;
+      },
+      null,
+      40_000,
+      'your next turn',
+    );
+    const d = await this.duel();
+    if (!d.players.enemy.graveyard.some((c) => c.defId === 'cinder_arrow')) fail(`${this.tag}: his scripted Cinder Arrow was never cast`);
+    const wakes = await page.evaluate(() => window.__lotusDev.wakes());
+    if (wakes.saysOnTheirTurn || wakes.alerts || wakes.buzzes) fail(`${this.tag}: Till dawn still woke you: ${JSON.stringify(wakes)}`);
+    await this.waitDuel(() => !document.querySelector('[data-testid="duel-screen"]').dataset.tillDawn, null, 5_000, 'Till dawn to clear at your Dawn');
+    await this.waitDuel(() => !!window.__seen['slept-recap'], null, 5_000, 'the "While you slept" recap');
+    await this.shot('till-dawn-recap');
+    // P3-PROD-01: the recap goes about 5 s after it shows, even while you act (a shrine here).
+    const shrine = (await this.duel()).players.player.hand.find((c) => c.defId === 'shrine_ember');
+    if (!shrine) fail(`${this.tag}: no shrine in hand at your Dawn to act with`);
+    await this.tapPlay(shrine.uid, null);
+    if ((await this.duel()).players.player.hand.some((c) => c.uid === shrine.uid)) fail(`${this.tag}: the shrine was not played`);
+    await this.waitDuel(() => !document.querySelector('[data-testid="slept-recap"]'), null, 9_000, 'the recap to hide about 5 s after your Dawn');
+    const shownMs = Math.round(await page.evaluate(() => performance.now() - window.__seen['slept-recap']));
+    if (shownMs < 4_500 || shownMs > 6_500) fail(`${this.tag}: the recap showed for ${shownMs} ms (about 5000 wanted)`);
+    log(`  ${this.tag} Till dawn: his rite at your spirit, no wake / alert / haptic, recap shown for ${shownMs} ms though you played a shrine`);
+  }
+
+  /** Light sleep (R-A3): no stop at Rustle, Brink or Dusk without a castable Windsown card. */
+  async lightSleepScene() {
+    await this.load('lightSleep');
+    await this.waitDuel(
+      () => {
+        const d = window.__lotusDev.getDuel();
+        return d.active === 'player' && d.phase === 'main1' && d.priority === null;
+      },
+      null,
+      40_000,
+      'your next turn',
+    );
+    const wakes = await this.page.evaluate(() => window.__lotusDev.wakes());
+    if (wakes.saysOnTheirTurn || wakes.alerts) fail(`${this.tag}: Light sleep stopped you on his turn: ${JSON.stringify(wakes)}`);
+    log(`  ${this.tag} Light sleep: his whole turn with no stop`);
+  }
+
+  /** FC-11: the auto-end ring; any tap cancels it; left alone it ends the turn. */
+  async autoEndScene() {
+    const { page } = this;
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ autoEnd: true }));
+    try {
+      await this.load('beatNone');
+      await page.locator('.phase-bar button.has-ring').waitFor({ timeout: 5_000 });
+      await this.shot('auto-end-ring');
+      await this.tap(this.byTestId('phase-title'));
+      await page.locator('.phase-bar button.has-ring').waitFor({ state: 'detached', timeout: 2_000 });
+      await page.waitForTimeout(1_400);
+      const d = await this.duel();
+      if (d.active !== 'player' || d.phase !== 'main2') fail(`${this.tag}: a tap did not cancel the auto-end ring (now ${d.active} ${d.phase})`);
+      await this.load('beatNone');
+      await page.locator('.phase-bar button.has-ring').waitFor({ timeout: 5_000 });
+      await this.waitDuel(() => window.__lotusDev.getDuel().active === 'enemy', null, 6_000, 'the auto-end to end your turn');
+      log(`  ${this.tag} auto-end: the ring shows, a tap cancels it, untouched it ends the turn`);
+    } finally {
+      await page.evaluate(() => window.__lotus.store.actions.setSettings({ autoEnd: false }));
+    }
+  }
+
+  /**
+   * FC-09: with a castable Handsown card and ready shrines left, the first tap on End turn arms
+   * it ("End turn?") instead of ending the turn; a second tap inside the 350 ms relabel
+   * debounce does nothing; a tap after it ends the turn. With only Windsown cards left the
+   * auto-end ring runs, and one tap on End turn ends the turn (P3-PROD-03).
+   */
+  async endTurnArmScene() {
+    const { page } = this;
+    await this.load('endTurnArm');
+    const endBtn = page.locator('.phase-bar button[data-label="End turn"]').first();
+    await this.controlReady(endBtn);
+    const d0 = await this.duel();
+    await this.tap(endBtn);
+    const armed = page.locator('.phase-bar button.is-armed').first();
+    try {
+      await armed.waitFor({ timeout: 3_000 });
+    } catch {
+      fail(`${this.tag}: End turn did not arm with Mistveil Swan and ready shrines left`);
+    }
+    // A tap inside the relabel debounce is ignored (tapped first, the checks after).
+    const first = await armed.evaluate((el) => {
+      const d = window.__lotusDev.getDuel();
+      const ms = Date.now() - Number(el.getAttribute('data-relabel-at') || 0);
+      const out = { ms, label: el.getAttribute('data-label'), active: d.active, turn: d.turn, phase: d.phase };
+      el.click();
+      return out;
+    });
+    const age = first.ms;
+    const same = (d) => d.active === 'player' && d.turn === d0.turn && d.phase === d0.phase;
+    if (!same(first)) fail(`${this.tag}: the first tap on End turn ended the turn`);
+    if (first.label !== 'End turn?') fail(`${this.tag}: the armed End turn reads "${first.label}", expected "End turn?"`);
+    await page.waitForTimeout(120);
+    let debounced = 'not measured (the page was too slow to tap inside 350 ms)';
+    if (age < 350) {
+      if (!same(await this.duel())) fail(`${this.tag}: a tap ${age} ms after "End turn?" appeared ended the turn (debounce 350 ms)`);
+      debounced = `ignored ${age} ms after the relabel`;
+      await this.shot('end-turn-armed');
+      await this.controlReady(armed);
+      await this.tap(armed);
+    }
+    await this.waitDuel(() => window.__lotusDev.getDuel().active === 'enemy', null, 6_000, 'the armed End turn to end your turn');
+    // Only Windsown cards left (Cinder Arrow, Tea-Leaf Augury): the ring runs, one tap ends the turn.
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ autoEnd: true }));
+    try {
+      await this.load('bud');
+      await page.locator('.phase-bar button.has-ring').waitFor({ timeout: 5_000 });
+      const ringBtn = page.locator('.phase-bar button.has-ring').first();
+      await this.controlReady(ringBtn);
+      // Tap it while the ring still runs (the click itself; the ring has about 600 ms left).
+      const tapped = await ringBtn.evaluate((el) => {
+        const out = { ring: el.classList.contains('has-ring'), label: el.getAttribute('data-label') };
+        el.click();
+        return out;
+      });
+      if (!tapped.ring) fail(`${this.tag}: the auto-end ring ended before End turn could be tapped`);
+      if (tapped.label !== 'End turn') fail(`${this.tag}: the ring runs on "${tapped.label}", not End turn`);
+      await page.waitForTimeout(60);
+      if (await page.locator('.phase-bar button.is-armed').count()) fail(`${this.tag}: End turn armed ("End turn?") while the auto-end ring ran`);
+      await this.waitDuel(() => window.__lotusDev.getDuel().active === 'enemy', null, 4_000, 'one tap on End turn during the ring to end your turn');
+    } finally {
+      await page.evaluate(() => window.__lotus.store.actions.setSettings({ autoEnd: false }));
+    }
+    log(`  ${this.tag} End turn: armed first ("End turn?"), a quick second tap ${debounced}, the next tap ends the turn; with only Windsown cards one tap ends it during the ring`);
+  }
+
+  /**
+   * The decision beat (5.3): you end your turn while he has ready energy, holding a
+   * Windsown trick he passes on (the engine stops for his AI) or holding none (the
+   * engine passes for him inside your action). Both show "Old Ruo considers…" at Dusk
+   * for the beat and reach his Dawn on the same schedule.
+   */
+  async decisionBeatScene() {
+    const { page } = this;
+    const runs = {};
+    for (const name of ['beatWindsown', 'beatNone']) {
+      await this.load(name);
+      await page.evaluate(() => {
+        const root = document.querySelector('[data-testid="duel-screen"]');
+        const rec = (window.__beat = { tap: 0, considers: 0, considersEnd: 0, dawn: 0, title: '', handAtDawn: [] });
+        const check = () => {
+          const now = performance.now();
+          const hint = document.querySelector('[data-testid="phase-hint"]')?.textContent ?? '';
+          const atDusk = root.getAttribute('data-phase') === 'dusk' && root.getAttribute('data-active') === 'player';
+          const considering = atDusk && hint.includes('Old Ruo considers…');
+          if (!rec.considers && considering) {
+            rec.considers = now;
+            rec.title = document.querySelector('[data-testid="phase-title"]')?.textContent ?? '';
+          }
+          if (rec.considers && !rec.considersEnd && !considering) rec.considersEnd = now;
+          if (!rec.dawn && root.getAttribute('data-active') === 'enemy') {
+            rec.dawn = now;
+            rec.handAtDawn = window.__lotusDev.getDuel().players.enemy.hand.map((c) => c.defId);
+          }
+        };
+        window.__beatObserver?.disconnect();
+        window.__beatObserver = new MutationObserver(check);
+        window.__beatObserver.observe(root, { attributes: true, childList: true, subtree: true, characterData: true });
+        document.addEventListener(
+          'pointerdown',
+          () => {
+            if (!rec.tap) rec.tap = performance.now();
+          },
+          { capture: true, once: true },
+        );
+      });
+      const heldBefore = await page.evaluate(() => window.__lotusDev.getDuel().players.enemy.hand.map((c) => c.defId));
+      const end = this.byTestId('main-action');
+      await this.controlReady(end);
+      if ((await end.getAttribute('data-label')) !== 'End turn') fail(`${this.tag}: ${name}: the primary is not "End turn"`);
+      await this.tap(end);
+      await this.waitDuel(() => !!window.__beat.dawn, null, 10_000, `${name}: his Dawn`);
+      const rec = await page.evaluate(() => window.__beat);
+      // The comparison needs the same visible outcome: he passes at your Dusk in both runs.
+      if (!heldBefore.every((id) => rec.handAtDawn.includes(id))) fail(`${this.tag}: ${name}: Old Ruo cast from ${heldBefore.join(', ')} at your Dusk; this scene needs a hand he passes on (devHooks.ts beatSpec)`);
+      if (!rec.considers) fail(`${this.tag}: ${name}: "Old Ruo considers…" never showed at Dusk`);
+      runs[name] = {
+        considers: Math.round(rec.considers - rec.tap),
+        beat: Math.round((rec.considersEnd || rec.dawn) - rec.considers),
+        dawn: Math.round(rec.dawn - rec.tap),
+        title: rec.title,
+      };
+      if (runs[name].beat < DECISION_BEAT_MS - 30) fail(`${this.tag}: ${name}: the beat showed for ${runs[name].beat} ms (${DECISION_BEAT_MS} wanted)`);
+    }
+    const a = runs.beatWindsown;
+    const b = runs.beatNone;
+    log(
+      `  ${this.tag} decision beat: holding a Windsown trick: considers at +${a.considers} ms for ${a.beat} ms, Dawn at +${a.dawn} ms; ` +
+        `holding none: +${b.considers} ms for ${b.beat} ms, Dawn at +${b.dawn} ms (title "${a.title}")`,
+    );
+    if (Math.abs(a.dawn - b.dawn) > SAME_SCHEDULE_MS) {
+      fail(`${this.tag}: the decision beat leaks his hand: Dawn at +${a.dawn} ms vs +${b.dawn} ms (more than ${SAME_SCHEDULE_MS} ms apart)`);
+    }
+  }
+
+  /**
+   * P3-PROD-02: the block bar with both buttons ("No blocks" and "Confirm blocks"). The title's
+   * single word is never split ("Bloc" / "k"), the how-to hint shows whole, and the info area
+   * keeps its room; then you confirm one block.
+   */
+  async blockBarScene() {
+    const { page } = this;
+    await this.load('block', { hold: true });
+    await page.evaluate(() => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => (s.phase === 'main1' && s.bud.length === 0 && s.priority === null ? { type: 'goToCombat', player: 'enemy' } : null));
+      dev.enemyAction((s) => (s.phase === 'declareAttackers' ? { type: 'declareAttackers', player: 'enemy', attackers: s.players.enemy.spirits.map((x) => x.uid) } : null));
+      dev.holdEnemy(false);
+    });
+    await page.locator('.duel-screen.is-blocking').waitFor({ timeout: 20_000 });
+    await this.byTestId('no-blocks').waitFor();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const t = await this.phaseText();
+    if (t.split.length) fail(`${this.tag}: the block title "${t.title}" splits a word across lines: ${JSON.stringify(t.split)}`);
+    if (t.hintCut) fail(`${this.tag}: the block hint "${t.hint}" is cut off (info area ${t.infoWidth} px)`);
+    if (t.infoWidth < 100) fail(`${this.tag}: the block bar leaves the title and hint ${t.infoWidth} px`);
+    await this.checkDuelBars(`the block bar at ${this.tag}`);
+    await this.shot('block-bar');
+    // One block (your first Swan on his first attacker), then Confirm blocks.
+    const d = await this.duel();
+    const blocker = d.players.player.spirits[0].uid;
+    const attacker = d.combat.attackers[0];
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${attacker}"]`));
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${blocker}"]`));
+    await this.waitDuel(() => !document.querySelector('[data-testid="no-blocks"]'), null, 5_000, 'the block to be set');
+    const confirm = this.byTestId('confirm-blocks');
+    const { duel } = await this.info();
+    await this.controlReady(confirm);
+    await this.tapControl(confirm, duel, 'Confirm blocks');
+    await this.waitDuel(() => window.__lotusDev.getDuel().phase !== 'declareBlockers', null, 10_000, 'the blocks to be declared');
+    log(`  ${this.tag} block bar: "${t.title}" whole, the how-to whole ("${t.hint}", ${t.infoWidth} px), one block confirmed`);
+  }
+
+  /** Plan 5.2 (P2-PROD-4's checklist, the P3 gate): a long Budding title never cuts the card name. */
+  async longTitleScene() {
+    const { page } = this;
+    // Cards, then round-2 rows (carry, WP-06): an ability ("…'s ability → your Countess…", the
+    // plan's own example) and a Spur, whose names must stay whole as the cards' do.
+    const cases = [
+      ['ec_sh_umbravore_the_lantern_eater', 'player', 'card'],
+      ['ec_st_ten_thousand_year_tortoise', 'enemy', 'card'],
+      ['duskwing_bat', 'player', 'card'],
+      ['bd_the_bell_that_says_wait', 'enemy', 'card'],
+      ['sparkcaller_imp', 'enemy', 'trigger'],
+      ['everbud_sapling', 'player', 'spur'],
+    ];
+    const sizes = [];
+    for (const [defId, side, kind] of cases) {
+      const cardName = await page.evaluate(
+        ([id, who, k]) => {
+          const dev = window.__lotusDev;
+          const s = structuredClone(dev.loadFixture('tillDawn', { hold: true }));
+          // A Spur here aims at a spirit of its own side; the rest at the other side's.
+          const victim = k === 'spur' ? who : who === 'player' ? 'enemy' : 'player';
+          s.active = who;
+          s.phase = 'main1';
+          const tmpl = s.players.player.spirits[0];
+          s.players[victim].spirits.push({ ...structuredClone(tmpl), uid: 'u9001', defId: 'ec_sh_countess_of_the_unlit_hall', owner: victim });
+          if (k !== 'card') s.players[who].spirits.push({ ...structuredClone(tmpl), uid: 'u9004', defId: id, owner: who });
+          const source =
+            k === 'trigger'
+              ? { kind: 'trigger', on: 'arrive', uid: 'u9004', defId: id }
+              : k === 'spur'
+                ? { kind: 'spur', uid: 'u9004', defId: id, index: 1 }
+                : { kind: 'card', card: { uid: 'u9003', defId: id, owner: who } };
+          s.bud = [{ id: 'b9002', batch: 'b9002', controller: who, source, target: { kind: 'spirit', uid: 'u9001' } }];
+          s.priority = who === 'player' ? 'enemy' : 'player';
+          s.passedBy = null;
+          s.lastAdd = who;
+          dev.loadFixture(s, { hold: true });
+          return window.__lotus.engine?.getCardDef ? window.__lotus.engine.getCardDef(id).name : null;
+        },
+        [defId, side, kind],
+      );
+      const name = cardName && (kind === 'trigger' ? `${cardName}'s ability` : kind === 'spur' ? `${cardName}'s Spur` : cardName);
+      await this.waitDuel(
+        () => (document.querySelector('[data-testid="phase-title"]')?.textContent ?? '').startsWith('Budding · ') && !!document.querySelector('[data-testid="bud-chip"]'),
+        null,
+        5_000,
+        `the Budding title for ${defId}`,
+      );
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const r = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="phase-title"]');
+        const full = el.textContent ?? '';
+        const arrow = full.indexOf(' → ');
+        const end = arrow >= 0 ? arrow : full.length;
+        // The text node holding the name's last character.
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let node = null;
+        let at = 0;
+        for (let n = walker.nextNode(), off = 0; n; off += n.textContent.length, n = walker.nextNode()) {
+          if (end - 1 < off + n.textContent.length) {
+            node = n;
+            at = end - 1 - off;
+            break;
+          }
+        }
+        const box = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const last = range.getBoundingClientRect();
+        const target = el.querySelector('.phase-title-target');
+        return {
+          title: full,
+          name: full.slice(0, end),
+          clamped: el.scrollHeight > el.clientHeight + 1,
+          nameWhole: last.bottom <= box.bottom + 0.5 && last.right <= box.right + 0.5,
+          targetShown: !!target && !target.hidden,
+          px: parseFloat(getComputedStyle(el).fontSize),
+        };
+      });
+      if (name && !r.name.endsWith(name)) fail(`${this.tag}: the Budding title "${r.title}" does not carry ${name}`);
+      if (r.clamped || !r.nameWhole) fail(`${this.tag}: the Budding title cuts the card name: "${r.title}" (${r.px} px, target ${r.targetShown ? 'shown' : 'dropped'})`);
+      sizes.push(`${kind === 'card' ? '' : `${kind} `}${r.px}px${r.targetShown ? '' : ' (no target)'}`);
+    }
+    await this.shot('long-title');
+    await this.checkDuelBars(`long title at ${this.tag}`);
+    log(`  ${this.tag} long titles: card, ability and Spur names whole (${sizes.join(', ')})`);
+  }
+
+  // ---- WP-08: combat and the round-2 choice surfaces (5.6, 5.4a–5.4d, 5.12) -------------
+
+  tile(uid) {
+    return this.page.locator(`[data-testid="spirit"][data-uid="${uid}"]`);
+  }
+
+  /** The uid of the `i`-th spirit `defId` on `side`'s battlefield. */
+  async spiritUid(side, defId, i = 0) {
+    const d = await this.duel();
+    const uid = d.players[side].spirits.filter((x) => x.defId === defId)[i]?.uid;
+    if (!uid) fail(`${this.tag}: no ${defId} on ${side}'s side`);
+    return uid;
+  }
+
+  /**
+   * 5.12: inside the surface `sel` (and the duel bars): no overflow, every button at least
+   * 44 px each way, and no visible text under 12 px.
+   */
+  async checkSurface(sel, where) {
+    await this.checkDuelBars(where);
+    const bad = await this.page.evaluate((selector) => {
+      const out = [];
+      const roots = [...document.querySelectorAll(selector)];
+      if (!roots.length) return [`${selector} is not on screen`];
+      const vw = document.documentElement.clientWidth;
+      for (const root of roots) {
+        const rr = root.getBoundingClientRect();
+        if (rr.left < -1 || rr.right > vw + 1) out.push(`${selector} sticks out of the screen (${Math.round(rr.left)}–${Math.round(rr.right)} of ${vw})`);
+        for (const el of [root, ...root.querySelectorAll('*')]) {
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          // Overflow: a box whose content is wider than it (and doesn't scroll on purpose; a
+          // tile's name line ends in an ellipsis by design, the details show it whole).
+          const clipped = cs.textOverflow === 'ellipsis' || el.classList.contains('sr-only');
+          if (!clipped && el.scrollWidth > el.clientWidth + 1 && cs.overflowX !== 'auto' && cs.overflowX !== 'scroll' && el.clientWidth > 0 && !['svg', 'path', 'img'].includes(el.tagName.toLowerCase())) {
+            out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} overflows (${el.scrollWidth} > ${el.clientWidth})`);
+          }
+          if (el.matches('button, [role="button"]') && !el.closest('[aria-hidden="true"]')) {
+            if (r.width < 43.5 || r.height < 43.5) out.push(`tap target "${el.getAttribute('data-testid') || el.getAttribute('aria-label') || el.className}" is ${r.width.toFixed(1)}×${r.height.toFixed(1)} px`);
+          }
+          const text = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim()).map((n) => n.textContent.trim()).join(' ');
+          // Decorative layers (aria-hidden: the Bud's peel/pulse miniatures) are pictures, not text.
+          if (text && !el.closest('.sr-only, [aria-hidden="true"]') && parseFloat(cs.fontSize) < 11.95) out.push(`"${text.slice(0, 30)}" (${el.tagName.toLowerCase()}.${[...el.classList].join('.')}) is ${cs.fontSize} (12 px floor)`);
+        }
+      }
+      return out;
+    }, sel);
+    if (bad.length) fail(`${this.tag}: ${where}:\n  ${[...new Set(bad)].join('\n  ')}`);
+  }
+
+  /** His turn: he goes to blows with every spirit (or `pick`). */
+  async enemyAttacks(pick = null) {
+    await this.page.evaluate((p) => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => (s.phase === 'main1' && s.bud.length === 0 && s.priority === null ? { type: 'goToCombat', player: 'enemy' } : null));
+      dev.enemyAction((s) =>
+        s.phase === 'declareAttackers'
+          ? { type: 'declareAttackers', player: 'enemy', attackers: s.players.enemy.spirits.filter((x) => !p || p.includes(x.defId)).map((x) => x.uid) }
+          : null,
+      );
+      dev.holdEnemy(false);
+    }, pick);
+    await this.page.locator('.duel-screen.is-blocking').waitFor({ timeout: 20_000 });
+  }
+
+  /** Tap the pinned primary while it reads Unfurl (you hold the say), until `done` holds. */
+  async unfurlUntil(done, what) {
+    for (let i = 0; i < 12; i++) {
+      await this.waitDuel(
+        (fn) => {
+          const d = window.__lotusDev.getDuel();
+          return new Function('d', `return (${fn})(d)`)(d) || (d.priority === 'player' && !d.choices.length && d.bud.length > 0);
+        },
+        done.toString(),
+        20_000,
+        what,
+      );
+      if (await this.page.evaluate((fn) => new Function('d', `return (${fn})(d)`)(window.__lotusDev.getDuel()), done.toString())) return;
+      const main = this.byTestId('main-action');
+      await this.controlReady(main);
+      const label = await main.getAttribute('data-label');
+      if (label !== 'Unfurl') fail(`${this.tag}: waiting for ${what}, the primary reads "${label}", expected "Unfurl"`);
+      await this.unfurlOnce(main);
+    }
+    fail(`${this.tag}: ${what} never came`);
+  }
+
+  /**
+   * Tap Unfurl once and wait for the log to move. (Not tapControl: a card unfurling into its
+   * own arrival ability leaves the duel's signature as it was, one item on the Bud and your
+   * say, and a retap would unfurl the ability too.)
+   */
+  async unfurlOnce(main) {
+    const n = await this.page.evaluate(() => window.__lotusDev.getDuel().log.length);
+    for (let i = 0; i < 3; i++) {
+      await this.controlReady(main);
+      await this.tap(main);
+      try {
+        await this.page.waitForFunction((k) => window.__lotusDev.getDuel().log.length !== k, n, { timeout: 2_000, polling: 50 });
+        return;
+      } catch {
+        // The tap fell in a debounce: tap again.
+      }
+    }
+    fail(`${this.tag}: tapping Unfurl did nothing`);
+  }
+
+  /** Record whether a surface ever appeared (it can be brief). */
+  async watchFor(testId) {
+    await this.page.evaluate((id) => {
+      const rec = (window.__appeared ??= {});
+      rec[id] = !!document.querySelector(`[data-testid="${id}"]`);
+      const obs = new MutationObserver(() => {
+        if (document.querySelector(`[data-testid="${id}"]`)) rec[id] = true;
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    }, testId);
+  }
+
+  /**
+   * The 350 ms debounce (5.4b, 5.4d): the moment `testId` appears, click it twice (at once and
+   * 120 ms later, both inside the debounce) and note whether the choice was still open 200 ms
+   * after. Call before the surface opens; read `window.__early[testId]` after.
+   */
+  async armEarlyTap(testId) {
+    await this.page.evaluate((id) => {
+      const rec = (window.__early ??= {});
+      rec[id] = { clicked: 0, stillOpen: null };
+      const obs = new MutationObserver(() => {
+        const el = document.querySelector(`[data-testid="${id}"]`);
+        if (!el) return;
+        obs.disconnect();
+        const before = window.__lotusDev.getDuel().choices.length;
+        el.click();
+        rec[id].clicked++;
+        setTimeout(() => {
+          document.querySelector(`[data-testid="${id}"]`)?.click();
+          rec[id].clicked++;
+        }, 120);
+        setTimeout(() => {
+          rec[id].stillOpen = before > 0 && window.__lotusDev.getDuel().choices.length === before;
+        }, 320);
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    }, testId);
+  }
+
+  async expectEarlyTapIgnored(testId, what) {
+    await this.waitDuel((id) => window.__early?.[id]?.stillOpen !== null, testId, 5_000, `the early taps on ${what}`);
+    const rec = await this.page.evaluate((id) => window.__early[id], testId);
+    if (rec.clicked < 2 || !rec.stillOpen) fail(`${this.tag}: ${what} took a tap inside its 350 ms debounce (${JSON.stringify(rec)})`);
+  }
+
+  /**
+   * P4-PROD-01: the moment `testId` first appears, note the effects still playing under it (the
+   * cast spotlights, the Bud's peels, sparks and pinches, falling ghosts) with more than 100 ms to
+   * go. Call before the surface opens; check with `expectNoFxUnder`.
+   */
+  async armFxUnder(testId) {
+    await this.page.evaluate((id) => {
+      const rec = (window.__fxUnder ??= {});
+      rec[id] = null;
+      const look = () => {
+        if (!document.querySelector(`[data-testid="${id}"]`)) return false;
+        const els = [...document.querySelectorAll('[data-testid="enemy-cast"], [data-testid="own-cast"], [data-testid^="bud-fx-"], .spirit.is-ghost')];
+        rec[id] = els.flatMap((el) =>
+          el
+            .getAnimations({ subtree: true })
+            .filter((a) => {
+              if (a.playState !== 'running') return false;
+              const t = a.effect?.getComputedTiming?.();
+              if (!t || t.iterations === Infinity) return false;
+              return (Number(t.endTime) || 0) - (Number(a.currentTime) || 0) > 100;
+            })
+            .map((a) => `${el.getAttribute('data-testid') || [...el.classList].slice(0, 2).join('.')}:${a.animationName ?? 'animation'}`),
+        );
+        return true;
+      };
+      if (look()) return;
+      const obs = new MutationObserver(() => {
+        if (look()) obs.disconnect();
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    }, testId);
+  }
+
+  async expectNoFxUnder(testId, what) {
+    await this.waitDuel((id) => window.__fxUnder?.[id] !== null && window.__fxUnder?.[id] !== undefined, testId, 20_000, `${what} to appear`);
+    const playing = await this.page.evaluate((id) => window.__fxUnder[id], testId);
+    if (playing.length) fail(`${this.tag}: ${what} appeared while the board still played ${[...new Set(playing)].join(', ')} (P4-PROD-01)`);
+  }
+
+  /** The duel log's lines (plain text). */
+  async logLines() {
+    return this.page.evaluate(() => (window.__lotusDev.getDuel().log ?? []).map((l) => (typeof l === 'string' ? l : (l.text ?? JSON.stringify(l)))));
+  }
+
+  /**
+   * 5.6 (5.12): a Thicket block. He attacks with Scorchhorn Bison (5/3) and Mistveil Swan (2/1,
+   * Drift); Pillar Sage can't block the Swan (the reason, a shake); Needlecrown Saguaro and Too
+   * Tall to Argue With join on the Bison: "Thicket ×2 · 5 vs 6" with both fanned. The Glimpse
+   * marks every spirit in combat inside its tile, at least 12 px, and your life chip −2.
+   */
+  async thicketScene() {
+    const { page } = this;
+    await this.load('thicket', { hold: true });
+    await this.enemyAttacks();
+    const bison = await this.spiritUid('enemy', 'em_scorchhorn_bison');
+    const swan = await this.spiritUid('enemy', 'mistveil_swan');
+    const saguaro = await this.spiritUid('player', 'ec_bl_needlecrown_saguaro');
+    const stalker = await this.spiritUid('player', 'ec_sh_hollowhorn_stalker');
+    const sage = await this.spiritUid('player', 'pillar_sage');
+    // LR-22: the how-to whole beside both buttons.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const how = await this.phaseText();
+    if (how.hintCut) fail(`${this.tag}: the block how-to "${how.hint}" is cut off (info ${how.infoWidth} px)`);
+    if (!/Tap again to add a Thicket/.test(how.hint)) fail(`${this.tag}: the block hint reads "${how.hint}"`);
+    await this.shot('thicket-how');
+    // An illegal join: the reason as a toast, and the attacker shakes.
+    await this.tap(this.tile(sage));
+    await this.tap(this.tile(swan));
+    await this.waitDuel(() => !!document.querySelector('.toast'), null, 5_000, 'the reason Pillar Sage cannot block the Swan');
+    const toast = (await page.locator('.toast').innerText()).trim();
+    if (!/Needs Drift or Canopy to block it/.test(toast)) fail(`${this.tag}: the illegal join says "${toast}"`);
+    if (!(await page.locator(`[data-uid="${swan}"] .fx-refuse`).count())) fail(`${this.tag}: the illegal join did not shake the Swan`);
+    await this.tap(this.tile(sage)); // drop the pending blocker
+    // The Thicket: two blockers on the Bison.
+    await this.tap(this.tile(saguaro));
+    await this.tap(this.tile(bison));
+    await this.tap(this.tile(stalker));
+    await this.tap(this.tile(bison));
+    const chip = page.locator(`[data-uid="${bison}"] [data-testid="thicket-chip"]`);
+    await chip.waitFor({ timeout: 5_000 });
+    const chipText = await chip.getAttribute('data-text');
+    if (chipText !== 'Thicket ×2 · 5 vs 6') fail(`${this.tag}: the Thicket chip reads "${chipText}"`);
+    const fan = await page.locator(`[data-uid="${bison}"] .thicket-fan-card`).count();
+    if (fan !== 2) fail(`${this.tag}: the Thicket fans ${fan} blockers, expected 2`);
+    // The Glimpse (FC-02): marks inside the tiles, at least 12 px; your life −2 (the Swan).
+    const marks = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="glimpse-mark"]')].map((m) => {
+        const t = m.closest('[data-testid="spirit"]').getBoundingClientRect();
+        const r = m.getBoundingClientRect();
+        return {
+          uid: m.closest('[data-testid="spirit"]').dataset.uid,
+          text: m.textContent,
+          px: parseFloat(getComputedStyle(m).fontSize),
+          inside: r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.top >= t.top - 0.5 && r.bottom <= t.bottom + 0.5,
+        };
+      }),
+    );
+    const life = await page.locator('[data-testid="player-portrait"] [data-testid="glimpse-life"]').innerText().catch(() => '');
+    // The Bison takes 1 + 3 and falls; its 5 go 3 to the Stalker (falls) and the rest with it.
+    if (marks.length < 2) fail(`${this.tag}: the Glimpse marks ${marks.length} spirits (${JSON.stringify(marks)})`);
+    for (const m of marks) {
+      if (m.px < 12) fail(`${this.tag}: a Glimpse mark is ${m.px} px (12 px floor)`);
+      if (!m.inside) fail(`${this.tag}: a Glimpse mark sticks out of its tile (LR-10)`);
+    }
+    if (!marks.some((m) => m.uid === bison && m.text === '🥀')) fail(`${this.tag}: the Glimpse doesn't show the Bison falling: ${JSON.stringify(marks)}`);
+    if (life.trim() !== '−2') fail(`${this.tag}: your life chip reads "${life}", expected −2`);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const glimpseHint = await this.phaseText();
+    if (!/if nothing changes$/.test(glimpseHint.hint) || glimpseHint.hintCut) fail(`${this.tag}: the hint with blocks planned reads "${glimpseHint.hint}"${glimpseHint.hintCut ? ' (cut off)' : ''}`);
+    // LR-10: the pair badges stay inside their tiles.
+    const badges = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="pair-badge"]')].filter((b) => {
+        const t = b.closest('[data-testid="spirit"]').getBoundingClientRect();
+        const r = b.getBoundingClientRect();
+        return r.top < t.top - 0.5 || r.bottom > t.bottom + 0.5;
+      }).length,
+    );
+    if (badges) fail(`${this.tag}: ${badges} pair badges sit outside their tiles (LR-10)`);
+    await this.checkSurface('[data-testid="field-enemy"], [data-testid="field-player"]', `the Thicket at ${this.tag}`);
+    await this.shot('thicket');
+    // Unassign the Stalker (a tap), then join it again.
+    await this.tap(this.tile(stalker));
+    await this.waitDuel((u) => (document.querySelector(`[data-uid="${u}"] [data-testid="thicket-chip"]`) ?? null) === null, bison, 5_000, 'the Thicket to break up');
+    await this.tap(this.tile(stalker));
+    await this.tap(this.tile(bison));
+    await chip.waitFor({ timeout: 5_000 });
+    const confirm = this.byTestId('confirm-blocks');
+    const { duel } = await this.info();
+    await this.tapControl(confirm, duel, 'Confirm blocks');
+    await this.waitDuel(() => window.__lotusDev.getDuel().phase !== 'declareBlockers', null, 10_000, 'the Thicket to be declared');
+    const d = await this.duel();
+    const declared = Object.entries(d.combat?.blocks ?? {}).filter(([, a]) => a === bison).length;
+    if (d.combat && declared !== 2) fail(`${this.tag}: the declared Thicket holds ${declared} blockers`);
+    log(`  ${this.tag} Thicket: "${chipText}", fan of 2, illegal join "${toast}", ${marks.length} Glimpse marks (${marks.map((m) => m.text).join(' ')}), life −2`);
+  }
+
+  /**
+   * FC-05 and the Rake (5.6, 5.12): tap Wildfire Wyrm in main1 (gold outline, `Attack ×1`), tap
+   * it: no attack step. He blocks with five; at your Brink the `Rake` chip opens the sheet:
+   * needs per row, 🌵 on the Nettle rows, `→ Old Ruo` locked; it scrolls inside at 360×640.
+   */
+  async rakeScene() {
+    const { page } = this;
+    await this.load('rake', { hold: true });
+    const wyrm = await this.spiritUid('player', 'wildfire_wyrm');
+    await this.tap(this.tile(wyrm));
+    await this.waitDuel((u) => !!document.querySelector(`[data-uid="${u}"].is-planned`), wyrm, 5_000, 'the planned attacker');
+    if (!(await page.locator(`[data-uid="${wyrm}"] [data-testid="sword-ribbon"]`).count())) fail(`${this.tag}: the planned attacker has no sword ribbon (LR-10)`);
+    const attack = this.byTestId('main-action');
+    await this.controlReady(attack);
+    const label = await attack.getAttribute('data-label');
+    if (label !== 'Attack ×1') fail(`${this.tag}: with one planned attacker the primary reads "${label}"`);
+    await this.shot('rake-planned');
+    await page.evaluate(() => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) =>
+        s.phase === 'declareBlockers' && s.combat
+          ? { type: 'declareBlockers', player: 'enemy', blocks: Object.fromEntries(s.players.enemy.spirits.map((x) => [x.uid, s.combat.attackers[0]])) }
+          : null,
+      );
+      dev.holdEnemy(false);
+    });
+    const { duel } = await this.info();
+    await this.tapControl(attack, duel, 'Attack ×1');
+    // No attack step: the declaration goes out by itself after Rustle.
+    await this.waitDuel(() => window.__lotusDev.getDuel().phase === 'brink' && window.__lotusDev.getDuel().priority === 'player', null, 20_000, 'your Brink');
+    if (await this.visible(page.locator('.duel-screen.is-choosing-attack'))) fail(`${this.tag}: pre-selection still showed the attack step`);
+    const rakeChip = this.byTestId('rake-chip');
+    await rakeChip.waitFor({ timeout: 5_000 });
+    await this.checkDuelBars(`Brink with the Rake chip at ${this.tag}`);
+    await this.shot('rake-brink');
+    await this.controlReady(rakeChip);
+    await this.tap(rakeChip);
+    const sheet = this.byTestId('rake-sheet');
+    await sheet.waitFor();
+    await page.waitForTimeout(450); // the sheet slides up
+    const rows = page.locator('[data-testid="rake-row"]');
+    const n = await rows.count();
+    if (n !== 5) fail(`${this.tag}: the Rake sheet has ${n} blocker rows, expected 5`);
+    const texts = await rows.allInnerTexts();
+    if (!texts.every((t) => /needs \d/.test(t))) fail(`${this.tag}: a Rake row has no "needs N": ${JSON.stringify(texts)}`);
+    const nettles = texts.filter((t) => t.includes('🌵')).length;
+    if (nettles !== 2) fail(`${this.tag}: ${nettles} Rake rows warn of Nettle, expected 2`);
+    const player = this.byTestId('rake-player');
+    if ((await player.getAttribute('aria-disabled')) !== 'true') fail(`${this.tag}: the → Old Ruo row is enabled before every blocker has lethal`);
+    if (!/→ Old Ruo/.test(await player.innerText())) fail(`${this.tag}: the Overgrow row reads "${await player.innerText()}"`);
+    // 5.12: at 360×640 the body scrolls inside, the buttons stay on screen.
+    const body = await page.evaluate(() => {
+      const b = document.querySelector('.rake-sheet .sheet-body');
+      const c = document.querySelector('[data-testid="rake-confirm"]').getBoundingClientRect();
+      return { scrolls: b.scrollHeight > b.clientHeight + 1, confirmOn: c.bottom <= innerHeight + 0.5 && c.top >= 0 };
+    });
+    if (this.viewport[1] <= 640 && !body.scrolls) fail(`${this.tag}: the Rake sheet doesn't scroll inside at ${this.tag}`);
+    if (!body.confirmOn) fail(`${this.tag}: the Rake sheet's Confirm is off screen`);
+    await this.checkSurface('.rake-sheet', `the Rake sheet at ${this.tag}`);
+    await this.shot('rake-sheet');
+    // A long press clears a row, a tap adds 1 (the Swan's, scrolled into view), Auto restores.
+    const auto = await page.evaluate(() => [...document.querySelectorAll('[data-testid="rake-row"]')].map((r) => Number(r.dataset.n)));
+    const full = auto.findIndex((x) => x > 0);
+    const nAt = (i) => page.evaluate((k) => Number(document.querySelectorAll('[data-testid="rake-row"]')[k].dataset.n), i);
+    const held = rows.nth(full);
+    await held.scrollIntoViewIfNeeded();
+    await held.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 3 });
+    await page.waitForTimeout(800);
+    await held.dispatchEvent('pointerup', { pointerType: 'touch', isPrimary: true, pointerId: 3 });
+    await this.waitDuel((k) => Number(document.querySelectorAll('[data-testid="rake-row"]')[k].dataset.n) === 0, full, 3_000, 'a long press to clear a row');
+    // A long press swallows the release's click for 900 ms (useLongPress); no release click came.
+    await page.waitForTimeout(950);
+    const last = rows.nth(n - 1);
+    await last.scrollIntoViewIfNeeded();
+    const before = await nAt(n - 1);
+    await this.tap(last);
+    await this.waitDuel(([k, b]) => Number(document.querySelectorAll('[data-testid="rake-row"]')[k].dataset.n) === b + 1, [n - 1, before], 3_000, 'a tap to add 1');
+    await this.tap(this.byTestId('rake-auto'));
+    await this.waitDuel((a) => [...document.querySelectorAll('[data-testid="rake-row"]')].map((r) => Number(r.dataset.n)).join() === a.join(), auto, 3_000, 'Auto to restore the split');
+    const split = await page.evaluate(() => [...document.querySelectorAll('[data-testid="rake-row"]')].map((r) => Number(r.dataset.n)));
+    const confirm = this.byTestId('rake-confirm');
+    if (await confirm.isDisabled()) fail(`${this.tag}: Confirm is disabled on the Auto split ${split.join('/')}`);
+    await this.tap(confirm);
+    await page.locator('.rake-sheet').waitFor({ state: 'detached' });
+    const d = await this.duel();
+    const rake = d.combat?.rake?.[wyrm];
+    if (!rake) fail(`${this.tag}: Confirm sent no Rake (combat.rake ${JSON.stringify(d.combat?.rake)})`);
+    log(`  ${this.tag} Rake: planned → Attack ×1 → Brink; ${n} rows (${nettles} 🌵), → Old Ruo locked, split ${split.join('/')} sent${body.scrolls ? ', body scrolls' : ''}`);
+  }
+
+  /** LR-03: an 8v8 board at 360×640; he attacks with all eight and every attacker shows. */
+  async eightByEightScene() {
+    const { page } = this;
+    await this.load('eightByEight', { hold: true });
+    await this.enemyAttacks();
+    await page.waitForTimeout(500);
+    const r = await page.evaluate(() => {
+      const d = window.__lotusDev.getDuel();
+      const field = document.querySelector('[data-testid="field-enemy"]');
+      const row = field.querySelector('.field-row').getBoundingClientRect();
+      const hidden = d.combat.attackers.filter((u) => {
+        const t = document.querySelector(`[data-testid="spirit"][data-uid="${u}"]`).getBoundingClientRect();
+        return t.left < row.left - 1 || t.right > row.right + 1 || t.top < 0 || t.bottom > innerHeight || t.width < 40;
+      });
+      return { n: d.combat.attackers.length, hidden: hidden.length, layout: field.dataset.layout, width: Math.round(document.querySelector(`[data-uid="${d.combat.attackers[0]}"]`).getBoundingClientRect().width) };
+    });
+    if (r.n !== 8) fail(`${this.tag}: ${r.n} attackers, expected 8`);
+    if (r.hidden) fail(`${this.tag}: ${r.hidden} of 8 attackers are off screen while you block (layout ${r.layout})`);
+    await this.checkDuelBars(`8v8 blocks at ${this.tag}`);
+    await this.shot('8v8-block');
+    log(`  ${this.tag} 8v8: every attacker on screen while you block (layout ${r.layout}, ${r.width} px tiles)`);
+  }
+
+  /**
+   * The order sheet (5.4b, 5.12): under Till dawn, his Cinder Arrow fells your Ninelife
+   * Gravecat beside Barrowlight Necromancer; Perennial and the recall need an order.
+   */
+  async orderScene() {
+    const { page } = this;
+    await this.load('order', { hold: true });
+    const pill = this.byTestId('till-dawn');
+    await pill.waitFor();
+    await this.tap(pill);
+    await this.waitDuel(() => window.__lotus.store.getState().stops.tillDawn === true, null, 3_000, 'Till dawn on');
+    await this.armEarlyTap('order-confirm');
+    await this.armFxUnder('order-sheet');
+    await page.evaluate(() => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => {
+        const arrow = s.players.enemy.hand.find((c) => c.defId === 'cinder_arrow');
+        const cat = s.players.player.spirits.find((x) => x.defId === 'ec_sh_ninelife_gravecat');
+        return arrow && cat ? { type: 'cast', player: 'enemy', uid: arrow.uid, target: { kind: 'spirit', uid: cat.uid } } : null;
+      });
+      dev.holdEnemy(false);
+    });
+    const sheet = this.byTestId('order-sheet');
+    await sheet.waitFor({ timeout: 20_000 });
+    // P4-PROD-01: the cast, its unfurl, the Gravecat's fall and the bud beat have played.
+    await this.expectNoFxUnder('order-sheet', 'the order sheet');
+    await this.expectEarlyTapIgnored('order-confirm', '`Let them bud`');
+    // P4-PROD-05: the bar under the backdrop shows no title, hint or button of its own.
+    const bar = await page.evaluate(() => {
+      const shown = (el) => !!el && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== 'none';
+      return {
+        buttons: [...document.querySelectorAll('[data-testid="phase-bar"] .phase-actions button')].map((b) => b.getAttribute('data-label')),
+        title: shown(document.querySelector('[data-testid="phase-bar"] .phase-title')),
+        hint: shown(document.querySelector('[data-testid="phase-hint"]')),
+      };
+    });
+    if (bar.buttons.length || bar.title || bar.hint) fail(`${this.tag}: under the order sheet the phase bar still shows ${JSON.stringify(bar)} (P4-PROD-05)`);
+    // Quietly (5.8): no wake alert, and Till dawn stays on.
+    const wakes = await page.evaluate(() => window.__lotusDev.wakes());
+    if (wakes.alerts > 0) fail(`${this.tag}: the order sheet under Till dawn played a wake alert`);
+    const rows = page.locator('[data-testid="order-row"]');
+    const first = await rows.allInnerTexts();
+    if (first.length !== 2 || !/Ninelife Gravecat[\s\S]*Perennial/.test(first[0]) || !/Barrowlight Necromancer[\s\S]*Spirit falls/.test(first[1])) {
+      fail(`${this.tag}: the order sheet's rows read ${JSON.stringify(first)}`);
+    }
+    const instruction = (await this.byTestId('order-instruction').innerText()).trim();
+    if (instruction !== 'The top one unfurls first. Tap ↑ to move one up.') fail(`${this.tag}: the instruction reads "${instruction}"`);
+    if (await page.locator('.order-grip').count()) fail(`${this.tag}: a drag grip shows though the drag didn't ship`);
+    if (await rows.nth(0).locator('[data-testid="order-up"]').count()) fail(`${this.tag}: the top row has an ↑ button`);
+    const size = await page.evaluate(() => {
+      const s = document.querySelector('[data-testid="order-sheet"]').getBoundingClientRect();
+      const c = document.querySelector('[data-testid="order-confirm"]').getBoundingClientRect();
+      return { h: s.height, vh: innerHeight, confirmOn: c.bottom <= innerHeight + 0.5 && c.top >= s.top, right: innerWidth - c.right };
+    });
+    const max = this.viewport[1] <= 640 ? 0.7 : 0.6;
+    if (size.h > size.vh * max + 1) fail(`${this.tag}: the order sheet is ${Math.round(size.h)} px tall (at most ${Math.round(max * 100)}%)`);
+    if (!size.confirmOn) fail(`${this.tag}: Let them bud is off screen`);
+    await this.checkSurface('[data-testid="order-sheet"]', `the order sheet at ${this.tag}`);
+    await this.shot('order-sheet');
+    // The backdrop and a swipe-down do nothing.
+    await page.touchscreen.tap(Math.round(this.viewport[0] / 2), 60);
+    const cdp = await this.touchSession();
+    const handle = await this.byTestId('order-handle').boundingBox();
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 7, radiusX: 4, radiusY: 4, force: 1 }] : [] });
+    const x = handle.x + handle.width / 2;
+    await touch('touchStart', { x, y: handle.y + 10 });
+    for (let i = 1; i <= 8; i++) {
+      await touch('touchMove', { x, y: handle.y + 10 + i * 30 });
+      await page.waitForTimeout(16);
+    }
+    await touch('touchEnd', null);
+    await page.waitForTimeout(400);
+    const still = await page.evaluate(() => !!document.querySelector('[data-testid="order-sheet"]') && window.__lotusDev.getDuel().choices[0]?.kind === 'order');
+    if (!still) fail(`${this.tag}: the backdrop or a swipe-down dismissed the order sheet`);
+    // The handle folds it to a peek of the board, and back (the handle may have taken the swipe's tap).
+    const peeked = async () => page.evaluate(() => document.querySelector('[data-testid="order-sheet"]').classList.contains('is-peek'));
+    if (await peeked()) await this.tap(this.byTestId('order-handle'));
+    await this.tap(this.byTestId('order-handle'));
+    const peek = await page.evaluate(() => ({ on: document.querySelector('[data-testid="order-sheet"]').classList.contains('is-peek'), h: document.querySelector('[data-testid="order-sheet"]').getBoundingClientRect().height }));
+    if (!peek.on || peek.h > this.viewport[1] * 0.25 + 1) fail(`${this.tag}: the handle's peek is ${Math.round(peek.h)} px (${peek.on ? 'peeking' : 'not peeking'})`);
+    await this.shot('order-peek');
+    await this.tap(this.byTestId('order-handle'));
+    await rows.first().waitFor();
+    // ↑ on the recall row: it unfurls first.
+    await this.tap(rows.nth(1).locator('[data-testid="order-up"]'));
+    await this.waitDuel(() => /Barrowlight/.test(document.querySelector('[data-testid="order-row"]')?.textContent ?? ''), null, 3_000, 'the recall row on top');
+    const sig = await this.info();
+    await this.tapControl(this.byTestId('order-confirm'), sig.duel, 'Let them bud');
+    await this.waitDuel(() => !window.__lotusDev.getDuel().choices.length && !document.querySelector('[data-testid="order-sheet"]'), null, 10_000, 'the order to be given');
+    const tillDawn = await page.evaluate(() => window.__lotus.store.getState().stops.tillDawn);
+    if (!tillDawn) fail(`${this.tag}: Till dawn went off after the order sheet`);
+    // The recall unfurled before Perennial (the log keeps the unfurl order).
+    await this.waitDuel(() => window.__lotusDev.getDuel().bud.length === 0, null, 15_000, 'the Bud to empty');
+    const lines = await this.logLines();
+    const recall = lines.findIndex((l) => /Barrowlight Necromancer/.test(l) && /unfurl/i.test(l));
+    const perennial = lines.findIndex((l) => /Ninelife Gravecat/.test(l) && /unfurl/i.test(l));
+    if (recall < 0 || (perennial >= 0 && perennial < recall)) fail(`${this.tag}: the unfurl order is wrong: ${JSON.stringify(lines.slice(-8))}`);
+    log(`  ${this.tag} order sheet: quiet under Till dawn, ${Math.round(size.h)} px, debounce held, backdrop/swipe ignored, peek, ↑, recall first`);
+  }
+
+  /**
+   * The stake prompt (5.4d, 5.12): you cast Cinder Arrow, he answers with What the Heron Asks
+   * (enemyAction), you tap Unfurl; the card asks. `Stake 2` in the first run (at Old Ruo),
+   * `Don't stake` in the second (at his Pillar Sage).
+   */
+  async stakeScene() {
+    const { page } = this;
+    for (const pay of [true, false]) {
+      await this.load('stake', { hold: true });
+      await page.evaluate(() => {
+        window.__lotusDev.enemyAction((s) => {
+          const top = s.bud[s.bud.length - 1];
+          const heron = s.players.enemy.hand.find((c) => c.defId === 'bd_what_the_heron_asks');
+          return top && top.controller === 'player' && heron ? { type: 'cast', player: 'enemy', uid: heron.uid, target: { kind: 'bud', id: top.id } } : null;
+        });
+        window.__lotusDev.holdEnemy(false);
+      });
+      const d0 = await this.duel();
+      const arrow = d0.players.player.hand.find((c) => c.defId === 'cinder_arrow').uid;
+      const sage = d0.players.enemy.spirits.find((x) => x.defId === 'pillar_sage').uid;
+      const target = pay ? { kind: 'player', player: 'enemy' } : { kind: 'spirit', uid: sage };
+      await this.tapPlay(arrow, target);
+      await this.waitDuel(() => window.__lotusDev.getDuel().bud.length === 2, null, 15_000, 'his Heron on your rite');
+      await this.armEarlyTap(pay ? 'stake-pay' : 'stake-decline');
+      await this.armFxUnder('stake-prompt');
+      await this.unfurlUntil((d) => d.choices[0]?.kind === 'stake', 'the stake prompt');
+      const prompt = this.byTestId('stake-prompt');
+      await prompt.waitFor();
+      // P4-PROD-01: the Heron's spotlight and its peel have played before the prompt asks.
+      await this.expectNoFxUnder('stake-prompt', 'the stake prompt');
+      await page.waitForFunction(() => !!document.querySelector('[data-testid="stake-prompt"][data-anchor]'));
+      await this.expectEarlyTapIgnored(pay ? 'stake-pay' : 'stake-decline', pay ? '`Stake 2`' : "`Don't stake`");
+      // No timeout: it waits.
+      await page.waitForTimeout(1_200);
+      if (!(await this.visible(prompt))) fail(`${this.tag}: the stake prompt went away on its own`);
+      const q = (await this.byTestId('stake-question').innerText()).trim();
+      if (q !== 'Stake 2 to keep Cinder Arrow budding?') fail(`${this.tag}: the stake question reads "${q}"`);
+      const geo = await page.evaluate((t) => {
+        const r = document.querySelector('[data-testid="stake-prompt"]').getBoundingClientRect();
+        const box = (sel) => document.querySelector(sel)?.getBoundingClientRect() ?? null;
+        const hit = (b) => !!b && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
+        const targetSel = t.kind === 'player' ? `[data-testid="${t.player}-portrait"]` : `[data-testid="spirit"][data-uid="${t.uid}"]`;
+        const title = document.querySelector('[data-testid="phase-title"]');
+        return {
+          anchor: document.querySelector('[data-testid="stake-prompt"]').dataset.anchor,
+          h: r.height,
+          vh: innerHeight,
+          coversChip: hit(box('[data-testid="bud-chip"]')),
+          coversTarget: hit(box(targetSel)),
+          titleShown: !!title && title.getBoundingClientRect().height > 0 && getComputedStyle(title.closest('.phase-title')).display !== 'none',
+          pips: document.querySelectorAll('.stake-pip').length,
+          outlined: document.querySelectorAll('[data-paying="true"]').length,
+          pay: document.querySelector('[data-testid="stake-pay"]')?.getAttribute('data-label'),
+          decline: document.querySelector('[data-testid="stake-decline"]')?.getAttribute('data-label'),
+          previewLines: Math.round(document.querySelector('[data-testid="stake-preview"]').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('[data-testid="stake-preview"]')).lineHeight || '16')),
+        };
+      }, target);
+      if (geo.h > geo.vh * 0.3 + 1) fail(`${this.tag}: the stake prompt is ${Math.round(geo.h)} px tall (at most 30%)`);
+      if (geo.coversChip) fail(`${this.tag}: the stake prompt covers the Bud chip`);
+      if (geo.coversTarget) fail(`${this.tag}: the stake prompt covers Cinder Arrow's target (anchor ${geo.anchor})`);
+      if (geo.titleShown) fail(`${this.tag}: the phase bar's title shows under the stake prompt`);
+      if (geo.pips !== 2 || geo.outlined < 1) fail(`${this.tag}: the payment preview shows ${geo.pips} pips and ${geo.outlined} outlined sources`);
+      if (geo.pay !== 'Stake 2' || geo.decline !== "Don't stake") fail(`${this.tag}: the answers read "${geo.pay}" / "${geo.decline}"`);
+      await this.checkSurface('[data-testid="stake-prompt"]', `the stake prompt at ${this.tag}`);
+      await this.shot(`stake-${pay ? 'pay' : 'decline'}`);
+      const { duel } = await this.info();
+      await this.tapControl(this.byTestId(pay ? 'stake-pay' : 'stake-decline'), duel, pay ? 'Stake 2' : "Don't stake");
+      await this.waitDuel(() => !window.__lotusDev.getDuel().choices.length, null, 10_000, 'the stake answer');
+      await this.unfurlUntil((d) => d.bud.length === 0, 'the Bud to empty');
+      // The duel log as shown (5.9: "Old Ruo", not the engine's "Enemy").
+      await this.unstaged();
+      await this.tap(this.byTestId('log-button'));
+      const logEl = this.byTestId('duel-log');
+      await logEl.waitFor();
+      const shown = await logEl.innerText();
+      await this.tap(this.byTestId('sheet-close'));
+      await page.locator('.overlay').waitFor({ state: 'detached' });
+      const want = pay ? 'You stake 2: Cinder Arrow keeps budding.' : "You don't stake 2: Old Ruo nips Cinder Arrow.";
+      if (!shown.includes(want)) fail(`${this.tag}: the duel log doesn't show "${want}": ${JSON.stringify(shown.split('\n').slice(-6))}`);
+      const d = await this.duel();
+      if (pay && d.players.enemy.life !== 17) fail(`${this.tag}: the staked Cinder Arrow didn't hit (enemy life ${d.players.enemy.life})`);
+      log(`  ${this.tag} stake prompt (${pay ? 'Stake 2' : "Don't stake"}): anchored ${geo.anchor}, ${Math.round(geo.h)} px, debounce held, no timeout, "${want}"`);
+    }
+  }
+
+  /**
+   * Re-aim (5.4c, 5.12): The Gleaner aimed at his Mistveil Swan; he returns the Swan to his
+   * hand (Receding Wave); its arrival buds with two targets left.
+   */
+  async reaimScene() {
+    const { page } = this;
+    await this.load('reaim', { hold: true });
+    await page.evaluate(() => {
+      window.__lotusDev.enemyAction((s) => {
+        const wave = s.players.enemy.hand.find((c) => c.defId === 'receding_wave');
+        const swan = s.players.enemy.spirits.find((x) => x.defId === 'mistveil_swan');
+        return s.bud.length && wave && swan ? { type: 'cast', player: 'enemy', uid: wave.uid, target: { kind: 'spirit', uid: swan.uid } } : null;
+      });
+      window.__lotusDev.holdEnemy(false);
+    });
+    const d0 = await this.duel();
+    const gleaner = d0.players.player.hand.find((c) => c.defId === 'hollow_reaper').uid;
+    const swan = d0.players.enemy.spirits.find((x) => x.defId === 'mistveil_swan').uid;
+    await this.tapPlay(gleaner, { kind: 'spirit', uid: swan });
+    await this.unfurlUntil((d) => d.choices[0]?.kind === 'aim', 'the re-aim');
+    const banner = this.byTestId('aim-banner');
+    await banner.waitFor();
+    const text = (await banner.innerText()).trim();
+    if (text !== 'Its target is gone: choose another') fail(`${this.tag}: the re-aim banner reads "${text}"`);
+    await this.expectText('phase-title', /^Budding · The Gleaner's ability$/, 'the re-aim title');
+    const main = this.byTestId('main-action');
+    if (!(await main.isDisabled()) && (await main.getAttribute('aria-disabled')) !== 'true') fail(`${this.tag}: the primary is enabled during a re-aim`);
+    const targets = page.locator('[data-testid="spirit"].is-target');
+    const n = await targets.count();
+    if (n !== 2) fail(`${this.tag}: ${n} targets glow for the re-aim, expected 2`);
+    await this.checkSurface('[data-testid="aim-banner"]', `the re-aim banner at ${this.tag}`);
+    await this.shot('reaim');
+    // A stray tap (your own Gleaner) shakes the banner; nothing is chosen.
+    const mine = await this.spiritUid('player', 'hollow_reaper');
+    await this.tap(this.tile(mine));
+    await this.waitDuel(() => !!document.querySelector('.aim-banner-text.is-shaking'), null, 3_000, 'the banner to shake');
+    if ((await this.duel()).choices[0]?.kind !== 'aim') fail(`${this.tag}: a stray tap answered the re-aim`);
+    const pick = await targets.first().getAttribute('data-uid');
+    await this.tap(targets.first());
+    await this.waitDuel(() => !window.__lotusDev.getDuel().choices.length, null, 10_000, 'the re-aim to be answered');
+    await this.waitDuel((u) => !window.__lotusDev.getDuel().players.enemy.spirits.some((x) => x.uid === u), pick, 15_000, 'the new target to fall');
+    log(`  ${this.tag} re-aim: banner "${text}", primary disabled, ${n} targets, stray tap shook it, re-aimed`);
+  }
+
+  /** Trigger-only say (R-P11, 5.12): under Wide awake, Pillar Sage's dawn ability at your Dawn. */
+  async dawnSayScene() {
+    const { page } = this;
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ wake: 'wide' }));
+    await this.load('dawnSay', { hold: true });
+    await page.evaluate(() => window.__lotusDev.holdEnemy(false));
+    // Wide awake stops at his Dusk too: pass it (To dawn) until your Dawn's say.
+    for (let i = 0; i < 6; i++) {
+      await this.waitDuel(() => window.__lotusDev.getDuel().priority === 'player', null, 20_000, 'a say');
+      const d = await this.duel();
+      // The dawn say (R-P11): your ability budding before the draw (`resume: 'draw'`).
+      if (d.active === 'player' && d.resume === 'draw' && d.bud.length > 0) break;
+      const { duel } = await this.info();
+      const main = this.byTestId('main-action');
+      await this.controlReady(main);
+      await this.tapControl(main, duel, await main.getAttribute('data-label'));
+    }
+    await this.waitDuel(
+      () => {
+        const d = window.__lotusDev.getDuel();
+        return d.active === 'player' && d.resume === 'draw' && d.priority === 'player' && d.bud.length > 0;
+      },
+      null,
+      5_000,
+      'the say at your Dawn',
+    );
+    await this.unstaged();
+    await this.expectText('phase-hint', /^Dawn · before the draw$/, 'the dawn say hint');
+    const main = this.byTestId('main-action');
+    await this.controlReady(main);
+    if ((await main.getAttribute('data-label')) !== 'Unfurl') fail(`${this.tag}: the dawn say's primary is not Unfurl`);
+    await this.checkSurface('[data-testid="phase-bar"]', `the dawn say at ${this.tag}`);
+    await this.shot('dawn-say');
+    await this.unfurlUntil((d) => d.bud.length === 0, 'the dawn ability');
+    log(`  ${this.tag} trigger-only say: "Dawn · before the draw", Unfurl`);
+  }
+
+  /**
+   * Ability rows (5.4a, 5.12): under Wide awake, his Someone Brought Matches arrives (its
+   * ability row wraps to two lines at 360, the ribbon ≥ 12 px, the ability reminder), then his
+   * Elder Solcinder fells your three Sprouts: one "×3" recall row, and no order sheet.
+   */
+  async abilityRowsScene() {
+    const { page } = this;
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ wake: 'wide' }));
+    await this.load('abilityRows', { hold: true });
+    await this.watchFor('order-sheet');
+    await page.evaluate(() => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => {
+        const imp = s.players.enemy.hand.find((c) => c.defId === 'sparkcaller_imp');
+        return imp && s.phase === 'main1' ? { type: 'cast', player: 'enemy', uid: imp.uid, target: { kind: 'player', player: 'player' } } : null;
+      });
+      dev.holdEnemy(false);
+    });
+    // His Matches' arrival buds: an enemy ability row.
+    await this.unfurlUntil((d) => d.bud.some((b) => b.source?.kind !== 'card' && b.controller === 'enemy'), 'his arrival ability');
+    await this.unstaged();
+    await this.tap(this.byTestId('bud-chip'));
+    const row = page.locator('[data-testid="bud-row"]').first();
+    await row.waitFor();
+    const r = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="bud-row"]');
+      const ribbon = el.querySelector('[data-testid="bud-ribbon"]');
+      const name = el.querySelector('.bud-row-name');
+      const lh = parseFloat(getComputedStyle(name).lineHeight) || 18;
+      const nameR = name.getBoundingClientRect();
+      const lineR = el.querySelector('.bud-row-line').getBoundingClientRect();
+      // P4-PROD-06: the "·" before the label shows only between the name and it on one line.
+      const headR = el.querySelector('[data-testid="bud-row-head"]').getBoundingClientRect();
+      const sepR = el.querySelector('[data-testid="bud-row-sep"]').getBoundingClientRect();
+      return {
+        sepShown: sepR.right > headR.left + 0.5,
+        text: el.innerText.replace(/\s+/g, ' ').trim(),
+        ribbon: ribbon?.textContent ?? null,
+        ribbonPx: ribbon ? parseFloat(getComputedStyle(ribbon).fontSize) : 0,
+        twoLines: lineR.top >= nameR.bottom - 1,
+        nameLines: Math.round(nameR.height / lh),
+        h: el.getBoundingClientRect().height,
+      };
+    });
+    if (!/Someone Brought Matches/.test(r.text) || r.ribbon !== 'On arrival') fail(`${this.tag}: the ability row reads "${r.text}" (ribbon "${r.ribbon}")`);
+    if (r.ribbonPx < 12) fail(`${this.tag}: the ribbon text is ${r.ribbonPx} px (12 px floor)`);
+    if (this.viewport[0] <= 360 && !r.twoLines) fail(`${this.tag}: the Matches row doesn't wrap to two lines at ${this.tag}`);
+    if (r.twoLines && r.sepShown) fail(`${this.tag}: the wrapped ability row starts its second line with "·" (P4-PROD-06)`);
+    if (!r.twoLines && !r.sepShown) fail(`${this.tag}: the one-line ability row lost its "·" between the name and the label`);
+    if (!(await this.visible(this.byTestId('ability-reminder')))) fail(`${this.tag}: no ability reminder under the Bud sheet's header`);
+    await this.checkSurface('.bud-sheet, [data-testid="bud-row"]', `the Bud sheet's ability row at ${this.tag}`);
+    await this.shot('ability-row');
+    await this.tap(this.byTestId('sheet-close'));
+    await page.locator('.overlay').waitFor({ state: 'detached' });
+    // Then Elder Solcinder: its arrival fells your three Sprouts; three recalls bud as one row.
+    await page.evaluate(() =>
+      window.__lotusDev.enemyAction((s) => {
+        const elder = s.players.enemy.hand.find((c) => c.defId === 'elder_solcinder');
+        return elder && s.bud.length === 0 ? { type: 'cast', player: 'enemy', uid: elder.uid } : null;
+      }),
+    );
+    await this.unfurlUntil((d) => d.bud.filter((b) => b.controller === 'player').length >= 3 || !!d.choices.length, 'the three recalls');
+    const d = await this.duel();
+    if (d.choices.length) fail(`${this.tag}: three identical recalls opened a ${d.choices[0].kind} choice`);
+    await this.unstaged();
+    await this.tap(this.byTestId('bud-chip'));
+    await page.locator('[data-testid="bud-row"]').first().waitFor();
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-testid="bud-row"]')].map((el) => ({ copies: el.dataset.copies ?? '1', text: el.innerText.replace(/\s+/g, ' ').trim() })));
+    if (!rows.some((x) => x.copies === '3' && /Barrowlight Necromancer/.test(x.text) && /×3/.test(x.text))) fail(`${this.tag}: no "×3" recall row: ${JSON.stringify(rows)}`);
+    await this.checkSurface('.bud-sheet', `the ×3 row at ${this.tag}`);
+    await this.shot('ability-copies');
+    await this.tap(this.byTestId('sheet-close'));
+    await page.locator('.overlay').waitFor({ state: 'detached' });
+    if (await page.evaluate(() => !!window.__appeared?.['order-sheet'])) fail(`${this.tag}: an order sheet opened for identical copies`);
+    log(`  ${this.tag} ability rows: "${r.text}" (${r.twoLines ? 'two lines' : 'one line'}, ribbon ${r.ribbonPx} px), "×3" recall row, no order sheet`);
+  }
+  // ---- P4 fixes ----------------------------------------------------------------------
+
+  /**
+   * FC-05 after Rustle (5.6, P4-RULES-01): plan Mistveil Swan and Pillar Sage, tap `Attack ×2`
+   * holding nothing. At your Rustle his Cinder Arrow fells the Swan: it buds, unfurls and Rustle
+   * closes inside his one action, so no resting state shows it budding. The Sage stays planned
+   * and the declaration waits for your confirm.
+   */
+  async rustleConfirmScene() {
+    const { page } = this;
+    await this.load('rustleConfirm', { hold: true });
+    const swan = await this.spiritUid('player', 'mistveil_swan');
+    const sage = await this.spiritUid('player', 'pillar_sage');
+    for (const uid of [swan, sage]) {
+      await this.tap(this.tile(uid));
+      await this.waitDuel((u) => !!document.querySelector(`[data-uid="${u}"].is-planned`), uid, 5_000, 'a planned attacker');
+    }
+    const attack = this.byTestId('main-action');
+    await this.controlReady(attack);
+    const label = await attack.getAttribute('data-label');
+    if (label !== 'Attack ×2') fail(`${this.tag}: with two planned attackers the primary reads "${label}"`);
+    await page.evaluate((target) => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => {
+        const arrow = s.players.enemy.hand.find((c) => c.defId === 'cinder_arrow');
+        return s.phase === 'rustle' && s.active === 'player' && s.bud.length === 0 && arrow
+          ? { type: 'cast', player: 'enemy', uid: arrow.uid, target: { kind: 'spirit', uid: target } }
+          : null;
+      });
+      dev.holdEnemy(false);
+    }, swan);
+    const { duel } = await this.info();
+    await this.tapControl(attack, duel, 'Attack ×2');
+    await this.waitDuel(
+      (u) => {
+        const d = window.__lotusDev.getDuel();
+        return d.phase === 'declareAttackers' && !d.players.player.spirits.some((x) => x.uid === u);
+      },
+      swan,
+      20_000,
+      'the Swan to fall at your Rustle',
+    );
+    await this.unstaged();
+    // Give a wrongful auto-declaration time to go out.
+    await page.waitForTimeout(1_500);
+    const d = await this.duel();
+    if (d.phase !== 'declareAttackers' || (d.combat?.attackers?.length ?? 0) > 0) {
+      fail(`${this.tag}: the planned attack went out on its own after his Arrow budded at your Rustle (${d.phase}, attackers ${JSON.stringify(d.combat?.attackers)})`);
+    }
+    if (!(await this.visible(page.locator('.duel-screen.is-choosing-attack')))) fail(`${this.tag}: no attack step to re-confirm after Rustle`);
+    const confirm = this.byTestId('confirm-attack');
+    await this.controlReady(confirm);
+    const again = await confirm.getAttribute('data-label');
+    if (again !== 'Attack ×1') fail(`${this.tag}: the re-confirm reads "${again}", expected "Attack ×1" (the Sage still planned)`);
+    if (!(await page.locator(`[data-uid="${sage}"].is-lifted`).count())) fail(`${this.tag}: the Sage is no longer chosen for the re-confirm`);
+    await this.checkDuelBars(`the Rustle re-confirm at ${this.tag}`);
+    await this.shot('rustle-reconfirm');
+    const before = (await this.logLines()).length;
+    const sig = await this.info();
+    await this.tapControl(confirm, sig.duel, 'Attack ×1');
+    await this.waitDuel(() => window.__lotusDev.getDuel().phase !== 'declareAttackers', null, 10_000, 'the confirmed attack');
+    const attacks = (await this.logLines()).slice(before).filter((l) => / attacks?\b/.test(l));
+    if (attacks.length !== 1 || !/Pillar Sage/.test(attacks[0]) || /Swan/.test(attacks[0])) fail(`${this.tag}: the confirmed attack reads ${JSON.stringify(attacks)}, expected the Sage alone`);
+    log(`  ${this.tag} Rustle re-confirm: his Arrow felled the Swan inside one action; the Sage waited for "Attack ×1"`);
+  }
+
+  /** The duel screen and the page never scroll sideways. */
+  async horizontalOverflow() {
+    return this.page.evaluate(() => {
+      const root = document.querySelector('[data-testid="duel-screen"]');
+      const doc = document.documentElement;
+      return { page: doc.scrollWidth - doc.clientWidth, screen: root ? root.scrollWidth - root.clientWidth : 0 };
+    });
+  }
+
+  /**
+   * LR-03, 5.6 (P4-PROD-03): his five spirits fill one row edge to edge; his Bisons at both ends
+   * each get a Thicket of three. Both chips stay on screen, still under their tiles, and the duel
+   * never scrolls sideways. (The scene fails if the row doesn't reach the edges, so it can't pass
+   * without testing the edge.)
+   */
+  async thicketEdgeScene() {
+    const { page } = this;
+    await this.load('thicketEdge', { hold: true });
+    await this.enemyAttacks(['em_scorchhorn_bison']);
+    const d0 = await this.duel();
+    const [first, last] = d0.combat.attackers;
+    const sages = d0.players.player.spirits.filter((x) => x.defId === 'pillar_sage').map((x) => x.uid);
+    const saguaros = d0.players.player.spirits.filter((x) => x.defId === 'ec_bl_needlecrown_saguaro').map((x) => x.uid);
+    for (const [blockers, attacker] of [[sages, last], [saguaros, first]]) {
+      for (const b of blockers) {
+        await this.tap(this.tile(b));
+        await this.tap(this.tile(attacker));
+      }
+      await this.waitDuel((u) => document.querySelector(`[data-uid="${u}"] [data-testid="thicket-chip"]`)?.getAttribute('data-text')?.startsWith('Thicket ×3'), attacker, 5_000, 'a Thicket of three');
+    }
+    await page.waitForTimeout(400);
+    const r = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      return [...document.querySelectorAll('[data-testid="thicket"]')].map((t) => {
+        const tr = t.getBoundingClientRect();
+        const tile = t.closest('[data-testid="spirit"]').getBoundingClientRect();
+        return {
+          left: Math.round(tr.left),
+          right: Math.round(tr.right),
+          vw,
+          shift: t.style.getPropertyValue('--thicket-dx') || '0',
+          under: tr.left < tile.right && tr.right > tile.left,
+          edge: Math.round(Math.min(tile.left, vw - tile.right)),
+        };
+      });
+    });
+    const layout = await page.evaluate(() => document.querySelector('[data-testid="field-enemy"]').dataset.layout);
+    if (r.length !== 2) fail(`${this.tag}: ${r.length} Thickets shown, expected 2`);
+    if (!r.some((t) => t.edge <= 20)) fail(`${this.tag}: no Thicket sits on a tile at the screen's edge (layout ${layout}, ${JSON.stringify(r)}): the scene tests nothing`);
+    for (const t of r) {
+      if (t.left < 0 || t.right > t.vw) fail(`${this.tag}: a Thicket chip runs past the screen (${t.left}–${t.right} of ${t.vw}, layout ${layout})`);
+      if (!t.under) fail(`${this.tag}: a Thicket chip slid away from its tile (${JSON.stringify(t)})`);
+    }
+    const over = await this.horizontalOverflow();
+    if (over.page > 0 || over.screen > 0) fail(`${this.tag}: the duel scrolls sideways with Thickets at the row's ends (${JSON.stringify(over)})`);
+    await this.checkDuelBars(`Thickets at a row's ends at ${this.tag}`);
+    await this.shot('thicket-edge');
+    log(`  ${this.tag} Thickets at the row's ends (layout ${layout}): chips at ${r.map((t) => `${t.left}–${t.right} (slid ${t.shift}, tile ${t.edge} px from the edge)`).join(', ')}; no sideways scroll`);
+  }
+
+  /**
+   * FC-02, LR-03 (P4-PROD-04): on the 8v8 board both fields wrap to two rows. You block an
+   * attacker in his far row with a spirit in your far row (and a near pair); each line's ends sit
+   * on its own attacker and blocker, never on a tile of the neighbouring row.
+   */
+  async blockLinesScene() {
+    const { page } = this;
+    await this.load('eightByEight', { hold: true });
+    await this.enemyAttacks();
+    await page.waitForTimeout(400);
+    const rows = await page.evaluate(() => {
+      const tiles = (side) =>
+        [...document.querySelectorAll(`[data-testid="field-${side}"] [data-testid="spirit"]`)].map((t) => ({ uid: t.dataset.uid, top: Math.round(t.getBoundingClientRect().top) }));
+      return { enemy: tiles('enemy'), player: tiles('player'), layouts: [...document.querySelectorAll('.field')].map((f) => f.dataset.layout) };
+    });
+    const d0 = await this.duel();
+    const blockable = new Set(d0.players.enemy.spirits.filter((x) => x.defId === 'pillar_sage' || x.defId === 'em_scorchhorn_bison').map((x) => x.uid));
+    const enemyTops = [...new Set(rows.enemy.map((t) => t.top))].sort((a, b) => a - b);
+    const playerTops = [...new Set(rows.player.map((t) => t.top))].sort((a, b) => a - b);
+    const far = (list, top) => list.filter((t) => t.top === top).map((t) => t.uid);
+    // His far row is the top one, yours the bottom one; the near rows face the phase bar.
+    const pairs = [
+      [far(rows.player, playerTops[playerTops.length - 1])[0], far(rows.enemy, enemyTops[0]).find((u) => blockable.has(u))],
+      [far(rows.player, playerTops[0])[0], far(rows.enemy, enemyTops[enemyTops.length - 1]).find((u) => blockable.has(u))],
+    ].filter(([b, a], i, all) => b && a && all.findIndex(([y, x]) => x === a || y === b) === i);
+    if (pairs.length === 0) fail(`${this.tag}: no blockable attacker for the block-lines check (${JSON.stringify(rows)})`);
+    for (const [b, a] of pairs) {
+      await this.tap(this.tile(b));
+      await this.tap(this.tile(a));
+      await this.waitDuel((u) => !!document.querySelector(`[data-testid="spirit"][data-uid="${u}"] [data-testid="pair-badge"]`), b, 5_000, 'a planned block');
+    }
+    await page.waitForTimeout(500);
+    const ends = await page.evaluate(() => {
+      const svg = document.querySelector('.block-lines');
+      if (!svg) return null;
+      const box = svg.getBoundingClientRect();
+      const at = (x, y) => document.elementFromPoint(box.left + x, box.top + y)?.closest('[data-testid="spirit"]')?.dataset.uid ?? null;
+      return [...svg.querySelectorAll('g')].map((g) => {
+        const l = g.querySelector('line.block-line');
+        const n = (k) => Number(l.getAttribute(k));
+        return { top: at(n('x1'), n('y1')), bottom: at(n('x2'), n('y2')) };
+      });
+    });
+    if (!ends || ends.length !== pairs.length) fail(`${this.tag}: ${ends?.length ?? 0} block lines drawn for ${pairs.length} planned blocks`);
+    for (const [b, a] of pairs) {
+      const line = ends.find((e) => e.top === a);
+      if (!line) fail(`${this.tag}: no block line starts on its attacker ${a}; the ends land on ${JSON.stringify(ends)} (layouts ${rows.layouts.join('/')})`);
+      if (line.bottom !== b) fail(`${this.tag}: the block line from ${a} ends on ${line.bottom}, not on its blocker ${b} (layouts ${rows.layouts.join('/')})`);
+    }
+    await this.checkDuelBars(`block lines on the 8v8 board at ${this.tag}`);
+    await this.shot('block-lines');
+    log(`  ${this.tag} block lines (layouts ${rows.layouts.join('/')}): ${pairs.length} lines, each end on its own attacker and blocker`);
+  }
+}
