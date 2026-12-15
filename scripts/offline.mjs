@@ -50,7 +50,7 @@ async function buildInto(outDir, tag) {
     build: { outDir, emptyOutDir: true },
     plugins: [buildTag(tag)],
   });
-  const manifest = JSON.parse(readFileSync(path.join(outDir, '.vite', 'manifest.json'), 'utf8'));
+  const manifest = JSON.parse(readFileSync(path.join(outDir, 'precache-manifest.json'), 'utf8'));
   const sw = readFileSync(path.join(outDir, 'sw.js'), 'utf8');
   const stamp = /const BUILD = '([^']*)';/.exec(sw)?.[1];
   if (!stamp || stamp === 'dev') fail(`build ${tag}: sw.js was not stamped with a build hash`);
@@ -330,7 +330,7 @@ async function main() {
     await first.goto(url, { waitUntil: 'load' });
     await first.getByTestId('home-screen').waitFor();
     log(`online: worker active (${JSON.stringify(await check.waitControlled(first))})`);
-    const reportA = await check.cacheReport(first, ['index.html', '.vite/manifest.json', ...filesA]);
+    const reportA = await check.cacheReport(first, ['index.html', 'precache-manifest.json', ...filesA]);
     if (reportA.keys.length !== 1) fail(`expected one lotus cache, found ${reportA.keys.join(', ')}`);
     if (reportA.missing.length) fail(`not precached: ${reportA.missing.join(', ')}`);
     if (!reportA.keys[0].endsWith(a.stamp)) fail(`cache ${reportA.keys[0]} is not build A's (${a.stamp})`);

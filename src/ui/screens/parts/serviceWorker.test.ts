@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { buildStamp, stampServiceWorkerSource } from '../../../../vite.config';
+import viteConfig, { buildStamp, PRECACHE_MANIFEST, stampServiceWorkerSource } from '../../../../vite.config';
 
 const SW_SOURCE = readFileSync(new URL('../../../../public/sw.js', import.meta.url), 'utf8');
 const ORIGIN = 'https://garden.test';
@@ -94,7 +94,7 @@ function build(tag: string, { manifest = true }: { manifest?: boolean } = {}): R
     'icon.svg': '<svg/>',
   };
   if (manifest)
-    files['.vite/manifest.json'] = JSON.stringify({
+    files['precache-manifest.json'] = JSON.stringify({
       'index.html': { file: entry, isEntry: true, css: [`assets/index-${tag}.css`], dynamicImports: ['src/Herbarium.tsx'], assets: ['assets/aiWorker-w1.js'] },
       'src/Herbarium.tsx': { file: 'assets/Herbarium-h1.js', isDynamicEntry: true, css: ['assets/Herbarium-h1.css'] },
       '_worker_assets/aiWorker-w1.js': { file: 'assets/aiWorker-w1.js', isWorker: true },
@@ -198,7 +198,7 @@ async function installed(files = build('a1'), opts: { active?: boolean } = {}) {
 describe('service worker: precache from the build manifest', () => {
   it('precaches index.html and every file the manifest lists: lazy chunks, their CSS and the AI worker', async () => {
     const { cache, sw } = await installed();
-    for (const p of ['index.html', 'assets/index-a1.js', 'assets/index-a1.css', 'assets/Herbarium-h1.js', 'assets/Herbarium-h1.css', 'assets/aiWorker-w1.js', '.vite/manifest.json', 'manifest.webmanifest'])
+    for (const p of ['index.html', 'assets/index-a1.js', 'assets/index-a1.css', 'assets/Herbarium-h1.js', 'assets/Herbarium-h1.css', 'assets/aiWorker-w1.js', 'precache-manifest.json', 'manifest.webmanifest'])
       expect(cache.has(p), p).toBe(true);
     // The protocol mark, so the next version knows this page can show the update toast.
     expect(cache.has('__lotus-sw-protocol')).toBe(true);
@@ -315,6 +315,14 @@ describe('service worker: updates (FC-08)', () => {
     expect(keys).not.toContain('lotus-v2-0.2.0-old');
     expect(keys).toContain('someone-else');
     expect(keys.filter((k) => k.startsWith('lotus-'))).toHaveLength(1);
+  });
+
+  it('the build writes Vite’s manifest where the worker reads it, outside any dot-folder', () => {
+    const cfg = viteConfig as { build?: { manifest?: unknown } };
+    expect(cfg.build?.manifest).toBe(PRECACHE_MANIFEST);
+    // Some hosts and upload steps leave out dot-files and dot-folders (such as `.vite/`).
+    expect(PRECACHE_MANIFEST.split('/').some((part) => part.startsWith('.'))).toBe(false);
+    expect(SW_SOURCE).toContain(`new URL('./${PRECACHE_MANIFEST}', SCOPE)`);
   });
 
   it('the build stamps BUILD, so a new build is a new worker script with its own cache', async () => {

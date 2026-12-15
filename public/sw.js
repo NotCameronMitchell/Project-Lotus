@@ -7,7 +7,8 @@
  *   this script too: the browser installs the new worker, which precaches the
  *   new build (lazy chunks included) even when VERSION wasn't bumped.
  * - Precache (plan 7.2, 8.3 WP-16): index.html, plus every file of Vite's build
- *   manifest (`build.manifest: true` writes `.vite/manifest.json`): the entry
+ *   manifest (vite.config.ts writes it to `precache-manifest.json`, not to the
+ *   default `.vite/` folder, which some hosts leave out): the entry
  *   chunk and its CSS, every lazy chunk and its CSS, the AI worker (an entry
  *   with `isWorker`) and every asset a chunk imports (Drop 2's art chunk and
  *   font included). All of these are required (a failed fetch fails the install,
@@ -46,7 +47,7 @@ const PROTOCOL = 1;
 const SCOPE = self.registration.scope;
 const INDEX_URL = new URL('./index.html', SCOPE).href;
 const ASSETS_PREFIX = new URL('./assets/', SCOPE).href;
-const MANIFEST_URL = new URL('./.vite/manifest.json', SCOPE).href;
+const MANIFEST_URL = new URL('./precache-manifest.json', SCOPE).href;
 /** A cache entry marking a cache as written by a worker that speaks the update protocol. */
 const PROTOCOL_URL = new URL('./__lotus-sw-protocol', SCOPE).href;
 const NAV_TIMEOUT_MS = 3500;
