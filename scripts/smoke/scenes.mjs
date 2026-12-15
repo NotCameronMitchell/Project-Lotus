@@ -1920,7 +1920,13 @@ export class Scenes extends DuelBots(SmokeBase) {
     log(`  ${this.tag} cue tour: drag, energy, debuff, heal, drop, extra turn, wheel, wilt, win ("${end.result}", life shown ${end.shown} at ${end.engine}, ${end.continues} Continue) and loss`);
   }
 
-  /** A real touch drag (CDP touch events) from the centre of `from` to the centre of `to`. */
+  /**
+   * A real touch drag (CDP touch events) from the centre of `from` to the centre of `to`. The
+   * finger rests on the target before it lifts, as a drop does (the target lights first): a
+   * release at full speed makes Chromium's gesture detector start a fling, and the next touch
+   * that stops it gets no click (tap suppression), so a tap soon after would be lost to the
+   * browser, not to the app.
+   */
   async touchDrag(from, to) {
     const a = await from.boundingBox();
     const b = await to.boundingBox();
@@ -1936,6 +1942,10 @@ export class Scenes extends DuelBots(SmokeBase) {
       await touch('touchMove', { x: start.x + (end.x - start.x) * k, y: start.y + (end.y - start.y) * k });
       await this.page.waitForTimeout(16);
       if (i === 8) line = await this.visible(this.byTestId('drag-link'));
+    }
+    for (let i = 0; i < 4; i++) {
+      await touch('touchMove', end);
+      await this.page.waitForTimeout(30);
     }
     await touch('touchEnd', null);
     return line;
