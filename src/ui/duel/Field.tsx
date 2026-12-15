@@ -533,11 +533,13 @@ function useFlip(rowRef: { current: HTMLElement | null }, rootRef: { current: HT
     const root = rootRef.current;
     if (!row || !root) return;
     const next = new Map<string, Box>();
-    for (const el of Array.from(row.children) as HTMLElement[]) {
-      if (el.dataset.testid !== 'spirit' || !el.dataset.uid) continue;
-      const box = layoutBox(el, root);
-      next.set(el.dataset.uid, box);
-      const old = boxes.current.get(el.dataset.uid);
+    // All reads, then all writes: a started animation dirties its tile's style, which the next
+    // tile's read would recalculate.
+    const tiles = (Array.from(row.children) as HTMLElement[]).filter((el) => el.dataset.testid === 'spirit' && !!el.dataset.uid);
+    for (const el of tiles) next.set(el.dataset.uid!, layoutBox(el, root));
+    for (const el of tiles) {
+      const box = next.get(el.dataset.uid!)!;
+      const old = boxes.current.get(el.dataset.uid!);
       if (!old || calm || typeof el.animate !== 'function' || box.w === 0) continue;
       const dx = old.x + old.w / 2 - (box.x + box.w / 2);
       const dy = old.y + old.h / 2 - (box.y + box.h / 2);

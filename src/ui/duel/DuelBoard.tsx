@@ -507,7 +507,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     setSpurAim({ uid, index: option.index, targets: option.targets });
   };
 
-  const gems = spurGems(duel);
+  const gems = useMemo(() => spurGems(duel), [duel]);
   const spurButton = (uid: string) => {
     const gem = gems.get(uid);
     const src = spurSource(duel, uid);
@@ -787,13 +787,14 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const budTargets = new Set([...aimKeys].filter((k) => k.startsWith('b:')));
 
   // ---- derived view data -----------------------------------------------------
-  const looks = new Map<string, HandLook>(hand.map((c) => [c.uid, handLook(duel, c.uid)]));
+  // PF-01: worked out once per duel state (the board re-renders for every fx beat and drag move).
+  const looks = useMemo(() => new Map<string, HandLook>(duel.players.player.hand.map((c) => [c.uid, handLook(duel, c.uid)])), [duel]);
   const liveAttackers = attackMode || preselect ? plannedAttackers(duel, planned) : [];
   const blocks = blockMode ? sanitizeBlocks(duel, plan.blocks) : {};
   const blockers = blockMode ? possibleBlockers(duel) : [];
   const incoming = blockMode ? incomingDamage(duel, blocks) : null;
   const combatAttackers = duel.combat?.attackers ?? [];
-  const budRows = budView(duel);
+  const budRows = useMemo(() => budView(duel), [duel]);
   /** The blocks on show: your plan while you declare, else the declared ones (pair badges and lines, FC-02). */
   const inCombatView = !!duel.combat && (phase === 'declareBlockers' || phase === 'brink');
   const seenBlocks = inCombatView ? shownBlocks(duel, blockMode ? blocks : null) : {};
@@ -813,8 +814,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const glimpseText = glimpse ? glimpseSummary(duel, glimpse, enemyName) : null;
   const lethal = lethalToYou(duel, glimpse);
 
-  const enemyViews = getSpiritViews(duel, 'enemy');
-  const playerViews = getSpiritViews(duel, me);
+  const enemyViews = useMemo(() => getSpiritViews(duel, 'enemy'), [duel]);
+  const playerViews = useMemo(() => getSpiritViews(duel, me), [duel, me]);
   const attackPower = liveAttackers.reduce((n, u) => n + (playerViews.find((v) => v.uid === u)?.power ?? 0), 0);
   const viewsBy = new Map([...enemyViews, ...playerViews].map((v) => [v.uid, v]));
 

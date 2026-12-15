@@ -283,7 +283,8 @@ export function CardFace(props: CardFaceProps) {
       // Settling changes nothing on screen: no re-render for it.
       if (next.steps !== fit.steps || next.dots !== fit.dots || next.cut !== fit.cut) setFitState(next);
     };
-    // PF-01: measured before the next paint, not inside the task that rendered the face.
+    // PF-01: measured before the next paint, not inside the task that rendered the face; in a
+    // frame that is already long it waits for the next one (`canWait`).
     let stop: (() => void) | null = null;
     const cancel = beforePaint(() => {
       const wait = nearRef.current ? null : deferTarget(body);
@@ -295,7 +296,7 @@ export function CardFace(props: CardFaceProps) {
         nearRef.current = true;
         measure();
       });
-    });
+    }, true);
     return () => {
       cancel();
       stop?.();
