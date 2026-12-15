@@ -23,6 +23,7 @@ import { withGhosts } from './fx';
 import { GlimpseMarker } from './Glimpse';
 import type { GlimpseUi } from './Glimpse';
 import { useElementSize } from './hooks';
+import { duplicateIndex, tileNameFit } from './tileName';
 
 /** The bramble of the Thicket chip (interim SVG, 5.6; the icon set redraws it in Drop 2). */
 export function BrambleIcon({ size = 14 }: { size?: number }) {
@@ -103,6 +104,10 @@ export interface SpiritTileProps {
   floats?: FloatFx[];
   onTap?: (uid: string) => void;
   onGem?: (uid: string, el: HTMLElement) => void;
+  /** LR-06: the tile's number among its twins on this side (1, 2, …), when it has any. */
+  dup?: number;
+  /** LR-03: a compact tile (no name band). */
+  compact?: boolean;
 }
 
 function statClass(current: number, printed: number): string {
@@ -129,7 +134,7 @@ export function tileKeywords(kws: readonly Keyword[], w: number): { shown: Keywo
 }
 
 /** One spirit on the battlefield. Tap = act (per mode); long-press = details. */
-export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, onGem }: SpiritTileProps) {
+export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, onGem, dup, compact }: SpiritTileProps) {
   const def = view.def;
   const shownT = view.toughness - view.damage;
   const lp = useLongPress(
@@ -176,12 +181,15 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
     .filter(Boolean)
     .join(' ');
 
+  // LR-06: the name band: one line, else two (down to the 12 px floor); compact tiles have none.
+  const nameFit = compact ? null : tileNameFit(def.name, width);
   const style = {
     '--sw': `${width}px`,
+    ...(nameFit ? { '--band': `${nameFit.band}px`, '--name-px': `${nameFit.px}px` } : {}),
     ...(ghost ? { '--ghost-delay': `${ghost.delay}ms` } : {}),
     ...(ghost?.dissolve !== undefined ? { '--dissolve': `${ghost.dissolve}ms` } : {}),
   } as JSX.CSSProperties;
-  const label = `${view.owner === 'player' ? 'Your' : 'Enemy'} ${def.name}, ${view.power}/${shownT}${view.exhausted ? ', exhausted' : ''}${
+  const label = `${view.owner === 'player' ? 'Your' : 'Enemy'} ${def.name}${dup ? ` ${dup}` : ''}, ${view.power}/${shownT}${view.exhausted ? ', exhausted' : ''}${
     kws.length ? `, ${kws.map((k) => KEYWORD_INFO[k].name).join(', ')}` : ''
   }`;
 
@@ -228,8 +236,17 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
                 </span>
               )}
               {ui.sleepy && (
-                <span class="spirit-sleepy" title="Just arrived: can't attack this turn" aria-hidden="true">
-                  💤
+                <>
+                  {/* FC-20: a settling shimmer at the tile's base, and a 16 px 💤. */}
+                  <span class="spirit-settle" data-testid="spirit-settle" aria-hidden="true" />
+                  <span class="spirit-sleepy" data-testid="spirit-sleepy" title="Just arrived: can't attack this turn" aria-hidden="true">
+                    💤
+                  </span>
+                </>
+              )}
+              {dup !== undefined && (
+                <span class="spirit-dup" data-testid="spirit-dup" aria-hidden="true">
+                  {dup}
                 </span>
               )}
               <span class="spirit-pt" aria-hidden="true">
@@ -237,7 +254,11 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
                 <span class="spirit-pt-sep">/</span>
                 <span class={view.damage > 0 ? 'stat-hurt' : statClass(view.toughness, def.toughness ?? 0)}>{shownT}</span>
               </span>
-              <span class="spirit-name">{def.name}</span>
+              {nameFit && (
+                <span class={`spirit-name ${nameFit.lines === 2 ? 'is-two' : ''} ${nameFit.cut ? 'is-cut' : ''}`} data-testid="spirit-name">
+                  {def.name}
+                </span>
+              )}
             </div>
           </div>
           {buff && <span class="spirit-buff-ring" style={{ '--fx-delay': `${buff.delay}ms` } as JSX.CSSProperties} />}
@@ -544,6 +565,8 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
     if (first) row.scrollTo({ left: Math.max(0, first.offsetLeft - 12), behavior: 'smooth' });
   }, [focusKey, scrolls]);
 
+  // LR-06: twins on this side get an index dot (live spirits only, in board order).
+  const dups = duplicateIndex(views.map((v) => ({ uid: v.uid, defId: v.def.id })));
   const marksBy = new Map<string, MarkFx[]>();
   for (const m of marks) {
     const list = marksBy.get(m.uid) ?? [];
@@ -583,6 +606,8 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
             floats={floatsBy.get(view.uid)}
             onTap={(uid) => onTap(uid, owner)}
             onGem={onGem}
+            dup={ghost ? undefined : dups.get(view.uid)}
+            compact={layout.compact}
           />
         ))}
       </div>

@@ -616,11 +616,12 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 27%;
+  z-index: 1;
+  height: var(--band, 27%);
   padding: 0 5cqw;
   display: block;
   text-align: center;
-  font-size: max(var(--fs-xs), 13.5cqw);
+  font-size: var(--name-px, max(var(--fs-xs), 13.5cqw));
   font-weight: 800;
   line-height: calc(var(--sw) * 1.3 * 0.27 - 4px);
   letter-spacing: -0.01em;
@@ -634,7 +635,7 @@
 .spirit-pt {
   position: absolute;
   right: 3cqw;
-  bottom: calc(27% + 3cqw);
+  bottom: calc(var(--band, 27%) + 3cqw);
   z-index: 1;
   display: inline-flex;
   align-items: baseline;
@@ -721,7 +722,7 @@
   padding: 1cqw 2cqw;
   border-radius: 6cqw;
   background: rgba(10, 6, 22, 0.6);
-  font-size: max(11px, 15cqw);
+  font-size: max(16px, 17cqw);
   line-height: 1.1;
   animation: sleepy calc(2400ms * var(--anim)) ease-in-out infinite;
 }
@@ -757,10 +758,110 @@
   font-style: italic;
 }
 
-/* exhausted: tilted + dimmed */
+/* LR-04: an exhausted spirit stays in colour and bows: an 8° tilt, a 4 px drop and 12% dim, no
+   glyph. Grayscale is the look of a fall only. */
 .spirit.is-exhausted .spirit-body {
-  transform: rotate(9deg) scale(0.9);
-  filter: saturate(0.4) brightness(0.62);
+  transform: translateY(4px) rotate(8deg);
+  filter: brightness(0.88);
+}
+
+/* LR-06: a name that needs two lines wraps (down to the 12 px floor) instead of being cut. */
+.spirit-name.is-two {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  padding-top: 2px;
+  line-height: 1.08;
+  white-space: normal;
+  overflow-wrap: break-word;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+
+/* LR-06: the duplicate index dot: twins on one side are numbered. */
+.spirit-dup {
+  position: absolute;
+  left: 3cqw;
+  bottom: calc(var(--band, 27%) + 3cqw);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 9px;
+  font-size: var(--fs-xs);
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #1a0f2e;
+  background: rgba(255, 244, 214, 0.95);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+.field-row.is-compact .spirit-dup {
+  bottom: 3cqw;
+}
+
+/* FC-20: "just arrived": a settling shimmer at the tile's base under a 16 px 💤. Only opacity and
+   a transform move (AF-18). */
+.spirit-settle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--band, 27%);
+  z-index: 1;
+  height: 34%;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(0deg, rgba(196, 224, 255, 0.34), rgba(196, 224, 255, 0));
+  animation: settle-breathe calc(2200ms * var(--anim)) ease-in-out infinite;
+}
+
+.spirit-settle::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 -40%;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  animation: settle-sweep calc(2200ms * var(--anim)) ease-in-out infinite;
+}
+
+.field-row.is-compact .spirit-settle {
+  bottom: 0;
+}
+
+@keyframes settle-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes settle-sweep {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(350%);
+  }
+}
+
+:root.calm-motion .spirit-settle,
+:root.calm-motion .spirit-settle::after,
+.duel-screen[data-idle] .spirit-settle,
+.duel-screen[data-idle] .spirit-settle::after {
+  animation-play-state: paused;
+}
+
+:root.calm-motion .spirit-settle::after {
+  display: none;
 }
 
 /* selection modes */
@@ -798,12 +899,13 @@
     0 10px 22px rgba(0, 0, 0, 0.6);
 }
 
+/* Not usable in this mode: darker, still in colour (grayscale is a fall's look, LR-04). */
 .spirit.is-dim .spirit-body {
-  filter: saturate(0.35) brightness(0.5);
+  filter: saturate(0.75) brightness(0.5);
 }
 
 .spirit.is-dim.is-exhausted .spirit-body {
-  filter: saturate(0.3) brightness(0.42);
+  filter: saturate(0.75) brightness(0.44);
 }
 
 /* combat: attackers step toward the opponent */
@@ -2843,13 +2945,14 @@ html.is-card-dragging * {
   padding-right: 4px;
 }
 
+/* LR-04: an exhausted talisman bows like a spirit, in colour. */
 .talisman-chip.is-exhausted {
-  opacity: 0.55;
+  opacity: 0.85;
 }
 
 .talisman-chip.is-exhausted .talisman-art {
-  filter: saturate(0.35) brightness(0.7);
-  transform: rotate(-10deg) scale(0.92);
+  filter: brightness(0.88);
+  transform: translateY(2px) rotate(8deg);
 }
 
 .talisman-chip.is-exhausted .talisman-makes {
