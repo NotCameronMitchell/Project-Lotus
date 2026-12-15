@@ -96,6 +96,7 @@ export class Smoke extends DuelBots(SmokeBase) {
       await this.waitUntil(() => window.__lotus.store.getState().meta.settings.fastAnimations === true);
     }
     await this.calmMotion();
+    await this.checkMusic();
     await this.tap(this.byTestId('topbar-back'));
     await this.byTestId('home-screen').waitFor();
     await this.calmLoops('Home', { expectLoops: true });
@@ -129,6 +130,45 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.fullHarvest();
     await this.proxyRuns();
     this.checkErrors();
+  }
+
+  // ---- music (SH-07) -------------------------------------------------------------
+
+  /**
+   * The Music row ships with the bed, off by default (5.10). On, the bed plays notes through
+   * the music bus, and a cue ducks the bus 6 dB; off again, it stops. It stays off for the rest
+   * of the smoke run (the default).
+   */
+  async checkMusic() {
+    const row = this.byTestId('setting-music');
+    if (!(await this.visible(row))) fail('Settings shows no Music row, though the music module ships (SH-07)');
+    const st0 = await this.page.evaluate(() => ({ on: window.__lotus.store.getState().meta.settings.music, ...window.__lotus.music.stats() }));
+    if (st0.on !== false || st0.enabled || st0.playing || st0.notes !== 0) fail(`music is not off by default: ${JSON.stringify(st0)}`);
+    await this.tap(row);
+    await this.waitUntil(() => window.__lotus.store.getState().meta.settings.music === true);
+    await this.waitUntil(() => {
+      const m = window.__lotus.music.stats();
+      return m.playing && m.notes > 0;
+    }, null, 6_000);
+    // A cue ducks the bed (the bus drops to 0.5 under sound effects).
+    let low = 1;
+    for (let i = 0; i < 4 && !(low < 0.75); i++) {
+      low = await this.page.evaluate(async () => {
+        window.__lotus.feel.cue('ui.toggle');
+        let min = 1;
+        const t0 = performance.now();
+        while (performance.now() - t0 < 250) {
+          await new Promise((r) => requestAnimationFrame(r));
+          min = Math.min(min, window.__lotus.music.stats().busGain ?? 1);
+        }
+        return min;
+      });
+    }
+    if (!(low < 0.75)) fail(`a cue did not duck the music (the bus stayed at ${low})`);
+    const st1 = await this.page.evaluate(() => window.__lotus.music.stats());
+    await this.tap(row);
+    await this.waitUntil(() => window.__lotus.store.getState().meta.settings.music === false && !window.__lotus.music.stats().playing);
+    log(`music: off by default; on, ${st1.notes} notes over the ${st1.mood} drone, ducked to ${low.toFixed(2)} under a cue; off again`);
   }
 
   // ---- meta cues (SH-05) -------------------------------------------------------

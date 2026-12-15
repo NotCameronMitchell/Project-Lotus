@@ -7,7 +7,7 @@ import { actions, getState, subscribe, useStore } from './store';
 import type { AppState, Screen } from './store';
 import { Button } from './components/Button';
 import { CardDetailHost, closeCardDetail } from './components/CardDetailSheet';
-import { applyFeelSettings, feelState, installFeelListeners, prefersReducedMotion, watchReducedMotion } from './feel';
+import { applyFeelSettings, feelState, installFeelListeners, moodFor, music, prefersReducedMotion, watchReducedMotion } from './feel';
 import { holdRenderUntil, navKind, samePlace, startNavTransition } from './feel/transitions';
 import type { NavKind, NavPlace } from './feel/transitions';
 import { Toast } from './components/Toast';
@@ -15,12 +15,12 @@ import { HomeScreen } from './screens/HomeScreen';
 import { lazyScreen, preloadAtIdle } from './screens/parts/lazyScreen';
 import { warmCardFaces } from './screens/parts/warmFaces';
 import type { LazyScreen } from './screens/parts/lazyScreen';
-// The screens' and the duel's styles stay in the main stylesheet, in their old place in
-// the cascade (before card.css and styles.css, which main.tsx imports after this module),
-// whichever screen's chunk loads first: a lazy chunk's CSS would land after styles.css and
-// win ties it loses today (checked with a computed-style diff of every screen).
+// The screens' styles stay in the main stylesheet, in their old place in the cascade
+// (before card.css and styles.css, which main.tsx imports after this module), whichever
+// screen's chunk loads first: a lazy chunk's CSS would land after styles.css and win ties
+// it loses today (checked with a computed-style diff of every screen). The duel's styles
+// travel with the duel's own chunk (WP-15's code split; plan 2.5's CSS budget).
 import './screens/screens.css';
-import './duel/duel.css';
 
 /** Catches render errors in a screen so one broken screen can't blank the app. */
 class ScreenBoundary extends Component<{ children: ComponentChildren }, { error: Error | null }> {
@@ -217,6 +217,12 @@ export function App() {
   useLayoutEffect(() => {
     applyFeelSettings(settings, reducedMotion);
   }, [settings, reducedMotion]);
+
+  // The ambient bed's mood follows the screen (SH-07; silent unless Music is on).
+  const stage = run?.stage ?? null;
+  useEffect(() => {
+    music.setMood(moodFor(screen, stage));
+  }, [screen, stage]);
 
   // Transitions between screens, and every screen's code loaded at idle moments.
   useLayoutEffect(() => watchNavigation(), []);

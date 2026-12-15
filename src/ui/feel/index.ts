@@ -13,10 +13,11 @@
  * preference change, and `installFeelListeners` once.
  */
 import type { MetaState } from '../../engine/types';
-import { audio, playCue } from './audio';
+import { audio, browserAudioPlatform, playCue } from './audio';
 import type { CueHandle, PlayOptions } from './audio';
 import { haptics, markUserActivation } from './haptics';
 import { cssAnimFactor, isCalm, motionVars } from './motion';
+import { MusicPlayer } from './music';
 import { noteCue, setFeelState } from './state';
 import type { FeelState } from './state';
 import type { CueId } from './sfx';
@@ -27,6 +28,8 @@ export * from './motion';
 export * from './sfx';
 export { cuesSince, feelActivity, feelState, onFeelChange } from './state';
 export type { FeelActivity, FeelState } from './state';
+export { MOODS, moodFor, MusicPlayer } from './music';
+export type { MusicMood, MusicStats } from './music';
 export { pressFeedback, withPress } from './press';
 export type { PressFeel } from './press';
 export { useFeel } from './useFeel';
@@ -34,10 +37,20 @@ export { useFeel } from './useFeel';
 type Settings = MetaState['settings'];
 
 /**
- * Whether SH-07's music module exists. Until it ships the Settings music row
- * stays hidden and `music` stays false (5.10); WP-16 flips this with the module.
+ * Whether SH-07's music module exists (it does: `music.ts`). The Settings music
+ * row shows only while this is true (5.10); set it to false to cut SH-07, which
+ * hides the row and keeps the bed silent whatever `music` says.
  */
-export const MUSIC_AVAILABLE = false;
+export const MUSIC_AVAILABLE = true;
+
+/** The app's ambient bed (SH-07), on the audio engine's ducked music bus. Off by default. */
+export const music = new MusicPlayer({
+  context: () => audio.context(),
+  bus: () => audio.music(),
+  hidden: browserAudioPlatform.hidden,
+  later: browserAudioPlatform.later,
+  cancel: browserAudioPlatform.cancel,
+});
 
 /** Whether there are tips to turn off. The Tips toggle stays hidden until Drop 2 (5.10). */
 export const TIPS_AVAILABLE = false;
@@ -58,6 +71,8 @@ export function applyFeelSettings(settings: Settings, prefersReduced: boolean, r
   const fast = settings.fastAnimations;
   audio.setVolume(settings.sfxVolume);
   audio.setCalm(calm);
+  music.setCalm(calm);
+  music.setEnabled(MUSIC_AVAILABLE && settings.music);
   haptics.setEnabled(settings.haptics);
   const el = root === undefined ? (typeof document !== 'undefined' ? document.documentElement : null) : root;
   if (el) {
