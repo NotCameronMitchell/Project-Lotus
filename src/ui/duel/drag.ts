@@ -3,9 +3,11 @@
  *
  * Press a hand card and move it up (mostly upward, past a small threshold) to
  * pick it up: a ghost of the card follows the finger and the board shows where
- * it can go. Mostly sideways movement is left to the browser, so a long hand
- * still scrolls (hand cards use `touch-action: pan-x`), and it never starts a
- * drag. Taps (select + Play) and long-press (details) keep working: they never
+ * it can go. Mostly sideways movement is the thumb-peek (LR-02): the card under
+ * the thumb is enlarged while it slides along the fan, and pushing up from there
+ * picks that card up. Only a hand too big to fan (it scrolls, `handFan`) leaves
+ * sideways movement to the browser (`touch-action: pan-x`), so it still scrolls.
+ * Taps (select + Play) and long-press (details) keep working: they never
  * cross the threshold.
  *
  * Moves only update a `transform` on the ghost, once per animation frame; drop
@@ -16,6 +18,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { buzz, buzzFor, isHapticSwitchEvent } from '../feel/haptics';
 import { duelCue } from './cues';
+import { peekSlotAt } from './handFan';
+import type { PeekSlot } from './handFan';
 
 export interface Rect {
   left: number;
@@ -79,6 +83,25 @@ export interface HandDragConfig {
   onDrop: (uid: string, hover: DragHover) => DropResult;
   /** Animation speed factor (1 normal, 0.5 fast, ~0.2 reduced motion). */
   speed: number;
+  /**
+   * LR-02: may a sideways slide peek now (the fan fits, nothing else is going on)? Without it,
+   * a sideways move is left to the browser (scrolling).
+   */
+  canPeek?: () => boolean;
+  /** LR-02: the hand cards' places when a slide starts (measured once per slide). */
+  measurePeek?: () => PeekSlot[];
+}
+
+/** LR-02: the card a sliding thumb is on (with its strip's right edge, viewport px). */
+export interface HandPeek {
+  uid: string;
+  defId: string;
+  left: number;
+  right: number;
+  /** The card's top edge (the peek stands above it). */
+  top: number;
+  /** Where the next card starts (the strip ends there); `right` for the last card. */
+  stripRight: number;
 }
 
 export interface HandDrag {
@@ -86,6 +109,8 @@ export interface HandDrag {
   view: DragView | null;
   /** Landing bursts to draw (each removes itself). */
   bursts: DropBurst[];
+  /** LR-02: the card enlarged under a sliding thumb (null when none). */
+  peek: HandPeek | null;
   /** Attach to the ghost's outer element (its transform is written directly). */
   ghostRef: { current: HTMLDivElement | null };
   /** Pointer-down handler for a hand card slot. */
@@ -105,6 +130,8 @@ export interface HandDrag {
 export const DRAG_THRESHOLD = 10;
 /** A press that held still this long has opened the details (long press): no drag. */
 const LONG_PRESS_MS = 430;
+/** LR-02: rising this far (px) from the lowest point of a peek picks the peeked card up. */
+export const PEEK_LIFT = 28;
 
 interface Controller {
   onPointerDown: (e: PointerEvent, uid: string, defId: string) => void;
@@ -137,9 +164,43 @@ interface Gesture {
   lastX: number;
   hover: DragHover;
   raf: number;
+  /** LR-02: the press slid sideways: the thumb-peek runs (`slots` measured when it began). */
+  peeking: boolean;
+  slots: PeekSlot[];
+  /** The lowest point (largest y) of the peek so far. */
+  peekLow: number;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** LR-02: the peek for a slot, with the end of its visible strip. */
+export function peekOf(slots: readonly PeekSlot[], slot: PeekSlot): HandPeek {
+  const next = slots.filter((s) => s.left > slot.left).reduce((m, s) => Math.min(m, s.left), Infinity);
+  return { uid: slot.uid, defId: slot.defId, left: slot.left, right: slot.right, top: slot.top, stripRight: Math.min(slot.right, next) };
+}
+
+/**
+ * After a thumb-peek the browser may still click (a mouse released over a card): swallow that
+ * one click if it lands in the hand, so a peek never also selects a card.
+ */
+function swallowHandClick(): void {
+  if (typeof document === 'undefined') return;
+  const onClick = (ev: MouseEvent) => {
+    if (isHapticSwitchEvent(ev)) return;
+    const t = ev.target;
+    if (t instanceof Element && t.closest('[data-testid="hand"]')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+    done();
+  };
+  const done = () => {
+    document.removeEventListener('click', onClick, true);
+    clearTimeout(timer);
+  };
+  const timer = setTimeout(done, 250);
+  document.addEventListener('click', onClick, true);
+}
 
 function sameHover(a: DragHover, b: DragHover): boolean {
   return a.kind === b.kind && (a.kind !== 'target' || (b.kind === 'target' && a.key === b.key));
@@ -188,6 +249,7 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
   const [view, setViewState] = useState<DragView | null>(null);
+  const [peek, setPeekState] = useState<HandPeek | null>(null);
   const [bursts, setBursts] = useState<DropBurst[]>([]);
   const viewRef = useRef<DragView | null>(null);
   const ghostRef = useRef<HTMLDivElement | null>(null);
@@ -222,19 +284,28 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
         window.removeEventListener('pointerup', onUp, true);
         window.removeEventListener('pointercancel', onCancel, true);
         window.removeEventListener('blur', onBlur);
-        document.documentElement.classList.remove('is-card-dragging');
+      };
+
+      const setPeek = (p: HandPeek | null) => {
+        if (alive.current) setPeekState((cur) => (cur === p || (cur && p && cur.uid === p.uid && cur.left === p.left) ? cur : p));
       };
 
       /** Forget the gesture (no animation). */
       const drop = () => {
         const g = gesture.current;
         if (!g) return;
+        if (g.peeking) {
+          g.peeking = false;
+          setPeek(null);
+          swallowHandClick();
+        }
         cancelAnimationFrame(g.raf);
         try {
           if (g.el.hasPointerCapture?.(g.pointerId)) g.el.releasePointerCapture(g.pointerId);
         } catch {
           /* already released */
         }
+        g.el.classList.remove('is-grabbed');
         gesture.current = null;
         detach();
       };
@@ -292,7 +363,9 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
         } catch {
           /* not capturable (synthetic pointer): window listeners still see it */
         }
-        document.documentElement.classList.add('is-card-dragging');
+        // The held card shows the grabbing cursor (it holds the pointer's capture). PF-01: only that
+        // card restyles; a rule on every element restyled the whole page as a drag began.
+        g.el.classList.add('is-grabbed');
         // 6.10 `card.lift`, 6.11 lift → light.
         duelCue('card.lift');
         buzzFor('card.lift');
@@ -405,6 +478,11 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
           if (e.cancelable) e.preventDefault();
           return;
         }
+        if (g.peeking) {
+          if (e.cancelable) e.preventDefault();
+          movePeek(g);
+          return;
+        }
         const dx = g.x - g.startX;
         const dy = g.y - g.startY;
         const dist = Math.hypot(dx, dy);
@@ -416,14 +494,58 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
           drop();
           return;
         }
-        // Mostly upward: pick it up. Anything else (sideways = scrolling, downward): let go.
+        // Mostly upward: pick it up. Sideways: the thumb-peek (LR-02), or scrolling when the hand
+        // is too big to fan. Anything else (downward): let go.
         if (-dy >= DRAG_THRESHOLD * 0.8 && -dy > Math.abs(dx) * 1.1) {
           if (!cfgRef.current.canStart(g.uid)) {
             drop();
             return;
           }
           start(g);
+        } else if (Math.abs(dx) >= Math.abs(dy) && cfgRef.current.canPeek?.() && cfgRef.current.measurePeek) {
+          if (e.cancelable) e.preventDefault();
+          startPeek(g);
         } else drop();
+      }
+
+      /** LR-02: the press slid sideways: enlarge the card under the thumb. */
+      function startPeek(g: Gesture) {
+        try {
+          g.slots = cfgRef.current.measurePeek?.() ?? [];
+        } catch (err) {
+          console.error('[lotus] hand peek', err);
+          g.slots = [];
+        }
+        if (g.slots.length === 0) {
+          drop();
+          return;
+        }
+        g.peeking = true;
+        g.peekLow = g.y;
+        movePeek(g);
+      }
+
+      /** The thumb moved during a peek: follow it along the fan, or pick the card up when it rises. */
+      function movePeek(g: Gesture) {
+        g.peekLow = Math.max(g.peekLow, g.y);
+        const slot = peekSlotAt(g.slots, g.x);
+        if (!slot) return;
+        if (g.peekLow - g.y >= PEEK_LIFT) {
+          // Pushed up from the peek: pick up the card under the thumb (5.5's drag from there on).
+          g.peeking = false;
+          setPeek(null);
+          const el = document.querySelector<HTMLElement>(`[data-testid="hand-card"][data-uid="${slot.uid}"]`);
+          if (!el || !cfgRef.current.canStart(slot.uid)) {
+            drop();
+            return;
+          }
+          g.uid = slot.uid;
+          g.defId = slot.defId;
+          g.el = el;
+          start(g);
+          return;
+        }
+        setPeek(peekOf(g.slots, slot));
       }
 
       function onUp(e: PointerEvent) {
@@ -491,6 +613,9 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
           lastX: e.clientX,
           hover: { kind: 'hand' },
           raf: 0,
+          peeking: false,
+          slots: [],
+          peekLow: 0,
         };
         window.addEventListener('pointermove', onMove, true);
         window.addEventListener('pointerup', onUp, true);
@@ -531,6 +656,7 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
 
   return {
     view,
+    peek,
     bursts,
     ghostRef,
     onPointerDown,

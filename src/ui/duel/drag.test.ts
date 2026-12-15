@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hitZone } from './drag';
+import { PEEK_LIFT, hitZone, peekOf } from './drag';
 import type { DragZones } from './drag';
 
 describe('hitZone (drag drop zones)', () => {
@@ -30,5 +30,26 @@ describe('hitZone (drag drop zones)', () => {
 
   it('without boardBottom everything above the hand is the board', () => {
     expect(hitZone({ handTop: 704, targets: [] }, 200, 700)).toEqual({ kind: 'board' });
+  });
+});
+
+describe('LR-02 thumb-peek (peekOf)', () => {
+  const slots = [
+    { uid: 'a', defId: 'x', left: 10, right: 74, top: 700 },
+    { uid: 'b', defId: 'y', left: 40, right: 104, top: 700 },
+    { uid: 'c', defId: 'z', left: 70, right: 134, top: 690 },
+  ];
+
+  it('ends a covered card strip where the next card starts', () => {
+    expect(peekOf(slots, slots[0])).toEqual({ uid: 'a', defId: 'x', left: 10, right: 74, top: 700, stripRight: 40 });
+    expect(peekOf(slots, slots[1]).stripRight).toBe(70);
+  });
+
+  it('shows the last card whole', () => {
+    expect(peekOf(slots, slots[2])).toMatchObject({ uid: 'c', stripRight: 134, top: 690 });
+  });
+
+  it('picks a card up only after a clear rise', () => {
+    expect(PEEK_LIFT).toBeGreaterThanOrEqual(20);
   });
 });

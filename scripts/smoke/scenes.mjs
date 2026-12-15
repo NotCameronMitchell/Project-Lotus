@@ -122,6 +122,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       'combatMotion',
       'cueTour',
       'dragLinks',
+      // WP-15
+      'readability',
     ];
     for (const name of scenes) {
       if (only.length && !only.includes(name)) continue;
@@ -260,12 +262,16 @@ export class Scenes extends DuelBots(SmokeBase) {
       }),
     );
     const arrow = (await this.duel()).players.player.hand.find((c) => c.defId === 'cinder_arrow').uid;
-    // P3-PROD-04: your own cast never covers the phase bar (sampled every frame for 6 s).
+    // P3-PROD-04: your own cast never covers the phase bar (sampled every frame for 6 s). Each
+    // frame is read in the task after it, so what it painted is measured: the spotlight measures
+    // its band in that frame's own callbacks (PF-01), which may run after this one. Until then it
+    // waits hidden (a render task can land between the mount and that frame).
     await page.evaluate(() => {
       const rec = (window.__ownCast = { seen: false, over: 0 });
       const t0 = performance.now();
-      const tick = () => {
-        const spot = document.querySelector('[data-testid="own-cast"]')?.getBoundingClientRect();
+      const read = () => {
+        const el = document.querySelector('[data-testid="own-cast"]');
+        const spot = el && getComputedStyle(el).visibility !== 'hidden' ? el.getBoundingClientRect() : null;
         const bar = document.querySelector('[data-testid="phase-bar"]')?.getBoundingClientRect();
         if (spot && bar && spot.width > 0) {
           rec.seen = true;
@@ -273,6 +279,9 @@ export class Scenes extends DuelBots(SmokeBase) {
           const y = Math.min(spot.bottom, bar.bottom) - Math.max(spot.top, bar.top);
           if (x > 0 && y > 0) rec.over = Math.max(rec.over, Math.round(y));
         }
+      };
+      const tick = () => {
+        setTimeout(read, 0);
         if (performance.now() - t0 < 6_000) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
@@ -1000,6 +1009,10 @@ export class Scenes extends DuelBots(SmokeBase) {
     const fan = await page.locator(`[data-uid="${bison}"] .thicket-fan-card`).count();
     if (fan !== 2) fail(`${this.tag}: the Thicket fans ${fan} blockers, expected 2`);
     // The Glimpse (FC-02): marks inside the tiles, at least 12 px; your life −2 (the Swan).
+    // PF-01: it is worked out after the frame that changed the blocks has painted.
+    await page
+      .waitForFunction((b) => [...document.querySelectorAll(`[data-uid="${b}"] [data-testid="glimpse-mark"]`)].some((m) => m.textContent === '🥀'), bison, { timeout: 3_000 })
+      .catch(() => {});
     const marks = await page.evaluate(() =>
       [...document.querySelectorAll('[data-testid="glimpse-mark"]')].map((m) => {
         const t = m.closest('[data-testid="spirit"]').getBoundingClientRect();
@@ -1958,6 +1971,240 @@ export class Scenes extends DuelBots(SmokeBase) {
    * that stops it gets no click (tap suppression), so a tap soon after would be lost to the
    * browser, not to the app.
    */
+  /**
+   * WP-15's readability pass on one board (the `readability` fixture: an 11-card hand, a bowed
+   * spirit, one just arrived, twins, talismans, energy of three elements), then Old Ruo's
+   * scripted turn:
+   * - LR-02: the hand fans (compressed at 360), each strip's name tab ≥ 12 px and its pips
+   *   ≥ 14 px; a sideways thumb slide peeks the card under it (full name), release shows no
+   *   preview, and a rise of 28 px picks the peeked card up;
+   * - LR-04: the exhausted Swan bows (rotated) in colour; LR-06: the twins carry dots 1 and 2;
+   *   FC-20: the new spirit shimmers with a ≥ 16 px sleep glyph;
+   * - LR-08: the opponent chip (hand, deck, Fallen pile) opens the opponent sheet;
+   * - LR-09: three pip meters after the total;
+   * - AF-10: each turn banner plays inside the phase bar while its contents are hidden;
+   * - LR-07: his Tide Shrine's line on the one-line ticker, never two lines at once;
+   * - FC-10: his Swan in the recent-plays strip, which opens the log, whose card chips open cards.
+   * The bar, 12 px and 44 px lints run at each load (`checkDuelBars`).
+   */
+  async readabilityScene() {
+    const { page } = this;
+    await this.load('readability', { hold: true });
+    await page.waitForFunction(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.settled === 'true');
+    // LR-02: the fan and the strips.
+    const hand = await page.evaluate(() => {
+      const row = document.querySelector('.hand-row');
+      const tabs = [...document.querySelectorAll('[data-testid="hand-tab"]')].map((t) => {
+        const name = t.querySelector('[data-testid="hand-name"]');
+        const pips = [...t.querySelectorAll('.pip')].filter((p) => p.getBoundingClientRect().width > 0).map((p) => p.getBoundingClientRect().width);
+        return { strip: t.classList.contains('is-strip'), px: name ? parseFloat(getComputedStyle(name).fontSize) : 0, minPip: pips.length ? Math.min(...pips) : null };
+      });
+      return { fan: row?.dataset.fan, cards: document.querySelectorAll('[data-testid="hand-card"]').length, tabs };
+    });
+    if (hand.cards !== 11) fail(`${this.tag}: the readability hand shows ${hand.cards} cards, expected 11`);
+    if (!['fanned', 'compressed'].includes(hand.fan)) fail(`${this.tag}: 11 cards should fan, the hand is "${hand.fan}"`);
+    const strips = hand.tabs.filter((t) => t.strip);
+    if (strips.length < 8) fail(`${this.tag}: only ${strips.length} hand strips carry a name tab`);
+    for (const t of hand.tabs) {
+      if (t.px < 12) fail(`${this.tag}: a hand name tab is ${t.px} px (12 wanted)`);
+      if (t.strip && t.minPip !== null && t.minPip < 13.5) fail(`${this.tag}: a hand strip's cost pip is ${t.minPip.toFixed(1)} px (14 wanted)`);
+    }
+    await this.shot('readability');
+    // LR-02: the thumb-peek (a sideways touch slide), then release: no peek, no preview.
+    const first = await page.locator('[data-testid="hand-card"]').first().boundingBox();
+    const y = first.y + first.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, x, yy = y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: yy }] });
+    await touch('touchStart', first.x + 6);
+    for (let x = first.x + 6; x < first.x + 120; x += 8) {
+      await touch('touchMove', x);
+      await page.waitForTimeout(16);
+    }
+    await page.waitForTimeout(150);
+    const peek = await page.evaluate(() => {
+      const p = document.querySelector('[data-testid="hand-peek"]');
+      if (!p) return null;
+      const uid = p.dataset.uid;
+      const d = window.__lotusDev.getDuel();
+      const card = d.players.player.hand.find((c) => c.uid === uid);
+      const name = p.querySelector('[data-testid="hand-peek-name"]');
+      return { uid, defId: card?.defId, name: name?.textContent?.trim(), px: name ? parseFloat(getComputedStyle(name).fontSize) : 0 };
+    });
+    if (!peek) fail(`${this.tag}: a sideways slide along the hand showed no thumb-peek`);
+    await this.shot('hand-peek');
+    // A rise of 28 px picks the peeked card up (the drag ghost), then back down and release.
+    const peekX = first.x + 118;
+    for (let k = 1; k <= 6; k++) {
+      await touch('touchMove', peekX, y - k * 8);
+      await page.waitForTimeout(16);
+    }
+    const lifted = await page.evaluate(() => !!document.querySelector('[data-testid="drag-ghost"]'));
+    for (let k = 5; k >= 0; k--) {
+      await touch('touchMove', peekX, y - k * 8);
+      await page.waitForTimeout(16);
+    }
+    await page.waitForTimeout(140);
+    await touch('touchEnd', 0);
+    await page.waitForTimeout(400);
+    const after = await page.evaluate(() => ({
+      peek: !!document.querySelector('[data-testid="hand-peek"]'),
+      preview: !!document.querySelector('[data-testid="hand-preview"]'),
+      cards: document.querySelectorAll('[data-testid="hand-card"]').length,
+    }));
+    if (!lifted) fail(`${this.tag}: rising out of the thumb-peek did not pick the card up`);
+    if (after.peek || after.preview) fail(`${this.tag}: after the thumb-peek ${after.peek ? 'the peek stayed' : 'a preview opened'}`);
+    if (after.cards !== 11) fail(`${this.tag}: the hand holds ${after.cards} cards after a cancelled pick-up`);
+    if (!peek.name || /…$/.test(peek.name) || peek.px < 15) fail(`${this.tag}: the peek's name reads "${peek.name}" at ${peek.px} px (the full name, 15 px, wanted)`);
+    // LR-04, LR-06, FC-20 on the field.
+    const field = await page.evaluate(() => {
+      const f = document.querySelector('[data-testid="field-player"]');
+      const ex = f.querySelector('[data-testid="spirit"].is-exhausted .spirit-body');
+      const exCs = ex ? getComputedStyle(ex) : null;
+      const m = exCs ? new DOMMatrixReadOnly(exCs.transform === 'none' ? undefined : exCs.transform) : null;
+      const sleepy = f.querySelector('[data-testid="spirit-sleepy"]');
+      return {
+        bowDeg: m ? Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI) : null,
+        filter: exCs?.filter ?? '',
+        dups: [...f.querySelectorAll('[data-testid="spirit-dup"]')].map((x) => x.textContent.trim()).sort(),
+        settle: !!f.querySelector('[data-testid="spirit-settle"]'),
+        sleepyPx: sleepy ? parseFloat(getComputedStyle(sleepy).fontSize) : 0,
+      };
+    });
+    if (field.bowDeg === null || Math.abs(field.bowDeg) < 4) fail(`${this.tag}: the exhausted Swan does not bow (rotation ${field.bowDeg}°)`);
+    if (/grayscale|saturate\(0(\.[0-4])?\)/.test(field.filter)) fail(`${this.tag}: the exhausted Swan loses its colour (${field.filter})`);
+    if (field.dups.join(',') !== '1,2') fail(`${this.tag}: the twin Pillar Sages carry dots ${JSON.stringify(field.dups)}, expected 1 and 2`);
+    if (!field.settle || field.sleepyPx < 16) fail(`${this.tag}: the new spirit's shimmer ${field.settle ? 'shows' : 'is missing'}, its sleep glyph is ${field.sleepyPx} px`);
+    // LR-09: the total, then three pip meters.
+    const energy = await page.evaluate(() => {
+      const row = document.querySelector('[data-testid="player-shrines"]');
+      return {
+        firstIsTotal: row?.firstElementChild?.getAttribute('data-testid') === 'energy-total',
+        meters: [...row.querySelectorAll('[data-testid="energy-meter"]')].map((m) => `${m.dataset.meter}:${m.dataset.ready}/${m.querySelectorAll('.energy-pip').length}`),
+        minPip: Math.min(...[...row.querySelectorAll('.energy-pip')].map((p) => p.getBoundingClientRect().width)),
+      };
+    });
+    if (!energy.firstIsTotal) fail(`${this.tag}: the energy row does not start with the total`);
+    if (energy.meters.length !== 3) fail(`${this.tag}: the energy row shows meters ${JSON.stringify(energy.meters)}, expected tide, shade and ember`);
+    if (energy.minPip < 10.5) fail(`${this.tag}: an energy pip is ${energy.minPip.toFixed(1)} px`);
+    // LR-08: the opponent chip opens the opponent sheet.
+    await this.tap(this.byTestId('opponent-chip'));
+    await this.byTestId('sheet-close').waitFor({ timeout: 5_000 });
+    const sheetTitle = await page.locator('.sheet-title, .sheet h2').first().innerText().catch(() => '');
+    if (!/Old Ruo/.test(sheetTitle)) fail(`${this.tag}: the opponent chip opened "${sheetTitle}", not Old Ruo's sheet`);
+    await this.tap(this.byTestId('sheet-close'));
+    await page.locator('.overlay').waitFor({ state: 'detached' });
+    // His turn, scripted: the Tide Shrine, a Swan, then End turn; Till dawn sleeps through it.
+    await page.evaluate(() => {
+      const rec = (window.__wp15 = { bannerInBar: 0, bannerOutside: 0, hiddenUnder: 0, shownUnder: 0, samples: [], ticker: [], tickerMax: 0 });
+      const t0 = performance.now();
+      const tick = () => {
+        const b = document.querySelector('[data-testid="turn-banner"], [data-testid="extra-turn-banner"]');
+        if (b) {
+          if (b.closest('[data-testid="phase-bar"]')) rec.bannerInBar++;
+          else rec.bannerOutside++;
+          // An opaque banner over contents still showing (the 150 ms crossfade puts them at
+          // about 1 - the banner's opacity).
+          const bOp = parseFloat(getComputedStyle(b).opacity);
+          if (bOp > 0.95) {
+            const info = document.querySelector('.phase-info');
+            const is = info ? getComputedStyle(info) : null;
+            if (!is || is.visibility === 'hidden' || parseFloat(is.opacity) < 0.1) rec.hiddenUnder++;
+            else {
+              rec.shownUnder++;
+              if (rec.samples.length < 6) rec.samples.push(`${b.dataset.testid} ${bOp.toFixed(2)} over ${parseFloat(is.opacity).toFixed(2)} at ${Math.round(performance.now() - t0)} ms`);
+            }
+          }
+        }
+        const lines = document.querySelectorAll('[data-testid="ticker-line"]');
+        rec.tickerMax = Math.max(rec.tickerMax, lines.length);
+        for (const l of lines) {
+          const t = l.textContent.trim();
+          if (!rec.ticker.includes(t)) rec.ticker.push(t);
+        }
+        if (performance.now() - t0 < 20_000 && !rec.stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      // His decisions, one entry per decision point: the Tide Shrine, a Swan, End turn in a
+      // main phase (no attack), pass with the say anywhere else. Leftovers are cleared below.
+      const did = { shrine: false, swan: false };
+      const turn = (st) => {
+        const free = st.active === 'enemy' && (st.phase === 'main1' || st.phase === 'main2') && st.bud.length === 0 && st.choices.length === 0;
+        if (!free) return { type: 'pass', player: 'enemy' };
+        const card = (defId) => st.players.enemy.hand.find((c) => c.defId === defId);
+        if (!did.shrine && card('shrine_tide')) {
+          did.shrine = true;
+          return { type: 'playShrine', player: 'enemy', uid: card('shrine_tide').uid };
+        }
+        if (!did.swan && card('mistveil_swan')) {
+          did.swan = true;
+          return { type: 'cast', player: 'enemy', uid: card('mistveil_swan').uid };
+        }
+        return { type: 'endTurn', player: 'enemy' };
+      };
+      for (let i = 0; i < 16; i++) window.__lotusDev.enemyAction(turn);
+      window.__lotusDev.holdEnemy(false);
+    });
+    const endBtn = page.locator('.phase-bar button[data-label="End turn"]').first();
+    await this.controlReady(endBtn);
+    await this.tap(endBtn);
+    const armed = page.locator('.phase-bar button.is-armed').first();
+    if (await armed.isVisible().catch(() => false)) {
+      await this.controlReady(armed);
+      await this.tap(armed);
+    }
+    await this.waitDuel(() => window.__lotusDev.getDuel().active === 'enemy', null, 8_000, 'his turn');
+    await page.evaluate(() => {
+      if (!window.__lotus.store.getState().stops.tillDawn) window.__lotus.store.actions.tillDawn();
+    });
+    await this.waitDuel(
+      () => {
+        const d = window.__lotusDev.getDuel();
+        return d.active === 'player' && (d.phase === 'main1' || d.phase === 'main2');
+      },
+      null,
+      30_000,
+      'your next turn after his scripted one',
+    );
+    await this.settle();
+    const rec = await page.evaluate(() => {
+      window.__lotusDev.clearEnemyScript();
+      window.__wp15.stop = true;
+      return window.__wp15;
+    });
+    if (rec.bannerOutside > 0 || rec.bannerInBar === 0) fail(`${this.tag}: turn banners: ${rec.bannerInBar} frames in the phase bar, ${rec.bannerOutside} outside it (AF-10)`);
+    if (rec.shownUnder > 0) fail(`${this.tag}: the phase bar's contents showed under a turn banner for ${rec.shownUnder} frames (AF-10): ${rec.samples.join('; ')}`);
+    if (!rec.ticker.some((t) => /plays Tide Shrine/.test(t))) fail(`${this.tag}: the ticker never showed his Tide Shrine (saw ${JSON.stringify(rec.ticker)})`);
+    if (rec.tickerMax > 1) fail(`${this.tag}: the ticker showed ${rec.tickerMax} lines at once (LR-07: one)`);
+    // FC-10: his Swan in the recent plays; the strip opens the log; a card chip opens the card.
+    const plays = await page.evaluate(() => [...document.querySelectorAll('[data-testid="recent-play"]')].map((p) => `${p.dataset.def}:${p.dataset.status}`));
+    if (plays[0] !== 'mistveil_swan:played') fail(`${this.tag}: the recent-plays strip shows ${JSON.stringify(plays)}, expected his Swan first`);
+    await this.checkDuelBars(`readability after his turn at ${this.tag}`);
+    await this.shot('readability-recent');
+    await this.tap(this.byTestId('recent-plays'));
+    await this.byTestId('duel-log').waitFor({ timeout: 5_000 });
+    const logView = await page.evaluate(() => ({
+      chips: [...document.querySelectorAll('[data-testid="log-chip"]')].map((c) => c.textContent.trim()),
+      actors: document.querySelectorAll('.log-actor').length,
+    }));
+    if (!logView.chips.includes('Mistveil Swan')) fail(`${this.tag}: the log has no Mistveil Swan chip (chips: ${JSON.stringify(logView.chips.slice(-6))})`);
+    if (logView.actors === 0) fail(`${this.tag}: the log lines carry no actor icons`);
+    await this.checkDuelTargets(`the duel log at ${this.tag}`);
+    await this.shot('log-chips');
+    await this.tap(page.locator('[data-testid="log-chip"]', { hasText: 'Mistveil Swan' }).last());
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="sheet-close"]').length >= 2 || !!document.querySelector('.card-detail, [data-testid="card-detail"]'), null, { timeout: 5_000 });
+    while ((await page.locator('[data-testid="sheet-close"]').count()) > 0) {
+      await this.tap(page.locator('[data-testid="sheet-close"]').last());
+      await page.waitForTimeout(250);
+    }
+    await page.locator('.overlay').waitFor({ state: 'detached' });
+    await page.evaluate(() => window.__lotus.store.actions.resetStops?.());
+    log(
+      `  ${this.tag} readability: fan ${hand.fan}, ${strips.length} strips (tabs ≥ ${Math.min(...hand.tabs.map((t) => t.px))} px), peek "${peek.name}", pick-up on a rise; ` +
+        `bow ${field.bowDeg}°, dots ${field.dups.join('/')}, sleep glyph ${field.sleepyPx} px; meters ${energy.meters.join(' ')}; ` +
+        `banners in the bar (${rec.hiddenUnder} frames over hidden contents), ticker ${JSON.stringify(rec.ticker)}, recent ${plays.join(',')}, log chips ${logView.chips.length}`,
+    );
+  }
+
   async touchDrag(from, to) {
     const a = await from.boundingBox();
     const b = await to.boundingBox();
@@ -2080,6 +2327,162 @@ export class Scenes extends DuelBots(SmokeBase) {
     const outside = ticks.filter((t) => !t.inside);
     if (outside.length) fail(`${this.tag}: ${outside.length} haptic ticks outside a gesture on the iOS path (iOS drops them): ${JSON.stringify(outside.slice(0, 6))}`);
     log(`  iOS haptics: ${ticks.length} ticks, all inside taps (${[...new Set(ticks.map((t) => (t.tap ?? '').split('<')[0]))].join(', ')})`);
+  }
+
+  /**
+   * PF-01 and 2.5's UI budgets: the throttled perf trace. First, unthrottled, an AI-vs-AI duel
+   * through the duel screen's AI client, in the worker and then with workers off: the in-thread
+   * fallback must play the same duel. Then a real run's first duel, from the ladder, at 4× CPU
+   * throttle (CDP), played by the simple tap-bot for 10 turns: no long task over 100 ms on the
+   * main thread (a PerformanceObserver for `longtask`, from the ladder tap on), every enemy
+   * decision answered by the worker, and the AI's times logged at decision beats (p99 ≤ 250 ms)
+   * and at its free steps (p95 ≤ 300 ms). The DOM-wide lints are off in it (they would time
+   * themselves). `SMOKE_PERF_RATE` changes the throttle (default 4).
+   */
+  async perfTrace() {
+    const { page } = this;
+    const rate = Number(process.env.SMOKE_PERF_RATE ?? 4) || 4;
+    const turns = Number(process.env.SMOKE_PERF_TURNS ?? 10) || 10;
+    await page.addInitScript(() => {
+      window.__longTasks = [];
+      try {
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) window.__longTasks.push({ at: Math.round(e.startTime), ms: Math.round(e.duration), name: e.name });
+        }).observe({ type: 'longtask', buffered: true });
+      } catch {
+        window.__longTasks = null;
+      }
+    });
+    await page.goto(this.url, { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__lotusDev && !!window.__lotus?.store, null, { timeout: 20_000 });
+    log(`perf trace at ${this.tag} (${rate}× CPU throttle, ${turns} turns)`);
+    if ((await page.evaluate(() => window.__longTasks)) === null) fail('the perf trace needs the Long Tasks API (PerformanceObserver "longtask")');
+
+    // PF-01: the same duel with the AI in the worker and in-thread (unthrottled: a check of play, not time).
+    const same = await page.evaluate(() => window.__lotusDev.aiSameDuel(20261215));
+    if (!same.ended) fail(`the AI-vs-AI check duel did not end in ${same.actions} actions`);
+    if (same.viaWorker < same.actions) fail(`only ${same.viaWorker} of ${same.actions} AI decisions ran in the worker (stats ${JSON.stringify(await page.evaluate(() => window.__lotusDev.ai()))})`);
+    if (same.worker !== same.thread) fail(`the in-thread AI played another duel than the worker (${same.worker} vs ${same.thread})`);
+    log(`  the same duel in the worker and in-thread: ${same.actions} actions (fingerprint ${same.worker}), ${same.viaWorker} in the worker, ${same.viaThread} in-thread`);
+
+    // A real run up to its first duel's ladder (the Sowing by the store: it is not what is timed).
+    await page.evaluate(() => {
+      const L = window.__lotus;
+      L.store.actions.setSettings({ fastAnimations: true, autoEnd: false });
+      L.store.actions.newRun(0);
+      for (let i = 0; i < 60; i++) {
+        const r = L.store.getState().run;
+        if (!r || r.stage !== 'draft') break;
+        L.store.actions.draftPick(r.draft.offer[0]);
+      }
+    });
+    // The session's first gesture starts its audio (feel/audio.ts): on Home in real play, never
+    // inside a duel's first tap, so it happens here, before the trace.
+    await page.mouse.click(1, 1);
+    await page.waitForTimeout(300);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    const t0 = Date.now();
+    try {
+      await page.evaluate(() => {
+        window.__lotusDev.resetPacing();
+        window.__longTasks.length = 0;
+        window.__perfAi0 = window.__lotusDev.ai();
+        // What changed when (a long task's report names the duel moment before it).
+        window.__perfMoments = [];
+        let last = null;
+        window.__lotus.store.subscribe(() => {
+          const d = window.__lotus.store.getState().run?.duel;
+          if (!d || d === last) return;
+          last = d;
+          const ev = [...new Set((d.events ?? []).map((e) => e.type))].slice(0, 6).join('+');
+          window.__perfMoments.push({ at: Math.round(performance.now()), what: `T${d.turn} ${d.phase}${d.priority ? ` say:${d.priority}` : ''} ${ev}` });
+        });
+      });
+      this.perfMode = true;
+      this.calmChecked.add('the duel');
+      this.reloadTested = true;
+      const ladder = this.byTestId('begin-duel-ladder');
+      if (await ladder.isVisible().catch(() => false)) await this.tap(ladder);
+      else await page.evaluate(() => window.__lotus.store.actions.startDuel());
+      const end = await this.playDuelUI({ untilTurn: turns });
+      await this.settle(15_000);
+      // The AI's decision times at 4×, in the worker: an AI-vs-AI duel, every decision timed (the
+      // UI duel's own decisions are logged too, but it may meet few decision beats).
+      // Elite and boss decks (the AI's heaviest positions), then the same in-thread: the main
+      // thread is throttled for certain, so that is the conservative figure for a slow phone.
+      const MATCHUPS = [
+        [424242, 'stone_abbot', 'sunken_sovereign'],
+        [77, 'vesperine', 'lady_sootveil'],
+        [5, 'ozul', 'grandmother_hollyhock'],
+      ];
+      const benchAll = async () => {
+        const out = { beat: [], step: [], via: new Set() };
+        for (const m of MATCHUPS) {
+          const r = await page.evaluate((x) => window.__lotusDev.aiTimes(...x), m);
+          out.beat.push(...r.beat);
+          out.step.push(...r.step);
+          r.via.forEach((v) => out.via.add(v));
+        }
+        return { ...out, via: [...out.via] };
+      };
+      // The UI duel's figures first (the timing duels below are not part of it).
+      const res = await page.evaluate(() => {
+        const ai0 = window.__perfAi0;
+        const ai = window.__lotusDev.ai();
+        const p = window.__lotusDev.pacing;
+        return {
+          longTasks: window.__longTasks.slice(),
+          beatMs: p.beatMs.slice(),
+          stepMs: p.stepMs.slice(),
+          overruns: p.overruns,
+          dropped: p.dropped,
+          moments: window.__perfMoments.slice(),
+          worker: ai.worker - ai0.worker,
+          thread: ai.thread - ai0.thread,
+          usesWorker: ai.usesWorker,
+        };
+      });
+      const bench = await benchAll();
+      await page.evaluate(() => window.__lotusDev.aiWorker(false));
+      const benchThread = await benchAll().finally(() => page.evaluate(() => window.__lotusDev.aiWorker(true)));
+      const pct = (list, q) => {
+        if (!list.length) return 0;
+        const sorted = [...list].sort((a, b) => a - b);
+        return sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
+      };
+      const fmt = (list) => (list.length ? `p50 ${pct(list, 0.5)}, p95 ${pct(list, 0.95)}, p99 ${pct(list, 0.99)}, max ${Math.max(...list)} ms` : 'none');
+      const long = res.longTasks.filter((t) => t.ms > 50);
+      log(`  ${end}: ${Math.round((Date.now() - t0) / 1000)} s at ${rate}×; long tasks (> 50 ms): ${long.length ? long.map((t) => t.ms).join(', ') : 'none'}`);
+      log(`  AI decision times at decision beats (${res.beatMs.length}): ${fmt(res.beatMs)}`);
+      log(`  AI decision times at its free steps (${res.stepMs.length}): ${fmt(res.stepMs)}`);
+      log(`  AI: ${res.worker} decisions in the worker, ${res.thread} in-thread, ${res.dropped} stale replies dropped, ${res.overruns} beats overrun`);
+      log(`  AI-vs-AI in the worker at ${rate}× (${bench.via.join('/')}): decision beats (${bench.beat.length}) ${fmt(bench.beat)}; free steps (${bench.step.length}) ${fmt(bench.step)}`);
+      log(`  the same in-thread at ${rate}× (${benchThread.via.join('/')}): decision beats ${fmt(benchThread.beat)}; free steps ${fmt(benchThread.step)}`);
+      const over = res.longTasks.filter((t) => t.ms > 100);
+      if (over.length) {
+        const before = (t) => res.moments.filter((m) => m.at <= t.at + t.ms).slice(-2).map((m) => `${m.what} @${m.at}`).join(' → ');
+        fail(`${over.length} long tasks over 100 ms in the ${rate}× throttled duel (2.5): ${over.map((t) => `${t.ms} ms at ${t.at} (after ${before(t)})`).join('; ')}`);
+      }
+      if (!res.usesWorker || res.worker === 0 || res.thread > 0) fail(`the enemy's decisions did not all run in the worker (${res.worker} worker, ${res.thread} in-thread)`);
+      if (!bench.via.every((v) => v === 'worker')) fail(`the AI-vs-AI timing duel did not run in the worker (${bench.via.join('/')})`);
+      if (!benchThread.via.every((v) => v === 'thread')) fail(`the in-thread timing duels did not run in-thread (${benchThread.via.join('/')})`);
+      const beats = [...res.beatMs, ...bench.beat];
+      const steps = [...res.stepMs, ...bench.step];
+      if (beats.length < 20) fail(`only ${beats.length} AI decisions at decision beats were timed`);
+      for (const [what, b, st] of [['in the worker', beats, steps], ['in-thread', benchThread.beat, benchThread.step]]) {
+        if (pct(b, 0.99) > 250) fail(`AI decisions at decision beats ${what}: p99 ${pct(b, 0.99)} ms at ${rate}× (budget 250 ms, 2.5)`);
+        if (pct(st, 0.95) > 300) fail(`AI decisions at free steps ${what}: p95 ${pct(st, 0.95)} ms at ${rate}× (budget 300 ms, 2.5)`);
+      }
+      log(
+        `  AI decision times at ${rate}×: decision beats p99 ${pct(beats, 0.99)} ms in the worker, ${pct(benchThread.beat, 0.99)} ms in-thread (budget 250); ` +
+          `free steps p95 ${pct(steps, 0.95)} / ${pct(benchThread.step, 0.95)} ms (budget 300)`,
+      );
+    } finally {
+      this.perfMode = false;
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+    }
+    this.checkErrors();
   }
 }
 

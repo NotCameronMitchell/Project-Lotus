@@ -8,12 +8,14 @@
  * - The enemy-turn button offers hold-to-fast-forward (FC-04) via `onHold`.
  * - A button may carry the auto-end ring (FC-11) or the armed "End turn?" state (FC-09).
  */
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
+import { useBeforePaint } from '../components/beforePaint';
 import type { ComponentChildren, JSX } from 'preact';
 import { Button } from '../components/Button';
 import type { CueId } from '../feel';
 import { DAY_TRACK } from './copy';
 import { duelCue } from './cues';
+import type { BannerFx } from './fx';
 import { AUTO_END_MS, RELABEL_DEBOUNCE_MS } from './pacing';
 
 export interface PhaseButton {
@@ -62,6 +64,8 @@ export interface PhaseBarProps {
   wake?: boolean;
   /** The title is hidden (the stake prompt card asks the question, 5.4d; the order sheet, 5.4b). */
   titleHidden?: boolean;
+  /** AF-10: a turn banner replaces the bar's contents while it plays (crossfade 150 ms). */
+  banner?: BannerFx | null;
 }
 
 /** Ignores taps for RELABEL_DEBOUNCE_MS after the label changes (5.2). */
@@ -192,22 +196,37 @@ function fitHint(hint: HTMLElement, title: HTMLElement): void {
   bar?.classList.add('has-three-line-hint');
 }
 
-export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake, titleHidden }: PhaseBarProps) {
+export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake, titleHidden, banner }: PhaseBarProps) {
   const titleRef = useRef<HTMLSpanElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
   const arrow = title.indexOf(' → ');
   const titleName = arrow >= 0 ? title.slice(0, arrow) : title;
   const titleTarget = arrow >= 0 ? title.slice(arrow) : '';
-  useLayoutEffect(() => {
+  // PF-01: fitted in the next frame's animation callback, before that frame paints: the layout
+  // the measuring needs is then the frame's own, not forced inside the task that changed the
+  // state (where it would add the whole board's layout to that task). Nothing paints unfitted.
+  useBeforePaint(() => {
     if (titleRef.current) fitTitle(titleRef.current);
     if (hintRef.current && titleRef.current) fitHint(hintRef.current, titleRef.current);
   }, [title, hint, thinking, wide, badge?.text, primary.label, primary.sub, secondary?.label]);
   return (
     <div
-      class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''} ${titleHidden ? 'is-title-hidden' : ''}`}
+      class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''} ${titleHidden ? 'is-title-hidden' : ''} ${banner ? 'has-banner' : ''}`}
       data-testid="phase-bar"
       data-beat={beat ?? undefined}
+      style={banner ? ({ '--fx-delay': `${banner.delay}ms`, '--life': `${banner.life ?? 700}ms` } as JSX.CSSProperties) : undefined}
     >
+      {banner && (
+        <div
+          key={banner.id}
+          class={`turn-banner phase-banner ${banner.mine ? 'is-mine' : 'is-theirs'} ${banner.extra ? 'is-extra' : ''}`}
+          data-testid={banner.extra ? 'extra-turn-banner' : 'turn-banner'}
+          aria-hidden="true"
+        >
+          <span class="turn-banner-text title-display">{banner.text}</span>
+          {banner.sub && <span class="turn-banner-sub">{banner.sub}</span>}
+        </div>
+      )}
       <div class="phase-bud-slot">{budChip}</div>
       <div class="phase-info">
         {dayDot !== null && (

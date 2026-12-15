@@ -17,6 +17,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import { addTrauma, CALM_CROSSFADE_MS, decayTrauma, EASE, shakeAmplitude } from '../feel';
+import { beforePaint } from '../components/beforePaint';
 import { lungeVector, WINDUP_PX } from './choreo';
 import type { CounterFx, DrawFx, FxState, GhostFx, LungeFx } from './fx';
 
@@ -53,28 +54,35 @@ export function counterElement(root: ParentNode, at: string): HTMLElement | null
   return root.querySelector<HTMLElement>(`[data-counter="${at}"]`);
 }
 
-/** AF-01: one swing. */
-export function playLunge(root: ParentNode, l: LungeFx): void {
+/**
+ * AF-01: one swing, starting `delay` ms from now. PF-01: the swing is handed to the compositor
+ * with its delay as soon as its batch commits (a WAAPI delay, not a timer), so a long task on
+ * the main thread afterwards can't hold the hit back. Where it swings to is measured now: the
+ * tiles stay put through their combat step (a fallen one is kept as a ghost until it dissolves).
+ */
+export function playLunge(root: ParentNode, l: LungeFx, delay = 0): Animation | null {
   const el = root.querySelector<HTMLElement>(`[data-testid="spirit"][data-uid="${l.uid}"]`);
-  if (!canAnimate(el)) return;
+  if (!canAnimate(el)) return null;
+  const wait = Math.max(0, Math.round(delay));
   if (l.calm) {
     // Calm motion: a short highlight instead of travel (6.8).
     const body = el.querySelector<HTMLElement>('.spirit-body');
-    if (canAnimate(body)) safeAnimate(body, [{ opacity: 1 }, { opacity: 0.6 }, { opacity: 1 }], { duration: CALM_CROSSFADE_MS, easing: 'ease-in-out' });
-    return;
+    return canAnimate(body)
+      ? safeAnimate(body, [{ opacity: 1 }, { opacity: 0.6 }, { opacity: 1 }], { duration: CALM_CROSSFADE_MS, delay: wait, easing: 'ease-in-out' })
+      : null;
   }
   const from = centre(el);
   const targets = l.to.map((k) => refElement(root, k)).filter((t): t is HTMLElement => !!t).map(centre).filter((p): p is Point => !!p);
-  if (!from || targets.length === 0) return;
+  if (!from || targets.length === 0) return null;
   const v = lungeVector(from, targets, l.jab);
   const d = Math.hypot(v.dx, v.dy) || 1;
   // The wind-up lifts the tile 6 px back, away from what it swings at.
   const back = `${((-v.dx / d) * WINDUP_PX).toFixed(1)}px ${((-v.dy / d) * WINDUP_PX).toFixed(1)}px`;
   const hit = `${v.dx}px ${v.dy}px`;
   const total = l.windup + l.lunge + l.stop + l.recoil;
-  if (total <= 0) return;
+  if (total <= 0) return null;
   const at = (ms: number) => Math.min(1, ms / total);
-  safeAnimate(
+  return safeAnimate(
     el,
     [
       { translate: '0px 0px', easing: EASE.enter, offset: 0 },
@@ -83,7 +91,7 @@ export function playLunge(root: ParentNode, l: LungeFx): void {
       { translate: hit, easing: EASE.move, offset: at(l.windup + l.lunge + l.stop) },
       { translate: '0px 0px', offset: 1 },
     ],
-    { duration: total },
+    { duration: total, delay: wait },
   );
 }
 
@@ -314,6 +322,29 @@ export function useBoardMotion({ fx, root, layer, calm }: BoardMotionOptions): v
     return true;
   };
 
+  // PF-01: the swings go to the compositor in the frame their batch commits, before paint,
+  // each with its delay (no timer: a long task can't hold a hit back).
+  const swings = useRef(new Set<Animation>());
+  // Where each swings to is read in that frame's callbacks (before it paints), so the layout
+  // isn't forced inside the task that committed the batch; the wait counts from the commit.
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return undefined;
+    const lunges = fx.lunges.filter((l) => !seen.current.has(`lunge:${l.id}`));
+    if (lunges.length === 0) return undefined;
+    const committed = performance.now();
+    return beforePaint(() => {
+      const late = performance.now() - committed;
+      for (const l of lunges) {
+        if (!fresh('lunge', l.id)) continue;
+        const a = playLunge(el, l, Math.max(0, l.delay - late));
+        if (!a) continue;
+        swings.current.add(a);
+        a.onfinish = a.oncancel = () => swings.current.delete(a);
+      }
+    });
+  }, [fx.lunges]);
+
   // Before paint: a drawn card's real slot stays hidden until its flight lands.
   useLayoutEffect(() => {
     const el = root.current;
@@ -326,7 +357,6 @@ export function useBoardMotion({ fx, root, layer, calm }: BoardMotionOptions): v
     const el = root.current;
     const fl = layer.current;
     if (!el) return;
-    for (const l of fx.lunges) if (fresh('lunge', l.id)) later(() => root.current && playLunge(root.current, l), l.delay);
     for (const s of fx.shakes) if (fresh('shake', s.id)) later(() => shaker.current?.add(s.trauma), s.delay);
     for (const c of fx.counters) if (fresh('counter', c.id)) later(() => root.current && pulseCounter(root.current, c), c.delay);
     for (const g of fx.ghosts) {
@@ -350,6 +380,8 @@ export function useBoardMotion({ fx, root, layer, calm }: BoardMotionOptions): v
     () => () => {
       for (const t of timers.current) clearTimeout(t);
       timers.current.clear();
+      for (const a of swings.current) a.cancel();
+      swings.current.clear();
       shaker.current?.stop();
     },
     [],

@@ -7,7 +7,8 @@
  * and the switch between one and two rows has hysteresis (two rows at ≥ 5, one at ≤ 3).
  * AF-04: a fallen spirit dissolves in its element (petals, splash, smoke, embers, crumble).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
 import { EASE, useFeel } from '../feel';
 import type { JSX } from 'preact';
 import { getCardDef, KEYWORD_INFO } from '../../engine';
@@ -16,12 +17,14 @@ import { CardArt } from '../art/CardArt';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { elementClasses } from '../components/elements';
 import { useLongPress } from '../components/useLongPress';
+import { useBeforePaint } from '../components/beforePaint';
 import { GLIMPSE } from './copy';
 import type { FloatFx, GhostFx, MarkFx } from './fx';
 import { withGhosts } from './fx';
 import { GlimpseMarker } from './Glimpse';
 import type { GlimpseUi } from './Glimpse';
 import { useElementSize } from './hooks';
+import { duplicateIndex, tileNameFit } from './tileName';
 
 /** The bramble of the Thicket chip (interim SVG, 5.6; the icon set redraws it in Drop 2). */
 export function BrambleIcon({ size = 14 }: { size?: number }) {
@@ -102,6 +105,10 @@ export interface SpiritTileProps {
   floats?: FloatFx[];
   onTap?: (uid: string) => void;
   onGem?: (uid: string, el: HTMLElement) => void;
+  /** LR-06: the tile's number among its twins on this side (1, 2, …), when it has any. */
+  dup?: number;
+  /** LR-03: a compact tile (no name band). */
+  compact?: boolean;
 }
 
 function statClass(current: number, printed: number): string {
@@ -128,7 +135,40 @@ export function tileKeywords(kws: readonly Keyword[], w: number): { shown: Keywo
 }
 
 /** One spirit on the battlefield. Tap = act (per mode); long-press = details. */
-export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, onGem }: SpiritTileProps) {
+/** Plain data equal to `depth` levels (arrays and objects compared member by member). */
+export function sameShallow(a: unknown, b: unknown, depth: number): boolean {
+  if (a === b) return true;
+  if (depth <= 0 || !a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => sameShallow(x, b[i], depth - 1));
+  if (Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => sameShallow((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth - 1));
+}
+
+/**
+ * PF-01: a tile re-renders only when what it shows changed (the board re-renders on every step
+ * of the effects timeline). The views and the ui are rebuilt each render, so they are compared
+ * by value; the callbacks are stable (Field passes wrappers).
+ */
+export function sameTileProps(p: SpiritTileProps, n: SpiritTileProps): boolean {
+  return (
+    p.width === n.width &&
+    p.compact === n.compact &&
+    p.dup === n.dup &&
+    p.ghost === n.ghost &&
+    p.onTap === n.onTap &&
+    p.onGem === n.onGem &&
+    sameShallow(p.marks, n.marks, 1) &&
+    sameShallow(p.floats, n.floats, 1) &&
+    sameShallow(p.view, n.view, 2) &&
+    sameShallow(p.ui, n.ui, 3)
+  );
+}
+
+export const SpiritTile = memo(SpiritTileView, sameTileProps);
+
+function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onGem, dup, compact }: SpiritTileProps) {
   const def = view.def;
   const shownT = view.toughness - view.damage;
   const lp = useLongPress(
@@ -149,6 +189,7 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
   const buff = markOf(marks, ['buff']);
   const thorns = markOf(marks, ['thorns']);
   const fizzle = markOf(marks, ['fizzle']);
+  const badge = markOf(marks, ['badge']);
   const kws = view.keywords;
   const { shown: shownKws, more: moreKws, grid: kwGrid } = tileKeywords(kws, width);
   const temp = new Set(kws.filter((k) => !(def.keywords ?? []).includes(k)));
@@ -175,12 +216,15 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
     .filter(Boolean)
     .join(' ');
 
+  // LR-06: the name band: one line, else two (down to the 12 px floor); compact tiles have none.
+  const nameFit = compact ? null : tileNameFit(def.name, width);
   const style = {
     '--sw': `${width}px`,
+    ...(nameFit ? { '--band': `${nameFit.band}px`, '--name-px': `${nameFit.px}px` } : {}),
     ...(ghost ? { '--ghost-delay': `${ghost.delay}ms` } : {}),
     ...(ghost?.dissolve !== undefined ? { '--dissolve': `${ghost.dissolve}ms` } : {}),
   } as JSX.CSSProperties;
-  const label = `${view.owner === 'player' ? 'Your' : 'Enemy'} ${def.name}, ${view.power}/${shownT}${view.exhausted ? ', exhausted' : ''}${
+  const label = `${view.owner === 'player' ? 'Your' : 'Enemy'} ${def.name}${dup ? ` ${dup}` : ''}, ${view.power}/${shownT}${view.exhausted ? ', exhausted' : ''}${
     kws.length ? `, ${kws.map((k) => KEYWORD_INFO[k].name).join(', ')}` : ''
   }`;
 
@@ -227,8 +271,17 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
                 </span>
               )}
               {ui.sleepy && (
-                <span class="spirit-sleepy" title="Just arrived: can't attack this turn" aria-hidden="true">
-                  💤
+                <>
+                  {/* FC-20: a settling shimmer at the tile's base, and a 16 px 💤. */}
+                  <span class="spirit-settle" data-testid="spirit-settle" aria-hidden="true" />
+                  <span class="spirit-sleepy" data-testid="spirit-sleepy" title="Just arrived: can't attack this turn" aria-hidden="true">
+                    💤
+                  </span>
+                </>
+              )}
+              {dup !== undefined && (
+                <span class="spirit-dup" data-testid="spirit-dup" aria-hidden="true">
+                  {dup}
                 </span>
               )}
               <span class="spirit-pt" aria-hidden="true">
@@ -236,13 +289,22 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
                 <span class="spirit-pt-sep">/</span>
                 <span class={view.damage > 0 ? 'stat-hurt' : statClass(view.toughness, def.toughness ?? 0)}>{shownT}</span>
               </span>
-              <span class="spirit-name">{def.name}</span>
+              {nameFit && (
+                <span class={`spirit-name ${nameFit.lines === 2 ? 'is-two' : ''} ${nameFit.cut ? 'is-cut' : ''}`} data-testid="spirit-name">
+                  {def.name}
+                </span>
+              )}
             </div>
           </div>
           {buff && <span class="spirit-buff-ring" style={{ '--fx-delay': `${buff.delay}ms` } as JSX.CSSProperties} />}
           {thorns && (
             <span class="spirit-thorns" style={{ '--fx-delay': `${thorns.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
               🌵
+            </span>
+          )}
+          {badge && (
+            <span class="spirit-badge" data-testid="notice-badge" style={{ '--fx-delay': `${badge.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
+              {badge.icon}
             </span>
           )}
           {fizzle && <span class="spirit-fizzle" data-testid="fizzle" style={{ '--fx-delay': `${fizzle.delay}ms` } as JSX.CSSProperties} aria-hidden="true" />}
@@ -407,12 +469,15 @@ function keepThicketsIn(root: HTMLElement): void {
   const vw = document.documentElement.clientWidth || window.innerWidth;
   const lo = Math.max(fr.left, 0) + EDGE_ROOM;
   const hi = Math.min(fr.right, vw) - EDGE_ROOM;
-  for (const el of els) {
-    el.style.removeProperty('--thicket-dx');
+  // All reads, then all writes: one layout, not one per Thicket.
+  for (const el of els) el.style.removeProperty('--thicket-dx');
+  const shifts = Array.from(els, (el) => {
     const r = el.getBoundingClientRect();
-    const dx = Math.round(edgeShift(r.left, r.right, lo, hi));
-    if (dx !== 0) el.style.setProperty('--thicket-dx', `${dx}px`);
-  }
+    return Math.round(edgeShift(r.left, r.right, lo, hi));
+  });
+  els.forEach((el, i) => {
+    if (shifts[i] !== 0) el.style.setProperty('--thicket-dx', `${shifts[i]}px`);
+  });
   if (shake.translate) root.style.translate = shake.translate;
   if (shake.rotate) root.style.rotate = shake.rotate;
 }
@@ -462,16 +527,19 @@ export const FLIP_MS = 200;
 function useFlip(rowRef: { current: HTMLElement | null }, rootRef: { current: HTMLElement | null }, key: string): void {
   const boxes = useRef(new Map<string, Box>());
   const { calm, fast } = useFeel();
-  useLayoutEffect(() => {
+  // PF-01: measured before the next paint (in its frame), not inside the task that moved them.
+  useBeforePaint(() => {
     const row = rowRef.current;
     const root = rootRef.current;
     if (!row || !root) return;
     const next = new Map<string, Box>();
-    for (const el of Array.from(row.children) as HTMLElement[]) {
-      if (el.dataset.testid !== 'spirit' || !el.dataset.uid) continue;
-      const box = layoutBox(el, root);
-      next.set(el.dataset.uid, box);
-      const old = boxes.current.get(el.dataset.uid);
+    // All reads, then all writes: a started animation dirties its tile's style, which the next
+    // tile's read would recalculate.
+    const tiles = (Array.from(row.children) as HTMLElement[]).filter((el) => el.dataset.testid === 'spirit' && !!el.dataset.uid);
+    for (const el of tiles) next.set(el.dataset.uid!, layoutBox(el, root));
+    for (const el of tiles) {
+      const box = next.get(el.dataset.uid!)!;
+      const old = boxes.current.get(el.dataset.uid!);
       if (!old || calm || typeof el.animate !== 'function' || box.w === 0) continue;
       const dx = old.x + old.w / 2 - (box.x + box.w / 2);
       const dy = old.y + old.h / 2 - (box.y + box.h / 2);
@@ -495,6 +563,11 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
   const ref = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const size = useElementSize(ref);
+  // Stable callbacks for the memoized tiles (they call the latest handlers).
+  const handlers = useRef({ onTap, onGem });
+  handlers.current = { onTap, onGem };
+  const tap = useCallback((uid: string) => handlers.current.onTap(uid, owner), [owner]);
+  const gem = useCallback((uid: string, el: HTMLElement) => handlers.current.onGem?.(uid, el), []);
   const items = withGhosts(views, ghosts, owner);
   const n = Math.max(1, items.length);
   const rowsNow = useRef(1);
@@ -520,13 +593,13 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
     const left = row.scrollLeft > 4;
     setHidden((h) => (h.left === left && h.right === right ? h : { left, right }));
   };
-  useLayoutEffect(measure, [scrolls, items.length, size.width, w]);
+  useBeforePaint(measure, [scrolls, items.length, size.width, w]);
   // A Thicket may have appeared, or the tiles moved (P4-PROD-03). Only when the tiles or the
   // Thickets change, never on every render (the combat choreography re-renders a lot).
   const thicketKey = items
     .map(({ view, ghost }) => (ghost ? `g${ghost.id}` : `${view.uid}${uiFor(view).thicket?.count ?? ''}`))
     .join(',');
-  useLayoutEffect(() => {
+  useBeforePaint(() => {
     if (ref.current) keepThicketsIn(ref.current);
   }, [thicketKey, w, size.width]);
   useFlip(rowRef, ref, `${items.map(({ view, ghost }) => (ghost ? `g${ghost.id}` : view.uid)).join(',')}|${w}|${layout.rows}`);
@@ -539,6 +612,8 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
     if (first) row.scrollTo({ left: Math.max(0, first.offsetLeft - 12), behavior: 'smooth' });
   }, [focusKey, scrolls]);
 
+  // LR-06: twins on this side get an index dot (live spirits only, in board order).
+  const dups = duplicateIndex(views.map((v) => ({ uid: v.uid, defId: v.def.id })));
   const marksBy = new Map<string, MarkFx[]>();
   for (const m of marks) {
     const list = marksBy.get(m.uid) ?? [];
@@ -576,8 +651,10 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
             ui={ghost ? undefined : uiFor(view)}
             marks={marksBy.get(view.uid)}
             floats={floatsBy.get(view.uid)}
-            onTap={(uid) => onTap(uid, owner)}
-            onGem={onGem}
+            onTap={tap}
+            onGem={onGem ? gem : undefined}
+            dup={ghost ? undefined : dups.get(view.uid)}
+            compact={layout.compact}
           />
         ))}
       </div>

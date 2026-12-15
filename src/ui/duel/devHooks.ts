@@ -7,13 +7,16 @@
  * (`driverScript`), so its decisions keep their beats and the bar, the Bud and the stops
  * behave exactly as in play.
  */
-import { hasSay } from '../../engine';
-import type { DuelState } from '../../engine';
+import { applyAction, createDuel, getOpponentDef, hasSay, whoMustAct } from '../../engine';
+import type { AiStyle, DuelState, PlayerId } from '../../engine';
 import { build } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
 import { actions, devLoadDuel, getState, subscribe } from '../store';
 import { cueStats, DUEL_CUES, resetCueStats } from './cues';
 import { driverScript, pacingStats, wakeStats } from './hooks';
+import { aiClient } from './aiClient';
+import type { AiClient } from './aiClient';
+import { resetPacingStats } from './driver';
 import type { ScriptedEnemyAction } from './hooks';
 
 const shrines = (id: string, n: number, exhausted = false) => Array.from({ length: n }, () => ({ defId: id, exhausted }));
@@ -80,6 +83,41 @@ const FIXTURES: Record<string, () => BuildSpec> = {
       spirits: ['mistveil_swan'],
     },
     enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  /**
+   * Readability (WP-15): your main phase with an 11-card hand (LR-02: the fan compresses into
+   * strips with 14 px pips and 12 px name tabs; the thumb-peek), an exhausted spirit that bows
+   * (LR-04), one that just arrived (FC-20), two of a kind (LR-06's index dot), long names on the
+   * tiles (LR-06), talismans (LR-08) and energy of three elements (LR-09).
+   */
+  readability: () => ({
+    player: {
+      hand: [
+        'sparkcaller_imp',
+        'mirrorlake_sovereign',
+        'duskwing_bat',
+        'night_of_fallen_petals',
+        'sh_masquer_of_stolen_dreams',
+        'cinder_arrow',
+        'ember_flick',
+        'sh_widowmother_of_the_hollow',
+        'ti_hazefin_shark',
+        'bd_lost_among_the_reeds',
+        'ancient_lilyback',
+      ],
+      shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_shade', 2), ...shrines('shrine_tide', 1, true)],
+      talismans: ['bd_bone_wind_chime', 'ta_patient_water_clock'],
+      deck: deckOf('shrine_ember'),
+      spirits: [{ defId: 'mistveil_swan', exhausted: true }, { defId: 'sh_pale_lantern_drinker', arrivedThisTurn: true }, 'pillar_sage', 'pillar_sage', 'sh_widowmother_of_the_hollow'],
+    },
+    enemy: {
+      // His turn (the scene scripts it): the Tide Shrine's line on the ticker (LR-07), a Swan
+      // in his recent plays (FC-10), the turn banners in the phase bar (AF-10).
+      hand: ['mistveil_swan', 'mistveil_swan', 'mistveil_swan', 'shrine_tide'],
+      shrines: shrines('shrine_tide', 3),
+      deck: deckOf('shrine_tide'),
+      spirits: [{ defId: 'ti_hazefin_shark', exhausted: true }, 'mirrorlake_sovereign'],
+    },
   }),
   /** End turn arming (FC-09): your main phase with a castable Handsown Mistveil Swan. */
   endTurnArm: () => ({
@@ -373,6 +411,10 @@ const dev = {
     driverScript.script.push(action);
     return driverScript.script.length;
   },
+  /** Drop the scripted decisions not yet taken (a scene's leftovers). */
+  clearEnemyScript(): void {
+    driverScript.script.length = 0;
+  },
   /** Hold (or release) the enemy driver before its next decision. */
   holdEnemy(on: boolean): void {
     driverScript.hold = on;
@@ -381,6 +423,75 @@ const dev = {
   pending: (): number => driverScript.script.length,
   getDuel: (): DuelState | null => getState().run?.duel ?? null,
   pacing: pacingStats,
+  /** Zero the pacing counters (the perf trace reads only its own duel). */
+  resetPacing: resetPacingStats,
+  /** PF-01: where the AI's decisions ran (worker or in-thread), how many were dropped. */
+  ai: (): { worker: number; thread: number; dropped: number; failures: number; usesWorker: boolean } => ({
+    ...aiClient.stats,
+    usesWorker: aiClient.usesWorker,
+  }),
+  /** PF-01: turn the AI worker off (the in-thread fallback) or back on. */
+  aiWorker(on: boolean): void {
+    aiClient.setWorkerEnabled(on);
+  },
+  /**
+   * PF-01: an AI-vs-AI duel played through the duel screen's AI client, every decision in the
+   * worker, then again with workers off (in-thread). Returns both action lists' fingerprints:
+   * the in-thread fallback must play the same duel.
+   */
+  async aiSameDuel(seed: number, a = 'old_ruo', b = 'old_ruo'): Promise<{ worker: string; thread: string; actions: number; ended: boolean; viaWorker: number; viaThread: number }> {
+    const before = { ...aiClient.stats };
+    const play = async (client: AiClient) => {
+      const p = getOpponentDef(a);
+      const e = getOpponentDef(b);
+      let s = createDuel({ seed, playerDeck: p.deck, enemyDeck: e.deck, playerLife: p.life, enemyLife: e.life, playerRelics: [], enemyRelics: [], first: 'enemy', freeMulligans: 1 });
+      const styles: Record<PlayerId, AiStyle> = { player: p.aiStyle, enemy: e.aiStyle };
+      const out: string[] = [];
+      for (let i = 0; i < 3000 && s.phase !== 'ended'; i++) {
+        const who = whoMustAct(s)!;
+        const d = await client.decide(s, who, styles[who]);
+        if (!d) throw new Error('a decision was dropped');
+        out.push(JSON.stringify(d.action));
+        s = applyAction(s, d.action);
+      }
+      return { text: out.join('\n'), n: out.length, ended: s.phase === 'ended' };
+    };
+    const w = await play(aiClient);
+    const viaWorker = aiClient.stats.worker - before.worker;
+    aiClient.setWorkerEnabled(false);
+    let t: Awaited<ReturnType<typeof play>>;
+    try {
+      t = await play(aiClient);
+    } finally {
+      aiClient.setWorkerEnabled(true);
+    }
+    const viaThread = aiClient.stats.thread - before.thread;
+    return { worker: hash(w.text), thread: hash(t.text), actions: w.n, ended: w.ended, viaWorker, viaThread };
+  },
+  /**
+   * PF-01 / 2.5: an AI-vs-AI duel through the duel screen's AI client (the worker), timing each
+   * decision from request to answer: those at decision beats (a say, a choice, the blocks) and
+   * those at free steps. The perf trace runs it under the CPU throttle.
+   */
+  async aiTimes(seed: number, a = 'old_ruo', b = 'old_ruo'): Promise<{ beat: number[]; step: number[]; via: string[] }> {
+    const p = getOpponentDef(a);
+    const e = getOpponentDef(b);
+    let s = createDuel({ seed, playerDeck: p.deck, enemyDeck: e.deck, playerLife: p.life, enemyLife: e.life, playerRelics: [], enemyRelics: [], first: 'player', freeMulligans: 1 });
+    const styles: Record<PlayerId, AiStyle> = { player: p.aiStyle, enemy: e.aiStyle };
+    const beat: number[] = [];
+    const step: number[] = [];
+    const via = new Set<string>();
+    for (let i = 0; i < 3000 && s.phase !== 'ended'; i++) {
+      const who = whoMustAct(s)!;
+      const atBeat = s.choices[0]?.player === who || s.priority === who || (s.phase === 'declareBlockers' && s.active !== who);
+      const d = await aiClient.decide(s, who, styles[who]);
+      if (!d) throw new Error('a decision was dropped');
+      via.add(d.via);
+      (atBeat ? beat : step).push(Math.round(d.ms));
+      s = applyAction(s, d.action);
+    }
+    return { beat, step, via: [...via] };
+  },
   wakes: (): { saysOnTheirTurn: number; alerts: number; buzzes: number } => ({
     saysOnTheirTurn: says.onTheirTurn,
     alerts: wakeStats.alerts,
@@ -397,6 +508,16 @@ const dev = {
   /** Distinct ability batches that budded since `resetCues`. */
   abilityBatches: (): number => abilityBatches.size,
 };
+
+/** A short fingerprint of a long text (FNV-1a). */
+function hash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
 
 declare global {
   interface Window {

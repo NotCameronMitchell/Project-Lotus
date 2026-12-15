@@ -54,6 +54,10 @@
  * through `enemyAction`, Unfurl), Slip in on the enemy's turn, a Spur with a
  * target, Till dawn, Light sleep, the auto-end ring and the decision-beat scene.
  *
+ * PF-01 (WP-15): a throttled perf trace (`SMOKE_SCENES=perf` alone): the same AI-vs-AI duel
+ * with the AI in the worker and in-thread, then a run's first duel at 4× CPU throttle for 10
+ * turns with no long task over 100 ms and the AI's decision times logged (scenes.mjs).
+ *
  * Layout: this runner; scripts/smoke/common.mjs (paths, server, page helpers),
  * run.mjs (the meta screens), duel.mjs (the duel bots), scenes.mjs (the scenes).
  *
@@ -235,6 +239,24 @@ async function main() {
         await context.close();
       }
       const only = (process.env.SMOKE_SCENES ?? '').split(',').filter(Boolean);
+      if (only.length === 0 || only.includes('perf')) {
+        // PF-01 / 2.5: the throttled perf trace, in a fresh page of its own.
+        const viewport = [390, 844];
+        const context = await phoneContext(browser, viewport);
+        const page = await context.newPage();
+        page.setDefaultTimeout(30_000);
+        const scenes = new Scenes(page, sceneUrl, viewport);
+        scenes.tag = 'perf-390x844';
+        scenes.shotPrefix = 'perf-';
+        await Promise.race([
+          scenes.perfTrace().catch(async (err) => {
+            await scenes.failureReport();
+            throw err;
+          }),
+          timeout,
+        ]);
+        await context.close();
+      }
       if (only.length === 0 || only.includes('iosTicks')) {
         const viewport = [390, 844];
         const context = await iosContext(browser, viewport);

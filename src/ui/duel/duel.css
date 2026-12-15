@@ -108,12 +108,13 @@
   color: #ffd0d8;
 }
 
+/* Not clipped: the opponent chip's and the recent-plays strip's 44 px tap areas reach past the
+   row (a clipping row would clip them too); the strip shrinks instead when the row is full. */
 .bar-stats {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  overflow: hidden;
 }
 
 .bar-counters {
@@ -261,6 +262,137 @@
 
 .enemy-bar .counter.is-button {
   background: rgba(255, 255, 255, 0.05);
+}
+
+/* LR-08: the opponent chip: hand, deck and Fallen pile in one button (opens the opponent
+   sheet), drawn 26 px tall with a 44 px tap area. */
+.opp-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 0 3px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.opp-chip::after {
+  content: '';
+  position: absolute;
+  inset: -9px -2px;
+}
+
+.opp-chip:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.opp-chip .counter {
+  min-height: 22px;
+  /* Tighter than the bar's own counters: room for the recent plays beside a Till dawn pill. */
+  padding: 2px 3px;
+}
+
+/* FC-10: the enemy's last plays, newest first, as one button that opens the log. */
+.recent-plays {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  /* Never narrower than one play (it shrinks, hiding the oldest, when the row is full). */
+  min-width: 23px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* A 44 px tap area even for one play: it reaches into the gap and over the chip's right edge
+   (the chip keeps over 100 px), and right only as far as the bar's 8 px gap (the Till dawn pill). */
+.recent-plays::after {
+  content: '';
+  position: absolute;
+  inset: -9px -8px -9px -15px;
+}
+
+.recent-plays-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px;
+}
+
+.recent-play {
+  position: relative;
+  flex: 0 0 auto;
+  width: 21px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 1px 3px rgba(0, 0, 0, 0.5);
+  animation: recent-in calc(300ms * var(--anim)) ease-out calc(900ms * var(--anim)) both;
+}
+
+.recent-play:not(:first-child) {
+  animation: none;
+}
+
+.recent-play .card-art-img {
+  position: absolute;
+  inset: 0;
+}
+
+.recent-play.is-nipped .card-art-img,
+.recent-play.is-dropped .card-art-img {
+  filter: saturate(0.35) brightness(0.6);
+}
+
+.recent-play-badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 13px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+
+.recent-play-badge.is-spur {
+  top: auto;
+  bottom: 1px;
+  transform: translateX(-50%);
+  font-size: 12px;
+}
+
+@keyframes recent-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+:root.calm-motion .recent-play {
+  animation-name: fade-in-only;
+}
+
+@keyframes fade-in-only {
+  from {
+    opacity: 0;
+  }
 }
 
 .player-bar .counter {
@@ -616,11 +748,13 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 27%;
+  z-index: 1;
+  height: var(--band, 27%);
   padding: 0 5cqw;
   display: block;
   text-align: center;
-  font-size: max(var(--fs-xs), 13.5cqw);
+  font-size: var(--name-px, max(var(--fs-xs), 13.5cqw));
+  font-size: round(down, var(--name-px, max(var(--fs-xs), 13.5cqw)), 0.5px);
   font-weight: 800;
   line-height: calc(var(--sw) * 1.3 * 0.27 - 4px);
   letter-spacing: -0.01em;
@@ -634,7 +768,7 @@
 .spirit-pt {
   position: absolute;
   right: 3cqw;
-  bottom: calc(27% + 3cqw);
+  bottom: calc(var(--band, 27%) + 3cqw);
   z-index: 1;
   display: inline-flex;
   align-items: baseline;
@@ -643,6 +777,7 @@
   border-radius: 999px;
   font-weight: 900;
   font-size: max(13px, 19cqw);
+  font-size: round(down, max(13px, 19cqw), 0.5px);
   line-height: 1.12;
   font-variant-numeric: tabular-nums;
   color: #fff;
@@ -721,7 +856,8 @@
   padding: 1cqw 2cqw;
   border-radius: 6cqw;
   background: rgba(10, 6, 22, 0.6);
-  font-size: max(11px, 15cqw);
+  font-size: max(16px, 17cqw);
+  font-size: round(down, max(16px, 17cqw), 0.5px);
   line-height: 1.1;
   animation: sleepy calc(2400ms * var(--anim)) ease-in-out infinite;
 }
@@ -757,10 +893,110 @@
   font-style: italic;
 }
 
-/* exhausted: tilted + dimmed */
+/* LR-04: an exhausted spirit stays in colour and bows: an 8° tilt, a 4 px drop and 12% dim, no
+   glyph. Grayscale is the look of a fall only. */
 .spirit.is-exhausted .spirit-body {
-  transform: rotate(9deg) scale(0.9);
-  filter: saturate(0.4) brightness(0.62);
+  transform: translateY(4px) rotate(8deg);
+  filter: brightness(0.88);
+}
+
+/* LR-06: a name that needs two lines wraps (down to the 12 px floor) instead of being cut. */
+.spirit-name.is-two {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  padding-top: 2px;
+  line-height: 1.08;
+  white-space: normal;
+  overflow-wrap: break-word;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+
+/* LR-06: the duplicate index dot: twins on one side are numbered. */
+.spirit-dup {
+  position: absolute;
+  left: 3cqw;
+  bottom: calc(var(--band, 27%) + 3cqw);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 9px;
+  font-size: var(--fs-xs);
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #1a0f2e;
+  background: rgba(255, 244, 214, 0.95);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+.field-row.is-compact .spirit-dup {
+  bottom: 3cqw;
+}
+
+/* FC-20: "just arrived": a settling shimmer at the tile's base under a 16 px 💤. Only opacity and
+   a transform move (AF-18). */
+.spirit-settle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--band, 27%);
+  z-index: 1;
+  height: 34%;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(0deg, rgba(196, 224, 255, 0.34), rgba(196, 224, 255, 0));
+  animation: settle-breathe calc(2200ms * var(--anim)) ease-in-out infinite;
+}
+
+.spirit-settle::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 -40%;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  animation: settle-sweep calc(2200ms * var(--anim)) ease-in-out infinite;
+}
+
+.field-row.is-compact .spirit-settle {
+  bottom: 0;
+}
+
+@keyframes settle-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes settle-sweep {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(350%);
+  }
+}
+
+:root.calm-motion .spirit-settle,
+:root.calm-motion .spirit-settle::after,
+.duel-screen[data-idle] .spirit-settle,
+.duel-screen[data-idle] .spirit-settle::after {
+  animation-play-state: paused;
+}
+
+:root.calm-motion .spirit-settle::after {
+  display: none;
 }
 
 /* selection modes */
@@ -798,12 +1034,13 @@
     0 10px 22px rgba(0, 0, 0, 0.6);
 }
 
+/* Not usable in this mode: darker, still in colour (grayscale is a fall's look, LR-04). */
 .spirit.is-dim .spirit-body {
-  filter: saturate(0.35) brightness(0.5);
+  filter: saturate(0.75) brightness(0.5);
 }
 
 .spirit.is-dim.is-exhausted .spirit-body {
-  filter: saturate(0.3) brightness(0.42);
+  filter: saturate(0.75) brightness(0.44);
 }
 
 /* combat: attackers step toward the opponent */
@@ -1178,22 +1415,19 @@
   opacity: 0.85;
 }
 
+/* LR-09: one pip meter per element; the meters wrap onto a second line rather than overflow. */
 .shrine-chips {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px 5px;
   flex: 1 1 auto;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
   padding: 2px 0;
 }
 
-.shrine-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.shrine-chip {
+.energy-meter {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1203,15 +1437,21 @@
   border-radius: 999px;
   border: 1px solid var(--panel-border-strong);
   background: rgba(255, 255, 255, 0.06);
-  font-weight: 900;
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: default;
+  -webkit-touch-callout: none;
+  user-select: none;
   transition: opacity calc(200ms * var(--anim)) ease;
 }
 
-.shrine-chip-orb {
+/* LR-08: a 44 px long-press area (the meter draws 32 px). */
+.energy-meter::after {
+  content: '';
+  position: absolute;
+  inset: -6px -2px;
+}
+
+.energy-meter-orb {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1226,52 +1466,107 @@
     inset 0 -2px 4px rgba(0, 0, 0, 0.25);
 }
 
-.shrine-chip-orb.el-dual {
-  font-size: 11px;
+.energy-meter-orb.el-dual {
+  font-size: 12px;
 }
 
-.shrine-chip-total {
-  color: var(--text-faint);
-  font-weight: 700;
-  font-size: 13px;
+.energy-meter-orb.is-any {
+  background: linear-gradient(135deg, rgba(255, 150, 200, 0.55), rgba(120, 230, 255, 0.5));
 }
 
-/* Many shrine groups on a narrow screen: drop the word "energy", tighten chips. */
-.shrine-row.is-crowded .energy-label {
-  display: none;
-}
-
-.shrine-row.is-crowded .shrine-chip {
+.energy-pips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 3px;
-  padding: 2px 7px 2px 2px;
-  font-size: 14px;
+  max-width: 128px;
 }
 
-.shrine-row.is-crowded .shrine-chip-orb {
-  min-width: 23px;
-  height: 23px;
-  font-size: 12px;
+/* A pip: filled when ready, hollow when spent. Talismans are diamonds; the pool glows. */
+.energy-pip {
+  position: relative;
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 243, 196, 0.55);
+  background: transparent;
 }
 
-.shrine-row.is-crowded .shrine-chip-total {
-  font-size: 12px;
+.energy-pip.is-on {
+  border-color: #fff3c4;
+  background: radial-gradient(circle at 35% 30%, #fffbe6, #f6d58e 55%, #d9a441);
+  box-shadow: 0 0 4px rgba(246, 213, 142, 0.55);
 }
 
-.shrine-chips.is-overflowing {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
+.energy-pip.is-talisman {
+  width: 11px;
+  height: 11px;
+  margin: 0 1px;
+  border-radius: 2px;
+  transform: rotate(45deg);
 }
 
-.shrine-chip.is-spent {
-  opacity: 0.5;
+.energy-pip.is-pool {
+  border-color: #ffd6f0;
+  background: radial-gradient(circle at 40% 35%, #ffffff, #ffd0ec 45%, #c88bff);
+  box-shadow:
+    0 0 6px 1px rgba(255, 233, 168, 0.9),
+    0 0 12px 2px rgba(255, 154, 213, 0.45);
+  animation: pip-glow calc(1800ms * var(--anim)) ease-in-out infinite;
 }
 
-.shrine-chip.is-spent .shrine-chip-orb {
-  filter: saturate(0.4) brightness(0.7);
+/* Pips being spent flash once as they go out. */
+.energy-pip.is-spending {
+  animation: pip-spend calc(650ms * var(--anim)) ease-out both;
 }
 
-.shrine-chip.is-new {
+@keyframes pip-spend {
+  0% {
+    background: #fffbe6;
+    box-shadow: 0 0 10px 3px rgba(255, 243, 196, 0.95);
+    transform: scale(1.35);
+  }
+  100% {
+    background: transparent;
+    box-shadow: none;
+    transform: scale(1);
+  }
+}
+
+@keyframes pip-glow {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+.duel-screen[data-idle] .energy-pip.is-pool,
+:root.calm-motion .energy-pip.is-pool {
+  animation: none;
+}
+
+:root.calm-motion .energy-pip.is-spending {
+  animation-duration: 1ms;
+}
+
+.energy-meter.is-spent .energy-meter-orb {
+  filter: saturate(0.5) brightness(0.75);
+}
+
+.energy-meter.is-new {
   animation: chip-new calc(800ms * var(--anim)) ease-out both;
+}
+
+/* Tailwind (0b): the total turns into the Tailwind chip outside your own time, while a
+   Windsown card or a Spur can use that energy. */
+.energy-total.is-tailwind {
+  border-color: rgba(140, 230, 255, 0.65);
+  background: linear-gradient(135deg, rgba(120, 220, 255, 0.2), rgba(180, 160, 255, 0.18));
+  color: #d8f6ff;
 }
 
 /* ---------- hand ---------- */
@@ -1322,13 +1617,6 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.25);
 }
 
-/* Overlapped (fanned) hand: names start at the visible left edge. */
-.hand-row.is-overlapped .hand-slot:not(:last-child):not(.is-selected) .card-sm .card-name {
-  justify-content: flex-start;
-  text-align: left;
-  padding-left: 5cqw;
-}
-
 .hand-slot .card.is-selected {
   transform: translateY(-10px);
 }
@@ -1349,6 +1637,309 @@
   font-style: italic;
 }
 
+/* ---------- LR-02: strips (14 px pips, 12 px name tab), the plaque tab and the thumb-peek ---------- */
+/* The tab says the name (at 12 px): the face's own plaque keeps its colour, not its text. */
+.hand-slot .card-sm .card-name {
+  color: transparent;
+  text-shadow: none;
+}
+
+.hand-slot .card-sm .card-top .pip {
+  --pip: max(14px, 19cqw);
+}
+
+/* A covered card's own pips would be cut by the next card: its strip shows them. */
+.hand-slot.is-strip .card-sm .card-top .pips {
+  visibility: hidden;
+}
+
+.hand-tab {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.hand-name {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  color: #fffaf0;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
+}
+
+/* The whole card: its name on its plaque, up to two lines. */
+.hand-tab.is-plaque {
+  left: 4%;
+  right: 4%;
+  bottom: 4%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22%;
+  padding: 1px 2px 2px;
+  border-radius: 0 0 calc(var(--hand-w, 64px) * 0.06) calc(var(--hand-w, 64px) * 0.06);
+}
+
+.hand-tab.is-plaque .hand-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+/* Room for the two-line tab: the P/T and the reason glyph stand on it. */
+.hand-slot .card-sm .card-pt {
+  bottom: calc(26% + 3px);
+}
+
+.hand-slot:not(.is-strip) .hand-reason {
+  bottom: calc(28% + 2px);
+}
+
+/* A covered card's strip: its pips in a column, then its name reading upward. */
+.hand-tab.is-strip {
+  top: 4px;
+  bottom: 4px;
+  left: 3px;
+  /* The strip's width less 5 px, set inline (Hand.tsx). */
+  width: 19px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.hand-tab.is-strip.has-reason {
+  bottom: 23px;
+}
+
+/* A wide strip (a fan of 8 or fewer): the name runs the card's whole height, the pips beside it. */
+.hand-tab.is-strip.is-wide {
+  bottom: 4px;
+  display: grid;
+  grid-template-columns: 16px 15px;
+  grid-template-rows: auto auto 1fr;
+  column-gap: 2px;
+  row-gap: 3px;
+  align-items: start;
+}
+
+.hand-tab.is-wide .hand-name {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  height: 100%;
+}
+
+.hand-tab.is-wide .hand-tab-pips {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.hand-tab.is-wide .hand-tab-glyph {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.hand-tab-pips.pips {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* LR-01's 12 px floor holds for a strip's cost digits too. */
+.hand-tab-pips .pip {
+  --pip: 15px;
+  font-size: 12px;
+}
+
+.hand-tab-pips .pip + .pip {
+  margin-left: 0;
+  margin-top: -4px;
+}
+
+.hand-tab-glyph {
+  font-size: 13px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+
+.hand-tab.is-strip .hand-name {
+  flex: 1 1 0;
+  min-height: 0;
+  max-width: 100%;
+  padding: 4px 1px;
+  border-radius: 6px;
+  background: rgba(14, 8, 30, 0.84);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* In a strip the reason glyph is a 16 px disc at the strip's foot (beside the name when wide). */
+.hand-slot.is-strip .hand-reason {
+  left: 3px;
+  bottom: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0;
+  font-size: 10px;
+}
+
+.hand-slot.is-strip:has(.hand-tab.is-wide) .hand-reason {
+  left: 21px;
+}
+
+/* The thumb-peek: the card under a sliding thumb, 1.6× above its strip with its full name,
+   cost and type. Its slot lifts a little and lights up. */
+.hand-peek {
+  position: fixed;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  animation: peek-in calc(120ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.hand-peek-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(20, 14, 36, 0.95);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  text-align: center;
+}
+
+.hand-peek-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #fffaf0;
+  overflow-wrap: anywhere;
+}
+
+.hand-peek-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 6px;
+}
+
+.hand-peek-type {
+  font-size: 12px;
+  line-height: 1.2;
+  color: rgba(255, 244, 220, 0.85);
+}
+
+.hand-peek-card {
+  box-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+
+.hand-slot.is-peeked .card {
+  transform: translateY(-8px);
+  box-shadow:
+    0 0 0 2px rgba(255, 226, 150, 0.9),
+    -3px 4px 10px rgba(0, 0, 0, 0.55);
+}
+
+@keyframes peek-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+:root.calm-motion .hand-peek {
+  animation: none;
+}
+
+/* FC-19: the lifted preview stands on the hand; the scrim under the hand closes it. */
+.hand-preview-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgba(8, 6, 18, 0.45);
+  animation: fade-in calc(150ms * var(--anim)) ease-out both;
+}
+
+/* Over the board's chips and banners while a card is lifted (under sheets and the drag). */
+.hand.has-preview {
+  z-index: 41;
+}
+
+.hand-preview {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(calc(var(--pv-w) + 120px), calc(100vw - 16px));
+  margin-left: calc(min(calc(var(--pv-w) + 120px), calc(100vw - 16px)) / -2);
+  padding: 0 0 6px;
+  transform-origin: 50% 100%;
+  animation: preview-lift calc(180ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.hand-preview-card {
+  box-shadow:
+    0 14px 30px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+
+.hand-preview-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(20, 14, 36, 0.94);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.hand-preview-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.hand-preview-buttons > * {
+  min-height: 44px;
+}
+
+@keyframes preview-lift {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* ---------- overlays ---------- */
 .duel-overlay {
   position: absolute;
@@ -1362,48 +1953,6 @@
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   animation: fade-in calc(260ms * var(--anim)) ease-out both;
-}
-
-.intro-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: calc(18px + var(--safe-top)) 20px 8px;
-  text-align: center;
-}
-
-.intro-scroll > :first-child {
-  margin-top: auto;
-}
-
-.intro-scroll > :last-child {
-  margin-bottom: auto;
-}
-
-.intro-kicker {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.intro-kicker .tier-tag {
-  font-size: var(--fs-xs);
-  padding: 3px 10px;
-}
-
-.intro-first {
-  margin-top: 10px;
-}
-
-.intro-foot {
-  flex: 0 0 auto;
-  padding: 10px 20px calc(16px + var(--safe-bottom));
 }
 
 .opp-info {
@@ -1500,44 +2049,226 @@
   font-size: 24px;
 }
 
-/* opening hand */
-.mulligan-overlay {
-  padding: calc(14px + var(--safe-top)) 14px calc(12px + var(--safe-bottom));
+/* opening hand (FC-12, LR-16): who you face, then your hand; Keep hand is the one gate */
+.opening-overlay {
+  padding: calc(12px + var(--safe-top)) 0 calc(10px + var(--safe-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   /* Nearly opaque: board text must not show between the opening-hand cards. */
   background:
-    radial-gradient(90% 50% at 50% 30%, rgba(120, 60, 140, 0.3), transparent 70%),
+    radial-gradient(90% 50% at 50% 22%, rgba(120, 60, 140, 0.3), transparent 70%),
     rgba(8, 5, 18, 0.97);
 }
 
-.mull-head {
+.opening-foe {
   flex: 0 0 auto;
-  text-align: center;
-  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
 }
 
-.mull-head .small {
-  margin-top: 3px;
+/* AF-11: the ladder hero (WP-16's LadderScreen, the same name) morphs into this portrait. */
+.opening-portrait {
+  flex: none;
+  width: 76px;
+  height: 76px;
+  padding: 3px;
+  border: 0;
+  cursor: pointer;
+  view-transition-name: foe-hero;
 }
 
-.mull-cards {
+.opening-portrait .opp-glyph {
+  font-size: 40px;
+}
+
+.opening-foe-text {
+  min-width: 0;
   flex: 1 1 auto;
-  min-height: 0;
+}
+
+.opening-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.opening-kicker .tier-tag {
+  font-size: var(--fs-xs);
+  padding: 2px 9px;
+}
+
+.opening-foe-name {
+  margin-top: 2px;
+  font-size: 24px;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opening-foe-meta {
   display: flex;
   flex-wrap: wrap;
-  align-content: center;
-  justify-content: center;
-  gap: var(--mull-gap, 8px);
-  padding: 6px 0;
-  overflow-y: auto;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
 }
 
-.mull-foot {
+.opening-foe-meta .badge {
+  font-size: 12px;
+}
+
+.opening-passive {
+  position: relative;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* LR-08: a 44 px tap area around the slimmer chip. */
+.opening-passive::after {
+  content: '';
+  position: absolute;
+  inset: -8px -2px;
+}
+
+.opening-taunt {
   flex: 0 0 auto;
-  padding-top: 10px;
+  margin: 8px 16px 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 14px;
+  line-height: 1.3;
+  color: #f1e6ff;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
-.mull-note {
+.opening-first {
+  flex: 0 0 auto;
+  margin: 6px 16px 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.opening-sum {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 16px 0;
+}
+
+.opening-shrines {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.opening-curve {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 46px;
+}
+
+.curve-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 24px;
+  height: 100%;
+}
+
+.curve-bar {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 16px;
+  height: max(3px, calc((100% - 16px) * var(--h, 0%) / 100%));
+  min-height: 3px;
+  border-radius: 4px 4px 1px 1px;
+  background: linear-gradient(180deg, #f6a5d6, #8d5bd6);
+}
+
+.curve-col.is-empty .curve-bar {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.curve-n {
+  position: absolute;
+  bottom: 100%;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.curve-cost {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.1;
+  color: var(--text-dim);
+}
+
+.opening-cards {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 6px 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 16px;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.opening-cards::-webkit-scrollbar {
+  display: none;
+}
+
+.opening-card {
+  flex: none;
+  width: var(--open-w);
+  scroll-snap-align: start;
+}
+
+.opening-foot {
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding: 10px 16px 0;
+}
+
+.opening-reminder {
   margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.opening-note {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-dim);
+  text-align: center;
 }
 
 /* game over */
@@ -1722,21 +2453,95 @@
   color: var(--text-dim);
 }
 
-.notices {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(66px + var(--safe-top));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 0 16px;
+/* AF-10: the turn banner replaces the phase bar's contents (crossfade 150 ms), so nothing
+   overlaps the bar: the contents fade out as the banner fades in, and back at its end. */
+.phase-banner {
+  inset: 0;
+  top: 0;
+  z-index: 3;
+  min-height: 0;
+  padding: 4px 10px;
+  gap: 1px;
+  transform: none;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  animation:
+    phase-banner-in calc(150ms * var(--anim)) ease-out var(--fx-delay, 0ms) both,
+    phase-banner-out calc(150ms * var(--anim)) ease-in calc(var(--fx-delay, 0ms) + var(--life, 700ms) - 150ms * var(--anim)) forwards;
 }
 
-.notice {
+.phase-banner .turn-banner-text {
+  /* Room for the glow inside the clip (a long name still ends in an ellipsis). */
+  max-width: calc(100% + 40px);
+  margin: -6px -20px;
+  padding: 6px 20px;
+  font-size: clamp(20px, 6.4vw, 26px);
+}
+
+.phase-bar.has-banner > .phase-bud-slot,
+.phase-bar.has-banner > .phase-info,
+.phase-bar.has-banner > .phase-actions {
+  animation:
+    phase-contents-out calc(150ms * var(--anim)) ease-out var(--fx-delay, 0ms) both,
+    phase-contents-in calc(150ms * var(--anim)) ease-in calc(var(--fx-delay, 0ms) + var(--life, 700ms) - 150ms * var(--anim)) forwards;
+}
+
+@keyframes phase-banner-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes phase-banner-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes phase-contents-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes phase-contents-in {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+/* LR-07: one ticker line in a fixed slot under the enemy bar; the newest replaces the last. */
+.ticker {
+  position: absolute;
+  top: 3px;
+  left: 8px;
+  right: 8px;
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  height: 30px;
+  pointer-events: none;
+}
+
+.ticker-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   max-width: 100%;
-  padding: 6px 14px;
+  height: 30px;
+  padding: 0 6px 0 14px;
   border-radius: 999px;
   background: rgba(36, 22, 62, 0.95);
   border: 1px solid var(--panel-border-strong);
@@ -1744,9 +2549,71 @@
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
+  animation:
+    ticker-in calc(150ms * var(--anim)) ease-out both,
+    ticker-out calc(250ms * var(--anim)) ease-in calc(var(--life, 1800ms) - 250ms) forwards;
+}
+
+.ticker-line:not(:has(.ticker-more)) {
+  padding-right: 14px;
+}
+
+.ticker-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  animation: notice calc(1500ms * var(--anim)) ease-out var(--fx-delay, 0ms) both;
+}
+
+.ticker-icon {
+  flex: 0 0 auto;
+}
+
+.ticker-line.is-gold {
+  color: #ffe9a8;
+  border-color: rgba(246, 213, 142, 0.75);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.45),
+    0 0 14px rgba(246, 213, 142, 0.45);
+}
+
+/* "+2 more" opens the log: drawn 22 px, tapped through a 44 px area. */
+.ticker-more {
+  position: relative;
+  flex: 0 0 auto;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(214, 190, 255, 0.45);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.ticker-more::after {
+  content: '';
+  position: absolute;
+  inset: -11px -4px;
+}
+
+@keyframes ticker-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ticker-out {
+  to {
+    opacity: 0;
+  }
 }
 
 /* ---------- sheets ---------- */
@@ -1802,6 +2669,51 @@
 .log-line.is-theirs {
   border-left-color: rgba(255, 120, 150, 0.7);
   color: #f3dfe8;
+}
+
+/* FC-10: who the line is about, and tappable card names (a 44 px tall tap area each). */
+.log-actor {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: -4px;
+  font-size: 12px;
+  background: rgba(111, 224, 214, 0.18);
+}
+
+.log-actor.is-enemy {
+  background: rgba(255, 120, 150, 0.2);
+}
+
+.log-chip {
+  position: relative;
+  display: inline;
+  padding: 0 4px;
+  margin: 0 1px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(214, 190, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(214, 190, 255, 0.35);
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.log-chip::after {
+  content: '';
+  position: absolute;
+  inset: -12px -2px;
+}
+
+.log-chip:active {
+  background: rgba(214, 190, 255, 0.3);
 }
 
 .duel-menu-toggle {
@@ -2046,23 +2958,6 @@
   }
 }
 
-@keyframes notice {
-  0% {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  12% {
-    opacity: 1;
-    transform: none;
-  }
-  80% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
 /* Calm motion (6.8; the root class, see styles.css): the duel's ambient loops freeze. */
 :root.calm-motion .spirit.is-selectable .spirit-body,
 :root.calm-motion .spirit.is-target .spirit-body,
@@ -2079,11 +2974,12 @@
 }
 
 /* ---------- drag to play ---------- */
-html.is-card-dragging,
-html.is-card-dragging * {
-  cursor: grabbing !important;
-  user-select: none !important;
-  -webkit-user-select: none !important;
+/* The held card holds the pointer's capture, so its cursor is the one shown during a mouse drag.
+   PF-01: no rule on every element here (`html.is-card-dragging *` restyled the whole page, 80+ ms
+   at 4x, as a drag began); the app root already turns text selection off. */
+.is-grabbed,
+.is-grabbed * {
+  cursor: grabbing;
 }
 
 /* Your side of the board while a card is held: release here to play it. */
@@ -2132,7 +3028,7 @@ html.is-card-dragging * {
 }
 
 .shrine-row.is-drop-zone .shrine-chips {
-  border-radius: 999px;
+  border-radius: 18px;
   box-shadow: inset 0 0 0 2px rgba(111, 224, 214, 0.55);
   background: rgba(111, 224, 214, 0.08);
 }
@@ -2271,10 +3167,16 @@ html.is-card-dragging * {
   animation: burst-spark calc(560ms * var(--anim)) ease-out both;
 }
 
-/* Hand cards: sideways swipes scroll the hand, upward drags pick a card up. */
+/* Hand cards: upward drags pick a card up; sideways slides peek (LR-02), or scroll a hand too
+   big to fan. */
 .hand-row,
 .hand-slot {
   touch-action: pan-x;
+}
+
+.hand-row:not(.is-scrolling),
+.hand-row:not(.is-scrolling) .hand-slot {
+  touch-action: none;
 }
 
 .hand-slot.is-playable .card:not(.is-selected) {
@@ -2387,6 +3289,13 @@ html.is-card-dragging * {
   white-space: nowrap;
 }
 
+/* Two named chips with their Spur gems fit a 360 px row. */
+@media (max-width: 380px) {
+  .talisman-name {
+    max-width: 70px;
+  }
+}
+
 .talisman-makes {
   flex: 0 0 auto;
   padding: 2px 4px;
@@ -2404,13 +3313,14 @@ html.is-card-dragging * {
   padding-right: 4px;
 }
 
+/* LR-04: an exhausted talisman bows like a spirit, in colour. */
 .talisman-chip.is-exhausted {
-  opacity: 0.55;
+  opacity: 0.85;
 }
 
 .talisman-chip.is-exhausted .talisman-art {
-  filter: saturate(0.35) brightness(0.7);
-  transform: rotate(-10deg) scale(0.92);
+  filter: brightness(0.88);
+  transform: translateY(2px) rotate(8deg);
 }
 
 .talisman-chip.is-exhausted .talisman-makes {
@@ -2524,6 +3434,10 @@ html.is-card-dragging * {
   color: #ffe9a8;
 }
 
+.phase-banner.is-extra {
+  background: radial-gradient(ellipse at center, rgba(90, 62, 12, 0.85), rgba(70, 48, 8, 0.35) 70%, transparent);
+}
+
 /* ---------- the wheel ---------- */
 .vortex {
   position: absolute;
@@ -2570,26 +3484,7 @@ html.is-card-dragging * {
   animation: vortex-core var(--vortex-dur, 1400ms) ease-in-out var(--fx-delay, 0ms) both;
 }
 
-/* ---------- notices & log ---------- */
-.notice-icon {
-  margin-right: 6px;
-}
-
-.notice.is-gold {
-  /* Gold notices carry the big moments (extra turn, wheel): wrap to two lines rather than cut. */
-  white-space: normal;
-  text-align: center;
-  border-radius: 16px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  color: #ffe9a8;
-  border-color: rgba(246, 213, 142, 0.75);
-  box-shadow:
-    0 4px 14px rgba(0, 0, 0, 0.45),
-    0 0 16px rgba(246, 213, 142, 0.35);
-}
+/* ---------- log ---------- */
 
 .log-icon {
   margin-right: 5px;
@@ -3396,6 +4291,24 @@ html.is-card-dragging * {
   height: 44px;
 }
 
+/* LR-08: the enemy's chips draw 34 px (the board is short at 360×640) with a 44 px tap area. */
+.talisman-row-enemy .talisman-chip {
+  height: 34px;
+}
+
+.talisman-row-enemy .talisman-chip::after {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+
+/* The chips scroll sideways, which clips them: room for the tap area inside the scroller,
+   taken back from the row with negative margins. */
+.talisman-row-enemy .talisman-chips {
+  padding: 5px 0;
+  margin: -3px 0;
+}
+
 /* A talisman's Spur gem sits beside its chip, overlapping its edge by 8 px only, so the chip
    keeps a 44 px tap area for its details next to the 44 px gem (P3-PROD-09). */
 .talisman-chip.has-gem {
@@ -3580,6 +4493,12 @@ html.is-card-dragging * {
 
 .spot.spot-enemy.is-budding.has-band {
   top: calc(var(--band-top) + var(--band-h) / 2);
+}
+
+/* A cast waits, hidden, for the frame that measures its half (PF-01). */
+.spot.is-measuring {
+  visibility: hidden;
+  animation: none;
 }
 
 /* Your own cast mirrors it in your half (between the phase bar and your energy row), so it
@@ -3890,6 +4809,70 @@ html.is-card-dragging * {
   animation: shake calc(380ms * var(--anim)) ease-in-out both;
 }
 
+/* LR-07: the ticker's line came from this tile: a badge pops on its top edge. */
+.spirit-badge {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 243, 196, 0.85);
+  background: rgba(36, 22, 62, 0.96);
+  box-shadow: 0 0 10px rgba(246, 213, 142, 0.6);
+  font-size: 13px;
+  line-height: 1;
+  pointer-events: none;
+  animation: badge-pop calc(1100ms * var(--anim)) ease-out var(--fx-delay, 0ms) both;
+}
+
+.talisman-badge {
+  top: -6px;
+  left: 14px;
+}
+
+@keyframes badge-pop {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.3);
+  }
+  18% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.2);
+  }
+  30%,
+  80% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.9);
+  }
+}
+
+:root.calm-motion .spirit-badge {
+  animation-name: badge-calm;
+}
+
+@keyframes badge-calm {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translateX(-50%);
+  }
+  15%,
+  80% {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
 /* An ability that finds no target: a grey puff on its source (5.4a). */
 .spirit-fizzle {
   position: absolute;
@@ -4019,6 +5002,7 @@ html.is-card-dragging * {
   transform: translate(-50%, -50%);
   border-radius: 999px;
   font-size: max(13px, 16cqw);
+  font-size: round(down, max(13px, 16cqw), 0.5px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -4090,7 +5074,7 @@ html.is-card-dragging * {
 }
 
 /* ---------- payment preview: the sources a Stake would spend (5.4d) ---------- */
-.shrine-chip.is-paying,
+.energy-meter.is-paying,
 .talisman-chip.is-paying {
   outline: 2px dashed var(--gold);
   outline-offset: 2px;
@@ -5160,4 +6144,29 @@ html.is-card-dragging * {
 .duel-screen.is-blocking [data-testid='field-player'] [data-testid='spirit'],
 .duel-screen.is-targeting [data-testid='bud-chip'] {
   touch-action: none;
+}
+
+/* LR-02: the tab moves with its card (lift, selection, peek, drag source, dimming). */
+.hand-tab {
+  transition: transform calc(160ms * var(--anim)) ease, opacity calc(160ms * var(--anim)) ease;
+}
+
+.hand-slot.is-playable:not(.is-selected) .hand-tab {
+  transform: translateY(-4px);
+}
+
+.hand-slot.is-selected .hand-tab {
+  transform: translateY(-10px);
+}
+
+.hand-slot.is-peeked .hand-tab {
+  transform: translateY(-8px);
+}
+
+.hand-slot.is-drag-source .hand-tab {
+  opacity: 0.28;
+}
+
+.hand-slot:has(.card.is-muted) .hand-tab {
+  opacity: 0.55;
 }

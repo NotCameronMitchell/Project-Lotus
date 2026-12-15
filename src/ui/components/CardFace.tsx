@@ -10,6 +10,7 @@ import { showCardDetail } from './CardDetailSheet';
 import { useLongPress } from './useLongPress';
 import { deferTarget, fitKey, FIT_LEVELS, LAST_FIT_LEVEL, startFit, stepFit, whenNear } from './cardFit';
 import type { FitState } from './cardFit';
+import { beforePaint } from './beforePaint';
 
 export type CardSize = 'lg' | 'md' | 'sm';
 
@@ -282,15 +283,24 @@ export function CardFace(props: CardFaceProps) {
       // Settling changes nothing on screen: no re-render for it.
       if (next.steps !== fit.steps || next.dots !== fit.dots || next.cut !== fit.cut) setFitState(next);
     };
-    const wait = nearRef.current ? null : deferTarget(body);
-    if (wait) {
-      return whenNear(wait, () => {
+    // PF-01: measured before the next paint, not inside the task that rendered the face; in a
+    // frame that is already long it waits for the next one (`canWait`).
+    let stop: (() => void) | null = null;
+    const cancel = beforePaint(() => {
+      const wait = nearRef.current ? null : deferTarget(body);
+      if (!wait) {
+        measure();
+        return;
+      }
+      stop = whenNear(wait, () => {
         nearRef.current = true;
         measure();
       });
-    }
-    measure();
-    return undefined;
+    }, true);
+    return () => {
+      cancel();
+      stop?.();
+    };
   }, [key, fit.steps, fit.dots, fit.cut, fit.settled]);
 
   if (!def) {

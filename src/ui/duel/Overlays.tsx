@@ -1,7 +1,9 @@
-/** Full-board overlays: opponent intro, opening hand (mulligan), game over, and the effects layer. */
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { JSX } from 'preact';
-import { getCardDef, getGameDb } from '../../engine';
+/** Full-board overlays: the opening hand (with who you face), game over, and the effects layer. */
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useBeforePaint } from '../components/beforePaint';
+import { renderInThisFrame } from '../components/renderTasks';
+import type { ComponentChildren, JSX } from 'preact';
+import { getGameDb } from '../../engine';
 import type { CardInstance, DuelState, OpponentDef, RelicDef } from '../../engine';
 import { Button } from '../components/Button';
 import { CardFace } from '../components/CardFace';
@@ -15,6 +17,7 @@ import type { BudFx, CalloutFx, FxState, LifeNumFx, SpotFx } from './fx';
 import { LIFE_NUM_HOLD_MS } from './fx';
 import { resultPetals } from './copy';
 import { mulliganDrawCount, mulligansLeft } from './logic';
+import { CURVE_LABELS, openingSummary } from './opening';
 
 const TIER_LABEL: Record<OpponentDef['tier'], string> = { normal: 'Duel', elite: 'Elite duel', boss: 'Boss duel' };
 
@@ -65,91 +68,124 @@ export function OpponentInfo({ opponent, life, relics, compact }: {
   );
 }
 
-export function IntroOverlay({ opponent, duel, position, total, onBegin }: {
+/** LR-16: the Replant reminder (0b). */
+export const REPLANT_REMINDER = 'Shuffle your hand back and draw anew (one fewer card after your free replants).';
+
+/**
+ * The opening-hand card width: as large as the screen allows, with the next card peeking in
+ * (the row swipes), and room for the opponent above and the buttons below (380 px of the
+ * height), down to 120 px on a short phone.
+ */
+export function openingCardWidth(viewport: { width: number; height: number }): number {
+  const vw = Math.min(viewport.width, 480);
+  const byWidth = (vw - 32) / 1.6;
+  const byHeight = (viewport.height - 380) / 1.4;
+  return Math.floor(Math.max(120, Math.min(240, byWidth, byHeight)));
+}
+
+/**
+ * FC-12 + LR-16: the duel's one gate. Who you face (the portrait the ladder hero morphs into,
+ * AF-11: `view-transition-name: foe-hero` in duel.css), who goes first, then your opening hand
+ * as a swipeable row of cards with their text, its shrine count and cost curve, and
+ * **Replant** / **Keep hand**. Tapping a card shows it whole; tapping the portrait or a passive
+ * opens the opponent sheet.
+ */
+export function OpeningOverlay({ opponent, duel, position, total, viewport, onKeep, onReplant, onOpponent }: {
   opponent: OpponentDef;
   duel: DuelState;
   position: number;
   total: number;
-  onBegin: () => void;
-}) {
-  const enemyFirst = duel.first === 'enemy';
-  return (
-    <div class="duel-overlay intro-overlay" role="dialog" aria-modal="true" aria-label={`${opponent.name} approaches`}>
-      <div class="intro-scroll">
-        <div class="intro-kicker">
-          <span class={`tier-tag tier-${opponent.tier}`}>{TIER_LABEL[opponent.tier]}</span>
-          <span class="faint">
-            {position + 1} of {total}
-          </span>
-        </div>
-        <OpponentInfo opponent={opponent} life={duel.players.enemy.life} relics={duel.players.enemy.relics} />
-        <p class="intro-first small muted">{enemyFirst ? `${opponent.name} takes the first turn.` : 'You take the first turn.'}</p>
-      </div>
-      <div class="intro-foot">
-        <Button variant="primary" size="lg" block onClick={onBegin} data-testid="begin-duel">
-          Begin
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-export function MulliganOverlay({ duel, viewport, onKeep, onMulligan }: {
-  duel: DuelState;
   viewport: { width: number; height: number };
   onKeep: () => void;
-  onMulligan: () => void;
+  onReplant: () => void;
+  onOpponent: () => void;
 }) {
   const hand: CardInstance[] = duel.players.player.hand;
-  const shrines = hand.filter((c) => getCardDef(c.defId).type === 'shrine').length;
+  const sum = openingSummary(hand.map((c) => c.defId));
+  const max = Math.max(1, ...sum.curve);
   const left = mulligansLeft(duel);
   const draw = mulliganDrawCount(duel);
   const ps = duel.players.player;
   const freeLeft = Math.max(0, ps.freeMulligans - ps.mulligans);
-
-  // Size the cards so the whole hand fits: 3 per row (4 for big hands), capped by height.
-  const vw = Math.min(viewport.width, 480);
-  const n = Math.max(1, hand.length);
-  const cols = n > 9 ? 4 : Math.min(3, n);
-  const rows = Math.ceil(n / cols);
-  const gap = 8;
-  const byWidth = (vw - 28 - (cols - 1) * gap) / cols;
-  const availH = viewport.height - 236;
-  const byHeight = (availH - (rows - 1) * gap) / rows / 1.4;
-  const w = Math.floor(Math.max(64, Math.min(128, byWidth, byHeight)));
-  // Below ~104px the 'md' face's two-line names and rules text collide; the 'sm' face fits (tap for details).
-  const size = w >= 104 ? 'md' : 'sm';
-
+  const passives = relicDefs(duel.players.enemy.relics);
+  const w = openingCardWidth(viewport);
+  const curveText = sum.curve.map((n, i) => `${n} at ${CURVE_LABELS[i]}`).join(', ');
   return (
-    <div class="duel-overlay mulligan-overlay" role="dialog" aria-modal="true" aria-label="Opening hand">
-      <div class="mull-head">
-        <div class="h2 title-display">Your opening hand</div>
-        <div class="small muted">
-          {shrines} shrine{shrines === 1 ? '' : 's'} · {hand.length - shrines} spirit{hand.length - shrines === 1 ? '' : 's'} & rites ·{' '}
-          {duel.first === 'player' ? 'you go first' : 'enemy goes first'}
+    <div class="duel-overlay opening-overlay" role="dialog" aria-modal="true" aria-label={`${opponent.name}: your opening hand`} data-testid="opening-hand">
+      <div class="opening-foe">
+        <button type="button" class={`opening-portrait opp-portrait ${elementClasses(opponent.elements)}`} onClick={onOpponent} aria-label={`${opponent.name}: details`} data-testid="opening-portrait">
+          <span class="opp-portrait-face">
+            <span class="opp-glyph" aria-hidden="true">
+              {opponent.glyph}
+            </span>
+          </span>
+        </button>
+        <div class="opening-foe-text">
+          <div class="opening-kicker">
+            <span class={`tier-tag tier-${opponent.tier}`}>{TIER_LABEL[opponent.tier]}</span>
+            <span class="faint">
+              {position + 1} of {total}
+            </span>
+          </div>
+          <div class="opening-foe-name title-display">{opponent.name}</div>
+          <div class="opening-foe-meta">
+            <span class="badge badge-danger">❤ {duel.players.enemy.life}</span>
+            {opponent.elements.map((e) => (
+              <ElementBadge key={e} element={e} size="sm" />
+            ))}
+            {passives.map((r) => (
+              <button key={r.id} type="button" class="opening-passive" onClick={onOpponent} data-testid="opening-passive">
+                <span aria-hidden="true">{r.glyph}</span> {r.name}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
-      <div class="mull-cards" style={{ '--mull-gap': `${gap}px` } as JSX.CSSProperties}>
+      {opponent.taunt && <p class="opening-taunt">“{opponent.taunt}”</p>}
+      <p class="opening-first" data-testid="opening-first">
+        {duel.first === 'enemy' ? `${opponent.name} takes the first turn.` : 'You take the first turn.'}
+      </p>
+      <div class="opening-sum">
+        <span class="opening-shrines" data-testid="opening-shrines">
+          <span aria-hidden="true">⛩️</span> {sum.shrines} {sum.shrines === 1 ? 'shrine' : 'shrines'}
+        </span>
+        <div class="opening-curve" role="img" aria-label={`Cost curve: ${curveText}`} data-testid="opening-curve">
+          {sum.curve.map((n, i) => (
+            <span key={i} class={`curve-col ${n === 0 ? 'is-empty' : ''}`}>
+              <span class="curve-bar" style={{ '--h': `${Math.round((n / max) * 100)}%` } as JSX.CSSProperties}>
+                <span class="curve-n">{n > 0 ? n : ''}</span>
+              </span>
+              <span class="curve-cost">{CURVE_LABELS[i]}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+      <div class="opening-cards" style={{ '--open-w': `${w}px` } as JSX.CSSProperties} data-testid="opening-cards">
         {hand.map((c) => (
-          <CardFace key={c.uid} card={c.defId} size={size} width={w} onClick={() => showCardDetail(c.defId)} class="anim-card-pop" />
+          <div key={c.uid} class="opening-card" data-testid="opening-card">
+            <CardFace card={c.defId} size="md" width={w} onClick={() => showCardDetail(c.defId)} class="anim-card-pop" />
+          </div>
         ))}
       </div>
-      <div class="mull-foot">
+      <div class="opening-foot">
         <div class="row gap-sm">
-          <Button variant="secondary" block disabled={left === 0} onClick={onMulligan} data-testid="mulligan" sub={left === 0 ? 'none left' : `draw ${draw}`}>
+          <Button variant="secondary" block disabled={left === 0} onClick={onReplant} data-testid="mulligan" sub={left === 0 ? 'none left' : `draw ${draw}`}>
             Replant
           </Button>
           <Button variant="primary" block onClick={onKeep} data-testid="keep-hand">
             Keep hand
           </Button>
         </div>
-        <div class="tiny faint text-center mull-note">
+        <p class="opening-reminder" data-testid="replant-reminder">
+          {REPLANT_REMINDER}
+        </p>
+        <p class="opening-note">
           {left === 0
             ? 'No replants left.'
             : freeLeft > 0
-              ? `${freeLeft} free replant${freeLeft === 1 ? '' : 's'} (full 7 cards) · ${left} left in total`
-              : `Each further replant draws one card fewer · ${left} left`}
-        </div>
+              ? `${freeLeft} free replant${freeLeft === 1 ? '' : 's'} left · ${left} in all`
+              : `${left} replant${left === 1 ? '' : 's'} left`}
+        </p>
       </div>
     </div>
   );
@@ -246,7 +282,8 @@ function LifeNum({ n }: { n: LifeNumFx }) {
   const ref = useRef<HTMLDivElement>(null);
   const { fast } = useFeel();
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  useLayoutEffect(() => {
+  // PF-01: placed before the next paint, without forcing layout in the task that hit.
+  useBeforePaint(() => {
     const el = ref.current;
     const p = document.querySelector(`[data-testid="${n.player}-portrait"]`);
     if (!el || !p) return;
@@ -277,25 +314,9 @@ function LifeNum({ n }: { n: LifeNumFx }) {
   );
 }
 
-/** "Your turn" banner, drawn across the phase bar (render inside the board). */
+/** The callouts over the board (AF-10: the turn banners now play inside the phase bar). */
 export function TurnBanners({ fx }: { fx: FxState }) {
-  return (
-    <>
-      {fx.banners.map((b) => (
-        <div
-          key={b.id}
-          class={`turn-banner ${b.mine ? 'is-mine' : 'is-theirs'} ${b.extra ? 'is-extra' : ''}`}
-          data-testid={b.extra ? 'extra-turn-banner' : undefined}
-          style={{ '--fx-delay': `${b.delay}ms` } as JSX.CSSProperties}
-          aria-hidden="true"
-        >
-          <span class="turn-banner-text title-display">{b.text}</span>
-          {b.sub && <span class="turn-banner-sub">{b.sub}</span>}
-        </div>
-      ))}
-      <Callouts callouts={fx.callouts} />
-    </>
-  );
+  return <Callouts callouts={fx.callouts} />;
 }
 
 /** The queued banners of 5.3 ("Old Ruo slips in!", "Blown in!", "X drops"): 900 ms each, one at a time. */
@@ -318,6 +339,19 @@ export function Callouts({ callouts }: { callouts: readonly CalloutFx[] }) {
   );
 }
 
+/**
+ * PF-01: its children mount one task after it does (after the frame that lays out what came
+ * with it), so a card face that only decorates a moment (a spotlight's card, the Bud's
+ * peel) is laid out in a frame of its own, not on top of the hand, tile and Bud changes of
+ * the same play (together a long task at 4×). Its box is empty until then; the animations
+ * it sits in run on its parent, so only their first frame or two show nothing.
+ */
+export function MountLater({ children }: { children: ComponentChildren }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  return ready ? <>{children}</> : null;
+}
+
 /** The Bud animations over the Bud chip (5.4): peel, pinch, sink, pulse. */
 export function BudFxLayer({ buds }: { buds: readonly BudFx[] }) {
   return (
@@ -331,7 +365,9 @@ export function BudFxLayer({ buds }: { buds: readonly BudFx[] }) {
             data-testid={`bud-fx-${b.kind}`}
             style={{ '--fx-delay': `${b.delay}ms`, '--fx-dur': `${b.duration}ms` } as JSX.CSSProperties}
           >
-            <CardFace card={b.defId} size="sm" width={34} onLongPress={false} />
+            <MountLater>
+              <CardFace card={b.defId} size="sm" width={34} onLongPress={false} />
+            </MountLater>
           </span>
         ))}
     </span>
@@ -387,6 +423,13 @@ interface EnemyBand {
   dockY: number;
 }
 
+/** The same half, to the pixel (a re-measure that changes nothing is no state change). */
+function sameBand(a: EnemyBand | null, b: EnemyBand | null): boolean {
+  if (!a || !b) return a === b;
+  const px = (x: number) => Math.round(x);
+  return px(a.top) === px(b.top) && px(a.height) === px(b.height) && px(a.dockX) === px(b.dockX) && px(a.dockY) === px(b.dockY);
+}
+
 function measureBand(layer: HTMLElement | null): EnemyBand | null {
   if (!layer) return null;
   const lr = layer.getBoundingClientRect();
@@ -440,8 +483,10 @@ const ownCardWidth = (band: PlayerBand | null): number => (band ? Math.max(72, M
 export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | null; onHold?: (spot: SpotFx | null) => void }) {
   const spots = held && !fx.spots.some((s) => s.id === held.id) ? [...fx.spots, held] : fx.spots;
   const layer = useRef<HTMLDivElement>(null);
-  const [band, setBand] = useState<EnemyBand | null>(null);
-  const [mine, setMine] = useState<PlayerBand | null>(null);
+  /** The enemy half, once measured (`undefined` until then; `null`: no room, centred). */
+  const [band, setBand] = useState<EnemyBand | null | undefined>(undefined);
+  /** Your half, measured for the own casts showing now (`key`); `band` null: no room, centred. */
+  const [mine, setMine] = useState<{ key: string; band: PlayerBand | null } | null>(null);
   const enemyKey = spots
     .filter((s) => s.owner === 'enemy' && s.hold !== undefined)
     .map((s) => s.id)
@@ -450,23 +495,53 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
     .filter((s) => s.owner === 'player')
     .map((s) => s.id)
     .join(',');
-  useLayoutEffect(() => {
-    if (enemyKey) setBand(measureBand(layer.current));
+  useBeforePaint(() => {
+    if (!enemyKey) return undefined;
+    const next = measureBand(layer.current);
+    // PF-01: an unchanged half is no state change (no second layout in the frame that mounts
+    // the spot); a new one lands in a task of its own, the spot waiting hidden until then.
+    if (band !== undefined && sameBand(band, next)) return undefined;
+    const later = setTimeout(() => setBand((cur) => (cur !== undefined && sameBand(cur, next) ? cur : next)), 0);
+    return () => clearTimeout(later);
   }, [enemyKey]);
-  useLayoutEffect(() => {
+  const mineRef = useRef(mine);
+  mineRef.current = mine;
+  useBeforePaint(() => {
     if (!ownKey) return undefined;
+    let later: ReturnType<typeof setTimeout> | undefined;
     // Re-measured while it shows: the bar can grow under it (a two-line hint once he slips in).
     const measure = () => {
       const next = measurePlayerBand(layer.current);
-      setMine((cur) => (cur && next && cur.top === next.top && cur.height === next.height ? cur : next));
+      const apply = () =>
+        setMine((cur) =>
+          cur && cur.key === ownKey && (cur.band === next || (cur.band && next && cur.band.top === next.top && cur.band.height === next.height))
+            ? cur
+            : { key: ownKey, band: next },
+        );
+      if (mineRef.current?.key === ownKey) {
+        apply();
+        return;
+      }
+      // PF-01: the first band lands in a task of its own, so the spotlight's card mounts and is
+      // laid out in the next frame, not in the frame that lays out the cast's hand, tile and Bud
+      // (together a long task at 4×). It waits hidden meanwhile (`is-measuring`).
+      clearTimeout(later);
+      later = setTimeout(apply, 0);
     };
     measure();
     const bar = document.querySelector('[data-testid="phase-bar"]');
-    if (!bar || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(measure);
+    if (!bar || typeof ResizeObserver === 'undefined') return () => clearTimeout(later);
+    const ro = new ResizeObserver(() => renderInThisFrame(measure));
     ro.observe(bar);
-    return () => ro.disconnect();
+    return () => {
+      clearTimeout(later);
+      ro.disconnect();
+    };
   }, [ownKey]);
+  // Your own cast waits, hidden and empty, for the frame that measures your half (PF-01: the
+  // measure runs before that frame paints; a render can land between them), so it is never
+  // shown, nor its card laid out, in the wrong place.
+  const ownBand = mine && mine.key === ownKey ? mine.band : undefined;
   return (
     <div class="fx-layer" aria-hidden="true" ref={layer}>
       {fx.vortex.map((v) => (
@@ -505,13 +580,14 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
                   : {}),
               }
             : {}),
-          ...(s.owner === 'player' && mine ? { '--band-top': `${mine.top}px`, '--band-h': `${mine.height}px` } : {}),
+          ...(s.owner === 'player' && ownBand ? { '--band-top': `${ownBand.top}px`, '--band-h': `${ownBand.height}px` } : {}),
         } as JSX.CSSProperties;
-        const banded = enemy ? !!band : s.owner === 'player' && !!mine;
+        const banded = enemy ? !!band : s.owner === 'player' && !!ownBand;
+        const measuring = enemy ? band === undefined : s.owner === 'player' && ownBand === undefined;
         return (
           <div
             key={s.id}
-            class={`spot spot-${s.owner} ${enemy ? 'is-budding' : ''} ${banded ? 'has-band' : ''} ${isHeld ? 'is-held' : ''}`}
+            class={`spot spot-${s.owner} ${enemy ? 'is-budding' : ''} ${banded ? 'has-band' : ''} ${measuring ? 'is-measuring' : ''} ${isHeld ? 'is-held' : ''}`}
             data-spot-id={s.id}
             data-testid={enemy ? 'enemy-cast' : 'own-cast'}
             style={style}
@@ -521,18 +597,19 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
             onPointerLeave={enemy && onHold ? () => onHold(null) : undefined}
           >
             {enemy ? (
-              <>
-                <CardFace card={s.defId} size="md" width={enemyCardWidth(band)} onLongPress={false} />
+              // Measured first (its band, in the frame it mounts), then the card (PF-01).
+              <MountLater>
+                <CardFace card={s.defId} size="md" width={enemyCardWidth(band ?? null)} onLongPress={false} />
                 <div class="spot-side">
                   <div class="spot-caption">{s.caption}</div>
                   {s.detail && <div class="spot-detail">{s.detail}</div>}
                 </div>
-              </>
-            ) : mine ? (
+              </MountLater>
+            ) : measuring ? null : ownBand ? (
               // Your cast stays in your half, card beside its caption, so the phase bar above
               // ("Budding · …", "Old Ruo considers…") stays readable (P3-PROD-04).
               <>
-                <CardFace card={s.defId} size="md" width={ownCardWidth(mine)} onLongPress={false} />
+                <CardFace card={s.defId} size="md" width={ownCardWidth(ownBand)} onLongPress={false} />
                 <div class="spot-side">
                   <div class="spot-caption">{s.caption}</div>
                   {s.detail && <div class="spot-detail">{s.detail}</div>}
@@ -551,16 +628,6 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
       {fx.lifeNums.map((n) => (
         <LifeNum key={n.id} n={n} />
       ))}
-      {fx.notices.length > 0 && (
-        <div class="notices">
-          {fx.notices.map((n) => (
-            <div key={n.id} class={`notice ${n.tone ? `is-${n.tone}` : ''}`} style={{ '--fx-delay': `${n.delay}ms` } as JSX.CSSProperties}>
-              {n.icon && <span class="notice-icon">{n.icon}</span>}
-              {n.text}
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
