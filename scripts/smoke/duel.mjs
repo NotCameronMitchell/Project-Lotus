@@ -35,20 +35,105 @@ const TEXT_FLOOR_PX = 12;
 export const DuelBots = (Base) =>
   class extends Base {
 
-    /** 5.12's bar checks (common.mjs), then LR-01's 12 px text lint (WP-10) at the same moment. */
+    /**
+     * 5.12's bar checks (common.mjs), then LR-01's 12 px text lint (WP-10) and LR-08's 44 px
+     * tap-target lint (WP-15) at the same moment.
+     */
     async checkDuelBars(where) {
       // The perf trace (scenes.mjs) times the page itself: no DOM-wide lints in it.
       if (this.perfMode) return;
       await super.checkDuelBars(where);
       await this.checkDuelText(where);
+      await this.checkDuelTargets(where);
+    }
+
+    /**
+     * LR-08 (WP-15): every tap target on the duel screen is at least 44 px each way: buttons,
+     * spirit tiles, talisman chips, Spur gems, the energy meters (long-press) and the hand's
+     * cards. The touch area is the box grown by an absolutely placed ::before / ::after hit area,
+     * then cut by every ancestor that clips without scrolling (`overflow: hidden`/`clip`: a
+     * clipped hit area doesn't take taps). Left out: what isn't shown or takes no pointer
+     * events, `aria-hidden` layers, the insides of card faces (the face is the target), and
+     * targets partly scrolled out of a scroller (the talisman row): scrolling reaches them.
+     */
+    async checkDuelTargets(where) {
+      let bad = await this.duelTargetProblems();
+      if (bad.length) {
+        await this.page.waitForTimeout(600);
+        bad = await this.duelTargetProblems();
+      }
+      if (bad.length) fail(`duel tap targets under 44 px (${where}):\n  ${bad.join('\n  ')}`);
+    }
+
+    async duelTargetProblems() {
+      return this.page.evaluate(() => {
+        const root = document.querySelector('[data-testid="duel-screen"]');
+        if (!root) return [];
+        const out = [];
+        const sel =
+          'button, [role="button"], a[href], [data-testid="spur-gem"], [data-testid="spirit"], [data-testid="talisman"], ' +
+          '[data-testid="energy-meter"], [data-testid="hand-card"]';
+        for (const el of root.querySelectorAll(sel)) {
+          const cs = getComputedStyle(el);
+          if (cs.visibility === 'hidden' || cs.display === 'none' || cs.pointerEvents === 'none') continue;
+          if (el.closest('[aria-hidden="true"], .card .card, .card button')) continue;
+          if (el.parentElement?.closest('.card') && !el.matches('[data-testid]')) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          let { left, top, right, bottom } = r;
+          if (cs.position !== 'static') {
+            for (const pseudo of ['::before', '::after']) {
+              const ps = getComputedStyle(el, pseudo);
+              if (ps.content === 'none' || ps.content === 'normal' || ps.position !== 'absolute' || ps.pointerEvents === 'none') continue;
+              const [t, rt, b, l] = [ps.top, ps.right, ps.bottom, ps.left].map(parseFloat);
+              if ([t, rt, b, l].some(Number.isNaN)) continue;
+              left = Math.min(left, r.left + l);
+              top = Math.min(top, r.top + t);
+              right = Math.max(right, r.right - rt);
+              bottom = Math.max(bottom, r.bottom - b);
+            }
+          }
+          // Partly scrolled out of a scroller (the talisman row, a long hand): reached by scrolling.
+          let scrolled = false;
+          for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+            const as = getComputedStyle(a);
+            if (!/(auto|scroll)/.test(as.overflowX + as.overflowY)) continue;
+            const ar = a.getBoundingClientRect();
+            if (r.left < ar.left - 1 || r.right > ar.right + 1 || r.top < ar.top - 1 || r.bottom > ar.bottom + 1) scrolled = true;
+          }
+          if (scrolled) continue;
+          for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+            const as = getComputedStyle(a);
+            const clips = (v) => v === 'hidden' || v === 'clip';
+            if (!clips(as.overflowX) && !clips(as.overflowY)) continue;
+            const ar = a.getBoundingClientRect();
+            if (clips(as.overflowX)) {
+              left = Math.max(left, ar.left);
+              right = Math.min(right, ar.right);
+            }
+            if (clips(as.overflowY)) {
+              top = Math.max(top, ar.top);
+              bottom = Math.min(bottom, ar.bottom);
+            }
+          }
+          const w = right - left;
+          const h = bottom - top;
+          if (w < 43.5 || h < 43.5) {
+            const id = el.getAttribute('data-testid') || el.getAttribute('aria-label') || (typeof el.className === 'string' ? el.className : el.tagName);
+            out.push(`"${String(id).slice(0, 48)}" is ${Math.max(0, w).toFixed(1)}×${Math.max(0, h).toFixed(1)} px`);
+          }
+        }
+        return [...new Set(out)].slice(0, 12);
+      });
     }
 
     /**
      * LR-01 (WP-10): no duel text under 12 px. Every shown text with a letter or a digit on the duel
      * screen and over it (sheets, banners, floats, the result card), `aria-hidden` text included (a
      * tile's P/T is read by eye), at its computed size. Left out: card faces (`.card`: LR-12 gives
-     * the compact CardFace its own 11 px floor, WP-12; the hand strips are LR-02's, WP-15), text not
-     * shown (no box, `display: none`, invisible, transparent, sr-only) and glyph-only text (✦, 🌵).
+     * the compact CardFace its own 11 px floor, WP-12), text not shown (no box, `display: none`,
+     * invisible, transparent, sr-only) and glyph-only text (✦, 🌵). The hand strips' name tabs
+     * (LR-02, WP-15) sit outside the face (`.hand-tab`), so they are linted with the rest.
      * A size in motion gets 600 ms to settle, as in `checkDuelBars`.
      */
     async checkDuelText(where) {
@@ -596,23 +681,31 @@ export const DuelBots = (Base) =>
           '[data-testid="player-portrait"].is-target',
         ];
       }
-      let tapped = false;
-      for (const sel of options) {
-        if ((await page.locator(sel).count()) > 0) {
-          await this.tap(page.locator(sel).first());
-          tapped = true;
-          break;
+      const cast = (u) => {
+        const d = window.__lotus.store.getState().run?.duel;
+        return !d || !!d.winner || !d.players.player.hand.some((c) => c.uid === u);
+      };
+      // A beat can start just before the tap: the screen keeps the aim and says "Not now"
+      // (the dropped-play carry, WP-15), so the target is tapped again.
+      for (let attempt = 1; ; attempt++) {
+        let tapped = false;
+        for (const sel of options) {
+          if ((await page.locator(sel).count()) > 0) {
+            await this.tap(page.locator(sel).first());
+            tapped = true;
+            break;
+          }
+        }
+        if (!tapped) fail(`targeting mode without the expected glowing target (${options.join(' | ')})`);
+        try {
+          await this.waitUntil(cast, uid, attempt < 3 ? 3_000 : undefined);
+          return true;
+        } catch (err) {
+          if (attempt >= 3 || (await page.evaluate(cast, uid)) || !(await this.visible(page.locator('.duel-screen.is-targeting')))) throw err;
+          log(`  the target tap for ${uid} was refused (attempt ${attempt}); tapping it again`);
+          await this.unstaged();
         }
       }
-      if (!tapped) fail(`targeting mode without the expected glowing target (${options.join(' | ')})`);
-      await this.waitUntil(
-        (u) => {
-          const d = window.__lotus.store.getState().run?.duel;
-          return !d || !!d.winner || !d.players.player.hand.some((c) => c.uid === u);
-        },
-        uid,
-      );
-      return true;
     }
 
     /**
@@ -647,16 +740,22 @@ export const DuelBots = (Base) =>
         return !card || !!card.exhausted;
       };
       const sent = () => page.evaluate(spurSent, action.uid);
-      // The screen drops a play while the board is staged for a beat (DuelScreen's `act`), and a
-      // beat can start just after the check: then the popover and the aim close with nothing
-      // sent, and the gem is tapped again.
+      // A beat can start just after the check: the screen then sends nothing, says "Not now" and
+      // keeps the popover or the Spur's aim (the dropped-play carry, WP-15), so a retry picks up
+      // where the tap was refused: the aim, the popover, else the gem.
       for (let attempt = 1; ; attempt++) {
         await this.unstaged();
-        await this.tap(gem);
-        await this.byTestId('spur-popover').waitFor();
-        await this.shotFirst('duel-spur-popover');
-        await this.unstaged();
-        await this.tap(this.byTestId('spur-use'));
+        const aiming = action.target && attempt > 1 && (await this.visible(page.locator('.duel-screen.is-targeting')));
+        const popoverOpen = attempt > 1 && !aiming && (await this.visible(this.byTestId('spur-popover')));
+        if (!aiming) {
+          if (!popoverOpen) {
+            await this.tap(gem);
+            await this.byTestId('spur-popover').waitFor();
+            await this.shotFirst('duel-spur-popover');
+            await this.unstaged();
+          }
+          await this.tap(this.byTestId('spur-use'));
+        }
         if (action.target) {
           await page.locator('.duel-screen.is-targeting').waitFor();
           await this.unstaged();

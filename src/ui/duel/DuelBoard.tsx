@@ -452,7 +452,19 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     return actions.duelAction(a);
   };
 
+  /**
+   * A play tapped while a beat stages the board (carry, P4 gate): nothing is sent, so keep the
+   * card's aim, the Spur's aim and the popover, and say "Not now" instead of dropping it silently.
+   */
+  const waitForBeat = (): boolean => {
+    if (!stagedRef.current) return false;
+    duelCue('ui.invalid');
+    actions.showToast(SHORT.notNow);
+    return true;
+  };
+
   const castAt = (uid: string, target?: TargetRef) => {
+    if (waitForBeat()) return null;
     // AF-06: a tap-played card flies from its hand slot to its target, the shrine row or the Bud.
     const slot = document.querySelector<HTMLElement>(`[data-testid="hand-card"][data-uid="${uid}"]`)?.getBoundingClientRect();
     const card = duel.players.player.hand.find((c) => c.uid === uid);
@@ -472,6 +484,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   };
 
   const doSpur = (uid: string, index: number, target?: TargetRef) => {
+    if (waitForBeat()) return null;
     const res = act(target ? { type: 'spur', player: me, uid, index, target } : { type: 'spur', player: me, uid, index });
     setSpurAim(null);
     setPopover(null);
@@ -480,6 +493,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
 
   /** The `Spur` button (popover or details): use it, or aim it (5.7). */
   const startSpur = (uid: string, option: SpurOption) => {
+    if (option.targets.length === 0 && waitForBeat()) return;
     setPopover(null);
     setSelected(null);
     setTargeting(null);
@@ -559,6 +573,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       return true;
     }
     if (aimM) {
+      if (waitForBeat()) return true;
       buzzFor('choice.aim');
       act({ type: 'aim', player: me, id: aimM.id, target: ref });
     }

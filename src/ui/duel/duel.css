@@ -3277,6 +3277,13 @@ html.is-card-dragging * {
   white-space: nowrap;
 }
 
+/* Two named chips with their Spur gems fit a 360 px row. */
+@media (max-width: 380px) {
+  .talisman-name {
+    max-width: 70px;
+  }
+}
+
 .talisman-makes {
   flex: 0 0 auto;
   padding: 2px 4px;
