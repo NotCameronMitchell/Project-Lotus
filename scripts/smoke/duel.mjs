@@ -46,6 +46,21 @@ export const DuelBots = (Base) =>
     }
 
     /**
+     * No screenshots while the perf trace times the page (scenes.mjs), like the lints: a capture
+     * makes the page lay out and paint on the spot, at 2x and 4x throttle a long task of its own
+     * (the P6 gate traced 97-128 ms ones without a frame around them, mid-arrival and mid-duel).
+     */
+    async shot(name, opts) {
+      if (this.perfMode) return null;
+      return super.shot(name, opts);
+    }
+
+    async shotFirst(name) {
+      if (this.perfMode) return;
+      await super.shotFirst(name);
+    }
+
+    /**
      * The board's `data-staged` is DOM: a state change the bots waited for in the store may not
      * have rendered yet (PF-01), so let the waiting render run before reading it.
      */
