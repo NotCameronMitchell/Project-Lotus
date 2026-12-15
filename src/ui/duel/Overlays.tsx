@@ -90,7 +90,7 @@ export function openingCardWidth(viewport: { width: number; height: number }): n
  * **Replant** / **Keep hand**. Tapping a card shows it whole; tapping the portrait or a passive
  * opens the opponent sheet.
  */
-export function OpeningOverlay({ opponent, duel, position, total, viewport, onKeep, onReplant, onOpponent }: {
+export function OpeningOverlay({ opponent, duel, position, total, viewport, onKeep, onReplant, onOpponent, faces }: {
   opponent: OpponentDef;
   duel: DuelState;
   position: number;
@@ -99,6 +99,8 @@ export function OpeningOverlay({ opponent, duel, position, total, viewport, onKe
   onKeep: () => void;
   onReplant: () => void;
   onOpponent: () => void;
+  /** How many of the hand's faces to draw yet (the rest are empty slots); all when absent. */
+  faces?: number;
 }) {
   const hand: CardInstance[] = duel.players.player.hand;
   const sum = openingSummary(hand.map((c) => c.defId));
@@ -161,9 +163,11 @@ export function OpeningOverlay({ opponent, duel, position, total, viewport, onKe
         </div>
       </div>
       <div class="opening-cards" style={{ '--open-w': `${w}px` } as JSX.CSSProperties} data-testid="opening-cards">
-        {hand.map((c) => (
+        {hand.map((c, i) => (
           <div key={c.uid} class="opening-card" data-testid="opening-card">
-            <CardFace card={c.defId} size="md" width={w} onClick={() => showCardDetail(c.defId)} class="anim-card-pop" />
+            {(faces === undefined || i < faces) && (
+              <CardFace card={c.defId} size="md" width={w} onClick={() => showCardDetail(c.defId)} class="anim-card-pop" />
+            )}
           </div>
         ))}
       </div>

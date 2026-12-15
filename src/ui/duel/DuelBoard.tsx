@@ -115,6 +115,9 @@ import './duel.css';
 
 type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | 'bud' | null;
 
+/** The staged arrival's last step (see `arrival` in DuelBoard): everything is mounted. */
+const ARRIVAL_DONE = 3;
+
 const FALLBACK_OPPONENT: OpponentDef = {
   id: 'unknown',
   name: 'Rival',
@@ -400,6 +403,17 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
 
   // FC-12: the opening hand (with who you face) is the one gate before the first turn.
   const opening = phase === 'mulligan';
+  // PF-01 with AF-11 (the P6 gate): the ladder's view transition renders the duel's arrival in
+  // one task, which at 4x throttle came to 200-250 ms with the whole board in it. A duel opens
+  // under its opening hand, which covers the board, so the board joins in stages, a task and a
+  // frame apart: the hand's first faces, then the rest of them, then the bars, then the fields
+  // and the hand. A duel shown past its opening hand (a reload) mounts everything at once.
+  const [arrival, setArrival] = useState(() => (opening ? 0 : ARRIVAL_DONE));
+  useEffect(() => {
+    if (arrival < ARRIVAL_DONE) setArrival(arrival + 1);
+  }, [arrival]);
+  const barsIn = arrival >= 2;
+  const boardIn = arrival >= ARRIVAL_DONE;
   const detailOpen = useCardDetailOpen();
   // The enemy waits while the player reads something (any sheet or menu is open),
   // so nothing happens unseen behind it.
@@ -1300,6 +1314,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         </span>
         <span>Turn your phone upright (or make the window taller) to keep playing.</span>
       </div>
+      {barsIn && (
       <EnemyBar
         duel={duel}
         opponent={opponent}
@@ -1326,9 +1341,11 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         rolls={fx.rolls}
         finish={fx.finish[0] ?? null}
       />
+      )}
       <div class="board" ref={boardRef}>
-        <Ticker notices={fx.notices} onMore={() => setPanel('log')} />
-        <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} />
+        {barsIn && <Ticker notices={fx.notices} onMore={() => setPanel('log')} />}
+        {barsIn && <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} />}
+        {boardIn && (
         <Field
           owner="enemy"
           views={enemyViews}
@@ -1340,7 +1357,9 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           emptyText={`${enemyName} has no spirits yet`}
           focus={blockMode ? combatAttackers : undefined}
         />
-        <BudFan rows={budRows} open={budTargets.size > 0} targets={budTargets} hot={hotKey} onTap={(id) => tryTarget({ kind: 'bud', id })} />
+        )}
+        {barsIn && <BudFan rows={budRows} open={budTargets.size > 0} targets={budTargets} hot={hotKey} onTap={(id) => tryTarget({ kind: 'bud', id })} />}
+        {barsIn && (
         <PhaseBar
           budChip={budChip}
           dayDot={duel.phase === 'mulligan' ? null : model.dayDot}
@@ -1350,6 +1369,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           wake={wake}
           banner={fx.banners.length ? fx.banners[fx.banners.length - 1] : null}
         />
+        )}
+        {boardIn && (
         <Field
           owner="player"
           views={playerViews}
@@ -1363,6 +1384,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           onGem={onGem}
           focus={attackMode ? liveAttackers : undefined}
         />
+        )}
+        {barsIn && (
         <TalismanRow
           owner="player"
           talismans={duel.players.player.talismans}
@@ -1372,11 +1395,15 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           onOpen={onTalismanOpen}
           paying={paying}
         />
+        )}
         <BlockLines boardRef={boardRef} pairs={pairs} attackerSide={duel.active === 'enemy' ? 'enemy' : 'player'} />
         {aimM && <AimBanner shake={aimShake} at={aimBannerAt(aimM.targets, new Set(duel.players.enemy.spirits.map((x) => x.uid)))} />}
         <TurnBanners fx={fx} />
       </div>
-      <ShrineRow duel={duel} newShrines={newShrines} floats={fx.floats} drop={!!dragCheck?.ok && dragDef?.type === 'shrine'} paying={paying} vw={viewport.width} />
+      {barsIn && (
+        <ShrineRow duel={duel} newShrines={newShrines} floats={fx.floats} drop={!!dragCheck?.ok && dragDef?.type === 'shrine'} paying={paying} vw={viewport.width} />
+      )}
+      {barsIn && (
       <PlayerBar
         duel={duel}
         target={aimKeys.has('p:player')}
@@ -1392,7 +1419,9 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         rolls={fx.rolls}
         finish={fx.finish[0] ?? null}
       />
+      )}
       {lifted && <HandPreviewScrim onClose={closePreview} />}
+      {boardIn && (
       <Hand
         key={`hand-${lastWheel.current}`}
         preview={lifted}
@@ -1410,6 +1439,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         viewportWidth={viewport.width}
         viewportHeight={viewport.height}
       />
+      )}
 
       <FxLayer fx={fx} held={heldSpot} onHold={setHeldSpot} />
       <div class="fx-fliers" ref={flyRef} aria-hidden="true" />
@@ -1448,6 +1478,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           onKeep={() => act({ type: 'keepHand', player: me })}
           onReplant={() => act({ type: 'mulligan', player: me })}
           onOpponent={() => setPanel('opponent')}
+          faces={arrival === 0 ? 2 : undefined}
         />
       )}
       {live.winner && showOver && (
