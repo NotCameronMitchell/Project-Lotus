@@ -12,7 +12,7 @@ import { TakeFlight, planFlight } from './parts/TakeFlight';
 import type { Flight } from './parts/TakeFlight';
 import { defOf } from './parts/deckInfo';
 import { metaMoment } from './parts/moments';
-import { offerLayout } from './parts/offerLayout';
+import { OWNED_LABEL_H, offerLayout } from './parts/offerLayout';
 import { useElementSize } from './parts/useSize';
 import './screens.css';
 
@@ -59,9 +59,9 @@ export function DraftScreen() {
 
   const pickNo = draft.totalPicks - draft.picksLeft + 1;
   const selectedDef = selected ? defOf(selected) : undefined;
-  const layout = offerLayout(draft.offer.length, stage.width, stage.height);
   const owned: Record<string, number> = {};
   for (const id of run.deck) owned[id] = (owned[id] ?? 0) + 1;
+  const layout = offerLayout(draft.offer.length, stage.width, stage.height, draft.offer.some((id) => owned[id]) ? OWNED_LABEL_H : 0);
   const lean = pickNo > 2 ? deckElements(run).slice(0, 2) : [];
 
   const take = (id: string) => {

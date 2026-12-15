@@ -1007,6 +1007,16 @@
   .card-md.can-compact .card-pt-face {
     font-size: max(11px, 8.4cqw);
   }
+
+  /* The cost keeps the 11 px floor too (P5-PROD-06): an 18 px disc puts its
+     digit at 0.62 x 18 = 11.2 px, and the element glyph is held at 11 px. */
+  .card.card-md.can-compact .card-cost .pip {
+    --pip: 18px;
+  }
+
+  .card.card-md.can-compact .card-cost .pip-glyph {
+    font-size: 11px;
+  }
 }
 
 .card.rarity-mythic .card-summary {

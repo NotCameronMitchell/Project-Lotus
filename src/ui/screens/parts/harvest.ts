@@ -1,7 +1,8 @@
 /**
  * The Harvest's logic (plan FC-15, FC-16, AF-12), pure so it is tested without a DOM:
  * the steps (card → relic → prune), the UI-delayed commit behind the 1 s Undo, the
- * once-per-Harvest reveal record, and the gift from the garden (this Harvest's unlocks).
+ * once-per-Harvest reveal record (which also keeps the Harvest's steps and takes, so a
+ * return to it shows the same), and the gift from the garden (this Harvest's unlocks).
  * Nothing here changes the store or the run: a committed step calls the store's
  * existing action, nothing else.
  */
@@ -19,6 +20,21 @@ export function harvestSteps(reward: Pick<RewardState, 'cardOffer' | 'relicOffer
   if (reward.relicOffer) out.push('relic');
   if (reward.canPrune) out.push('prune');
   return out;
+}
+
+/** What a Harvest gave so far, for its summary (kept in the reveal record, P5-PROD-07). */
+export interface HarvestResults {
+  card?: { id: string | null; petals: number };
+  relic?: string;
+  pruned?: string;
+}
+
+/**
+ * Whether committing a take leaves nothing open, so the Harvest ends with it (P5-PROD-08):
+ * `after` is the store's reward once the take is in.
+ */
+export function harvestOver(after: Pick<RewardState, 'cardOffer' | 'relicOffer' | 'canPrune'> | null | undefined): boolean {
+  return !after || harvestStep(after, false) === 'done';
 }
 
 /**
@@ -155,6 +171,12 @@ export interface RevealRecord {
   gift: string[];
   /** Every unlock of this run already shown as a gift. */
   shown: string[];
+  /**
+   * That Harvest as first seen and what it gave so far (P5-PROD-07): a return to it
+   * (Home and back, a reload) keeps its step dots and its summary.
+   */
+  steps?: Exclude<HarvestStep, 'done'>[];
+  results?: HarvestResults;
 }
 
 export interface RevealPlan {
@@ -179,12 +201,40 @@ export function planReveal(run: Pick<RunState, 'seed' | 'position' | 'duelsWon' 
   return { play: true, gift, record: { seed: run.seed, key, gift, shown: [...shownBefore, ...gift] } };
 }
 
+/** The record with this Harvest's steps as first seen (set once, on the first visit). */
+export function withHarvestSteps(record: RevealRecord, reward: Pick<RewardState, 'cardOffer' | 'relicOffer' | 'canPrune'>): RevealRecord {
+  return record.steps ? record : { ...record, steps: harvestSteps(reward) };
+}
+
+/** The record with one more committed take. */
+export function withHarvestResult(record: RevealRecord, result: HarvestResults): RevealRecord {
+  return { ...record, results: { ...record.results, ...result } };
+}
+
 const REVEAL_KEY = 'lotus.harvestReveal';
 let memoryRecord: RevealRecord | null = null;
+
+const STEP_NAMES: readonly string[] = ['card', 'relic', 'prune'];
 
 function isRecord(v: unknown): v is RevealRecord {
   const r = v as RevealRecord;
   return !!r && typeof r.seed === 'number' && typeof r.key === 'string' && Array.isArray(r.gift) && Array.isArray(r.shown);
+}
+
+/** A stored record's optional parts, dropped when they are not well formed. */
+function cleanRecord(r: RevealRecord): RevealRecord {
+  const { steps, results, ...base } = r;
+  const out: RevealRecord = base;
+  if (Array.isArray(steps) && steps.length > 0 && steps.every((x) => STEP_NAMES.includes(x))) out.steps = steps;
+  if (results && typeof results === 'object') {
+    const kept: HarvestResults = {};
+    const c = results.card;
+    if (c && (c.id === null || typeof c.id === 'string') && typeof c.petals === 'number') kept.card = { id: c.id, petals: c.petals };
+    if (typeof results.relic === 'string') kept.relic = results.relic;
+    if (typeof results.pruned === 'string') kept.pruned = results.pruned;
+    out.results = kept;
+  }
+  return out;
 }
 
 /** The stored reveal record (localStorage, else memory). */
@@ -193,7 +243,7 @@ export function loadRevealRecord(storage: Pick<Storage, 'getItem'> | null = safe
     const raw = storage?.getItem(REVEAL_KEY);
     if (raw) {
       const v = JSON.parse(raw) as unknown;
-      if (isRecord(v)) return v;
+      if (isRecord(v)) return cleanRecord(v);
     }
   } catch {
     /* fall back to memory */

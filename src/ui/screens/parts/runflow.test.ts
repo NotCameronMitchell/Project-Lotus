@@ -10,7 +10,19 @@ import { HAPTIC_MAP, cueSpec } from '../../feel';
 import { draftPick, newMeta, pickRelic, pickRewardCard, pruneCard, startRun, upgradeCost, UPGRADES } from '../../../run';
 import type { MetaState, RewardState, RunState } from '../../../engine';
 import { COMPACT_MAX_W } from '../../components/CardFace';
-import { CARD_RATIO, OFFER_MIN_W, PREVIEW_MAX_W, PREVIEW_MIN_W, offerColumns, offerLayout } from './offerLayout';
+import {
+  CARD_RATIO,
+  OFFER_GAP,
+  OFFER_MIN_W,
+  OFFER_PAD,
+  OFFER_ROW_MIN_W,
+  OWNED_LABEL_H,
+  PREVIEW_MAX_W,
+  PREVIEW_MIN_W,
+  PREVIEW_PAD,
+  offerColumns,
+  offerLayout,
+} from './offerLayout';
 import { deckStripStats, fanByElement, justPlanted, loadPlantedSeed, savePlantedSeed, showPlanted } from './deckStrip';
 import {
   DelayedCommit,
@@ -19,6 +31,7 @@ import {
   PETALS_MS,
   UNDO_MS,
   harvestKey,
+  harvestOver,
   harvestStep,
   harvestSteps,
   loadRevealRecord,
@@ -26,6 +39,8 @@ import {
   planReveal,
   revealBeats,
   saveRevealRecord,
+  withHarvestResult,
+  withHarvestSteps,
 } from './harvest';
 import type { Timers } from './harvest';
 import { canGrowAfterBanking, canGrowCount } from './growth';
@@ -114,6 +129,67 @@ describe('the offer layout (LR-17, LR-12)', () => {
     expect(2 * l.cardW * CARD_RATIO + 2 * 8 + PREVIEW_MIN_W * CARD_RATIO).toBeLessThanOrEqual(610 + 1);
     expect(offerLayout(4, 328, 300).cardW).toBe(OFFER_MIN_W);
   });
+
+  /** The height the layout takes: the offer rows (with their labels), the paddings and the preview. */
+  const used = (n: number, l: ReturnType<typeof offerLayout>, below = 0) => {
+    const rows = Math.ceil(n / l.cols);
+    return OFFER_PAD + PREVIEW_PAD + OFFER_GAP * (rows - 1) + rows * (l.cardW * CARD_RATIO + below) + l.previewW * CARD_RATIO;
+  };
+
+  it('shrinks one row by the height too, down to the floor, so the preview stays above Take (P5-PROD-02)', () => {
+    // An elite Harvest at 360x640 (step dots, the gift chip): a stage of 357 px.
+    const l = offerLayout(3, 328, 357);
+    expect(l.cardW).toBeLessThan(104);
+    expect(l.cardW).toBeGreaterThanOrEqual(OFFER_MIN_W);
+    expect(l.fits).toBe(true);
+    expect(used(3, l)).toBeLessThanOrEqual(357 + 0.5);
+    // The width alone (a tall stage) still decides on a roomy phone.
+    expect(offerLayout(3, 328, 600).cardW).toBe(104);
+    // Too short even at the floor: the floor holds and the body scrolls.
+    const short = offerLayout(3, 328, 330);
+    expect(short.cardW).toBe(OFFER_MIN_W);
+    expect(short.fits).toBe(false);
+  });
+
+  it('counts the "N in deck" labels under the offers', () => {
+    const bare = offerLayout(3, 328, 380);
+    const labelled = offerLayout(3, 328, 380, OWNED_LABEL_H);
+    expect(labelled.cardW).toBeLessThan(bare.cardW);
+    expect(labelled.fits).toBe(true);
+    expect(used(3, labelled, OWNED_LABEL_H)).toBeLessThanOrEqual(380 + 0.5);
+  });
+
+  it('puts Wider Petals’ four in one row when the 2x2 grid leaves the preview no room (P5-PROD-02)', () => {
+    // The Sowing at 360x640: about 381 px between the hint row and the footer.
+    const l = offerLayout(4, 328, 381);
+    expect(l.cols).toBe(4);
+    expect(l.cardW).toBeGreaterThanOrEqual(OFFER_ROW_MIN_W);
+    expect(l.cardW * 4 + 3 * OFFER_GAP).toBeLessThanOrEqual(328);
+    expect(l.previewW).toBeGreaterThanOrEqual(PREVIEW_MIN_W);
+    expect(l.fits).toBe(true);
+    expect(used(4, l)).toBeLessThanOrEqual(381 + 0.5);
+    // Room for the grid: it stays 2x2 (390x844).
+    expect(offerLayout(4, 358, 610).cols).toBe(2);
+    // No room for either: the 2x2 grid at its floor, and the body scrolls.
+    const none = offerLayout(4, 328, 300);
+    expect(none.cols).toBe(2);
+    expect(none.fits).toBe(false);
+  });
+
+  it('whenever it says it fits, everything is inside the stage', () => {
+    for (const n of [3, 4]) {
+      for (let w = 300; w <= 448; w += 37) {
+        for (let h = 200; h <= 700; h += 23) {
+          for (const below of [0, OWNED_LABEL_H]) {
+            const l = offerLayout(n, w, h, below);
+            expect(l.previewW).toBeGreaterThanOrEqual(PREVIEW_MIN_W);
+            expect(l.cardW * l.cols + OFFER_GAP * (l.cols - 1)).toBeLessThanOrEqual(Math.max(w, OFFER_MIN_W * l.cols + OFFER_GAP * (l.cols - 1)));
+            if (l.fits) expect(used(n, l, below)).toBeLessThanOrEqual(h + 0.5);
+          }
+        }
+      }
+    }
+  });
 });
 
 describe('the deck strip and the garden planted (FC-14, FC-22)', () => {
@@ -171,6 +247,17 @@ describe('the Harvest steps (FC-15)', () => {
     // Prune defaults to Keep all.
     expect(harvestStep({ ...r, cardOffer: null, relicOffer: null }, true)).toBe('done');
     expect(harvestStep({ ...r, cardOffer: null, relicOffer: null, canPrune: false }, false)).toBe('done');
+  });
+
+  it('ends the Harvest with the last step’s take (P5-PROD-08)', () => {
+    const r = reward({ relicOffer: ['x'], canPrune: true });
+    expect(harvestOver(r)).toBe(false);
+    expect(harvestOver({ ...r, cardOffer: null })).toBe(false);
+    expect(harvestOver({ ...r, cardOffer: null, relicOffer: null })).toBe(false);
+    expect(harvestOver({ ...r, cardOffer: null, relicOffer: null, canPrune: false })).toBe(true);
+    // A card-only Harvest ends with its card.
+    expect(harvestOver(reward({ cardOffer: null }))).toBe(true);
+    expect(harvestOver(null)).toBe(true);
   });
 });
 
@@ -278,6 +365,38 @@ describe('the reveal, once per Harvest, and the gift (AF-12, FC-16)', () => {
     const fresh = planReveal({ seed: 6, position: 1, duelsWon: 1, newUnlocks: ['bloom_seeds'] }, b.record);
     expect(fresh.play).toBe(true);
     expect(fresh.gift).toEqual(['bloom_seeds']);
+  });
+
+  it('keeps the Harvest as first seen and its takes, for a return to it (P5-PROD-07)', () => {
+    const full: RewardState = { cardOffer: ['a', 'b', 'c'], relicOffer: ['x', 'y'], canPrune: true, petals: 20 };
+    const first = planReveal(run({}), null);
+    const seen = withHarvestSteps(first.record, full);
+    expect(seen.steps).toEqual(['card', 'relic', 'prune']);
+    // Set once: the store's reward after the card and the relic no longer has them.
+    expect(withHarvestSteps(seen, { ...full, cardOffer: null, relicOffer: null }).steps).toEqual(['card', 'relic', 'prune']);
+    const took = withHarvestResult(withHarvestResult(seen, { card: { id: 'a', petals: 0 } }), { relic: 'x' });
+    expect(took.results).toEqual({ card: { id: 'a', petals: 0 }, relic: 'x' });
+    // Home and back (or a reload): the same Harvest reads them back from the stored record.
+    const store = new MemStorage();
+    saveRevealRecord(took, store);
+    const back = planReveal(run({}), loadRevealRecord(store));
+    expect(back.play).toBe(false);
+    expect(back.record.steps).toEqual(['card', 'relic', 'prune']);
+    expect(back.record.results).toEqual({ card: { id: 'a', petals: 0 }, relic: 'x' });
+    // The next Harvest starts clean.
+    const next = planReveal(run({ position: 2, duelsWon: 2 }), back.record);
+    expect(next.record.steps).toBeUndefined();
+    expect(next.record.results).toBeUndefined();
+  });
+
+  it('drops a stored record’s malformed steps or takes, and keeps the rest', () => {
+    const store = new MemStorage();
+    const base = planReveal(run({}), null).record;
+    store.setItem('lotus.harvestReveal', JSON.stringify({ ...base, steps: ['card', 'dance'], results: { card: { id: 7 }, relic: 'x', pruned: 3 } }));
+    const got = loadRevealRecord(store);
+    expect(got?.key).toBe(base.key);
+    expect(got?.steps).toBeUndefined();
+    expect(got?.results).toEqual({ relic: 'x' });
   });
 
   it('stores the record (and falls back to memory)', () => {

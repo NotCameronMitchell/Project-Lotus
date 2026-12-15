@@ -98,10 +98,11 @@ const SHORT_PHRASES: Array<[RegExp, string]> = [
   [/\bEach (other )?spirit you control gets\b/gi, 'Your $1spirits get'],
   [/\bEach (other )?spirit you control gains\b/gi, 'Your $1spirits gain'],
   [/\b(Your (?:other )?spirits get [^.]*?) and gains\b/g, '$1 and gain'],
-  [/\bPut a random (\w+) card from your deck into your hand\b/gi, 'Draw a random $1'],
-  [/\bReturn a random spirit card from your Fallen(?: pile)? to your hand\b/gi, 'Return a random spirit from your Fallen'],
-  [/\bfrom your Fallen pile\b/g, 'from your Fallen'],
-  [/\bOffer up your weakest (other )?spirit \(tokens first\)/gi, 'Offer your weakest $1spirit'],
+  // A search is no draw (an empty deck wilts a draw, never a search): "find", as the duel says it.
+  [/\bPut a random (\w+) card from your deck into your hand\b/gi, 'Find a random $1 in your deck'],
+  // A recall keeps its destination and the 0b term "Fallen pile".
+  [/\bReturn a random spirit card from your Fallen pile to your hand\b/gi, 'Return a random spirit from your Fallen pile to hand'],
+  [/\bOffer up your weakest (other )?spirit \(tokens first\)/gi, 'Offer up your weakest $1spirit'],
   [/\bto its owner's hand\b/g, 'to hand'],
   [/\bYour opponent loses (\d+) life and you gain \1 life\b/gi, 'Opponent loses $1, you gain $1'],
   [/\bYour opponent\b/g, 'Opponent'],

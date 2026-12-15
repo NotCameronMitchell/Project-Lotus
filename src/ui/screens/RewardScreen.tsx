@@ -4,7 +4,7 @@ import { getGameDb } from '../../engine';
 import type { RelicDef } from '../../engine';
 import { skipPetals } from '../../run';
 import { feelState } from '../feel';
-import { actions, useStore } from '../store';
+import { actions, getState, useStore } from '../store';
 import { Button } from '../components/Button';
 import { CardFace } from '../components/CardFace';
 import { RelicInfo } from '../components/RelicChip';
@@ -14,10 +14,21 @@ import { lookupOpponent } from './parts/GauntletPath';
 import { OfferGrid, openOfferDetail } from './parts/OfferGrid';
 import { OfferPreview } from './parts/OfferPreview';
 import { TIER_INFO, defOf, unlockDef } from './parts/deckInfo';
-import { harvestStep, harvestSteps, loadRevealRecord, planReveal, revealBeats, saveRevealRecord, PETALS_MS } from './parts/harvest';
-import type { HarvestChoice, HarvestStep, RevealBeat } from './parts/harvest';
+import {
+  harvestOver,
+  harvestStep,
+  harvestSteps,
+  loadRevealRecord,
+  planReveal,
+  revealBeats,
+  saveRevealRecord,
+  withHarvestResult,
+  withHarvestSteps,
+  PETALS_MS,
+} from './parts/harvest';
+import type { HarvestChoice, HarvestResults, HarvestStep, RevealBeat } from './parts/harvest';
 import { metaMoment } from './parts/moments';
-import { offerLayout } from './parts/offerLayout';
+import { OWNED_LABEL_H, offerLayout } from './parts/offerLayout';
 import { useCountUp, useDelayedCommit, useHideUnlockToast, useReveal } from './parts/useHarvest';
 import { useElementSize } from './parts/useSize';
 import './screens.css';
@@ -31,13 +42,6 @@ function relicDef(id: string): RelicDef | undefined {
 }
 
 const STEP_LABEL: Record<Exclude<HarvestStep, 'done'>, string> = { card: 'Card', relic: 'Relic', prune: 'Prune' };
-
-/** What this Harvest gave, kept on screen for its summary. */
-interface Results {
-  card?: { id: string | null; petals: number };
-  relic?: string;
-  pruned?: string;
-}
 
 /** The steps as dots: done, now, to come. */
 function StepDots({ steps, now }: { steps: Exclude<HarvestStep, 'done'>[]; now: HarvestStep }) {
@@ -56,25 +60,56 @@ function StepDots({ steps, now }: { steps: Exclude<HarvestStep, 'done'>[]; now: 
   );
 }
 
-/** The gift from the garden (FC-16): this Harvest's unlocks, revealed before the offer. */
-function Gift({ ids, big }: { ids: string[]; big: boolean }) {
+/**
+ * The gift from the garden (FC-16): this Harvest's unlocks. On the offer it is a chip
+ * (glyphs and a count) that opens the full list; `open` shows the list itself: animated
+ * during the reveal, still (with a way back to the offer) when tapped or under calm
+ * motion, which plays no reveal (P5-PROD-09). The done summary always lists it in full.
+ */
+function Gift({ ids, mode, onOpen, onClose }: { ids: string[]; mode: 'chip' | 'reveal' | 'open' | 'list'; onOpen?: () => void; onClose?: () => void }) {
   if (ids.length === 0) return null;
   const defs = ids.map((id) => ({ id, def: unlockDef(id) }));
-  if (!big) {
+  if (mode === 'chip') {
+    const one = defs.length === 1 ? (defs[0].def?.name ?? defs[0].id) : `${defs.length} gifts`;
     return (
-      <p class="harvest-gift-line small" data-testid="harvest-gift">
-        <span aria-hidden="true">🎁</span> A gift from the garden:{' '}
-        <b>{defs.map((u) => `${u.def?.glyph ?? '🔓'} ${u.def?.name ?? u.id}`).join(', ')}</b>
-      </p>
+      <button
+        type="button"
+        class="harvest-gift-chip small"
+        data-testid="harvest-gift"
+        data-open="false"
+        aria-expanded="false"
+        aria-label={`A gift from the garden: ${defs.map((u) => u.def?.name ?? u.id).join(', ')}. Show it.`}
+        onClick={onOpen}
+      >
+        <span aria-hidden="true">🎁</span>
+        <span class="harvest-gift-glyphs" aria-hidden="true">
+          {defs.map((u) => u.def?.glyph ?? '🔓').join('')}
+        </span>
+        <b class="ellipsis">{one}</b>
+        <span class="harvest-gift-more" aria-hidden="true">
+          ›
+        </span>
+      </button>
     );
   }
+  const animate = mode === 'reveal';
   return (
-    <section class="panel panel-glow harvest-gift" data-testid="harvest-gift" aria-label="A gift from the garden">
+    <section
+      class={mode === 'list' ? 'harvest-gift is-list' : `panel panel-glow harvest-gift ${animate ? '' : 'is-still'}`}
+      data-testid="harvest-gift"
+      data-open={mode === 'list' ? undefined : 'true'}
+      aria-label="A gift from the garden"
+    >
       <div class="harvest-gift-title">
         <span aria-hidden="true">🎁</span> A gift from the garden
       </div>
       {defs.map((u, i) => (
-        <div class="unlock-row is-new anim-card-pop" key={u.id} style={{ animationDelay: `calc(${150 + i * 140}ms * var(--anim))` } as JSX.CSSProperties}>
+        <div
+          class={`unlock-row is-new ${animate ? 'anim-card-pop' : ''}`}
+          key={u.id}
+          style={animate ? ({ animationDelay: `calc(${150 + i * 140}ms * var(--anim))` } as JSX.CSSProperties) : undefined}
+          data-testid="harvest-gift-row"
+        >
           <span class="unlock-glyph" aria-hidden="true">
             {u.def?.glyph ?? '🔓'}
           </span>
@@ -85,6 +120,11 @@ function Gift({ ids, big }: { ids: string[]; big: boolean }) {
           <span class="badge badge-gold">New</span>
         </div>
       ))}
+      {mode === 'open' && (
+        <Button variant="secondary" block onClick={onClose} data-testid="harvest-gift-close">
+          See the offer
+        </Button>
+      )}
     </section>
   );
 }
@@ -93,10 +133,13 @@ function Gift({ ids, big }: { ids: string[]; big: boolean }) {
  * The Harvest, after a won duel (plan FC-15): one step at a time, card → relic → prune.
  * Take auto-advances after a 1 s flourish with Undo: the choice only reaches the store
  * (its existing action) when the timer ends, or at once if the screen unmounts or the
- * page is hidden; Undo cancels it. Prune defaults to "Keep all". The first visit plays
- * the reveal (AF-12, FC-16): the gift from the garden, the petals counting up, the cards
- * dealt face-down and flipping one by one (gold glint for a rare, a burst for a mythic);
- * a tap skips it, and it plays once per Harvest.
+ * page is hidden; Undo cancels it. Prune defaults to "Keep all", which leaves the
+ * Harvest, and so does the last step's take once its Undo ends (P5-PROD-08). The first
+ * visit plays the reveal (AF-12, FC-16): the gift from the garden, the petals counting
+ * up, the cards dealt face-down and flipping one by one (gold glint for a rare, a burst
+ * for a mythic); a tap skips it, and it plays once per Harvest. The Harvest's steps and
+ * takes are kept in the same per-Harvest record, so a return to it (Home, a reload)
+ * shows the same dots and summary (P5-PROD-07).
  */
 export function RewardScreen() {
   const run = useStore((s) => s.run);
@@ -108,22 +151,26 @@ export function RewardScreen() {
   const [cardSel, setCardSel] = useState<{ key: string; id: string | null }>({ key: dealKey, id: null });
   const [relicSel, setRelicSel] = useState<string | null>(null);
   const [pruneSel, setPruneSel] = useState<string | null>(null);
-  const [keptAll, setKeptAll] = useState(false);
-  const [results, setResults] = useState<Results>({});
   const [stageRef, stage] = useElementSize<HTMLDivElement>();
   const swallowClick = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Once per Harvest: the reveal plays on the first visit only (a stored record per run).
+  // The record also keeps this Harvest's steps as first seen and its takes (P5-PROD-07).
   const [plan] = useState(() => {
     if (!run || !reward) return null;
     const p = planReveal(run, loadRevealRecord());
-    saveRevealRecord(p.record);
-    return p;
+    const record = withHarvestSteps(p.record, reward);
+    saveRevealRecord(record);
+    return { ...p, record };
   });
-  const [steps] = useState(() => (reward ? harvestSteps(reward) : []));
+  const record = useRef(plan?.record ?? null);
+  const [steps] = useState(() => plan?.record.steps ?? (reward ? harvestSteps(reward) : []));
+  const [results, setResults] = useState<HarvestResults>(() => plan?.record.results ?? {});
   const [motion] = useState(() => feelState());
   const gift = plan?.gift ?? [];
   const play = !!plan?.play && !motion.calm && offer !== null;
+  // No reveal under calm motion: the gift is shown still before the offer (P5-PROD-09).
+  const [giftOpen, setGiftOpen] = useState(() => !!plan?.play && motion.calm && gift.length > 0 && offer !== null);
   const firstOffer = useRef(offer);
   const firstDeal = useRef(dealKey);
   const beats = useMemo(() => revealBeats(firstOffer.current?.length ?? 0, gift.length > 0, motion.fast ? 0.5 : 1), []);
@@ -150,24 +197,36 @@ export function RewardScreen() {
   const petalsShown = useCountUp(reward?.petals ?? 0, PETALS_MS * (motion.fast ? 0.5 : 1), play && beat.phase === 'petals');
 
   const commitChoice = (c: HarvestChoice) => {
+    let result: HarvestResults;
     if (c.step === 'card') {
       const bonus = run ? skipPetals(run.difficulty) : 0;
       actions.pickRewardCard(c.id);
-      setResults((r) => ({ ...r, card: { id: c.id, petals: c.id === null ? bonus : 0 } }));
+      result = { card: { id: c.id, petals: c.id === null ? bonus : 0 } };
     } else if (c.step === 'relic') {
       actions.pickRelic(c.id);
-      setResults((r) => ({ ...r, relic: c.id }));
+      result = { relic: c.id };
     } else {
       actions.pruneCard(c.id);
-      setResults((r) => ({ ...r, pruned: c.id }));
+      result = { pruned: c.id };
       setPruneSel(null);
+    }
+    setResults((r) => ({ ...r, ...result }));
+    if (record.current) {
+      record.current = withHarvestResult(record.current, result);
+      saveRevealRecord(record.current);
+    }
+    // The last step's take ends the Harvest (P5-PROD-08), while the player is still on
+    // it. A take committed on leaving (Home) or hiding the page keeps its summary.
+    const now = getState();
+    if (now.screen === 'run' && now.run?.stage === 'reward' && document.visibilityState === 'visible' && harvestOver(now.run.reward)) {
+      actions.leaveReward();
     }
   };
   const [commit, pending] = useDelayedCommit<HarvestChoice>(commitChoice);
 
   if (!run || !reward) return <div class="screen" />;
 
-  const step = harvestStep(reward, keptAll, pending?.value.step ?? null);
+  const step = harvestStep(reward, false, pending?.value.step ?? null);
   const selected = cardSel.key === dealKey ? cardSel.id : null;
   const selectedDef = selected ? defOf(selected) : undefined;
   const slot = run.gauntlet[run.position];
@@ -176,9 +235,9 @@ export function RewardScreen() {
   const relicOffer = reward.relicOffer;
   const relicChoice = relicSel && relicOffer?.includes(relicSel) ? relicSel : null;
   const pruneDef = pruneSel ? defOf(pruneSel) : undefined;
-  const layout = offerLayout(offer?.length ?? 3, stage.width, stage.height);
   const owned: Record<string, number> = {};
   for (const id of run.deck) owned[id] = (owned[id] ?? 0) + 1;
+  const layout = offerLayout(offer?.length ?? 3, stage.width, stage.height, offer?.some((id) => owned[id]) ? OWNED_LABEL_H : 0);
 
   const takeCard = (id: string) => {
     if (revealing) return;
@@ -281,14 +340,20 @@ export function RewardScreen() {
       </Button>
     );
   } else if (step === 'card' && offer) {
-    const big = beat.phase === 'gift' && revealing;
+    // The gift: the full list during the reveal's gift beat (animated), or when opened
+    // (still); otherwise a chip in the hint row, in place of the hint (P5-PROD-02, -09).
+    const giftMode = beat.phase === 'gift' && revealing ? 'reveal' : giftOpen ? 'open' : null;
     body = (
       <>
-        <Gift ids={gift} big={big} />
-        {!big && (
+        {giftMode && <Gift ids={gift} mode={giftMode} onClose={() => setGiftOpen(false)} />}
+        {!giftMode && (
           <>
             <div class="sow-hint">
-              <p class="small muted sow-hint-text">Harvest: take one, or skip it for petals.</p>
+              {gift.length > 0 ? (
+                <Gift ids={gift} mode="chip" onOpen={() => setGiftOpen(true)} />
+              ) : (
+                <p class="small muted sow-hint-text">Harvest: take one, or skip it for petals.</p>
+              )}
               <Button
                 variant="secondary"
                 size="sm"
@@ -418,8 +483,8 @@ export function RewardScreen() {
         </Button>
       </div>
     ) : (
-      <Button variant="primary" size="lg" block onClick={() => setKeptAll(true)} data-testid="reward-keep-all">
-        Keep all
+      <Button variant="primary" size="lg" block onClick={() => actions.leaveReward()} data-testid="reward-keep-all">
+        Keep all & continue
       </Button>
     );
   } else {
@@ -431,7 +496,7 @@ export function RewardScreen() {
     body = (
       <section class="panel stack-sm harvest-done" data-testid="harvest-done" aria-label="Harvest gathered">
         <h2 class="h3">Harvest gathered</h2>
-        <Gift ids={gift} big={false} />
+        <Gift ids={gift} mode="list" />
         <ul class="harvest-summary small">
           {took && (
             <li>
@@ -453,12 +518,7 @@ export function RewardScreen() {
               <span class="good">✓</span> <b>{pruned.name}</b> left your deck.
             </li>
           )}
-          {keptAll && !pruned && (
-            <li>
-              <span class="good">✓</span> You kept all your cards.
-            </li>
-          )}
-          {!took && !results.card && !relic && !pruned && !keptAll && <li class="muted">Your picks are in.</li>}
+          {!took && !results.card && !relic && !pruned && <li class="muted">Your picks are in.</li>}
         </ul>
         {nextFoe && (
           <p class="tiny faint">
@@ -489,9 +549,11 @@ export function RewardScreen() {
         <header class="victory-banner" data-testid="reward-banner">
           <div class="victory-main">
             <div class="victory-title">Victory!</div>
-            <div class="small muted ellipsis">{foe ? `${foe.glyph} ${foe.name} is beaten` : 'Opponent beaten'}</div>
-            <div class="tiny faint">
-              {slot && slot.tier !== 'normal' ? `${TIER_INFO[slot.tier].label} · ` : ''}duel {run.position + 1} of {run.gauntlet.length}
+            <div class="victory-sub">
+              <span class="small muted ellipsis victory-foe">{foe ? `${foe.glyph} ${foe.name} is beaten` : 'Opponent beaten'}</span>
+              <span class="tiny faint victory-where">
+                {slot && slot.tier !== 'normal' ? `${TIER_INFO[slot.tier].label} · ` : ''}duel {run.position + 1} of {run.gauntlet.length}
+              </span>
             </div>
           </div>
           <div class="victory-side">
@@ -499,7 +561,7 @@ export function RewardScreen() {
               +{play && (beat.phase === 'gift' || beat.phase === 'petals') ? petalsShown : reward.petals} <span aria-hidden="true">🪷</span>
               <span class="sr-only">petals</span>
             </div>
-            <div class="tiny faint">{run.petalsEarned} this run</div>
+            <div class="tiny faint victory-run">{run.petalsEarned} this run</div>
           </div>
         </header>
         {steps.length > 1 && <StepDots steps={steps} now={step} />}

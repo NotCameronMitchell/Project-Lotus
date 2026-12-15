@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CARDS, initGameDb } from '../../../data';
+import { CARDS, describeCard, initGameDb } from '../../../data';
 import { COMPACT_MAX_W, compactSummary, isCompactFace, terseRules } from '../../components/CardFace';
 
 beforeAll(() => initGameDb());
@@ -32,6 +32,19 @@ describe('the compact face (LR-12)', () => {
     }
   });
 
+  it('keeps what the card does: a draw only where the rules draw, and the Fallen pile by its name (0b, P5-RULES-03)', () => {
+    const DRAW = /\bdraws?\b/i;
+    for (const def of CARDS) {
+      const s = compactSummary(def);
+      const full = describeCard(def).join(' ');
+      if (DRAW.test(s)) expect(full, def.id).toMatch(DRAW);
+      // 0b convention 1: "Fallen pile", never a coined "your Fallen".
+      expect(s, def.id).not.toMatch(/\bFallen\b(?! pile)/);
+      // A card that returns something from the Fallen pile says where it goes.
+      if (/from your Fallen pile to your hand/.test(full)) expect(s, def.id).toMatch(/Fallen pile to hand/);
+    }
+  });
+
   it('is never longer than the rules line it shortens', () => {
     for (const def of CARDS) {
       const s = compactSummary(def);
@@ -51,7 +64,8 @@ describe('the compact face (LR-12)', () => {
       'Your other spirits get +1/+1 and gain Overgrow this turn',
     );
     expect(terseRules('Summon a 1/1 Bloom Sprout token.')).toBe('Summon a 1/1 Sprout');
-    expect(terseRules('Put a random shrine card from your deck into your hand.')).toBe('Draw a random shrine');
+    expect(terseRules('Put a random shrine card from your deck into your hand.')).toBe('Find a random shrine in your deck');
+    expect(terseRules('Return a random spirit card from your Fallen pile to your hand.')).toBe('Return a random spirit from your Fallen pile to hand');
     expect(terseRules('Your opponent loses 3 life and you gain 3 life.')).toBe('Opponent loses 3, you gain 3');
   });
 
