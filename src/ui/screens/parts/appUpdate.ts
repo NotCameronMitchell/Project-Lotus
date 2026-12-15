@@ -199,6 +199,8 @@ export function installAppUpdates(h: UpdateHost, scriptUrl = './sw.js'): Promise
   h.onForeground(() => void checkForUpdate());
   return h.sw.register(scriptUrl).then(
     (reg) => {
+      // Registration can be blocked (some browsers' private modes, test harnesses).
+      if (!reg) return null;
       registration = reg;
       lastCheck = h.now();
       watchRegistration(reg);
@@ -213,11 +215,12 @@ export function installAppUpdates(h: UpdateHost, scriptUrl = './sw.js'): Promise
 
 /**
  * A lazy chunk failed to load. Online that almost always means this build is
- * gone from the server (a new version was deployed): offer Refresh.
+ * gone from the server (a new version was deployed): offer Refresh. Offline the
+ * screen's own panel asks to try again.
  */
-export function chunkFailed(err: unknown): void {
+export function chunkFailed(err: unknown, online = typeof navigator === 'undefined' || navigator.onLine !== false): void {
   console.warn('[lotus] a part of the app failed to load', err);
-  offerUpdate();
+  if (online) offerUpdate();
 }
 
 /** Tests only: forget the client's state. */

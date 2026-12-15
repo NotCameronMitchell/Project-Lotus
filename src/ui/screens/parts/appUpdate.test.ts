@@ -161,8 +161,10 @@ describe('the update toast (FC-08)', () => {
     expect(t.reloads()).toBe(1);
   });
 
-  it('a lazy chunk that fails to load offers Refresh', () => {
-    chunkFailed(new Error('Failed to fetch dynamically imported module'));
+  it('a lazy chunk that fails to load online offers Refresh; offline it does not', () => {
+    chunkFailed(new Error('Failed to fetch dynamically imported module'), false);
+    expect(updateState().ready).toBe(false);
+    chunkFailed(new Error('Failed to fetch dynamically imported module'), true);
     expect(updateState().ready).toBe(true);
   });
 

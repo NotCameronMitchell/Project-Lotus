@@ -6,7 +6,7 @@ import { UPGRADES, upgradeCost } from './run';
 import { App } from './ui/App';
 import { fitStats } from './ui/components/cardFit';
 import { applyFeelSettings, installFeelListeners, prefersReducedMotion } from './ui/feel';
-import { isSoundBoardRequested, SoundBoard } from './ui/feel/SoundBoard';
+import { installNavGate } from './ui/feel/transitions';
 import { checkForUpdate, installAppUpdates, updateState } from './ui/screens/parts/appUpdate';
 import { actions, getState, subscribe } from './ui/store';
 import './ui/styles.css';
@@ -43,13 +43,15 @@ if (import.meta.env.MODE === 'smoke') {
   void import('./ui/duel/devHooks').then((m) => m.installDevHooks());
 }
 
-if (isSoundBoardRequested()) {
-  // `?sfx`: the sound board (every cue and haptic pattern), with the saved settings
-  // applied and the sound unlock listener (App installs its own for the game).
+if (new URLSearchParams(location.search).has('sfx')) {
+  // `?sfx`: the sound board (every cue and haptic pattern, its own chunk), with the saved
+  // settings applied and the sound unlock listener (App installs its own for the game).
   installFeelListeners();
   applyFeelSettings(getState().meta.settings, prefersReducedMotion());
-  render(<SoundBoard />, document.getElementById('app')!);
+  void import('./ui/feel/SoundBoard').then(({ SoundBoard }) => render(<SoundBoard />, document.getElementById('app')!));
 } else {
+  // Screen transitions (AF-11) hold Preact's render queue until the old screen is captured.
+  installNavGate();
   render(<App />, document.getElementById('app')!);
 }
 

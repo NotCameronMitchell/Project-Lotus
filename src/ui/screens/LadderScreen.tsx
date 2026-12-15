@@ -42,7 +42,8 @@ function OpponentCard({
   const tier = TIER_INFO[opponent.tier];
   return (
     <article class={`foe tier-${opponent.tier}`} data-testid={preview ? undefined : 'next-opponent'}>
-      <div class={`foe-portrait ${elementClasses(opponent.elements)}`} aria-hidden="true">
+      {/* The next opponent's portrait is the ladder hero: it morphs into the duel's opening hand (AF-11). */}
+      <div class={`foe-portrait ${elementClasses(opponent.elements)}${preview ? '' : ' is-hero'}`} aria-hidden="true">
         <span class="foe-glyph">{opponent.glyph}</span>
       </div>
       <div class="foe-body">

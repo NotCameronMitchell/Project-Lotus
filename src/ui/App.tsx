@@ -3,23 +3,23 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { RunState } from '../engine';
 import { installBackNav, setScreenBack } from './backNav';
-import { actions, useStore } from './store';
-import type { Screen } from './store';
+import { actions, getState, subscribe, useStore } from './store';
+import type { AppState, Screen } from './store';
 import { Button } from './components/Button';
-import { Gallery, isGalleryRequested } from './art/Gallery';
 import { CardDetailHost, closeCardDetail } from './components/CardDetailSheet';
-import { applyFeelSettings, installFeelListeners, prefersReducedMotion, watchReducedMotion } from './feel';
+import { applyFeelSettings, feelState, installFeelListeners, prefersReducedMotion, watchReducedMotion } from './feel';
+import { holdRenderUntil, navKind, samePlace, startNavTransition } from './feel/transitions';
+import type { NavKind, NavPlace } from './feel/transitions';
 import { Toast } from './components/Toast';
-import { CodexScreen } from './screens/CodexScreen';
-import { DeckScreen } from './screens/DeckScreen';
-import { DraftScreen } from './screens/DraftScreen';
-import { DuelScreen } from './screens/DuelScreen';
 import { HomeScreen } from './screens/HomeScreen';
-import { LadderScreen } from './screens/LadderScreen';
-import { LotusTreeScreen } from './screens/LotusTreeScreen';
-import { RewardScreen } from './screens/RewardScreen';
-import { RunEndScreen } from './screens/RunEndScreen';
-import { SettingsScreen } from './screens/SettingsScreen';
+import { lazyScreen, preloadAtIdle } from './screens/parts/lazyScreen';
+import type { LazyScreen } from './screens/parts/lazyScreen';
+// The screens' and the duel's styles stay in the main stylesheet, in their old place in
+// the cascade (before card.css and styles.css, which main.tsx imports after this module),
+// whichever screen's chunk loads first: a lazy chunk's CSS would land after styles.css and
+// win ties it loses today (checked with a computed-style diff of every screen).
+import './screens/screens.css';
+import './duel/duel.css';
 
 /** Catches render errors in a screen so one broken screen can't blank the app. */
 class ScreenBoundary extends Component<{ children: ComponentChildren }, { error: Error | null }> {
@@ -55,6 +55,74 @@ class ScreenBoundary extends Component<{ children: ComponentChildren }, { error:
       </div>
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Screens: Home is in the main chunk; every other screen is its own chunk (2.5).
+// ---------------------------------------------------------------------------
+
+const DraftScreen = lazyScreen(() => import('./screens/DraftScreen').then((m) => m.DraftScreen));
+const LadderScreen = lazyScreen(() => import('./screens/LadderScreen').then((m) => m.LadderScreen));
+const DuelScreen = lazyScreen(() => import('./screens/DuelScreen').then((m) => m.DuelScreen));
+const RewardScreen = lazyScreen(() => import('./screens/RewardScreen').then((m) => m.RewardScreen));
+const RunEndScreen = lazyScreen(() => import('./screens/RunEndScreen').then((m) => m.RunEndScreen));
+const DeckScreen = lazyScreen(() => import('./screens/DeckScreen').then((m) => m.DeckScreen));
+const LotusTreeScreen = lazyScreen(() => import('./screens/LotusTreeScreen').then((m) => m.LotusTreeScreen));
+const CodexScreen = lazyScreen(() => import('./screens/CodexScreen').then((m) => m.CodexScreen));
+const SettingsScreen = lazyScreen(() => import('./screens/SettingsScreen').then((m) => m.SettingsScreen));
+/** `?gallery`: the hidden dev card gallery. */
+const Gallery = lazyScreen(() => import('./art/Gallery').then((m) => m.Gallery));
+
+/** Preload order: where a player most likely goes next from Home. */
+const PRELOAD: ReadonlyArray<LazyScreen<object>> = [
+  LadderScreen,
+  DuelScreen,
+  DraftScreen,
+  RewardScreen,
+  DeckScreen,
+  CodexScreen,
+  SettingsScreen,
+  LotusTreeScreen,
+  RunEndScreen,
+];
+
+/** The lazy screen a place shows (null for Home, which is always loaded). */
+function screenFor(place: NavPlace): LazyScreen<object> | null {
+  const stageScreen = (): LazyScreen<object> | null => {
+    switch (place.stage) {
+      case 'draft':
+        return DraftScreen;
+      case 'ladder':
+        return LadderScreen;
+      case 'duel':
+        return DuelScreen;
+      case 'reward':
+        return RewardScreen;
+      case 'victory':
+      case 'defeat':
+        return RunEndScreen;
+      default:
+        return null;
+    }
+  };
+  switch (place.screen) {
+    case 'run':
+      return stageScreen();
+    case 'deck':
+      return DeckScreen;
+    case 'tree':
+      return LotusTreeScreen;
+    case 'codex':
+      return CodexScreen;
+    case 'settings':
+      return SettingsScreen;
+    default:
+      return null;
+  }
+}
+
+function placeOf(s: AppState): NavPlace {
+  return { screen: s.run || (s.screen !== 'run' && s.screen !== 'deck') ? s.screen : 'home', stage: s.run?.stage ?? null, rev: s.syncRev };
 }
 
 function RunScreen({ run }: { run: RunState }) {
@@ -93,7 +161,35 @@ function MainScreen({ screen, run }: { screen: Screen; run: RunState | null }) {
 }
 
 /** `?gallery` opens the hidden dev card gallery instead of the game (constant per page load). */
-const SHOW_GALLERY = isGalleryRequested();
+const SHOW_GALLERY = typeof location !== 'undefined' && new URLSearchParams(location.search).has('gallery');
+
+/**
+ * The CSS fallback's transition for the screen that mounts next (browsers without
+ * view transitions): set by the store listener, read by the render that follows.
+ */
+let fallbackNav: NavKind | null = null;
+
+/**
+ * Screen changes (AF-11): runs the transition for each navigation from the store
+ * listener, before Preact re-renders, and makes sure the next screen's code is in.
+ */
+function watchNavigation(): () => void {
+  let last = placeOf(getState());
+  return subscribe(() => {
+    const next = placeOf(getState());
+    if (samePlace(last, next)) return;
+    const kind = navKind(last, next, feelState().calm);
+    last = next;
+    const target = screenFor(next);
+    const prepare = () => target?.preload() ?? Promise.resolve();
+    if (kind && startNavTransition(kind, prepare)) {
+      fallbackNav = null;
+      return;
+    }
+    fallbackNav = kind;
+    if (target && !target.loaded()) holdRenderUntil(prepare());
+  });
+}
 
 /**
  * Router. 'run' renders by run.stage; 'deck' shows DeckScreen as an overlay
@@ -117,6 +213,10 @@ export function App() {
     applyFeelSettings(settings, reducedMotion);
   }, [settings, reducedMotion]);
 
+  // Transitions between screens, and every screen's code loaded at idle moments.
+  useLayoutEffect(() => watchNavigation(), []);
+  useEffect(() => preloadAtIdle(PRELOAD), []);
+
   // Android back / browser Back: sheets close themselves (see Sheet); otherwise go
   // up a level (deck → run, any other screen → Home). On Home, Back leaves the app.
   useEffect(() => {
@@ -139,10 +239,11 @@ export function App() {
   }, [stageKey]);
 
   const showDeck = screen === 'deck' && !!run;
+  const hostClass = fallbackNav ? `screen-host nav-${fallbackNav}` : 'screen-host';
 
   return (
     <div class="app-root">
-      <div class="screen-host" key={`${stageKey}#${syncRev}`} inert={showDeck} aria-hidden={showDeck || undefined}>
+      <div class={hostClass} key={`${stageKey}#${syncRev}`} inert={showDeck} aria-hidden={showDeck || undefined}>
         <ScreenBoundary>
           <MainScreen screen={screen} run={run} />
         </ScreenBoundary>

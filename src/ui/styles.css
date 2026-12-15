@@ -1795,6 +1795,102 @@ button.kw-chip {
   color: var(--gold);
 }
 
+/* ---------- screen transitions (AF-11, 6.8) ----------
+ * feel/transitions.ts sets data-nav on the root ("push" forward, "pop" back,
+ * "fade" under calm motion) and runs a view transition: the new screen slides in
+ * over --t-base, the old one leaves at 0.8× that. Browsers without view
+ * transitions animate the new screen in on mount (.screen-host.nav-*). Either
+ * way the screen's own fade-in steps aside, so nothing fades in twice. */
+:root[data-nav] .screen-host > .screen,
+.screen-host.nav-push > .screen,
+.screen-host.nav-pop > .screen,
+.screen-host.nav-fade > .screen {
+  animation: none;
+}
+
+:root[data-nav='push']::view-transition-old(root) {
+  animation: nav-exit-left calc(var(--t-base) * 0.8) cubic-bezier(0.7, 0, 0.84, 0) both;
+}
+
+:root[data-nav='push']::view-transition-new(root) {
+  animation: nav-enter-right var(--t-base) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+:root[data-nav='pop']::view-transition-old(root) {
+  animation: nav-exit-right calc(var(--t-base) * 0.8) cubic-bezier(0.7, 0, 0.84, 0) both;
+}
+
+:root[data-nav='pop']::view-transition-new(root) {
+  animation: nav-enter-left var(--t-base) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Calm motion: a 150 ms crossfade, no travel (the hero fades in place too). */
+:root[data-nav='fade']::view-transition-old(root),
+:root[data-nav='fade']::view-transition-old(foe-hero) {
+  animation: nav-fade-out 150ms linear both;
+}
+
+:root[data-nav='fade']::view-transition-new(root),
+:root[data-nav='fade']::view-transition-new(foe-hero) {
+  animation: fade-in 150ms linear both;
+}
+
+:root[data-nav='fade']::view-transition-group(foe-hero) {
+  animation-duration: 0s;
+}
+
+/* The ladder hero morphs into the duel's opening-hand portrait (same name, FC-12). */
+::view-transition-group(foe-hero) {
+  animation-duration: var(--t-move);
+  animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.screen-host.nav-push {
+  animation: nav-enter-right var(--t-base) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.screen-host.nav-pop {
+  animation: nav-enter-left var(--t-base) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.screen-host.nav-fade {
+  animation: fade-in 150ms linear backwards;
+}
+
+@keyframes nav-enter-right {
+  from {
+    transform: translateX(28%);
+    opacity: 0;
+  }
+}
+
+@keyframes nav-exit-left {
+  to {
+    transform: translateX(-14%);
+    opacity: 0;
+  }
+}
+
+@keyframes nav-enter-left {
+  from {
+    transform: translateX(-28%);
+    opacity: 0;
+  }
+}
+
+@keyframes nav-exit-right {
+  to {
+    transform: translateX(14%);
+    opacity: 0;
+  }
+}
+
+@keyframes nav-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /*
  * Calm motion (plan 6.8): the setting decides, not the OS. App.tsx puts
  * `calm-motion` on the root for "On", or "System" while the OS asks for reduced

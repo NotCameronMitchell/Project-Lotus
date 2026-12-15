@@ -1259,6 +1259,11 @@ button.path-node-btn:active {
     0 4px 14px rgba(0, 0, 0, 0.5);
 }
 
+/* AF-11: the ladder hero; the duel's opening-hand portrait carries the same name (FC-12). */
+.foe-portrait.is-hero {
+  view-transition-name: foe-hero;
+}
+
 .foe-glyph {
   font-size: 48px;
   line-height: 1;
