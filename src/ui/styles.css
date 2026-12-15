@@ -297,17 +297,11 @@ p {
   gap: 8px;
 }
 
-.gap-lg {
-  gap: 16px;
-}
 
 .center {
   justify-content: center;
 }
 
-.center-x {
-  align-items: center;
-}
 
 .between {
   justify-content: space-between;
@@ -318,9 +312,6 @@ p {
   min-width: 0;
 }
 
-.spacer {
-  flex: 1 1 auto;
-}
 
 /** Wrapping, centered card grid (cards set their own width). */
 .card-grid {
@@ -395,9 +386,6 @@ p {
   color: var(--danger);
 }
 
-.nowrap {
-  white-space: nowrap;
-}
 
 .ellipsis {
   overflow: hidden;
@@ -1962,9 +1950,6 @@ button.kw-chip {
   -webkit-user-select: text;
 }
 
-.mt-auto {
-  margin-top: auto;
-}
 
 .w-full {
   width: 100%;
