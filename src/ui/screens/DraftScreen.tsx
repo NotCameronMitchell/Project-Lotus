@@ -11,7 +11,7 @@ import { OfferPreview } from './parts/OfferPreview';
 import { TakeFlight, planFlight } from './parts/TakeFlight';
 import type { Flight } from './parts/TakeFlight';
 import { defOf } from './parts/deckInfo';
-import { metaMoment } from './parts/moments';
+import { metaMoment, metaMomentOnce } from './parts/moments';
 import { OWNED_LABEL_H, offerLayout } from './parts/offerLayout';
 import { useElementSize } from './parts/useSize';
 import './screens.css';
@@ -44,9 +44,10 @@ export function DraftScreen() {
   const [flight, setFlight] = useState<Flight | null>(null);
   const flights = useRef(0);
 
-  // Each offer dealt face-up (the first, after a take, after a Reseed): the deal cue.
+  // Each offer dealt face-up (the first, after a take, after a Reseed): the deal cue,
+  // once per offer (coming back to the same offer from Home stays quiet; SH-05).
   useEffect(() => {
-    if (draft) metaMoment('sowing.deal');
+    if (run && draft) metaMomentOnce('sowing.deal', `${run.seed}:${dealKey}`);
   }, [dealKey]);
 
   if (!run || !draft) {

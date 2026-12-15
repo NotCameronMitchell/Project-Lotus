@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buzz, cue, feelActivity, pressFeedback, withPress } from './index';
+import { buzz, cue, cuesSince, feelActivity, pressFeedback, withPress } from './index';
+import { CUE_TRAIL_MAX } from './state';
 import * as audio from './audio';
 
 describe('the press language (AF-13)', () => {
@@ -45,6 +46,28 @@ describe('the press language (AF-13)', () => {
       played.length = 0;
       expect(() => withPress(() => { throw new Error('boom'); }, { sound: 'ui.back' })(null)).toThrow('boom');
       expect(played).toEqual(['ui.back']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('keeps a trail of the cue ids asked for, the press language’s own included (SH-05 smoke counter)', () => {
+    const spy = vi.spyOn(audio, 'playCue').mockImplementation(() => null);
+    try {
+      const mark = feelActivity().cues;
+      expect(cuesSince(mark)).toEqual([]);
+      cue('reseed');
+      withPress(() => {})(null);
+      withPress(() => cue('tree.grow'))(null);
+      expect(cuesSince(mark)).toEqual(['reseed', 'ui.tap', 'tree.grow']);
+      // Bounded: a mark older than the trail sees only the last CUE_TRAIL_MAX ids.
+      const old = feelActivity().cues;
+      for (let i = 0; i < CUE_TRAIL_MAX + 5; i++) cue('ui.tap');
+      cue('prune');
+      const since = cuesSince(old);
+      expect(since.length).toBe(CUE_TRAIL_MAX);
+      expect(since[since.length - 1]).toBe('prune');
+      expect(cuesSince(feelActivity().cues)).toEqual([]);
     } finally {
       spy.mockRestore();
     }

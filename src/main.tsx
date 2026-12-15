@@ -5,7 +5,7 @@ import { canBlock, getCardDef, getLegalActions, getOpponentDef, validateAction, 
 import { UPGRADES, upgradeCost } from './run';
 import { App } from './ui/App';
 import { fitStats } from './ui/components/cardFit';
-import { applyFeelSettings, installFeelListeners, prefersReducedMotion } from './ui/feel';
+import { applyFeelSettings, cuesSince, feelActivity, installFeelListeners, prefersReducedMotion } from './ui/feel';
 import { installNavGate } from './ui/feel/transitions';
 import { checkForUpdate, installAppUpdates, updateState } from './ui/screens/parts/appUpdate';
 import { actions, getState, subscribe } from './ui/store';
@@ -24,6 +24,8 @@ const debugHook = {
   ui: { fitStats },
   /** The service worker client (FC-08): scripts/offline.mjs asks for an update check. */
   pwa: { checkForUpdate, updateState },
+  /** The cue ids asked for since a mark (SH-05): the smoke run checks each meta cue fires once. */
+  feel: { mark: () => feelActivity().cues, cuesSince },
 };
 
 declare global {

@@ -10,7 +10,7 @@ import { TopBar } from '../../components/TopBar';
 import { EnergyCurve } from './EnergyCurve';
 import { deckStripStats, fanByElement } from './deckStrip';
 import { plural } from './deckInfo';
-import { metaMoment } from './moments';
+import { metaMomentOnce } from './moments';
 
 function relicDef(id: string): RelicDef | undefined {
   try {
@@ -40,7 +40,8 @@ export function Planted({ run, onWalk, onHome }: { run: RunState; onWalk: () => 
 
   useEffect(() => {
     if (!keepsake) return undefined;
-    const t = setTimeout(() => metaMoment('keepsake.reveal'), 700);
+    // Once per run: coming back from Home to the planted garden stays quiet (SH-05).
+    const t = setTimeout(() => metaMomentOnce('keepsake.reveal', String(run.seed)), 700);
     return () => clearTimeout(t);
   }, []);
 

@@ -54,3 +54,24 @@ export function metaMoment(moment: MetaMoment): void {
   cue(spec.cue);
   if (spec.haptic) buzzFor(spec.haptic);
 }
+
+/** Moments already played for a key in this page's life (`metaMomentOnce`). */
+const played = new Set<string>();
+
+/**
+ * Play a moment that belongs to a screen's arrival once per `key` (SH-05: every meta cue
+ * fires once on its screen), so a re-mount of the same screen for the same moment (Home
+ * and back, a deck overlay) stays quiet. Returns whether it played.
+ */
+export function metaMomentOnce(moment: MetaMoment, key: string): boolean {
+  const k = `${moment}@${key}`;
+  if (played.has(k)) return false;
+  played.add(k);
+  metaMoment(moment);
+  return true;
+}
+
+/** Forget the once-keys (tests). */
+export function resetMetaMomentsOnce(): void {
+  played.clear();
+}

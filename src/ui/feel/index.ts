@@ -25,7 +25,7 @@ export * from './audio';
 export * from './haptics';
 export * from './motion';
 export * from './sfx';
-export { feelActivity, feelState, onFeelChange } from './state';
+export { cuesSince, feelActivity, feelState, onFeelChange } from './state';
 export type { FeelActivity, FeelState } from './state';
 export { pressFeedback, withPress } from './press';
 export type { PressFeel } from './press';
@@ -44,7 +44,7 @@ export const TIPS_AVAILABLE = false;
 
 /** Play a sound cue. Dropped before the first tap, while hidden and when sound is off. */
 export function cue(id: CueId, opts?: PlayOptions): CueHandle | null {
-  noteCue();
+  noteCue(id);
   return playCue(id, opts);
 }
 

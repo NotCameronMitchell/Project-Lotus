@@ -107,8 +107,10 @@ export class Smoke extends DuelBots(SmokeBase) {
       if (this.uiDuels >= MAX_UI_DUELS) fail(`gave up after ${this.uiDuels} UI duels (${this.rewards} rewards)`);
       const { stage } = await this.info();
       if (stage === 'ladder') await this.ladderToDuel();
-      else if (stage === 'duel') await this.playDuelUI();
-      else if (stage === 'reward') await this.rewardUI();
+      else if (stage === 'duel') {
+        this.harvestMark = await this.cueMark();
+        await this.playDuelUI();
+      } else if (stage === 'reward') await this.rewardUI();
       else if (stage === 'victory' || stage === 'defeat') {
         if (this.runs >= MAX_RUNS) fail(`runs kept ending too early (${this.runs} runs)`);
         log(`run ended (${stage}) before the UI part was done: starting another run`);
@@ -127,6 +129,49 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.fullHarvest();
     await this.proxyRuns();
     this.checkErrors();
+  }
+
+  // ---- meta cues (SH-05) -------------------------------------------------------
+
+  /** A mark in the app's cue trail (`window.__lotus.feel`). */
+  async cueMark() {
+    return this.page.evaluate(() => window.__lotus.feel.mark());
+  }
+
+  /** How often each cue was asked for since `mark`. */
+  async cueCounts(mark) {
+    return this.page.evaluate((m) => {
+      const out = {};
+      for (const id of window.__lotus.feel.cuesSince(m)) out[id] = (out[id] ?? 0) + 1;
+      return out;
+    }, mark);
+  }
+
+  /** Wait until `id` was asked for since `mark`. */
+  async waitForCue(mark, id, timeout = 5_000) {
+    await this.waitUntil(([m, cueId]) => window.__lotus.feel.cuesSince(m).includes(cueId), [mark, id], timeout);
+  }
+
+  /** Each cue in `want` was asked for exactly that often since `mark` (after a short settle). */
+  async expectCues(where, mark, want, settle = 150) {
+    if (settle) await this.page.waitForTimeout(settle);
+    const got = await this.cueCounts(mark);
+    const bad = Object.entries(want).filter(([id, n]) => (got[id] ?? 0) !== n);
+    if (bad.length) fail(`${where}: ${bad.map(([id, n]) => `${id} ×${got[id] ?? 0} (expected ${n})`).join(', ')}; heard ${JSON.stringify(got)}`);
+    return got;
+  }
+
+  /** Reseed (SH-05): one `reseed`, no generic tap on top (and a Sowing deals once). False without a reseed left. */
+  async checkReseed(testId, where) {
+    const left = await this.page.evaluate(() => window.__lotus.store.getState().run?.rerolls ?? 0);
+    const btn = this.byTestId(testId);
+    if (left <= 0 || (await btn.isDisabled())) return false;
+    const mark = await this.cueMark();
+    await this.tap(btn);
+    await this.waitUntil((n) => (window.__lotus.store.getState().run?.rerolls ?? 0) < n, left);
+    await this.expectCues(`${where} Reseed`, mark, { reseed: 1, 'ui.tap': 0, 'draft.deal': where === 'Sowing' ? 1 : 0 });
+    log(`${where}: Reseed sounds once`);
+    return true;
   }
 
   /**
@@ -318,14 +363,19 @@ export class Smoke extends DuelBots(SmokeBase) {
 
   async newRunFromHome() {
     this.runs += 1;
+    const mark = await this.cueMark();
+    let thorn = 0;
     await this.tap(this.byTestId('new-run'));
     // Several Thorn levels unlocked → a difficulty sheet; a saved run → a confirm.
     for (let i = 0; i < 20; i++) {
       if (await this.visible(this.byTestId('draft-screen'))) break;
       if (await this.visible(this.byTestId('confirm-ok'))) await this.tap(this.byTestId('confirm-ok'));
-      else if (await this.visible(this.byTestId('difficulty-0'))) await this.tap(this.byTestId('difficulty-0'));
-      else await this.page.waitForTimeout(150);
+      else if (await this.visible(this.byTestId('difficulty-0'))) {
+        await this.tap(this.byTestId('difficulty-0'));
+        thorn += 1;
+      } else await this.page.waitForTimeout(150);
     }
+    this.sowing = { mark, thorn, reseeds: 0 };
     await this.byTestId('draft-screen').waitFor();
     await this.expectTitle('draft-screen', /^Sowing · seed 1 of \d+$/);
     log(`run ${this.runs}: sowing (the draft)`);
@@ -377,6 +427,14 @@ export class Smoke extends DuelBots(SmokeBase) {
       if (pick === 1) {
         await this.shot('draft-pick-1');
         await this.checkOfferLayout('offer-card');
+        // SH-05: the first offer dealt once (and the Thorn, if picked, once).
+        await this.waitForCue(this.sowing.mark, 'draft.deal');
+        await this.expectCues('Sowing opens', this.sowing.mark, { 'draft.deal': 1, 'thorn.pick': this.sowing.thorn });
+        if (await this.checkReseed('draft-reroll', 'Sowing')) {
+          this.sowing.reseeds += 1;
+          pick -= 1;
+          continue;
+        }
       }
       const card = this.byTestId('offer-card').nth(choice.index);
       await this.tapCard(card);
@@ -387,6 +445,7 @@ export class Smoke extends DuelBots(SmokeBase) {
         await this.shot('draft-selected');
       }
       // The second tap on the selected card takes it.
+      const takeMark = await this.cueMark();
       await this.tapCard(card);
       await this.waitUntil(
         (p) => {
@@ -396,6 +455,11 @@ export class Smoke extends DuelBots(SmokeBase) {
         picksLeft,
       );
       if (pick === 1) {
+        // SH-05: a take sounds draft.take once, with no generic tap on top, and the next offer deals once.
+        await this.waitForCue(takeMark, 'draft.deal');
+        await this.expectCues('Sowing take', takeMark, { 'draft.take': 1, 'ui.tap': 0, 'draft.deal': 1 });
+      }
+      if (pick === 1) {
         const count = await this.byTestId('strip-count').innerText();
         if (!/^1\s*card$/.test(count.trim())) fail(`the deck strip reads "${count}" after the first pick`);
         if ((await this.byTestId('strip-pips').locator('.strip-pip').count()) < 1) fail('the deck strip shows no element pip after the first pick');
@@ -403,7 +467,10 @@ export class Smoke extends DuelBots(SmokeBase) {
     }
     const { stage } = await this.info();
     if (stage !== 'ladder') fail(`expected the ladder after the draft, got ${stage}`);
-    log(`sowed ${total} seeds, each by tapping a card twice`);
+    // SH-05: one deal per offer (the first, after each take but the last, after each Reseed), one take per seed.
+    const { mark, thorn, reseeds } = this.sowing;
+    await this.expectCues('Sowing', mark, { 'draft.deal': total + reseeds, 'draft.take': total, reseed: reseeds, 'thorn.pick': thorn });
+    log(`sowed ${total} seeds, each by tapping a card twice; each deal and take sounded once`);
     await this.planted();
   }
 
@@ -505,6 +572,11 @@ export class Smoke extends DuelBots(SmokeBase) {
     if (fanned !== run.deck) fail(`the garden planted fans ${fanned} cards of ${run.deck}`);
     if ((await this.byTestId('planted-shrines').count()) !== 1) fail('the garden planted shows no shrine split');
     if (run.relics > 0 && !(await this.visible(this.byTestId('planted-keepsake')))) fail('the Keepsake is not revealed');
+    if (run.relics > 0 && this.sowing) {
+      // SH-05: the Keepsake rises once, with relic.take.
+      await this.waitForCue(this.sowing.mark, 'relic.take');
+      await this.expectCues('Garden planted', this.sowing.mark, { 'relic.take': 1 });
+    }
     const walk = (await this.byTestId('walk-moonpath').innerText()).replace(/\s+/g, ' ').trim();
     if (!/(^|\s)Walk the Moonpath$/.test(walk)) fail(`the planted button reads "${walk}"`);
     await this.shotFirst('planted');
@@ -532,6 +604,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.byTestId('reward-screen').waitFor();
     await this.expectTitle('reward-screen', /^Harvest$/);
     if (this.rewards === 0) await this.harvestReveal();
+    await this.harvestArrivalCues();
     await this.shot('reward');
     await this.harvestSteps({ undo: this.rewards === 0 });
     this.rewards += 1;
@@ -579,6 +652,39 @@ export class Smoke extends DuelBots(SmokeBase) {
     }));
     if (again.reveal !== 'done' || again.down !== 0) fail(`the Harvest reveal played again on a second visit (${JSON.stringify(again)})`);
     log(`Harvest reveal: played (${r.before}, ${r.down} face-down), a tap skipped it, not again on a second visit`);
+  }
+
+  /**
+   * SH-05 on the Harvest's arrival (counted from the mark taken before its duel): the
+   * offer deals once, whether the reveal played, was skipped by a tap or (calm motion)
+   * showed the cards still; the gift's unlock and the petals at most once each, and each
+   * flip at most once per card. A second visit (the reveal check goes Home and back) adds
+   * none of them.
+   */
+  async harvestArrivalCues() {
+    if (this.harvestMark === undefined) return;
+    const mark = this.harvestMark;
+    this.harvestMark = undefined;
+    // A reveal still playing finishes (or is skipped later by harvestSteps): wait for it.
+    await this.waitUntil(() => document.querySelector('[data-testid="reward-screen"]')?.dataset.reveal === 'done', null, 8_000).catch(() => {});
+    const st = await this.page.evaluate(() => {
+      const r = window.__lotus.store.getState().run;
+      return {
+        offer: r?.reward?.cardOffer?.length ?? 0,
+        giftOpen: document.querySelector('[data-testid="harvest-gift"]')?.dataset.open === 'true',
+      };
+    });
+    if (st.offer === 0) return;
+    const got = await this.cueCounts(mark);
+    const deals = got['draft.deal'] ?? 0;
+    const flips = (got['reveal.rare'] ?? 0) + (got['reveal.mythic'] ?? 0);
+    const bad = [];
+    if (deals !== (st.giftOpen ? 0 : 1)) bad.push(`draft.deal ×${deals}`);
+    if ((got.unlock ?? 0) > 1) bad.push(`unlock ×${got.unlock}`);
+    if ((got['petals.count'] ?? 0) > 1) bad.push(`petals.count ×${got['petals.count']}`);
+    if (flips > st.offer) bad.push(`${flips} flips for ${st.offer} cards`);
+    if (bad.length) fail(`the Harvest's arrival cues: ${bad.join(', ')}; heard ${JSON.stringify(got)}`);
+    log(`Harvest arrival: deal ×${deals}, unlock ×${got.unlock ?? 0}, petals ×${got['petals.count'] ?? 0}, flips ×${flips}`);
   }
 
   /** The Harvest's store reward (observation only). */
@@ -640,8 +746,10 @@ export class Smoke extends DuelBots(SmokeBase) {
           await this.checkPreview('reward-take');
           await this.shot(leave ? 'harvest-elite-selected' : 'harvest-card-selected');
         }
+        const mark = await this.cueMark();
         await this.tapCard(card);
         await this.flourish('card', 'card');
+        if (check) await this.expectCues('Harvest take', mark, { 'draft.take': 1, 'ui.tap': 0 }, 0);
       };
       if (this.rewards === 0 || leave) {
         await this.checkOfferLayout('reward-card');
@@ -677,8 +785,10 @@ export class Smoke extends DuelBots(SmokeBase) {
       const take = async () => {
         const relic = this.byTestId('reward-relic').first();
         if ((await relic.getAttribute('aria-pressed')) !== 'true') await this.tap(relic);
+        const mark = await this.cueMark();
         await this.tap(relic);
         await this.flourish('relic', 'relic');
+        await this.expectCues('Harvest relic', mark, { 'relic.take': 1, 'ui.tap': 0 }, 0);
       };
       await this.byTestId('reward-relic').first().waitFor();
       await this.shotFirst('harvest-relic');
@@ -704,8 +814,10 @@ export class Smoke extends DuelBots(SmokeBase) {
       if (prune) {
         const pick = async () => {
           await this.tap(this.byTestId('prune-card').first());
+          const mark = await this.cueMark();
           await this.tap(this.byTestId('reward-prune-confirm'));
           await this.flourish('prune', 'prune');
+          await this.expectCues('Harvest prune', mark, { prune: 1, 'ui.tap': 0 }, 0);
         };
         const deckSize = () => page.evaluate(() => window.__lotus.store.getState().run.deck.length);
         const deck = await deckSize();
@@ -1005,6 +1117,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     log(`run over: ${r.end} after ${r.won} duel wins (${r.duels} fast duels, ${r.actions} AI actions)`);
     this.addProxy(r);
     this.checkErrors();
+    this.runEndMark = await this.cueMark();
     await this.page.evaluate(() => window.__lotus.store.actions.continueRun());
   }
 
@@ -1012,6 +1125,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     const { page } = this;
     await this.byTestId('run-end').waitFor();
     await this.shot('run-end', { settle: 800 });
+    await this.runEndCues();
     await this.checkGrowCta();
     await this.tap(this.byTestId('run-finish'));
     await this.byTestId('home-screen').waitFor();
@@ -1044,7 +1158,9 @@ export class Smoke extends DuelBots(SmokeBase) {
     const id = (await buy.getAttribute('data-testid')).slice(4);
     const before = await this.info();
     await buy.scrollIntoViewIfNeeded();
+    const growMark = await this.cueMark();
     await this.tap(buy);
+    await this.expectCues('Lotus Tree', growMark, { 'tree.grow': 1, 'ui.tap': 0 });
     await this.waitUntil(([upId, lvl]) => (window.__lotus.store.getState().meta.upgrades[upId] ?? 0) > lvl, [id, before.upgrades[id] ?? 0]);
     const after = await this.info();
     if (after.petals >= before.petals) fail('buying an upgrade did not spend petals');
@@ -1115,6 +1231,26 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('topbar-back'));
     await this.byTestId('home-screen').waitFor();
     await this.shot('home-final');
+  }
+
+  /**
+   * SH-05 at the run end: the petals bank once (when there are any) and the unlocks land
+   * once (when there are new ones); Home and back to the same run end stays quiet.
+   */
+  async runEndCues() {
+    const want = await this.page.evaluate(() => {
+      const r = window.__lotus.store.getState().run;
+      return { 'petals.count': r.petalsEarned > 0 ? 1 : 0, unlock: r.newUnlocks.length > 0 ? 1 : 0 };
+    });
+    const mark = this.runEndMark;
+    await this.expectCues('Run end', mark, want);
+    // Back (Android back or the browser's) goes Home with the run kept; Continue run returns.
+    await this.page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+    await this.byTestId('home-screen').waitFor();
+    await this.tap(this.byTestId('continue-run'));
+    await this.byTestId('run-end').waitFor();
+    await this.expectCues('Run end, second visit', mark, want, 300);
+    log(`run end: petals ×${want['petals.count']}, unlock ×${want.unlock}; quiet on a second visit`);
   }
 
   /** FC-17: the run end offers Grow the Lotus Tree exactly when the banked petals can buy an upgrade. */

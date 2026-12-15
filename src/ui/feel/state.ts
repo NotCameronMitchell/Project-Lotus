@@ -43,8 +43,27 @@ export function feelActivity(): FeelActivity {
   return { ...activity };
 }
 
-export function noteCue(): void {
+/**
+ * The last cue ids asked for (oldest first): the smoke run counts meta cues from it
+ * (SH-05). Long enough to span a whole duel, so a mark taken before a duel still
+ * reaches the Harvest that follows it.
+ */
+export const CUE_TRAIL_MAX = 2000;
+const trail: string[] = [];
+
+export function noteCue(id: string): void {
   activity.cues += 1;
+  trail.push(id);
+  if (trail.length > CUE_TRAIL_MAX) trail.shift();
+}
+
+/**
+ * The cue ids asked for since `mark` (a `feelActivity().cues` count), oldest
+ * first; at most the last `CUE_TRAIL_MAX`.
+ */
+export function cuesSince(mark: number): string[] {
+  const n = Math.max(0, Math.min(trail.length, activity.cues - mark));
+  return n === 0 ? [] : trail.slice(trail.length - n);
 }
 
 export function noteBuzz(): void {

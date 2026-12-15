@@ -40,7 +40,7 @@ export function withPress<E>(handler: ((e: E) => void) | undefined, feel: PressF
     } finally {
       const add = pressFeedback(before, feelActivity(), feel);
       if (add.sound) {
-        noteCue();
+        noteCue(add.sound);
         playCue(add.sound);
       }
       if (add.haptic) buzz(add.haptic);
