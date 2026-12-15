@@ -7,13 +7,16 @@
  * (`driverScript`), so its decisions keep their beats and the bar, the Bud and the stops
  * behave exactly as in play.
  */
-import { hasSay } from '../../engine';
-import type { DuelState } from '../../engine';
+import { applyAction, createDuel, getOpponentDef, hasSay, whoMustAct } from '../../engine';
+import type { AiStyle, DuelState, PlayerId } from '../../engine';
 import { build } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
 import { actions, devLoadDuel, getState, subscribe } from '../store';
 import { cueStats, DUEL_CUES, resetCueStats } from './cues';
 import { driverScript, pacingStats, wakeStats } from './hooks';
+import { aiClient } from './aiClient';
+import type { AiClient } from './aiClient';
+import { resetPacingStats } from './driver';
 import type { ScriptedEnemyAction } from './hooks';
 
 const shrines = (id: string, n: number, exhausted = false) => Array.from({ length: n }, () => ({ defId: id, exhausted }));
@@ -381,6 +384,51 @@ const dev = {
   pending: (): number => driverScript.script.length,
   getDuel: (): DuelState | null => getState().run?.duel ?? null,
   pacing: pacingStats,
+  /** Zero the pacing counters (the perf trace reads only its own duel). */
+  resetPacing: resetPacingStats,
+  /** PF-01: where the AI's decisions ran (worker or in-thread), how many were dropped. */
+  ai: (): { worker: number; thread: number; dropped: number; failures: number; usesWorker: boolean } => ({
+    ...aiClient.stats,
+    usesWorker: aiClient.usesWorker,
+  }),
+  /** PF-01: turn the AI worker off (the in-thread fallback) or back on. */
+  aiWorker(on: boolean): void {
+    aiClient.setWorkerEnabled(on);
+  },
+  /**
+   * PF-01: an AI-vs-AI duel played through the duel screen's AI client, every decision in the
+   * worker, then again with workers off (in-thread). Returns both action lists' fingerprints:
+   * the in-thread fallback must play the same duel.
+   */
+  async aiSameDuel(seed: number, a = 'old_ruo', b = 'old_ruo'): Promise<{ worker: string; thread: string; actions: number; ended: boolean; viaWorker: number; viaThread: number }> {
+    const before = { ...aiClient.stats };
+    const play = async (client: AiClient) => {
+      const p = getOpponentDef(a);
+      const e = getOpponentDef(b);
+      let s = createDuel({ seed, playerDeck: p.deck, enemyDeck: e.deck, playerLife: p.life, enemyLife: e.life, playerRelics: [], enemyRelics: [], first: 'enemy', freeMulligans: 1 });
+      const styles: Record<PlayerId, AiStyle> = { player: p.aiStyle, enemy: e.aiStyle };
+      const out: string[] = [];
+      for (let i = 0; i < 3000 && s.phase !== 'ended'; i++) {
+        const who = whoMustAct(s)!;
+        const d = await client.decide(s, who, styles[who]);
+        if (!d) throw new Error('a decision was dropped');
+        out.push(JSON.stringify(d.action));
+        s = applyAction(s, d.action);
+      }
+      return { text: out.join('\n'), n: out.length, ended: s.phase === 'ended' };
+    };
+    const w = await play(aiClient);
+    const viaWorker = aiClient.stats.worker - before.worker;
+    aiClient.setWorkerEnabled(false);
+    let t: Awaited<ReturnType<typeof play>>;
+    try {
+      t = await play(aiClient);
+    } finally {
+      aiClient.setWorkerEnabled(true);
+    }
+    const viaThread = aiClient.stats.thread - before.thread;
+    return { worker: hash(w.text), thread: hash(t.text), actions: w.n, ended: w.ended, viaWorker, viaThread };
+  },
   wakes: (): { saysOnTheirTurn: number; alerts: number; buzzes: number } => ({
     saysOnTheirTurn: says.onTheirTurn,
     alerts: wakeStats.alerts,
@@ -397,6 +445,16 @@ const dev = {
   /** Distinct ability batches that budded since `resetCues`. */
   abilityBatches: (): number => abilityBatches.size,
 };
+
+/** A short fingerprint of a long text (FNV-1a). */
+function hash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
 
 declare global {
   interface Window {
