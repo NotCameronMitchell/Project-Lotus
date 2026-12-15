@@ -78,8 +78,7 @@ export class Smoke extends DuelBots(SmokeBase) {
   // ---- flow ------------------------------------------------------------------
 
   async run() {
-    const { page } = this;
-    await page.goto(this.url, { waitUntil: 'load' });
+    await this.load(this.url);
     await this.byTestId('home-screen').waitFor();
     await this.page.waitForFunction(() => !!window.__lotus?.store);
     await this.shot('home');
@@ -100,6 +99,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('topbar-back'));
     await this.byTestId('home-screen').waitFor();
     await this.calmLoops('Home', { expectLoops: true });
+    await this.checkTransitions();
 
     await this.newRunFromHome();
 
@@ -130,6 +130,85 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.fullHarvest();
     await this.proxyRuns();
     this.checkErrors();
+  }
+
+  // ---- screen transitions (AF-11) ------------------------------------------------
+
+  /**
+   * AF-11: a forward navigation pushes (the new screen enters from the right), Back pops
+   * (it enters from the left), and under calm motion both are a crossfade. Read from the
+   * view transition's own animations (Chromium has the API; without it, the CSS fallback's
+   * class on the screen host).
+   */
+  async checkTransitions() {
+    const { page } = this;
+    const vt = await page.evaluate(() => typeof document.startViewTransition === 'function');
+    await page.evaluate((hasVT) => {
+      window.__navLog = [];
+      const seen = () => {
+        if (hasVT) {
+          return document
+            .getAnimations()
+            .filter((a) => (a.effect?.pseudoElement ?? '').startsWith('::view-transition'))
+            .map((a) => `${a.animationName}@${a.effect.pseudoElement}`);
+        }
+        const host = document.querySelector('.screen-host');
+        return host ? [...host.classList].filter((c) => c.startsWith('nav-')) : [];
+      };
+      const watch = (nav) => {
+        let frames = 0;
+        const tick = () => {
+          const anims = seen();
+          if (anims.length) window.__navLog.push({ nav, anims });
+          else if (++frames < 40) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      };
+      new MutationObserver(() => {
+        const nav = document.documentElement.dataset.nav;
+        if (nav) watch(nav);
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-nav'] });
+      if (!hasVT) {
+        new MutationObserver(() => {
+          const host = document.querySelector('.screen-host');
+          const nav = host && [...host.classList].find((c) => c.startsWith('nav-'));
+          if (nav) watch(nav.slice(4));
+        }).observe(document.querySelector('.app-root'), { childList: true, subtree: false, attributes: true, attributeFilter: ['class'] });
+      }
+    }, vt);
+    const trip = async () => {
+      await this.tap(this.byTestId('nav-tree'));
+      await this.byTestId('tree-screen').waitFor();
+      await page.waitForTimeout(500);
+      await this.tap(this.byTestId('topbar-back'));
+      await this.byTestId('home-screen').waitFor();
+      await page.waitForTimeout(500);
+    };
+    await trip();
+    const calm0 = await page.evaluate(() => window.__lotus.store.getState().meta.settings.calmMotion);
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ calmMotion: 'on' }));
+    await trip();
+    await page.evaluate((c) => window.__lotus.store.actions.setSettings({ calmMotion: c }), calm0);
+    const got = await page.evaluate(() => window.__navLog.map((e) => ({ nav: e.nav, anims: e.anims })));
+    const want = vt
+      ? [
+          ['push', 'nav-enter-right@::view-transition-new(root)'],
+          ['pop', 'nav-enter-left@::view-transition-new(root)'],
+          ['fade', 'fade-in@::view-transition-new(root)'],
+          ['fade', 'fade-in@::view-transition-new(root)'],
+        ]
+      : [
+          ['push', 'nav-push'],
+          ['pop', 'nav-pop'],
+          ['fade', 'nav-fade'],
+          ['fade', 'nav-fade'],
+        ];
+    const ok = got.length === want.length && want.every(([nav, anim], i) => got[i].nav === nav && got[i].anims.includes(anim));
+    if (!ok) fail(`screen transitions: expected ${JSON.stringify(want)}, saw ${JSON.stringify(got)}`);
+    // Calm: no travel at all.
+    const travel = got.filter((e) => e.nav === 'fade').flatMap((e) => e.anims).filter((a) => /nav-(enter|exit)-/.test(a));
+    if (travel.length) fail(`calm motion still slides screens: ${travel.join(', ')}`);
+    log(`transitions (${vt ? 'view transitions' : 'CSS fallback'}): Home → Lotus Tree pushes, Back pops; calm motion crossfades both`);
   }
 
   // ---- music (SH-07) -------------------------------------------------------------
@@ -171,6 +250,25 @@ export class Smoke extends DuelBots(SmokeBase) {
     log(`music: off by default; on, ${st1.notes} notes over the ${st1.mood} drone, ducked to ${low.toFixed(2)} under a cue; off again`);
   }
 
+  // ---- page loads ----------------------------------------------------------------
+
+  /**
+   * Load `url`. Arriving Home with nothing open, the app's Back support drops its guard
+   * entry with history.back() (backNav.ts), and a load started while that traversal is
+   * still pending can be aborted by it: wait for the traversal, then try again.
+   */
+  async load(url) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.page.goto(url, { waitUntil: 'load' });
+      } catch (err) {
+        if (attempt >= 3 || !/ERR_ABORTED|interrupted by another navigation/.test(String(err))) throw err;
+        log(`  the load of ${url} was aborted by a history step (try ${attempt}); loading again`);
+        await this.page.waitForTimeout(250);
+      }
+    }
+  }
+
   // ---- meta cues (SH-05) -------------------------------------------------------
 
   /** A mark in the app's cue trail (`window.__lotus.feel`). */
@@ -197,7 +295,10 @@ export class Smoke extends DuelBots(SmokeBase) {
     if (settle) await this.page.waitForTimeout(settle);
     const got = await this.cueCounts(mark);
     const bad = Object.entries(want).filter(([id, n]) => (got[id] ?? 0) !== n);
-    if (bad.length) fail(`${where}: ${bad.map(([id, n]) => `${id} ×${got[id] ?? 0} (expected ${n})`).join(', ')}; heard ${JSON.stringify(got)}`);
+    if (bad.length) {
+      const tail = await this.page.evaluate((m) => ({ now: window.__lotus.feel.mark(), last: window.__lotus.feel.cuesSince(0).slice(-8) }), mark);
+      fail(`${where}: ${bad.map(([id, n]) => `${id} ×${got[id] ?? 0} (expected ${n})`).join(', ')}; heard ${JSON.stringify(got)} (mark ${mark}, now ${tail.now}, last cues ${tail.last.join(' ')})`);
+    }
     return got;
   }
 
@@ -351,7 +452,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     // A timing budget on a shared machine: one fresh reload is allowed if the
     // first measurement lands over it (another process can steal the CPU).
     for (let attempt = 1; attempt <= 2; attempt++) {
-      await page.goto(`${this.url}?sfx`, { waitUntil: 'load' });
+      await this.load(`${this.url}?sfx`);
       await this.byTestId('sfx-board').waitFor();
       // The first tap unlocks audio and starts the prerender.
       await this.tap(this.byTestId('cue-ui.tap'));
@@ -386,7 +487,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     }
     log(`?sfx: played ${played} cues; haptics path "${hapticPath}"`);
     this.checkErrors();
-    await page.goto(this.url, { waitUntil: 'load' });
+    await this.load(this.url);
     await this.byTestId('home-screen').waitFor();
     await this.page.waitForFunction(() => !!window.__lotus?.store);
   }
@@ -1046,7 +1147,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     const { page } = this;
     // A fresh load reads the stored meta (as the reload-resume check does).
     const reload = async () => {
-      await page.goto(this.url, { waitUntil: 'load' });
+      await this.load(this.url);
       await this.byTestId('home-screen').waitFor();
       await page.waitForFunction(() => !!window.__lotus?.store);
     };

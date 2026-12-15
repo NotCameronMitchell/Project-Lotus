@@ -26,7 +26,8 @@ export function offerFace(root: HTMLElement | null, testId: string, id: string):
 }
 
 /**
- * The Sowing (the opening draft): choose 1 of 3 (4 with Wider Petals), 14 times.
+ * The Sowing (the opening draft): choose 1 of 3 (4 with Wider Petals), once per pick
+ * (`draft.totalPicks`, from `DRAFT_PICKS`).
  * Compact faces sit 3-across with a large preview of the selected one above Take
  * (LR-17); tap a card to select it, tap it again (or Take) to take it, and it flies
  * into the sticky deck strip (FC-14). Each deal glints; the progress segment fills (AF-12).

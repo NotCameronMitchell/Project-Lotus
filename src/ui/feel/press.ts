@@ -3,7 +3,8 @@
  * `ui.tap` (or the cue its control names, such as `ui.back`), and a primary
  * button adds a light haptic, inside the tap's own handler so iOS ticks. A tap
  * whose action already asked for a sound (or a haptic) gets no generic one on
- * top: drawing a card says `draft.take`, not `draft.take` and `ui.tap`.
+ * top: drawing a card says `draft.take`, not `draft.take` and `ui.tap`. A press a
+ * script made (`el.click()`) still sounds but adds no haptic: it is outside any gesture.
  *
  * The visual half (the 80 ms squash, the selection lift-and-glow) is CSS:
  * styles.css, "press language".
@@ -31,6 +32,15 @@ export function pressFeedback(before: FeelActivity, after: FeelActivity, feel: P
   };
 }
 
+/**
+ * Whether a press came from a person: false only for an event a script made or
+ * dispatched (`el.click()`, `isTrusted` false). Such a press is outside any
+ * gesture, where iOS drops the tick, so it gets no haptic.
+ */
+export function pressedByPerson(e: unknown): boolean {
+  return !(typeof e === 'object' && e !== null && (e as { isTrusted?: unknown }).isTrusted === false);
+}
+
 /** Wrap a tap handler with the press language's sound and haptic. */
 export function withPress<E>(handler: ((e: E) => void) | undefined, feel: PressFeel = {}): (e: E) => void {
   return (e: E) => {
@@ -43,7 +53,7 @@ export function withPress<E>(handler: ((e: E) => void) | undefined, feel: PressF
         noteCue(add.sound);
         playCue(add.sound);
       }
-      if (add.haptic) buzz(add.haptic);
+      if (add.haptic && pressedByPerson(e)) buzz(add.haptic);
     }
   };
 }

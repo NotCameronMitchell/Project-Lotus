@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buzz, cue, cuesSince, feelActivity, pressFeedback, withPress } from './index';
+import { pressedByPerson } from './press';
 import { CUE_TRAIL_MAX } from './state';
 import * as audio from './audio';
 
@@ -14,6 +15,8 @@ describe('the press language (AF-13)', () => {
   });
 
   it('a tap plays its tick after the handler, inside the same call (so iOS ticks)', () => {
+    // A person's tap (a dispatched event is never trusted, so stand in for one).
+    const tapped = { type: 'click', isTrusted: true };
     const played: string[] = [];
     const spy = vi.spyOn(audio, 'playCue').mockImplementation((id) => {
       played.push(id);
@@ -22,7 +25,7 @@ describe('the press language (AF-13)', () => {
     try {
       const plain = vi.fn();
       const before = feelActivity();
-      withPress(plain, { haptic: 'light' })(new Event('click'));
+      withPress(plain, { haptic: 'light' })(tapped);
       expect(plain).toHaveBeenCalledTimes(1);
       expect(played).toEqual(['ui.tap']);
       const after = feelActivity();
@@ -36,7 +39,7 @@ describe('the press language (AF-13)', () => {
         buzz('medium');
       };
       const b2 = feelActivity();
-      withPress(take, { haptic: 'light' })(new Event('click'));
+      withPress(take, { haptic: 'light' })(tapped);
       expect(played).toEqual(['draft.take']);
       const a2 = feelActivity();
       expect(a2.cues - b2.cues).toBe(1);
@@ -46,6 +49,27 @@ describe('the press language (AF-13)', () => {
       played.length = 0;
       expect(() => withPress(() => { throw new Error('boom'); }, { sound: 'ui.back' })(null)).toThrow('boom');
       expect(played).toEqual(['ui.back']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a press a script made (el.click()) still sounds but adds no haptic: it is outside any gesture', () => {
+    const played: string[] = [];
+    const spy = vi.spyOn(audio, 'playCue').mockImplementation((id) => {
+      played.push(id);
+      return null;
+    });
+    try {
+      expect(pressedByPerson(new Event('click'))).toBe(false);
+      expect(pressedByPerson({ isTrusted: true })).toBe(true);
+      expect(pressedByPerson(null)).toBe(true);
+      const before = feelActivity();
+      withPress(() => {}, { haptic: 'light' })(new Event('click'));
+      expect(played).toEqual(['ui.tap']);
+      expect(feelActivity().buzzes - before.buzzes).toBe(0);
+      withPress(() => {}, { haptic: 'light' })({ isTrusted: true });
+      expect(feelActivity().buzzes - before.buzzes).toBe(1);
     } finally {
       spy.mockRestore();
     }
