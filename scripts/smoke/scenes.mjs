@@ -262,11 +262,13 @@ export class Scenes extends DuelBots(SmokeBase) {
       }),
     );
     const arrow = (await this.duel()).players.player.hand.find((c) => c.defId === 'cinder_arrow').uid;
-    // P3-PROD-04: your own cast never covers the phase bar (sampled every frame for 6 s).
+    // P3-PROD-04: your own cast never covers the phase bar (sampled every frame for 6 s). Each
+    // frame is read in the task after it, so what it painted is measured: the spotlight measures
+    // its band in that frame's own callbacks (PF-01), which may run after this one.
     await page.evaluate(() => {
       const rec = (window.__ownCast = { seen: false, over: 0 });
       const t0 = performance.now();
-      const tick = () => {
+      const read = () => {
         const spot = document.querySelector('[data-testid="own-cast"]')?.getBoundingClientRect();
         const bar = document.querySelector('[data-testid="phase-bar"]')?.getBoundingClientRect();
         if (spot && bar && spot.width > 0) {
@@ -275,6 +277,9 @@ export class Scenes extends DuelBots(SmokeBase) {
           const y = Math.min(spot.bottom, bar.bottom) - Math.max(spot.top, bar.top);
           if (x > 0 && y > 0) rec.over = Math.max(rec.over, Math.round(y));
         }
+      };
+      const tick = () => {
+        setTimeout(read, 0);
         if (performance.now() - t0 < 6_000) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);

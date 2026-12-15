@@ -9,7 +9,8 @@
  * sideways along the fan is the thumb-peek: the card under the thumb is enlarged 1.6× with its
  * full name, cost and type (pushing up from there picks it up).
  */
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
 import type { ComponentChildren, JSX } from 'preact';
 import { cardTypeLine } from '../../data';
 import { getCardDef } from '../../engine';
@@ -98,6 +99,11 @@ export function Hand({ cards, cardWidth, selected, looks, dimOthers, onSelect, d
     return () => clearTimeout(t);
   }, []);
 
+  // Stable callbacks, so an unchanged card's slot skips its render (PF-01).
+  const handlers = useRef({ onSelect, onCardPointerDown });
+  handlers.current = { onSelect, onCardPointerDown };
+  const select = useCallback((uid: string) => handlers.current.onSelect(uid), []);
+  const pointerDown = useCallback((e: PointerEvent, uid: string, defId: string) => handlers.current.onCardPointerDown?.(e, uid, defId), []);
   const n = cards.length;
   const fan = handFan(n, cardWidth, size.width);
   const fanned = fan.overlapped && !fan.scrolls;
@@ -110,70 +116,117 @@ export function Hand({ cards, cardWidth, selected, looks, dimOthers, onSelect, d
       {peek && <HandPeekCard peek={peek} cardWidth={cardWidth} viewportWidth={viewportWidth ?? size.width} viewportHeight={viewportHeight ?? 0} />}
       <div
         class={`hand-row ${fan.scrolls ? 'is-scrolling' : ''} ${fan.overlapped ? 'is-overlapped' : ''} ${fanned ? 'is-fanned' : ''} ${fan.compressed ? 'is-compressed' : ''}`}
-        style={{ '--hand-w': `${cardWidth}px`, '--strip': `${Math.round(fan.step)}px` }}
+        style={{ '--hand-w': `${cardWidth}px` }}
         data-fan={fan.scrolls ? 'scroll' : fan.compressed ? 'compressed' : fan.overlapped ? 'fanned' : 'open'}
       >
         {n === 0 && <div class="hand-empty faint">Your hand is empty</div>}
         {cards.map((c, i) => {
-          const def = getCardDef(c.defId);
-          const isSel = selected === c.uid;
           const look = looks.get(c.uid);
-          const canPlay = !!look?.glow;
-          const reason = look && !look.glow ? look.reason : null;
-          const isDrag = dragUid === c.uid;
-          const isPeek = peek?.uid === c.uid;
-          // LR-02: a covered card shows its strip (pips and a name tab); the last one shows whole.
-          const strip = fan.overlapped && i < n - 1 && !isSel;
+          const isSel = selected === c.uid;
           return (
-            <div
+            <HandSlot
               key={c.uid}
-              class={`hand-slot ${strip ? 'is-strip' : ''} ${isSel ? 'is-selected' : ''} ${canPlay ? 'is-playable' : ''} ${reason ? 'is-reason-dim' : ''} ${isDrag ? 'is-drag-source' : ''} ${isPeek ? 'is-peeked' : ''}`}
-              data-testid="hand-card"
-              data-uid={c.uid}
-              data-playable={canPlay ? 'true' : 'false'}
-              data-reason={reason ?? undefined}
-              data-windsown={look?.windsown ? 'true' : undefined}
-              style={{ marginLeft: i === 0 ? 0 : `${fan.overlap}px`, zIndex: isSel ? 30 : i + 1, '--deal-i': i } as JSX.CSSProperties}
-              onPointerDown={onCardPointerDown ? (e) => onCardPointerDown(e as PointerEvent, c.uid, c.defId) : undefined}
-            >
-              <CardFace
-                card={def}
-                size="sm"
-                width={cardWidth}
-                selected={isSel}
-                glow={canPlay && !isSel}
-                class={dimOthers && !isSel ? 'is-muted' : ''}
-                onClick={() => onSelect(c.uid)}
-              />
-              {strip ? (
-                <span class={`hand-tab is-strip ${wide ? 'is-wide' : ''} ${reason ? 'has-reason' : ''}`} data-testid="hand-tab" aria-hidden="true">
-                  <CostPips cost={def.cost} size="sm" showZero={def.type !== 'shrine'} class="hand-tab-pips" />
-                  {look?.windsown && <span class="hand-tab-glyph">🌬️</span>}
-                  <span class="hand-name" data-testid="hand-name">
-                    {def.name}
-                  </span>
-                </span>
-              ) : (
-                <span class="hand-tab is-plaque" data-testid="hand-tab" aria-hidden="true">
-                  <span class="hand-name" data-testid="hand-name">
-                    {def.name}
-                  </span>
-                </span>
-              )}
-              {look?.windsown && !strip && (
-                <span class="hand-windsown" aria-hidden="true" title="Windsown">
-                  🌬️
-                </span>
-              )}
-              {reason && (
-                <span class={`hand-reason reason-${reason}`} title={REASON_LABEL[reason]} aria-label={REASON_LABEL[reason]} data-testid="hand-reason">
-                  {reason === 'budFull' ? <BudIcon size={12} /> : REASON_GLYPH[reason]}
-                </span>
-              )}
-            </div>
+              uid={c.uid}
+              defId={c.defId}
+              first={i === 0}
+              z={isSel ? 30 : i + 1}
+              dealIndex={dealing ? i : -1}
+              overlap={fan.overlap}
+              cardWidth={cardWidth}
+              // LR-02: a covered card shows its strip (pips and a name tab); the last one shows whole.
+              strip={fan.overlapped && i < n - 1 && !isSel}
+              stripW={Math.max(19, Math.round(fan.step) - 5)}
+              wide={wide}
+              selected={isSel}
+              canPlay={!!look?.glow}
+              reason={look && !look.glow ? look.reason : null}
+              windsown={!!look?.windsown}
+              muted={!!dimOthers && !isSel}
+              dragSource={dragUid === c.uid}
+              peeked={peek?.uid === c.uid}
+              onSelect={select}
+              onPointerDown={onCardPointerDown ? pointerDown : undefined}
+            />
           );
         })}
       </div>
     </div>
   );
 }
+
+interface HandSlotProps {
+  uid: string;
+  defId: string;
+  first: boolean;
+  z: number;
+  /** The deal-in order while the hand is dealt, else -1. */
+  dealIndex: number;
+  overlap: number;
+  cardWidth: number;
+  strip: boolean;
+  /** The strip tab's width (px). */
+  stripW: number;
+  wide: boolean;
+  selected: boolean;
+  canPlay: boolean;
+  reason: HandLook['reason'] | null;
+  windsown: boolean;
+  muted: boolean;
+  dragSource: boolean;
+  peeked: boolean;
+  onSelect: (uid: string) => void;
+  onPointerDown?: (e: PointerEvent, uid: string, defId: string) => void;
+}
+
+/**
+ * One hand card. PF-01: memoized on plain props, so a state change re-renders only the cards it
+ * touches; and no custom property that changes with the fan sits on it or on the row (an
+ * inherited one restyles the whole card under it on every draw and play: tens of ms at 4×).
+ */
+const HandSlot = memo(function HandSlot(p: HandSlotProps) {
+  const def = getCardDef(p.defId);
+  const style = {
+    marginLeft: p.first ? 0 : `${p.overlap}px`,
+    zIndex: p.z,
+    ...(p.dealIndex >= 0 ? { '--deal-i': p.dealIndex } : {}),
+  } as JSX.CSSProperties;
+  return (
+    <div
+      class={`hand-slot ${p.strip ? 'is-strip' : ''} ${p.selected ? 'is-selected' : ''} ${p.canPlay ? 'is-playable' : ''} ${p.reason ? 'is-reason-dim' : ''} ${p.dragSource ? 'is-drag-source' : ''} ${p.peeked ? 'is-peeked' : ''}`}
+      data-testid="hand-card"
+      data-uid={p.uid}
+      data-playable={p.canPlay ? 'true' : 'false'}
+      data-reason={p.reason ?? undefined}
+      data-windsown={p.windsown ? 'true' : undefined}
+      style={style}
+      onPointerDown={p.onPointerDown ? (e) => p.onPointerDown!(e as PointerEvent, p.uid, p.defId) : undefined}
+    >
+      <CardFace card={def} size="sm" width={p.cardWidth} selected={p.selected} glow={p.canPlay && !p.selected} class={p.muted ? 'is-muted' : ''} onClick={() => p.onSelect(p.uid)} />
+      {p.strip ? (
+        <span class={`hand-tab is-strip ${p.wide ? 'is-wide' : ''} ${p.reason ? 'has-reason' : ''}`} style={{ width: `${p.stripW}px` }} data-testid="hand-tab" aria-hidden="true">
+          <CostPips cost={def.cost} size="sm" showZero={def.type !== 'shrine'} class="hand-tab-pips" />
+          {p.windsown && <span class="hand-tab-glyph">🌬️</span>}
+          <span class="hand-name" data-testid="hand-name">
+            {def.name}
+          </span>
+        </span>
+      ) : (
+        <span class="hand-tab is-plaque" data-testid="hand-tab" aria-hidden="true">
+          <span class="hand-name" data-testid="hand-name">
+            {def.name}
+          </span>
+        </span>
+      )}
+      {p.windsown && !p.strip && (
+        <span class="hand-windsown" aria-hidden="true" title="Windsown">
+          🌬️
+        </span>
+      )}
+      {p.reason && (
+        <span class={`hand-reason reason-${p.reason}`} title={REASON_LABEL[p.reason]} aria-label={REASON_LABEL[p.reason]} data-testid="hand-reason">
+          {p.reason === 'budFull' ? <BudIcon size={12} /> : REASON_GLYPH[p.reason]}
+        </span>
+      )}
+    </div>
+  );
+});

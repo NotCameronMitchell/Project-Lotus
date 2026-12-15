@@ -7,7 +7,8 @@
  * and the switch between one and two rows has hysteresis (two rows at ≥ 5, one at ≤ 3).
  * AF-04: a fallen spirit dissolves in its element (petals, splash, smoke, embers, crumble).
  */
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
 import { EASE, useFeel } from '../feel';
 import type { JSX } from 'preact';
 import { getCardDef, KEYWORD_INFO } from '../../engine';
@@ -134,7 +135,40 @@ export function tileKeywords(kws: readonly Keyword[], w: number): { shown: Keywo
 }
 
 /** One spirit on the battlefield. Tap = act (per mode); long-press = details. */
-export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, onGem, dup, compact }: SpiritTileProps) {
+/** Plain data equal to `depth` levels (arrays and objects compared member by member). */
+export function sameShallow(a: unknown, b: unknown, depth: number): boolean {
+  if (a === b) return true;
+  if (depth <= 0 || !a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => sameShallow(x, b[i], depth - 1));
+  if (Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => sameShallow((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth - 1));
+}
+
+/**
+ * PF-01: a tile re-renders only when what it shows changed (the board re-renders on every step
+ * of the effects timeline). The views and the ui are rebuilt each render, so they are compared
+ * by value; the callbacks are stable (Field passes wrappers).
+ */
+export function sameTileProps(p: SpiritTileProps, n: SpiritTileProps): boolean {
+  return (
+    p.width === n.width &&
+    p.compact === n.compact &&
+    p.dup === n.dup &&
+    p.ghost === n.ghost &&
+    p.onTap === n.onTap &&
+    p.onGem === n.onGem &&
+    sameShallow(p.marks, n.marks, 1) &&
+    sameShallow(p.floats, n.floats, 1) &&
+    sameShallow(p.view, n.view, 2) &&
+    sameShallow(p.ui, n.ui, 3)
+  );
+}
+
+export const SpiritTile = memo(SpiritTileView, sameTileProps);
+
+function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onGem, dup, compact }: SpiritTileProps) {
   const def = view.def;
   const shownT = view.toughness - view.damage;
   const lp = useLongPress(
@@ -527,6 +561,11 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
   const ref = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const size = useElementSize(ref);
+  // Stable callbacks for the memoized tiles (they call the latest handlers).
+  const handlers = useRef({ onTap, onGem });
+  handlers.current = { onTap, onGem };
+  const tap = useCallback((uid: string) => handlers.current.onTap(uid, owner), [owner]);
+  const gem = useCallback((uid: string, el: HTMLElement) => handlers.current.onGem?.(uid, el), []);
   const items = withGhosts(views, ghosts, owner);
   const n = Math.max(1, items.length);
   const rowsNow = useRef(1);
@@ -610,8 +649,8 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
             ui={ghost ? undefined : uiFor(view)}
             marks={marksBy.get(view.uid)}
             floats={floatsBy.get(view.uid)}
-            onTap={(uid) => onTap(uid, owner)}
-            onGem={onGem}
+            onTap={tap}
+            onGem={onGem ? gem : undefined}
             dup={ghost ? undefined : dups.get(view.uid)}
             compact={layout.compact}
           />

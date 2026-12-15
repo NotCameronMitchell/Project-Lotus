@@ -1703,7 +1703,8 @@
   top: 4px;
   bottom: 4px;
   left: 3px;
-  width: calc(var(--strip, 24px) - 5px);
+  /* The strip's width less 5 px, set inline (Hand.tsx). */
+  width: 19px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
