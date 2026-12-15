@@ -1,4 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact';
+import { withPress } from '../feel/press';
+import type { CueId } from '../feel/sfx';
+import type { HapticPattern } from '../feel/haptics';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
@@ -19,10 +22,18 @@ export interface ButtonProps {
   title?: string;
   'aria-label'?: string;
   style?: JSX.CSSProperties;
+  /** The tap's sound (AF-13): `ui.tap` unless set; null for none. Skipped when the action plays its own. */
+  sound?: CueId | null;
+  /** The tap's haptic (AF-13): `light` on primary buttons unless set; null for none. */
+  haptic?: HapticPattern | null;
   children?: ComponentChildren;
 }
 
-/** Standard button (min 44px touch target). Classes: .btn .btn-<variant> .btn-<size> .btn-block. */
+/**
+ * Standard button (min 44px touch target). Classes: .btn .btn-<variant> .btn-<size> .btn-block.
+ * Press language (AF-13): the squash is CSS; a tap plays `ui.tap` and, on a primary, a
+ * light haptic, unless its action already played a sound or a haptic of its own.
+ */
 export function Button({
   variant = 'secondary',
   size = 'md',
@@ -33,12 +44,15 @@ export function Button({
   onClick,
   type = 'button',
   class: cls,
+  sound,
+  haptic,
   children,
   ...rest
 }: ButtonProps) {
   const classes = ['btn', `btn-${variant}`, `btn-${size}`, block ? 'btn-block' : '', cls ?? ''].filter(Boolean).join(' ');
+  const click = disabled ? undefined : withPress(onClick, { sound, haptic: haptic === undefined ? (variant === 'primary' ? 'light' : null) : haptic });
   return (
-    <button type={type} class={classes} disabled={disabled} onClick={disabled ? undefined : onClick} {...rest}>
+    <button type={type} class={classes} disabled={disabled} onClick={click} {...rest}>
       {icon !== undefined && icon !== null && <span class="btn-icon">{icon}</span>}
       {sub !== undefined ? (
         <span class="btn-label">
@@ -59,12 +73,15 @@ export function IconButton({
   children,
   class: cls,
   disabled,
+  sound,
 }: {
   label: string;
   onClick?: (e: MouseEvent) => void;
   children: ComponentChildren;
   class?: string;
   disabled?: boolean;
+  /** The tap's sound (AF-13): `ui.tap` unless set; null for none. */
+  sound?: CueId | null;
 }) {
   return (
     <button
@@ -73,7 +90,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       disabled={disabled}
-      onClick={disabled ? undefined : onClick}
+      onClick={disabled ? undefined : withPress(onClick, { sound })}
     >
       {children}
     </button>

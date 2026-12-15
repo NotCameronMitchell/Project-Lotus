@@ -1,3 +1,4 @@
+import { withPress } from '../../feel/press';
 import type { ComponentChildren } from 'preact';
 
 export interface SegmentOption<T extends string> {
@@ -41,9 +42,9 @@ export function Segmented<T extends string>({
             data-testid={o.testId}
             class={`segment ${active ? 'is-active' : ''}`}
             disabled={disabled}
-            onClick={() => {
+            onClick={withPress(() => {
               if (!active) onChange(o.value);
-            }}
+            })}
           >
             {o.label}
           </button>

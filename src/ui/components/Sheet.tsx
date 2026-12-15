@@ -3,6 +3,7 @@ import { createPortal } from 'preact/compat';
 import type { ComponentChildren } from 'preact';
 import { useBackLayer } from '../backNav';
 import { Button } from './Button';
+import { withPress } from '../feel/press';
 
 export interface SheetProps {
   open: boolean;
@@ -125,7 +126,7 @@ export function Sheet({ open, onClose, title, variant = 'sheet', footer, hideClo
           <div class={`sheet-head${canSwipe ? ' can-swipe' : ''}`} {...dragHandlers}>
             <div class="sheet-title">{title}</div>
             {onClose && !hideClose && (
-              <button type="button" class="icon-btn sheet-close" aria-label="Close" onClick={() => onClose()} data-testid="sheet-close">
+              <button type="button" class="icon-btn sheet-close" aria-label="Close" onClick={withPress(() => onClose(), { sound: 'ui.back' })} data-testid="sheet-close">
                 ✕
               </button>
             )}

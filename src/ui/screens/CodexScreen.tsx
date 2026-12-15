@@ -30,6 +30,7 @@ import {
 } from './parts/codexFilter';
 import type { CodexFilters, FilterOption } from './parts/codexFilter';
 import { useMountWhenNear, useProgressiveCount } from './parts/nearScreen';
+import { withPress } from '../feel/press';
 import './screens.css';
 
 type Tab = 'cards' | 'relics';
@@ -129,7 +130,7 @@ function ChoiceRow<T extends string>({
             class={`filter-chip filter-chip-text ${name === 'rarity' ? `filter-rarity-${o.value}` : ''} ${value === o.value ? 'is-active' : ''}`}
             aria-pressed={value === o.value}
             data-testid={`codex-${name}-${o.value}`}
-            onClick={() => onChange(o.value)}
+            onClick={withPress(() => onChange(o.value), { sound: 'ui.toggle' })}
           >
             {name === 'rarity' && o.value !== 'all' && <span class={`card-gem gem-${o.value} filter-gem`} aria-hidden="true" />}
             {o.glyph && (
@@ -162,7 +163,7 @@ function FilterBar({ filters, onElement, onOpen }: { filters: CodexFilters; onEl
             aria-label={ELEMENT_INFO[e].name}
             title={ELEMENT_INFO[e].name}
             data-testid={`codex-filter-${e}`}
-            onClick={() => onElement(el === e ? 'all' : e)}
+            onClick={withPress(() => onElement(el === e ? 'all' : e), { sound: 'ui.toggle' })}
           >
             <ElementBadge element={e} size="sm" />
           </button>
@@ -173,7 +174,7 @@ function FilterBar({ filters, onElement, onOpen }: { filters: CodexFilters; onEl
         class={`filter-chip filter-open ${active > 0 ? 'is-active' : ''}`}
         aria-label={active > 0 ? `Filter, ${active} on` : 'Filter'}
         data-testid="codex-filter-open"
-        onClick={onOpen}
+        onClick={withPress(onOpen)}
       >
         <span>Filter</span>
         {active > 0 && (
@@ -232,7 +233,7 @@ function FilterSheet({
               class={`filter-chip filter-chip-text ${filters.spur ? 'is-active' : ''}`}
               aria-pressed={filters.spur}
               data-testid="codex-spur"
-              onClick={() => onChange({ ...filters, spur: !filters.spur })}
+              onClick={withPress(() => onChange({ ...filters, spur: !filters.spur }), { sound: 'ui.toggle' })}
             >
               With a Spur
             </button>

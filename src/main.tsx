@@ -34,6 +34,9 @@ declare global {
 
 initGameDb();
 
+// iOS Safari applies :active (the press squash, AF-13) only on pages with a touch listener.
+document.addEventListener('touchstart', () => undefined, { passive: true });
+
 window.__lotus = debugHook;
 
 // Smoke builds only (`vite build --mode smoke`): the duel fixture hooks of plan 5.12

@@ -1076,7 +1076,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.checkHerbariumFaces();
     const fit1 = await fitStats();
     const firstOpen = fit1.measured - fit0.measured;
-    log(`Herbarium: ${mounted} faces mounted, ${firstOpen} fit measurements on opening`);
+    log(`Herbarium: ${mounted} card slots, ${firstOpen} fit measurements on opening`);
     if (firstOpen > mounted / 4) fail(`opening the Herbarium measured ${firstOpen} card faces of ${mounted}: off-screen faces must wait`);
     await this.shot('codex-cards');
     await this.tap(this.byTestId('codex-tab-relics'));

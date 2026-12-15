@@ -26,3 +26,27 @@ export function setFeelState(next: FeelState): void {
   current = { ...next };
   for (const cb of listeners) cb(current);
 }
+
+/**
+ * How many sound cues and haptics were asked for so far (played or not). The
+ * press language (AF-13) compares them around a tap's own handler: a tap whose
+ * action already made a sound or a buzz adds no generic tick of its own.
+ */
+export interface FeelActivity {
+  cues: number;
+  buzzes: number;
+}
+
+const activity: FeelActivity = { cues: 0, buzzes: 0 };
+
+export function feelActivity(): FeelActivity {
+  return { ...activity };
+}
+
+export function noteCue(): void {
+  activity.cues += 1;
+}
+
+export function noteBuzz(): void {
+  activity.buzzes += 1;
+}

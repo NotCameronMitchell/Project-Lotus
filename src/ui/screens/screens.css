@@ -172,6 +172,15 @@
   }
 }
 
+/* The selection lift-and-glow (AF-13): the picked card rises and its glow fades in over
+   `quick` with the enter curve; the others dim as it does. */
+.offer-grid .card {
+  transition:
+    transform var(--t-quick, 150ms) var(--ease-enter),
+    box-shadow var(--t-quick, 150ms) ease,
+    filter var(--t-quick, 150ms) ease;
+}
+
 .offer-grid .card.is-selected {
   transform: translateY(-4px) scale(1.04);
   z-index: 2;
@@ -1486,6 +1495,14 @@ button.status-cell:active {
   background: rgba(255, 255, 255, 0.09);
 }
 
+.relic-option {
+  /* The selection glow (AF-13) fades in over `quick`. */
+  transition:
+    box-shadow var(--t-quick, 150ms) ease,
+    border-color var(--t-quick, 150ms) ease,
+    background-color var(--t-quick, 150ms) ease;
+}
+
 .relic-option.is-selected {
   border-color: #fff;
   background: rgba(246, 165, 214, 0.1);
@@ -1968,6 +1985,23 @@ button.status-cell:active {
   border-color: var(--accent);
   background: rgba(246, 165, 214, 0.16);
   box-shadow: 0 0 10px rgba(246, 165, 214, 0.25);
+}
+
+/* Press language (AF-13): chips squash on press and their selection glows in over `quick`. */
+.filter-chip,
+.segment {
+  transition:
+    transform var(--t-quick, 150ms) var(--ease-enter),
+    box-shadow var(--t-quick, 150ms) ease,
+    border-color var(--t-quick, 150ms) ease,
+    background-color var(--t-quick, 150ms) ease,
+    color var(--t-quick, 150ms) ease;
+}
+
+.filter-chip:active,
+.segment:active {
+  transform: scale(0.95, 0.9);
+  transition-duration: var(--t-press, 80ms);
 }
 
 .chip-row-types .filter-chip {

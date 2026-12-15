@@ -49,6 +49,10 @@
 
   /* Animation speed: multiply durations by this (0.5 with "fast animations"). */
   --anim: 1;
+  /* Easing (6.8): enter, exit and move. The --t-* timing tokens come from motionVars(). */
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
@@ -418,18 +422,21 @@ p {
   text-align: center;
   color: var(--text);
   background: none;
+  /* Press language (AF-13): springs back from the squash over `quick`. */
   transition:
-    transform calc(120ms * var(--anim)) ease,
-    filter calc(120ms * var(--anim)) ease,
-    box-shadow calc(160ms * var(--anim)) ease,
-    background-color calc(160ms * var(--anim)) ease;
+    transform var(--t-quick, 150ms) var(--ease-enter),
+    filter var(--t-quick, 150ms) ease,
+    box-shadow var(--t-quick, 150ms) ease,
+    background-color var(--t-quick, 150ms) ease;
   user-select: none;
   -webkit-user-select: none;
 }
 
+/* The 80 ms squash (AF-13, `press`): a little flatter than it is narrower. */
 .btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.97, 0.93);
   filter: brightness(1.12);
+  transition-duration: var(--t-press, 80ms);
 }
 
 .btn:disabled {
@@ -519,9 +526,16 @@ p {
   line-height: 1;
 }
 
+.icon-btn {
+  transition:
+    transform var(--t-quick, 150ms) var(--ease-enter),
+    background-color var(--t-quick, 150ms) ease;
+}
+
 .icon-btn:active:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
-  transform: scale(0.95);
+  transform: scale(0.92, 0.88);
+  transition-duration: var(--t-press, 80ms);
 }
 
 .icon-btn:disabled {

@@ -17,7 +17,7 @@ import { audio, playCue } from './audio';
 import type { CueHandle, PlayOptions } from './audio';
 import { haptics, markUserActivation } from './haptics';
 import { cssAnimFactor, isCalm, motionVars } from './motion';
-import { setFeelState } from './state';
+import { noteCue, setFeelState } from './state';
 import type { FeelState } from './state';
 import type { CueId } from './sfx';
 
@@ -25,8 +25,10 @@ export * from './audio';
 export * from './haptics';
 export * from './motion';
 export * from './sfx';
-export { feelState, onFeelChange } from './state';
-export type { FeelState } from './state';
+export { feelActivity, feelState, onFeelChange } from './state';
+export type { FeelActivity, FeelState } from './state';
+export { pressFeedback, withPress } from './press';
+export type { PressFeel } from './press';
 export { useFeel } from './useFeel';
 
 type Settings = MetaState['settings'];
@@ -42,6 +44,7 @@ export const TIPS_AVAILABLE = false;
 
 /** Play a sound cue. Dropped before the first tap, while hidden and when sound is off. */
 export function cue(id: CueId, opts?: PlayOptions): CueHandle | null {
+  noteCue();
   return playCue(id, opts);
 }
 
