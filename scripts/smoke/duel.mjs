@@ -707,7 +707,11 @@ export const DuelBots = (Base) =>
 
     /** Reload mid-duel: the same duel (same hand, life, turn) must come back on screen. */
     async reloadResume() {
+      // Any tap stops the auto-end ring (FC-11): left ringing, it can end the turn between the
+      // snapshot and the reload. If it already has, try again at a later main phase.
+      await this.page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })));
       const before = await this.info();
+      if (before.stage !== 'duel' || before.duel.actor !== 'player' || before.duel.phase !== 'main1') return;
       log(`  reload mid-duel (turn ${before.duel.turn}, ${before.duel.phase})`);
       await this.shot('duel-before-reload');
       await this.page.reload({ waitUntil: 'load' });
