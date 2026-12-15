@@ -45,6 +45,15 @@ export const DuelBots = (Base) =>
       await this.renderSettled();
     }
 
+    /**
+     * The board's `data-staged` is DOM: a state change the bots waited for in the store may not
+     * have rendered yet (PF-01), so let the waiting render run before reading it.
+     */
+    async unstaged() {
+      await this.renderSettled();
+      await super.unstaged();
+    }
+
     async renderSettled() {
       await this.page
         .evaluate(
@@ -700,6 +709,9 @@ export const DuelBots = (Base) =>
         this.previewChecked = true;
         await this.checkHandPreview();
       }
+      // A beat that began as the card was tapped stages the board (Play waits for it): act once
+      // the board is live again, on the preview as it then reads.
+      await this.unstaged();
       if (await play.isDisabled()) {
         await this.tap(this.byTestId('preview-close'));
         await this.byTestId('hand-preview').waitFor({ state: 'detached' });
