@@ -65,6 +65,29 @@ export const DuelBots = (Base) =>
       if (bad.length) fail(`duel tap targets under 44 px (${where}):\n  ${bad.join('\n  ')}`);
     }
 
+    /**
+     * FC-19 (WP-15): a tapped hand card lifts a large preview above the hand: about 60% of the
+     * screen's width (less only on a short screen, never under 120 px), the whole card between the
+     * enemy's bar and the hand, Play inline under it, and the enemy's bar still in sight.
+     */
+    async checkHandPreview() {
+      const p = await this.page.evaluate(() => {
+        const box = (el) => el?.getBoundingClientRect();
+        const card = box(document.querySelector('[data-testid="hand-preview"] .card'));
+        const play = box(document.querySelector('[data-testid="play-card"]'));
+        const hand = box(document.querySelector('.hand-row'));
+        const enemy = box(document.querySelector('.duel-bar'));
+        return card && play && hand && enemy ? { vw: innerWidth, card: { w: card.width, top: card.top, bottom: card.bottom }, play: { top: play.top, bottom: play.bottom, h: play.height }, handTop: hand.top, enemyBottom: enemy.bottom } : null;
+      });
+      if (!p) fail('FC-19: the hand preview, its Play button, the hand or the enemy bar is missing');
+      const want = Math.min(p.vw, 480) * 0.6;
+      if (p.card.w < 120 || p.card.w > want + 1) fail(`FC-19: the hand preview is ${p.card.w.toFixed(0)} px wide (60% of the screen is ${want.toFixed(0)})`);
+      if (p.card.top < p.enemyBottom - 1) fail(`FC-19: the hand preview (top ${p.card.top.toFixed(0)}) covers the enemy's bar (bottom ${p.enemyBottom.toFixed(0)})`);
+      if (p.play.top < p.card.bottom - 1 || p.play.bottom > p.handTop + 1) fail(`FC-19: Play is not inline between the preview and the hand (card bottom ${p.card.bottom.toFixed(0)}, Play ${p.play.top.toFixed(0)}–${p.play.bottom.toFixed(0)}, hand ${p.handTop.toFixed(0)})`);
+      if (p.play.h < 43.5) fail(`FC-19: Play is ${p.play.h.toFixed(0)} px tall (44 wanted)`);
+      log(`hand preview ${p.card.w.toFixed(0)} px wide (${Math.round((p.card.w / p.vw) * 100)}% of the screen), Play inline under it`);
+    }
+
     async duelTargetProblems() {
       return this.page.evaluate(() => {
         const root = document.querySelector('[data-testid="duel-screen"]');
@@ -645,7 +668,7 @@ export const DuelBots = (Base) =>
       await this.shotFirst('duel-card-preview');
       if (!this.perfMode && !this.previewChecked) {
         this.previewChecked = true;
-        await this.checkPreview();
+        await this.checkHandPreview();
       }
       if (await play.isDisabled()) {
         await this.tap(this.byTestId('preview-close'));

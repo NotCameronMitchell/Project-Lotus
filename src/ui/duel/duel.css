@@ -295,6 +295,8 @@
 
 .opp-chip .counter {
   min-height: 22px;
+  /* Tighter than the bar's own counters: room for the recent plays beside a Till dawn pill. */
+  padding: 2px 3px;
 }
 
 /* FC-10: the enemy's last plays, newest first, as one button that opens the log. */
@@ -302,8 +304,8 @@
   position: relative;
   display: inline-flex;
   flex: 0 1 auto;
-  /* With one play the hit area still spans 44 px. */
-  min-width: 32px;
+  /* Never narrower than one play (it shrinks, hiding the oldest, when the row is full). */
+  min-width: 23px;
   padding: 0;
   border: 0;
   background: none;
@@ -311,10 +313,12 @@
   touch-action: manipulation;
 }
 
+/* A 44 px tap area even for one play: it reaches into the gap and over the chip's right edge
+   (the chip keeps over 100 px), and right only as far as the bar's 8 px gap (the Till dawn pill). */
 .recent-plays::after {
   content: '';
   position: absolute;
-  inset: -8px -11px -8px -2px;
+  inset: -9px -8px -9px -15px;
 }
 
 .recent-plays-in {
