@@ -105,6 +105,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       'decisionBeat',
       'longTitle',
       'blockBar',
+      // P6 gate
+      'blockSpur',
       // WP-08
       'thicket',
       'rake',
@@ -678,6 +680,64 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.tapControl(confirm, duel, 'Confirm blocks');
     await this.waitDuel(() => window.__lotusDev.getDuel().phase !== 'declareBlockers', null, 10_000, 'the blocks to be declared');
     log(`  ${this.tag} block bar: "${t.title}" whole, the how-to whole ("${t.hint}", ${t.infoWidth} px), one block confirmed`);
+  }
+
+  /**
+   * The P6 gate (5.7, R-P2): a Spur in your block step. The gems used to hide while you chose
+   * attackers or blocks, so a Spur the AI-guided bot picked there had nothing to tap. His Swan
+   * attacks; Where the Bees Winter's gem shows; its Spur gives your Swan +1/+1; back in the block
+   * step, your Swan blocks his.
+   */
+  async blockSpurScene() {
+    const { page } = this;
+    await this.load('blockSpur', { hold: true });
+    await this.enemyAttacks();
+    const d0 = await this.duel();
+    const bees = d0.players.player.spirits.find((s) => s.defId === 'bd_where_the_bees_winter').uid;
+    const swan = d0.players.player.spirits.find((s) => s.defId === 'mistveil_swan').uid;
+    const attacker = d0.combat.attackers[0];
+    const gem = page.locator(`[data-testid="spirit"][data-uid="${bees}"] [data-testid="spur-gem"]`);
+    try {
+      await gem.waitFor({ timeout: 5_000 });
+    } catch {
+      fail(`${this.tag}: no Spur gem on Where the Bees Winter while you choose blocks`);
+    }
+    if ((await gem.getAttribute('data-state')) !== 'ready') fail(`${this.tag}: the block step's Spur gem is not ready`);
+    await this.checkDuelBars(`the block step with a Spur gem at ${this.tag}`);
+    await this.shot('block-spur-gem');
+    await this.tap(gem);
+    await this.byTestId('spur-popover').waitFor();
+    await this.tap(this.byTestId('spur-use'));
+    await page.locator('.duel-screen.is-targeting').waitFor();
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${swan}"].is-target`));
+    await this.waitDuel(
+      (u) => {
+        const d = window.__lotusDev.getDuel();
+        return d.bud.length > 0 || d.players.player.spirits.some((x) => x.uid === u && x.tempPower > 0);
+      },
+      swan,
+      10_000,
+      'the Spur on the Bud',
+    );
+    await this.unfurlAll('the block step\'s Spur');
+    await page.locator('.duel-screen.is-blocking').waitFor({ timeout: 10_000 });
+    const s = (await this.duel()).players.player.spirits.find((x) => x.uid === swan);
+    if (s.tempPower !== 1 || s.tempToughness !== 1) fail(`${this.tag}: the block step's Spur gave ${s.tempPower}/${s.tempToughness}, expected +1/+1`);
+    // Back in the block step: your Swan blocks his, then Confirm blocks.
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${attacker}"]`));
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${swan}"]`));
+    await this.waitDuel(() => !document.querySelector('[data-testid="no-blocks"]'), null, 5_000, 'the block to be set');
+    const confirm = this.byTestId('confirm-blocks');
+    const { duel } = await this.info();
+    await this.controlReady(confirm);
+    await this.tapControl(confirm, duel, 'Confirm blocks');
+    await this.waitDuel(() => window.__lotusDev.getDuel().phase === 'main2', null, 15_000, 'the combat to end');
+    // Blocked: your life is untouched and his 2/1 Swan fell to your 3/2 one.
+    const d1 = await this.duel();
+    if (d1.players.player.life !== d0.players.player.life || d1.players.enemy.spirits.some((x) => x.uid === attacker)) {
+      fail(`${this.tag}: after the block-step Spur the block did not hold (your life ${d0.players.player.life} → ${d1.players.player.life}, his Swan ${d1.players.enemy.spirits.some((x) => x.uid === attacker) ? 'still there' : 'fell'})`);
+    }
+    log(`  ${this.tag} block-step Spur: the gem shows while you choose blocks → Spur → +1/+1 → the block step again → one block confirmed`);
   }
 
   /** Plan 5.2 (P2-PROD-4's checklist, the P3 gate): a long Budding title never cuts the card name. */

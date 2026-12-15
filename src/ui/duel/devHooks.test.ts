@@ -12,6 +12,7 @@ import { initGameDb } from '../../data';
 import { fixtureSpec } from './devHooks';
 import { isDecisionPoint } from './pacing';
 import { autoDeclare, nextRustleBudded, plannedAttackers } from './thicket';
+import { spurGems } from './logic';
 
 beforeAll(() => initGameDb());
 
@@ -167,5 +168,36 @@ describe('WP-10 scene fixtures (the cue tour and combat motion)', () => {
     s = applyAction(s, { type: 'declareAttackers', player: 'player', attackers: s.players.player.spirits.map((x) => x.uid) }, LIGHT);
     for (let i = 0; i < 6 && s.phase !== 'main2'; i++) s = applyAction(s, { type: 'pass', player: whoMustAct(s)! }, LIGHT);
     expect(s.players.enemy.life).toBe(9);
+  });
+});
+
+describe('P6 gate scene fixtures', () => {
+  const LIGHT = { stops: { wake: 'light', slipIn: false, tillDawn: false } } as const;
+
+  // The P6 gate: DuelBoard hid every Spur gem while you chose attackers or blocks, though R-P2
+  // lets you Spur there and 5.7 shows a gem whenever its Spur is usable now. The AI-guided smoke
+  // bot then picked a Spur in a block step and found no gem. The smoke scene `blockSpur` taps it.
+  it('blockSpur: in your block step the Bees can Spur your Swan, and the block step comes back', () => {
+    let s = build({ seed: 7, ...fixtureSpec('blockSpur')! });
+    expect(s.active).toBe('enemy');
+    s = applyAction(s, { type: 'goToCombat', player: 'enemy' }, LIGHT);
+    for (let i = 0; i < 4 && s.phase !== 'declareAttackers'; i++) s = applyAction(s, { type: 'pass', player: whoMustAct(s)! }, LIGHT);
+    s = applyAction(s, { type: 'declareAttackers', player: 'enemy', attackers: s.players.enemy.spirits.map((x) => x.uid) }, LIGHT);
+    expect(s.phase).toBe('declareBlockers');
+    expect(whoMustAct(s)).toBe('player');
+    expect(s.priority).toBeNull();
+    const bees = s.players.player.spirits.find((x) => x.defId === 'bd_where_the_bees_winter')!.uid;
+    const swan = s.players.player.spirits.find((x) => x.defId === 'mistveil_swan')!.uid;
+    const gem = spurGems(s).get(bees);
+    expect(gem?.state).toBe('ready');
+    const option = gem!.options[0];
+    expect(option.targets).toContainEqual({ kind: 'spirit', uid: swan });
+    s = applyAction(s, { type: 'spur', player: 'player', uid: bees, index: option.index, target: { kind: 'spirit', uid: swan } }, LIGHT);
+    for (let i = 0; i < 6 && s.bud.length > 0; i++) s = applyAction(s, { type: 'pass', player: whoMustAct(s)! }, LIGHT);
+    expect(s.phase).toBe('declareBlockers');
+    expect(whoMustAct(s)).toBe('player');
+    const buffed = s.players.player.spirits.find((x) => x.uid === swan)!;
+    expect([buffed.tempPower, buffed.tempToughness]).toEqual([1, 1]);
+    expect(blockReason(s, swan, s.combat!.attackers[0])).toBeNull();
   });
 });

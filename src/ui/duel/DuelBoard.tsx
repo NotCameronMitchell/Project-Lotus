@@ -852,7 +852,10 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       }
     }
     if (glimpse) ui.glimpse = glimpseUi(glimpse.marks[v.uid]);
-    if (v.owner === me && !aiming && !attackMode && !blockMode) {
+    // 5.7: a gem shows whenever its Spur is usable now, the declaration steps included (R-P2: you
+    // may Spur before declaring attackers or blocks); only aiming hides them. A gem's tap never
+    // reaches the tile, so choosing attackers or blockers works around it.
+    if (v.owner === me && !aiming) {
       const gem = gems.get(v.uid);
       if (gem) ui.gem = gem.state;
     }
@@ -1364,7 +1367,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           owner="player"
           talismans={duel.players.player.talismans}
           marks={fx.marks}
-          gems={aiming || attackMode || blockMode ? undefined : gems}
+          gems={aiming ? undefined : gems}
           onGem={onGem}
           onOpen={onTalismanOpen}
           paying={paying}

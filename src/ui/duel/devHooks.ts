@@ -134,6 +134,17 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan', 'mistveil_swan'] },
   }),
 
+  /**
+   * A Spur in your block step (5.7, R-P2; the P6 gate): his turn; he attacks with his Swan (the
+   * scene scripts it). While you choose blocks, Where the Bees Winter's gem shows; its Spur gives
+   * your Swan +1/+1, and back in the block step your Swan blocks his.
+   */
+  blockSpur: () => ({
+    active: 'enemy',
+    player: { hand: [], shrines: shrines('shrine_bloom', 1), deck: deckOf('shrine_bloom'), spirits: ['bd_where_the_bees_winter', 'mistveil_swan'] },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan'] },
+  }),
+
   // ---- WP-08 (5.6 combat, 5.12 round 2) ------------------------------------------------
 
   /**
