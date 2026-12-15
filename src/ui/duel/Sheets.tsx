@@ -43,7 +43,8 @@ function matcher(): { re: RegExp; byName: Map<string, string> } {
   for (const def of Object.values(getGameDb().cards)) if (def.name && !byName.has(def.name)) byName.set(def.name, def.id);
   const names = [...byName.keys()].sort((a, b) => b.length - a.length);
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  nameMatcher = { re: new RegExp(`(?<![\\w'])(${names.map(esc).join('|')})(?![\\w'])`, 'g'), byName };
+  // A whole name: not inside a word, and followed by no letter but a possessive ("Pillar Sage's ability").
+  nameMatcher = { re: new RegExp(`(?<![\\w'])(${names.map(esc).join('|')})(?!\\w)(?!'(?!s\\b)\\w)`, 'g'), byName };
   return nameMatcher;
 }
 

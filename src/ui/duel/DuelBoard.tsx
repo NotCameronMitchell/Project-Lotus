@@ -273,9 +273,12 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const [recent, setRecent] = useState<readonly RecentPlay[]>([]);
   const recentSeen = useRef(live);
   useLayoutEffect(() => {
-    if (!live || recentSeen.current === live) return;
+    const was = recentSeen.current;
+    if (!live || was === live) return;
     recentSeen.current = live;
-    setRecent((cur) => nextRecentPlays(cur, live));
+    // Another duel (a new one, a loaded one): start over.
+    const fresh = !was || live.nextUid < was.nextUid || live.turn < was.turn;
+    setRecent((cur) => nextRecentPlays(fresh ? [] : cur, live));
   }, [live]);
   // WP-10: lunges, shake, motes, draw flights and counter pulses (6.8), started on the timeline.
   const { calm } = useFeel();

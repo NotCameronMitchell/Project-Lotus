@@ -303,7 +303,7 @@ function RecentPlays({ plays, name, onTap }: { plays: readonly RecentPlay[]; nam
         {plays.map((p) => {
           const def = getCardDef(p.defId);
           return (
-            <span key={p.id} class={`recent-play is-${p.status} ${elementClasses(def.elements)}`} data-testid="recent-play" data-status={p.status} aria-hidden="true">
+            <span key={p.id} class={`recent-play is-${p.status} ${elementClasses(def.elements)}`} data-testid="recent-play" data-status={p.status} data-def={p.defId} aria-hidden="true">
               <CardArt def={def} variant="portrait" />
               {PLAY_BADGE[p.status] && <span class="recent-play-badge">{PLAY_BADGE[p.status]}</span>}
               {p.kind === 'spur' && <span class="recent-play-badge is-spur">✴️</span>}

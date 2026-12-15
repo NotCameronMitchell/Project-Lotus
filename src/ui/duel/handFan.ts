@@ -3,7 +3,7 @@
  *
  * The hand overlaps (fans) its cards to fit the width. Up to 8 cards each card keeps at least
  * 40% of its width in view (5.12: at 360 px the cards peek by 40%); beyond 8 the fan compresses
- * further, down to a strip just wide enough for its 14 px pips and 12 px name tab
+ * further, down to a strip just wide enough for its 15 px pips and 12 px name tab
  * (`STRIP_MIN`), so a big hand no longer runs off the screen. Only a hand too big for even
  * that scrolls sideways (about 13 cards at 360 px).
  *
@@ -20,7 +20,7 @@ export const HAND_PAD = 20;
 export const FAN_ROOMY = 8;
 /** The share of a card's width each strip keeps up to `FAN_ROOMY` cards (5.12: 40%). */
 export const PEEK_SHARE = 0.4;
-/** The narrowest strip: a 14 px pip column and a 12 px vertical name tab, with margins (px). */
+/** The narrowest strip: a 15 px pip column (12 px digits) and a 12 px vertical name tab, with margins (px). */
 export const STRIP_MIN = 24;
 /** From this strip width (px) the name runs the card's whole height with the pips beside it. */
 export const WIDE_STRIP = 38;

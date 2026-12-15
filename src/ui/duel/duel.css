@@ -302,7 +302,8 @@
   position: relative;
   display: inline-flex;
   flex: 0 1 auto;
-  min-width: 0;
+  /* With one play the hit area still spans 44 px. */
+  min-width: 32px;
   padding: 0;
   border: 0;
   background: none;
@@ -1713,7 +1714,7 @@
 .hand-tab.is-strip.is-wide {
   bottom: 4px;
   display: grid;
-  grid-template-columns: 16px 14px;
+  grid-template-columns: 16px 15px;
   grid-template-rows: auto auto 1fr;
   column-gap: 2px;
   row-gap: 3px;
@@ -1741,8 +1742,10 @@
   align-items: flex-start;
 }
 
+/* LR-01's 12 px floor holds for a strip's cost digits too. */
 .hand-tab-pips .pip {
-  --pip: 14px;
+  --pip: 15px;
+  font-size: 12px;
 }
 
 .hand-tab-pips .pip + .pip {

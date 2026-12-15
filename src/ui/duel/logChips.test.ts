@@ -13,6 +13,12 @@ describe('FC-10 log card chips and actor icons', () => {
     expect(segs.map((s) => s.text).join('')).toBe('Old Ruo casts Cinder Arrow at Mistveil Swan.');
   });
 
+  it('chips a name before a possessive', () => {
+    const segs = logSegments("Pillar Sage's ability buds.");
+    expect(segs.map((s) => s.text)).toEqual(['Pillar Sage', "'s ability buds."]);
+    expect(segs[0].defId).toBe('pillar_sage');
+  });
+
   it('leaves a line without card names as one text segment', () => {
     expect(logSegments('Turn 3 begins.')).toEqual([{ text: 'Turn 3 begins.' }]);
   });

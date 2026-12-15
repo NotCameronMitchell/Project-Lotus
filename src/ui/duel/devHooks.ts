@@ -111,7 +111,9 @@ const FIXTURES: Record<string, () => BuildSpec> = {
       spirits: [{ defId: 'mistveil_swan', exhausted: true }, { defId: 'sh_pale_lantern_drinker', arrivedThisTurn: true }, 'pillar_sage', 'pillar_sage', 'sh_widowmother_of_the_hollow'],
     },
     enemy: {
-      hand: ['mistveil_swan', 'mistveil_swan', 'mistveil_swan'],
+      // His turn (the scene scripts it): the Tide Shrine's line on the ticker (LR-07), a Swan
+      // in his recent plays (FC-10), the turn banners in the phase bar (AF-10).
+      hand: ['mistveil_swan', 'mistveil_swan', 'mistveil_swan', 'shrine_tide'],
       shrines: shrines('shrine_tide', 3),
       deck: deckOf('shrine_tide'),
       spirits: [{ defId: 'ti_hazefin_shark', exhausted: true }, 'mirrorlake_sovereign'],
@@ -408,6 +410,10 @@ const dev = {
   enemyAction(action: ScriptedEnemyAction): number {
     driverScript.script.push(action);
     return driverScript.script.length;
+  },
+  /** Drop the scripted decisions not yet taken (a scene's leftovers). */
+  clearEnemyScript(): void {
+    driverScript.script.length = 0;
   },
   /** Hold (or release) the enemy driver before its next decision. */
   holdEnemy(on: boolean): void {
