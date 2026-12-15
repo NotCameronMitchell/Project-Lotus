@@ -9,7 +9,7 @@ import { RelicChip } from '../components/RelicChip';
 import { GauntletMini, lookupOpponent } from './parts/GauntletPath';
 import { plural, unlockDef } from './parts/deckInfo';
 import { canGrowAfterBanking } from './parts/growth';
-import { metaMoment } from './parts/moments';
+import { metaMomentOnce } from './parts/moments';
 import { useHideUnlockToast } from './parts/useHarvest';
 import './screens.css';
 
@@ -20,11 +20,13 @@ export function RunEndScreen() {
   const banked = meta.petals;
   // This screen lists the run's unlocks: no unlock toast on top of it (FC-16).
   useHideUnlockToast();
-  // The petals bank and the unlocks land (SH-05 moments; once per visit).
+  // The petals bank and the unlocks land (SH-05 moments): once per run end, so a
+  // second visit (Home and back before Finish) stays quiet.
   useEffect(() => {
     if (!run) return;
-    if (run.petalsEarned > 0) metaMoment('petals.count');
-    if (run.newUnlocks.length > 0) metaMoment('unlock');
+    const key = `${run.seed}:${run.stage}:${run.position}:${run.duelsWon}`;
+    if (run.petalsEarned > 0) metaMomentOnce('petals.count', key);
+    if (run.newUnlocks.length > 0) metaMomentOnce('unlock', key);
   }, []);
   if (!run) return <div class="screen" />;
   // FC-17: after banking, can the Lotus Tree grow? Then a second way out: straight to it.

@@ -175,23 +175,44 @@ export function RewardScreen() {
   const firstDeal = useRef(dealKey);
   const beats = useMemo(() => revealBeats(firstOffer.current?.length ?? 0, gift.length > 0, motion.fast ? 0.5 : 1), []);
 
+  // Whether the reveal dealt its cards yet: a tap that skips the reveal before the deal
+  // still deals once (the cards land face-up; SH-05).
+  const dealt = useRef(false);
   const onBeat = (b: RevealBeat) => {
     const cards = firstOffer.current ?? [];
     if (b.phase === 'gift') metaMoment('unlock');
-    else if (b.phase === 'petals') metaMoment('petals.count');
-    else if (b.phase === 'deal' && b.shown === 0) metaMoment('harvest.deal');
-    else if (b.phase === 'deal') {
+    else if (b.phase === 'petals') {
+      if ((reward?.petals ?? 0) > 0) metaMoment('petals.count');
+    } else if (b.phase === 'deal' && b.shown === 0) {
+      dealt.current = true;
+      metaMoment('harvest.deal');
+    } else if (b.phase === 'deal') {
       const r = defOf(cards[b.shown - 1] ?? '')?.rarity;
       if (r === 'rare') metaMoment('flip.rare');
       else if (r === 'mythic') metaMoment('flip.mythic');
     }
   };
-  const { beat, skip } = useReveal(beats, play, onBeat);
+  const { beat, skip: skipReveal } = useReveal(beats, play, onBeat);
   const revealing = play && beat.phase !== 'done';
+  const skip = () => {
+    skipReveal();
+    if (!dealt.current && firstOffer.current) {
+      dealt.current = true;
+      metaMoment('harvest.deal');
+    }
+  };
 
-  // No reveal (calm motion, or the reveal was skipped by a plan): the gift still sounds once.
+  // No reveal on a first visit (calm motion): the gift still sounds once, and the offer's
+  // deal once it shows (at once, or when the gift is closed).
+  const dealtStill = useRef(false);
+  const dealStill = () => {
+    if (dealtStill.current || !plan?.play || play || offer === null) return;
+    dealtStill.current = true;
+    metaMoment('harvest.deal');
+  };
   useEffect(() => {
     if (plan?.play && !play && gift.length > 0) metaMoment('unlock');
+    if (!giftOpen) dealStill();
   }, []);
 
   const petalsShown = useCountUp(reward?.petals ?? 0, PETALS_MS * (motion.fast ? 0.5 : 1), play && beat.phase === 'petals');
@@ -245,7 +266,7 @@ export function RewardScreen() {
     commit.start({ step: 'card', id });
   };
   const skipCard = () => {
-    metaMoment('petals.count');
+    if (skipBonus > 0) metaMoment('petals.count');
     commit.start({ step: 'card', id: null });
   };
   const takeRelic = (id: string) => {
@@ -345,7 +366,16 @@ export function RewardScreen() {
     const giftMode = beat.phase === 'gift' && revealing ? 'reveal' : giftOpen ? 'open' : null;
     body = (
       <>
-        {giftMode && <Gift ids={gift} mode={giftMode} onClose={() => setGiftOpen(false)} />}
+        {giftMode && (
+          <Gift
+            ids={gift}
+            mode={giftMode}
+            onClose={() => {
+              setGiftOpen(false);
+              dealStill();
+            }}
+          />
+        )}
         {!giftMode && (
           <>
             <div class="sow-hint">

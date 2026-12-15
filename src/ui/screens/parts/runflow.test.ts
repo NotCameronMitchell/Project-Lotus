@@ -6,7 +6,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARDS, initGameDb } from '../../../data';
-import { HAPTIC_MAP, cueSpec } from '../../feel';
+import { HAPTIC_MAP, cueSpec, cuesSince, feelActivity } from '../../feel';
 import { draftPick, newMeta, pickRelic, pickRewardCard, pruneCard, startRun, upgradeCost, UPGRADES } from '../../../run';
 import type { MetaState, RewardState, RunState } from '../../../engine';
 import { COMPACT_MAX_W } from '../../components/CardFace';
@@ -44,7 +44,7 @@ import {
 } from './harvest';
 import type { Timers } from './harvest';
 import { canGrowAfterBanking, canGrowCount } from './growth';
-import { META_MOMENTS } from './moments';
+import { META_MOMENTS, metaMoment, metaMomentOnce, resetMetaMomentsOnce } from './moments';
 import { isUnlockToast } from './useHarvest';
 
 beforeAll(() => initGameDb());
@@ -461,5 +461,23 @@ describe('toasts and moments', () => {
     expect(META_MOMENTS['sowing.take'].haptic).toBe('draft.take');
     expect(HAPTIC_MAP[META_MOMENTS['sowing.take'].haptic]).toBe('medium');
     expect(HAPTIC_MAP[META_MOMENTS.unlock.haptic]).toBe('success');
+  });
+
+  it('plays a moment’s cue once per call, and an arrival moment once per key (SH-05)', () => {
+    resetMetaMomentsOnce();
+    const mark = feelActivity().cues;
+    metaMoment('harvest.take');
+    expect(cuesSince(mark)).toEqual(['draft.take']);
+    const m2 = feelActivity().cues;
+    expect(metaMomentOnce('petals.count', 'run 7:victory')).toBe(true);
+    expect(metaMomentOnce('unlock', 'run 7:victory')).toBe(true);
+    // A re-mount of the same run end: quiet.
+    expect(metaMomentOnce('petals.count', 'run 7:victory')).toBe(false);
+    expect(metaMomentOnce('unlock', 'run 7:victory')).toBe(false);
+    // Another run end sounds again.
+    expect(metaMomentOnce('petals.count', 'run 8:defeat')).toBe(true);
+    expect(cuesSince(m2)).toEqual(['petals.count', 'unlock', 'petals.count']);
+    resetMetaMomentsOnce();
+    expect(metaMomentOnce('petals.count', 'run 7:victory')).toBe(true);
   });
 });

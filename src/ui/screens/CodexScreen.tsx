@@ -1,31 +1,45 @@
-import { useEffect, useState } from 'preact/hooks';
-import { CARDS, CARD_SET_NAME, CARD_SET_ORDER, RELICS, cardSetOf } from '../../data';
-import type { CardSetId } from '../../data';
+import { useMemo, useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
+import { CARDS, CARD_SET_NAME, RELICS, cardSetOf } from '../../data';
 import { ELEMENTS, ELEMENT_INFO } from '../../engine';
-import type { CardDef, CardType, Element, MetaState, Rarity, RelicDef } from '../../engine';
+import type { CardDef, Element, MetaState, Rarity, RelicDef } from '../../engine';
 import { actions, useStore } from '../store';
 import { CardFace } from '../components/CardFace';
 import { FIT_DEFER_ATTR } from '../components/cardFit';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { ElementBadge } from '../components/ElementBadge';
 import { RelicInfo } from '../components/RelicChip';
+import { Button } from '../components/Button';
+import { Sheet } from '../components/Sheet';
 import { TopBar } from '../components/TopBar';
 import { Segmented } from './parts/Segmented';
 import { useElementWidth } from './parts/useSize';
-import { compareByType, unlockDef } from './parts/deckInfo';
+import { unlockDef } from './parts/deckInfo';
+import {
+  activeFilterCount,
+  cardMatches,
+  clearSheetFilters,
+  codexGroups,
+  keywordOptions,
+  NO_FILTERS,
+  OWNED_OPTIONS,
+  RARITY_OPTIONS,
+  SET_OPTIONS,
+  SPEED_OPTIONS,
+  TYPE_OPTIONS,
+} from './parts/codexFilter';
+import type { CodexFilters, FilterOption } from './parts/codexFilter';
+import { useMountWhenNear, useProgressiveCount } from './parts/nearScreen';
+import { withPress } from '../feel/press';
 import './screens.css';
 
 type Tab = 'cards' | 'relics';
 
-/** Horizontal gap between codex cards (keep in sync with .codex-grid in screens.css). */
+/** Horizontal gap between codex cards (keep in sync with .codex-row in screens.css). */
 const GRID_GAP = 8;
 /** Narrowest card we accept before dropping from three columns to two (keeps card text legible). */
 const MIN_CARD_W = 110;
 const MAX_CARD_W = 150;
-type ElementFilter = Element | 'all';
-type TypeFilter = CardType | 'all';
-type RarityFilter = Rarity | 'all';
-type SetFilter = CardSetId | 'all';
 
 const isUnlocked = (meta: MetaState, unlock: string | undefined): boolean =>
   unlock === undefined || (meta.unlocks as readonly string[]).includes(unlock);
@@ -56,7 +70,9 @@ function SetNote({ name }: { name: string }) {
   );
 }
 
-function CodexCard({ def, locked, width }: { def: CardDef; locked: boolean; width?: number }) {
+/** A card slot: always mounted (its size is the card's), the face drawn once it nears the screen (PF-02). */
+const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef; locked: boolean; width: number }) {
+  const [ref, near] = useMountWhenNear<HTMLDivElement>();
   const open = () => {
     const setName = CARD_SET_NAME[cardSetOf(def.id)];
     const lock = locked && def.unlock ? <LockNote unlock={def.unlock} /> : null;
@@ -65,111 +81,79 @@ function CodexCard({ def, locked, width }: { def: CardDef; locked: boolean; widt
   const u = def.unlock ? unlockDef(def.unlock) : undefined;
   return (
     <div
-      class={`codex-slot ${locked ? 'is-locked' : ''}`}
+      ref={ref}
+      class={`codex-slot ${locked ? 'is-locked' : ''} ${near ? '' : 'is-pending'}`}
       data-testid="codex-card"
       data-card-id={def.id}
       data-locked={locked || undefined}
       {...{ [FIT_DEFER_ATTR]: '' }}
-      style={width ? { '--slot-w': `${width}px` } : undefined}
+      style={{ '--slot-w': `${width}px` }}
     >
-      <CardFace card={def} size="md" width={width} compact onClick={open} onLongPress={open}>
-        {locked && (
-          <span class="codex-lock" aria-label={`Locked: ${u?.name ?? ''}`}>
-            <span class="codex-lock-icon">🔒</span>
-            <span class="codex-lock-name">{u?.name ?? 'Locked'}</span>
-          </span>
-        )}
-      </CardFace>
+      {near ? (
+        <CardFace card={def} size="md" width={width} compact onClick={open} onLongPress={open}>
+          {locked && (
+            <span class="codex-lock" aria-label={`Locked: ${u?.name ?? ''}`}>
+              <span class="codex-lock-icon">🔒</span>
+              <span class="codex-lock-name">{u?.name ?? 'Locked'}</span>
+            </span>
+          )}
+        </CardFace>
+      ) : (
+        <div class={`codex-slot-ph el-${def.elements[0] ?? 'none'}`} aria-label={def.name} role="img" />
+      )}
     </div>
+  );
+});
+
+/** A row of choices in the Filter sheet (one picked; tapping the picked one again keeps it). */
+function ChoiceRow<T extends string>({
+  label,
+  name,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  name: string;
+  options: ReadonlyArray<FilterOption<T>>;
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <section class="codex-filter-group">
+      <h3 class="section-label">{label}</h3>
+      <div class="chip-wrap" role="group" aria-label={label}>
+        {options.map((o) => (
+          <button
+            type="button"
+            key={o.value}
+            class={`filter-chip filter-chip-text ${name === 'rarity' ? `filter-rarity-${o.value}` : ''} ${value === o.value ? 'is-active' : ''}`}
+            aria-pressed={value === o.value}
+            data-testid={`codex-${name}-${o.value}`}
+            onClick={withPress(() => onChange(o.value), { sound: 'ui.toggle' })}
+          >
+            {name === 'rarity' && o.value !== 'all' && <span class={`card-gem gem-${o.value} filter-gem`} aria-hidden="true" />}
+            {o.glyph && (
+              <span class="filter-glyph" aria-hidden="true">
+                {o.glyph}
+              </span>
+            )}
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
-const TYPE_OPTIONS: Array<{ value: TypeFilter; label: string }> = [
-  { value: 'all', label: 'All types' },
-  { value: 'spirit', label: 'Spirits' },
-  { value: 'rite', label: 'Rites' },
-  { value: 'talisman', label: 'Talismans' },
-  { value: 'shrine', label: 'Shrines' },
-];
-
-const RARITY_OPTIONS: Array<{ value: RarityFilter; label: string }> = [
-  { value: 'all', label: 'Any rarity' },
-  { value: 'common', label: 'Common' },
-  { value: 'uncommon', label: 'Uncommon' },
-  { value: 'rare', label: 'Rare' },
-  { value: 'mythic', label: 'Mythic' },
-];
-
-/** The named sets, in display order: Small Hours after Echoes (plan 3.1). The core cards have no set name. */
-const SET_OPTIONS: Array<{ value: SetFilter; label: string }> = [
-  { value: 'all', label: 'All sets' },
-  ...CARD_SET_ORDER.flatMap((id) => {
-    const name = CARD_SET_NAME[id];
-    return name ? [{ value: id, label: name }] : [];
-  }),
-];
-
-function CardsTab({ meta }: { meta: MetaState }) {
-  const [el, setEl] = useState<ElementFilter>('all');
-  const [type, setType] = useState<TypeFilter>('all');
-  const [rarity, setRarity] = useState<RarityFilter>('all');
-  const [set, setSet] = useState<SetFilter>('all');
-  const [ref, width] = useElementWidth<HTMLDivElement>();
-  // Three cards per row when they stay legible, otherwise two; measured so it never wraps.
-  const cols = width > 0 && Math.floor((width - 2 * GRID_GAP) / 3) < MIN_CARD_W ? 2 : 3;
-  const cardW = width > 0 ? Math.min(MAX_CARD_W, Math.floor((width - (cols - 1) * GRID_GAP) / cols)) : undefined;
-  const all = CARDS.filter((c) => !c.token);
-  const shown = all
-    .filter((c) => el === 'all' || c.elements.includes(el))
-    .filter((c) => type === 'all' || c.type === type)
-    .filter((c) => rarity === 'all' || c.rarity === rarity)
-    .filter((c) => set === 'all' || cardSetOf(c.id) === set);
-  const lockedCount = shown.filter((c) => !isUnlocked(meta, c.unlock)).length;
-
-  // Sections: one per element (single-element cards), then two-element cards, then colorless ones.
-  const groups: Array<{ key: string; title: string; element?: Element; cards: CardDef[] }> = [];
-  for (const e of ELEMENTS) {
-    if (el !== 'all' && el !== e) continue;
-    const cards = shown.filter((c) => c.elements.length === 1 && c.elements[0] === e).sort(compareByType);
-    if (cards.length) groups.push({ key: e, title: ELEMENT_INFO[e].name, element: e, cards });
-  }
-  const multi = shown.filter((c) => c.elements.length > 1).sort(compareByType);
-  if (multi.length)
-    groups.push({
-      key: 'multi',
-      title: el === 'all' ? 'Two elements' : `${ELEMENT_INFO[el].name} pairs`,
-      cards: multi,
-    });
-  // Colorless cards (most talismans): any deck can use them.
-  const colorless = shown.filter((c) => c.elements.length === 0).sort(compareByType);
-  if (colorless.length) groups.push({ key: 'colorless', title: 'Colorless', cards: colorless });
-
-  // Sections render one per idle moment: the first visit draws ~350 cards and their art,
-  // which as one task froze the tap that opened the Codex.
-  const [sectionCount, setSectionCount] = useState(1);
-  const pending = width > 0 && sectionCount < groups.length;
-  useEffect(() => {
-    if (!pending) return;
-    const next = () => setSectionCount((n) => n + 1);
-    if (typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(next, { timeout: 200 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const t = window.setTimeout(next, 16);
-    return () => window.clearTimeout(t);
-  }, [pending, sectionCount]);
-
+/** The sticky row (plan LR-14): every element, and the Filter button with its count. */
+function FilterBar({ filters, onElement, onOpen }: { filters: CodexFilters; onElement: (e: Element | 'all') => void; onOpen: () => void }) {
+  const active = activeFilterCount(filters);
+  const el = filters.element;
   return (
-    <div class="stack" ref={ref}>
+    <div class="codex-filterbar" data-testid="codex-filterbar">
+      {/* No "All" chip: tapping the lit element again shows every element (one row on a 360 px phone). */}
       <div class="chip-row" role="group" aria-label="Filter by element">
-        <button
-          type="button"
-          class={`filter-chip ${el === 'all' ? 'is-active' : ''}`}
-          aria-pressed={el === 'all'}
-          onClick={() => setEl('all')}
-        >
-          All
-        </button>
         {ELEMENTS.map((e) => (
           <button
             type="button"
@@ -179,78 +163,155 @@ function CardsTab({ meta }: { meta: MetaState }) {
             aria-label={ELEMENT_INFO[e].name}
             title={ELEMENT_INFO[e].name}
             data-testid={`codex-filter-${e}`}
-            onClick={() => setEl(el === e ? 'all' : e)}
+            onClick={withPress(() => onElement(el === e ? 'all' : e), { sound: 'ui.toggle' })}
           >
             <ElementBadge element={e} size="sm" />
           </button>
         ))}
       </div>
-      <div class="chip-row chip-row-types" role="group" aria-label="Filter by type">
-        {TYPE_OPTIONS.map((t) => (
-          <button
-            type="button"
-            key={t.value}
-            class={`filter-chip filter-chip-text ${type === t.value ? 'is-active' : ''}`}
-            aria-pressed={type === t.value}
-            data-testid={`codex-type-${t.value}`}
-            onClick={() => setType(t.value)}
-          >
-            {t.label}
-          </button>
-        ))}
+      <button
+        type="button"
+        class={`filter-chip filter-open ${active > 0 ? 'is-active' : ''}`}
+        aria-label={active > 0 ? `Filter, ${active} on` : 'Filter'}
+        data-testid="codex-filter-open"
+        onClick={withPress(onOpen)}
+      >
+        <span>Filter</span>
+        {active > 0 && (
+          <span class="filter-count" data-testid="codex-filter-count">
+            {active}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
+
+/** The Filter sheet (plan LR-14): type, speed, rarity, keyword, Spur, unlocked or locked, set. */
+function FilterSheet({
+  open,
+  filters,
+  matching,
+  onChange,
+  onClose,
+}: {
+  open: boolean;
+  filters: CodexFilters;
+  matching: number;
+  onChange: (f: CodexFilters) => void;
+  onClose: () => void;
+}) {
+  const set = <K extends keyof CodexFilters>(key: K) => (v: CodexFilters[K]) => onChange({ ...filters, [key]: v });
+  const active = activeFilterCount(filters);
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Filter"
+      class="codex-filter-sheet"
+      footer={
+        <div class="row gap-sm">
+          <Button variant="ghost" disabled={active === 0} onClick={() => onChange(clearSheetFilters(filters))} data-testid="codex-filter-clear">
+            Clear all
+          </Button>
+          <Button variant="primary" block onClick={onClose} sub={`${matching} cards`} data-testid="codex-filter-done">
+            Done
+          </Button>
+        </div>
+      }
+    >
+      <div class="stack" data-testid="codex-filter-sheet">
+        <ChoiceRow label="Type" name="type" options={TYPE_OPTIONS} value={filters.type} onChange={set('type')} />
+        <ChoiceRow label="Speed" name="speed" options={SPEED_OPTIONS} value={filters.speed} onChange={set('speed')} />
+        <ChoiceRow label="Rarity" name="rarity" options={RARITY_OPTIONS} value={filters.rarity} onChange={set('rarity')} />
+        <ChoiceRow label="Keyword" name="keyword" options={KEYWORD_OPTIONS} value={filters.keyword} onChange={set('keyword')} />
+        <section class="codex-filter-group">
+          <h3 class="section-label">Spurs</h3>
+          <div class="chip-wrap">
+            <button
+              type="button"
+              class={`filter-chip filter-chip-text ${filters.spur ? 'is-active' : ''}`}
+              aria-pressed={filters.spur}
+              data-testid="codex-spur"
+              onClick={withPress(() => onChange({ ...filters, spur: !filters.spur }), { sound: 'ui.toggle' })}
+            >
+              With a Spur
+            </button>
+          </div>
+        </section>
+        <ChoiceRow label="Cards" name="owned" options={OWNED_OPTIONS} value={filters.owned} onChange={set('owned')} />
+        <ChoiceRow label="Set" name="set" options={SET_OPTIONS} value={filters.set} onChange={set('set')} />
       </div>
-      <div class="chip-row chip-row-types chip-row-rarity" role="group" aria-label="Filter by rarity">
-        {RARITY_OPTIONS.map((r) => (
-          <button
-            type="button"
-            key={r.value}
-            class={`filter-chip filter-chip-text filter-rarity-${r.value} ${rarity === r.value ? 'is-active' : ''}`}
-            aria-pressed={rarity === r.value}
-            data-testid={`codex-rarity-${r.value}`}
-            onClick={() => setRarity(r.value)}
-          >
-            {r.value !== 'all' && <span class={`card-gem gem-${r.value} filter-gem`} aria-hidden="true" />}
-            {r.label}
-          </button>
-        ))}
-      </div>
-      <div class="chip-row chip-row-types chip-row-sets" role="group" aria-label="Filter by set">
-        {SET_OPTIONS.map((o) => (
-          <button
-            type="button"
-            key={o.value}
-            class={`filter-chip filter-chip-text ${set === o.value ? 'is-active' : ''}`}
-            aria-pressed={set === o.value}
-            data-testid={`codex-set-${o.value}`}
-            onClick={() => setSet(o.value)}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+    </Sheet>
+  );
+}
+
+const ALL_CARDS = CARDS.filter((c) => !c.token);
+const KEYWORD_OPTIONS = keywordOptions(ALL_CARDS);
+
+/** `list` in rows of `n`. */
+function chunk<T>(list: readonly T[], n: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n));
+  return out;
+}
+
+/** Space between a section's head and its rows, and between rows (screens.css). */
+const SECTION_HEAD_H = 32;
+const ROW_GAP = 10;
+
+function CardsTab({ meta, filters }: { meta: MetaState; filters: CodexFilters }) {
+  const [ref, width] = useElementWidth<HTMLDivElement>();
+  // Three cards per row when they stay legible, otherwise two; measured so it never wraps.
+  const cols = width > 0 && Math.floor((width - 2 * GRID_GAP) / 3) < MIN_CARD_W ? 2 : 3;
+  const cardW = width > 0 ? Math.min(MAX_CARD_W, Math.floor((width - (cols - 1) * GRID_GAP) / cols)) : 0;
+  const unlocked = (c: CardDef) => isUnlocked(meta, c.unlock);
+  const shown = useMemo(() => ALL_CARDS.filter((c) => cardMatches(c, filters, unlocked(c))), [filters, meta]);
+  const lockedCount = shown.filter((c) => !unlocked(c)).length;
+  const groups = useMemo(() => codexGroups(shown, filters.element), [shown, filters.element]);
+  // Progressive (PF-02): the first slots render at once, the rest a frame at a time, so
+  // neither opening the Herbarium nor changing a filter builds every slot in one task.
+  const limit = useProgressiveCount(cardW > 0 ? shown.length : 0, [groups, cardW]);
+  let budget = limit;
+
+  return (
+    <div class="stack" ref={ref}>
       <p class="tiny faint">
         {shown.length} cards{lockedCount > 0 ? ` · ${lockedCount} locked` : ''} · tap a card for details
       </p>
-      {/* Cards render once the column width is known: rendering ~350 cards at a
-          guessed width and again at the measured one doubled the Codex's open time. */}
-      {width > 0 && groups.slice(0, sectionCount).map((g) => (
-        <section key={g.key} class="codex-section">
-          <h2 class="codex-section-head">
-            {g.element ? (
-              <ElementBadge element={g.element} size="sm" />
-            ) : (
-              <span class={g.key === 'colorless' ? 'colorless-mark' : 'pair-mark'} aria-hidden="true" />
-            )}
-            <span>{g.title}</span>
-            <span class="tiny faint">{g.cards.length}</span>
-          </h2>
-          <div class="codex-grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-            {g.cards.map((c) => (
-              <CodexCard key={c.id} def={c} width={cardW} locked={!isUnlocked(meta, c.unlock)} />
-            ))}
-          </div>
-        </section>
-      ))}
+      {/* Slots render once the column width is known (their size is the card's). Each row
+          (and each section) skips style, layout and paint while off-screen; faces draw as
+          they near the screen (PF-02). */}
+      {cardW > 0 &&
+        groups.map((g) => {
+          const take = Math.min(budget, g.cards.length);
+          budget -= take;
+          if (take === 0) return null;
+          const rows = Math.ceil(g.cards.length / cols);
+          const h = SECTION_HEAD_H + rows * Math.round(cardW * 1.4) + (rows - 1) * ROW_GAP;
+          return (
+            <section key={g.key} class="codex-section" style={{ '--sec-h': `${h}px` }}>
+              <h2 class="codex-section-head">
+                {g.element ? (
+                  <ElementBadge element={g.element} size="sm" />
+                ) : (
+                  <span class={g.key === 'colorless' ? 'colorless-mark' : 'pair-mark'} aria-hidden="true" />
+                )}
+                <span>{g.title}</span>
+                <span class="tiny faint">{g.cards.length}</span>
+              </h2>
+              <div class="codex-rows" style={{ '--row-h': `${Math.round(cardW * 1.4)}px` }}>
+                {chunk(g.cards.slice(0, take), cols).map((row) => (
+                  <div class="codex-row" key={row[0].id}>
+                    {row.map((c) => (
+                      <CodexCard key={c.id} def={c} width={cardW} locked={!unlocked(c)} />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })}
       {groups.length === 0 && <p class="small muted text-center">No cards match.</p>}
     </div>
   );
@@ -326,10 +387,13 @@ function RelicsTab({ meta }: { meta: MetaState }) {
 export function CodexScreen() {
   const meta = useStore((s) => s.meta);
   const [tab, setTab] = useState<Tab>('cards');
-  const cards = CARDS.filter((c) => !c.token);
+  const [filters, setFilters] = useState<CodexFilters>(NO_FILTERS);
+  const [sheet, setSheet] = useState(false);
+  const cards = ALL_CARDS;
   const cardsOpen = cards.filter((c) => isUnlocked(meta, c.unlock)).length;
   const relics = RELICS.filter((r) => !r.bossOnly);
   const relicsOpen = relics.filter((r) => isUnlocked(meta, r.unlock)).length;
+  const matching = useMemo(() => (sheet ? ALL_CARDS.filter((c) => cardMatches(c, filters, isUnlocked(meta, c.unlock))).length : 0), [sheet, filters, meta]);
   return (
     <div class="screen screen-fixed codex-screen" data-testid="codex-screen">
       <TopBar title="Herbarium" onBack={() => actions.navigate('home')} />
@@ -344,7 +408,9 @@ export function CodexScreen() {
           ]}
         />
       </div>
-      <div class="screen-body">{tab === 'cards' ? <CardsTab meta={meta} /> : <RelicsTab meta={meta} />}</div>
+      {tab === 'cards' && <FilterBar filters={filters} onElement={(element) => setFilters({ ...filters, element })} onOpen={() => setSheet(true)} />}
+      <div class="screen-body">{tab === 'cards' ? <CardsTab meta={meta} filters={filters} /> : <RelicsTab meta={meta} />}</div>
+      <FilterSheet open={sheet && tab === 'cards'} filters={filters} matching={matching} onChange={setFilters} onClose={() => setSheet(false)} />
     </div>
   );
 }
