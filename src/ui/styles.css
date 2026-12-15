@@ -1319,12 +1319,15 @@ button.kw-chip {
   top: calc(64px + var(--safe-top));
   z-index: 200;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   padding: 0 16px;
   pointer-events: none;
 }
 
-.toast {
+.toast,
+.toast-update {
   pointer-events: auto;
   max-width: min(440px, 100%);
   padding: 11px 18px;
@@ -1338,6 +1341,30 @@ button.kw-chip {
     var(--shadow-lg),
     0 0 20px rgba(246, 165, 214, 0.2);
   animation: toast-in calc(260ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* FC-08: "A new version of Lotus is ready." with Refresh and a quiet close. */
+.toast-update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 16px;
+}
+
+.toast-update-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.toast-update-refresh {
+  flex: none;
+}
+
+.toast-update-close {
+  flex: none;
+  font-size: 16px;
+  color: var(--text-dim);
 }
 
 /* ---------- relics ---------- */

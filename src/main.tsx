@@ -7,6 +7,7 @@ import { App } from './ui/App';
 import { fitStats } from './ui/components/cardFit';
 import { applyFeelSettings, installFeelListeners, prefersReducedMotion } from './ui/feel';
 import { isSoundBoardRequested, SoundBoard } from './ui/feel/SoundBoard';
+import { checkForUpdate, installAppUpdates, updateState } from './ui/screens/parts/appUpdate';
 import { actions, getState, subscribe } from './ui/store';
 import './ui/styles.css';
 
@@ -21,6 +22,8 @@ const debugHook = {
   run: { UPGRADES, upgradeCost },
   /** Card text fit counters (plan LR-13): the smoke run checks a Herbarium re-open measures nothing. */
   ui: { fitStats },
+  /** The service worker client (FC-08): scripts/offline.mjs asks for an update check. */
+  pwa: { checkForUpdate, updateState },
 };
 
 declare global {
@@ -50,11 +53,23 @@ if (isSoundBoardRequested()) {
   render(<App />, document.getElementById('app')!);
 }
 
-// Offline support: only in production builds (the dev server must not be cached).
+// Offline support and update notices (FC-07, FC-08): only in production builds (the dev
+// server must not be cached). This module is the entry chunk, so its URL names the build.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker;
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch((err) => {
-      console.warn('[lotus] service worker registration failed', err);
+    void installAppUpdates({
+      sw,
+      pageEntry: new URL(import.meta.url).pathname,
+      reload: () => window.location.reload(),
+      now: () => Date.now(),
+      later: (cb, ms) => window.setTimeout(cb, ms),
+      onForeground: (cb) => {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') cb();
+        });
+        window.addEventListener('online', cb);
+      },
     });
   });
 }
