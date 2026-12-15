@@ -66,7 +66,17 @@ export function useElementSize<T extends HTMLElement>(ref: RefObject<T>): Size {
       return () => window.removeEventListener('resize', measure);
     }
     // A resize is seen in the frame that laid it out: its re-render lands before that paint.
-    const ro = new ResizeObserver(() => renderInThisFrame(measure));
+    // PF-01: the size comes from the entry (a layout size too, untransformed), not from a read:
+    // after another observer's re-render in the same frame, a read would lay the page out again.
+    const ro = new ResizeObserver((entries) => {
+      const box = entries[entries.length - 1]?.borderBoxSize?.[0];
+      if (!box) {
+        renderInThisFrame(measure);
+        return;
+      }
+      const s = { width: Math.round(box.inlineSize), height: Math.round(box.blockSize) };
+      renderInThisFrame(() => setSize((cur) => (cur.width === s.width && cur.height === s.height ? cur : s)));
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [ref]);

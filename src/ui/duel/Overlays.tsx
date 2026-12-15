@@ -1,8 +1,8 @@
 /** Full-board overlays: the opening hand (with who you face), game over, and the effects layer. */
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useBeforePaint } from '../components/beforePaint';
 import { renderInThisFrame } from '../components/renderTasks';
-import type { JSX } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import { getGameDb } from '../../engine';
 import type { CardInstance, DuelState, OpponentDef, RelicDef } from '../../engine';
 import { Button } from '../components/Button';
@@ -339,6 +339,19 @@ export function Callouts({ callouts }: { callouts: readonly CalloutFx[] }) {
   );
 }
 
+/**
+ * PF-01: its children mount one task after it does (after the frame that lays out what came
+ * with it), so a card face that only decorates a moment (a spotlight's card, the Bud's
+ * peel) is laid out in a frame of its own, not on top of the hand, tile and Bud changes of
+ * the same play (together a long task at 4×). Its box is empty until then; the animations
+ * it sits in run on its parent, so only their first frame or two show nothing.
+ */
+export function MountLater({ children }: { children: ComponentChildren }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  return ready ? <>{children}</> : null;
+}
+
 /** The Bud animations over the Bud chip (5.4): peel, pinch, sink, pulse. */
 export function BudFxLayer({ buds }: { buds: readonly BudFx[] }) {
   return (
@@ -352,7 +365,9 @@ export function BudFxLayer({ buds }: { buds: readonly BudFx[] }) {
             data-testid={`bud-fx-${b.kind}`}
             style={{ '--fx-delay': `${b.delay}ms`, '--fx-dur': `${b.duration}ms` } as JSX.CSSProperties}
           >
-            <CardFace card={b.defId} size="sm" width={34} onLongPress={false} />
+            <MountLater>
+              <CardFace card={b.defId} size="sm" width={34} onLongPress={false} />
+            </MountLater>
           </span>
         ))}
     </span>
@@ -475,23 +490,39 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
   useBeforePaint(() => {
     if (enemyKey) setBand(measureBand(layer.current));
   }, [enemyKey]);
+  const mineRef = useRef(mine);
+  mineRef.current = mine;
   useBeforePaint(() => {
     if (!ownKey) return undefined;
+    let later: ReturnType<typeof setTimeout> | undefined;
     // Re-measured while it shows: the bar can grow under it (a two-line hint once he slips in).
     const measure = () => {
       const next = measurePlayerBand(layer.current);
-      setMine((cur) =>
-        cur && cur.key === ownKey && (cur.band === next || (cur.band && next && cur.band.top === next.top && cur.band.height === next.height))
-          ? cur
-          : { key: ownKey, band: next },
-      );
+      const apply = () =>
+        setMine((cur) =>
+          cur && cur.key === ownKey && (cur.band === next || (cur.band && next && cur.band.top === next.top && cur.band.height === next.height))
+            ? cur
+            : { key: ownKey, band: next },
+        );
+      if (mineRef.current?.key === ownKey) {
+        apply();
+        return;
+      }
+      // PF-01: the first band lands in a task of its own, so the spotlight's card mounts and is
+      // laid out in the next frame, not in the frame that lays out the cast's hand, tile and Bud
+      // (together a long task at 4×). It waits hidden meanwhile (`is-measuring`).
+      clearTimeout(later);
+      later = setTimeout(apply, 0);
     };
     measure();
     const bar = document.querySelector('[data-testid="phase-bar"]');
-    if (!bar || typeof ResizeObserver === 'undefined') return undefined;
+    if (!bar || typeof ResizeObserver === 'undefined') return () => clearTimeout(later);
     const ro = new ResizeObserver(() => renderInThisFrame(measure));
     ro.observe(bar);
-    return () => ro.disconnect();
+    return () => {
+      clearTimeout(later);
+      ro.disconnect();
+    };
   }, [ownKey]);
   // Your own cast waits, hidden and empty, for the frame that measures your half (PF-01: the
   // measure runs before that frame paints; a render can land between them), so it is never
@@ -552,13 +583,14 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
             onPointerLeave={enemy && onHold ? () => onHold(null) : undefined}
           >
             {enemy ? (
-              <>
+              // Measured first (its band, in the frame it mounts), then the card (PF-01).
+              <MountLater>
                 <CardFace card={s.defId} size="md" width={enemyCardWidth(band)} onLongPress={false} />
                 <div class="spot-side">
                   <div class="spot-caption">{s.caption}</div>
                   {s.detail && <div class="spot-detail">{s.detail}</div>}
                 </div>
-              </>
+              </MountLater>
             ) : measuring ? null : ownBand ? (
               // Your cast stays in your half, card beside its caption, so the phase bar above
               // ("Budding · …", "Old Ruo considers…") stays readable (P3-PROD-04).

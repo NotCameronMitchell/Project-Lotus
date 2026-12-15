@@ -5,6 +5,13 @@
    body (.card-inner) holding the name banner, the illustration window
    (procedural art, see src/ui/art), the type bar with the rarity gem and
    a parchment rules box; the power/toughness shield sits on the frame.
+
+   PF-01: every font size that scales with the card is snapped down to a
+   0.5 px grid (`round(down, …, 0.5px)`, after a plain fallback line). A font
+   size the page hasn't used yet costs ~13 ms per card at a 4× slower CPU
+   (new font instances, cold shaping caches); unsnapped, every new card or
+   tile width was new sizes, so a field that grew by one spirit restyled into
+   a long task. Snapped, the few sizes in use are warm after the first turn.
    ========================================================================== */
 .card {
   --cw: 150px;
@@ -253,6 +260,7 @@
 .card-head .card-name {
   font-family: var(--font-display);
   font-size: max(10px, 7.8cqw);
+  font-size: round(down, max(10px, 7.8cqw), 0.5px);
   color: #fffaf0;
   text-shadow:
     0 1px 0 rgba(0, 0, 0, 0.7),
@@ -265,32 +273,38 @@
 
 .card-lg .card-head .card-name {
   font-size: 7.2cqw;
+  font-size: round(down, 7.2cqw, 0.5px);
 }
 
 /* Names with a long single word: shrink rather than break the word mid-way. */
 .card.name-long .card-head .card-name {
   font-size: max(9.5px, 7cqw);
+  font-size: round(down, max(9.5px, 7cqw), 0.5px);
   letter-spacing: -0.005em;
 }
 
 .card.name-xl .card-head .card-name {
   font-size: max(9px, 6.4cqw);
+  font-size: round(down, max(9px, 6.4cqw), 0.5px);
   letter-spacing: -0.01em;
 }
 
 .card-lg.name-long .card-head .card-name,
 .card-lg.name-xl .card-head .card-name {
   font-size: 6.5cqw;
+  font-size: round(down, 6.5cqw, 0.5px);
 }
 
 /* Small cards (hand, lists): long words get a smaller, tighter name so they aren't clipped. */
 .card-sm.name-long .card-name {
   font-size: max(8.5px, 12.6cqw);
+  font-size: round(down, max(8.5px, 12.6cqw), 0.5px);
   letter-spacing: -0.02em;
 }
 
 .card-sm.name-xl .card-name {
   font-size: max(8px, 11.4cqw);
+  font-size: round(down, max(8px, 11.4cqw), 0.5px);
   letter-spacing: -0.03em;
 }
 
@@ -362,6 +376,7 @@
 /* legacy glyph art (kept for callers that still render .card-glyph) */
 .card-glyph {
   font-size: 25cqw;
+  font-size: round(down, 25cqw, 0.5px);
   line-height: 1;
   filter: drop-shadow(0 2cqw 2.5cqw rgba(0, 0, 0, 0.45));
 }
@@ -379,6 +394,7 @@
   padding: 1.3cqw 2.6cqw 1.3cqw 3.4cqw;
   border-radius: 1.4cqw;
   font-size: max(8.5px, 5.4cqw);
+  font-size: round(down, max(8.5px, 5.4cqw), 0.5px);
   font-weight: 750;
   letter-spacing: 0.03em;
   color: #f4ecff;
@@ -395,6 +411,7 @@
 
 .card-lg .card-typeline {
   font-size: 4.8cqw;
+  font-size: round(down, 4.8cqw, 0.5px);
 }
 
 .card-type-text {
@@ -485,6 +502,7 @@
     0 0 0 0.8cqw rgba(0, 0, 0, 0.4),
     inset 0 0 2.4cqw rgba(110, 80, 40, 0.28);
   font-size: max(10px, 6.4cqw);
+  font-size: round(down, max(10px, 6.4cqw), 0.5px);
   line-height: 1.17;
   overflow: hidden;
 }
@@ -523,6 +541,7 @@
 
 .card-lg .card-text {
   font-size: 5.3cqw;
+  font-size: round(down, 5.3cqw, 0.5px);
   line-height: 1.25;
   padding: 3cqw 4cqw 3cqw;
 }
@@ -555,11 +574,13 @@
 /* long rules text: a smaller font on md cards, so narrow ones (draft at 360px, Codex) show it all */
 .card-md .card-text.text-dense {
   font-size: max(8.5px, 5.9cqw);
+  font-size: round(down, max(8.5px, 5.9cqw), 0.5px);
   line-height: 1.12;
 }
 
 .card-md .card-text.text-xdense {
   font-size: max(7.5px, 5.3cqw);
+  font-size: round(down, max(7.5px, 5.3cqw), 0.5px);
   line-height: 1.1;
 }
 
@@ -664,6 +685,7 @@
     linear-gradient(180deg, color-mix(in srgb, var(--el-b, var(--none-b)) 55%, #2a1a48), color-mix(in srgb, var(--el-b, var(--none-b)) 30%, #0f0820));
   font-weight: 900;
   font-size: max(11px, 8.4cqw);
+  font-size: round(down, max(11px, 8.4cqw), 0.5px);
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
   color: #fff;
@@ -672,6 +694,7 @@
 
 .card-lg .card-pt-face {
   font-size: 7.6cqw;
+  font-size: round(down, 7.6cqw, 0.5px);
 }
 
 .card-pt-sep {
@@ -736,6 +759,7 @@
   align-items: center;
   justify-content: center;
   font-size: 30cqw;
+  font-size: round(down, 30cqw, 0.5px);
   color: var(--text-faint);
 }
 
@@ -785,6 +809,7 @@
 
 .card-sm .card-top .pip-glyph {
   font-size: calc(var(--pip) * 0.6);
+  font-size: round(down, calc(var(--pip) * 0.6), 0.5px);
 }
 
 .card-kw-mini {
@@ -797,6 +822,7 @@
   background: rgba(10, 6, 22, 0.6);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
   font-size: max(9px, 13cqw);
+  font-size: round(down, max(9px, 13cqw), 0.5px);
   line-height: 1.1;
 }
 
@@ -814,6 +840,7 @@
   text-align: center;
   font-family: var(--font-display);
   font-size: max(10px, 14.6cqw);
+  font-size: round(down, max(10px, 14.6cqw), 0.5px);
   line-height: 1.05;
   letter-spacing: -0.01em;
   color: #fffaf0;
@@ -837,6 +864,7 @@
 .card-sm .card-pt-face {
   padding: 0 4cqw 6cqw;
   font-size: max(11px, 17cqw);
+  font-size: round(down, max(11px, 17cqw), 0.5px);
   line-height: 1.15;
 }
 
@@ -846,6 +874,7 @@
   bottom: calc(26% + 3cqw);
   z-index: 1;
   font-size: max(10px, 15cqw);
+  font-size: round(down, max(10px, 15cqw), 0.5px);
   color: var(--gold);
   text-shadow:
     0 0 4px rgba(0, 0, 0, 0.9),
@@ -891,6 +920,7 @@
 .card-back-mark {
   position: relative;
   font-size: 36cqw;
+  font-size: round(down, 36cqw, 0.5px);
   opacity: 0.9;
   filter: drop-shadow(0 0 6px rgba(246, 165, 214, 0.7));
 }
@@ -924,6 +954,7 @@
 
   .card.card-md.can-compact .card-head .card-name {
     font-size: max(11px, 8.4cqw);
+    font-size: round(down, max(11px, 8.4cqw), 0.5px);
     line-height: 1.1;
     letter-spacing: 0;
     -webkit-line-clamp: 3;
@@ -1006,6 +1037,7 @@
 
   .card-md.can-compact .card-pt-face {
     font-size: max(11px, 8.4cqw);
+    font-size: round(down, max(11px, 8.4cqw), 0.5px);
   }
 
   /* The cost keeps the 11 px floor too (P5-PROD-06): an 18 px disc puts its
@@ -1031,39 +1063,48 @@
 @container (min-width: 139.41px) {
   .card.card-md .card-head .card-name {
     font-size: max(11.5px, 7.8cqw);
+    font-size: round(down, max(11.5px, 7.8cqw), 0.5px);
   }
 
   .card.card-md.name-long .card-head .card-name {
     font-size: max(11px, 7cqw);
+    font-size: round(down, max(11px, 7cqw), 0.5px);
   }
 
   .card.card-md.name-xl .card-head .card-name {
     font-size: max(11px, 6.4cqw);
+    font-size: round(down, max(11px, 6.4cqw), 0.5px);
   }
 
   .card.card-lg .card-head .card-name {
     font-size: max(11.5px, 7.2cqw);
+    font-size: round(down, max(11.5px, 7.2cqw), 0.5px);
   }
 
   .card.card-lg.name-long .card-head .card-name,
   .card.card-lg.name-xl .card-head .card-name {
     font-size: max(11px, 6.5cqw);
+    font-size: round(down, max(11px, 6.5cqw), 0.5px);
   }
 
   .card.card-md .card-typeline {
     font-size: max(11px, 5.4cqw);
+    font-size: round(down, max(11px, 5.4cqw), 0.5px);
   }
 
   .card.card-lg .card-typeline {
     font-size: max(11px, 4.8cqw);
+    font-size: round(down, max(11px, 4.8cqw), 0.5px);
   }
 
   .card.card-md .card-text {
     font-size: max(11px, 6.4cqw);
+    font-size: round(down, max(11px, 6.4cqw), 0.5px);
   }
 
   .card.card-lg .card-text {
     font-size: max(11px, 5.3cqw);
+    font-size: round(down, max(11px, 5.3cqw), 0.5px);
   }
 
   .card.card-md .card-text.text-dense {
@@ -1093,6 +1134,7 @@
 
   .card.card-lg .card-pt-face {
     font-size: max(11px, 7.6cqw);
+    font-size: round(down, max(11px, 7.6cqw), 0.5px);
   }
 
   .card.card-md.art-short .card-art {
