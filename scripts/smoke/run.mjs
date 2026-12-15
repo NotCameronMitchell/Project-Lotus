@@ -110,6 +110,9 @@ export class Smoke extends DuelBots(SmokeBase) {
       if (stage === 'ladder') await this.ladderToDuel();
       else if (stage === 'duel') {
         this.harvestMark = await this.cueMark();
+        // The run can end in this duel; its Run end then mounts (and plays its moment) at the
+        // duel's Continue, before fastForward could take a mark.
+        this.lastDuelMark = this.harvestMark;
         await this.playDuelUI();
       } else if (stage === 'reward') await this.rewardUI();
       else if (stage === 'victory' || stage === 'defeat') {
@@ -1251,6 +1254,10 @@ export class Smoke extends DuelBots(SmokeBase) {
 
   async fastForward() {
     log('fast-forwarding the rest of the run (AI on both seats)');
+    // A run lost (or won) in the last UI duel is already over: its Run end has mounted at that
+    // duel's Continue and played its moment, so the Run end cues count from before that duel.
+    const { stage } = await this.info();
+    const endedInUi = stage === 'victory' || stage === 'defeat';
     // Leave the run screens first so the duel screen's own AI driver can't race us.
     await this.page.evaluate(() => window.__lotus.store.actions.navigate('home'));
     await this.byTestId('home-screen').waitFor();
@@ -1258,7 +1265,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     log(`run over: ${r.end} after ${r.won} duel wins (${r.duels} fast duels, ${r.actions} AI actions)`);
     this.addProxy(r);
     this.checkErrors();
-    this.runEndMark = await this.cueMark();
+    this.runEndMark = endedInUi && this.lastDuelMark !== undefined ? this.lastDuelMark : await this.cueMark();
     await this.page.evaluate(() => window.__lotus.store.actions.continueRun());
   }
 
