@@ -1086,10 +1086,15 @@ export class Smoke extends DuelBots(SmokeBase) {
     await allCards();
     const again = (await fitStats()).measured - fit1.measured;
     if (again !== 0) fail(`opening the Herbarium's cards again measured ${again} card faces (fits are kept for the session)`);
+    await this.checkHerbariumFilters(allCards);
     // The new set shows as Small Hours, after Echoes (plan 3.1), as a filter and in the card details.
+    await this.tap(this.byTestId('codex-filter-open'));
+    await this.byTestId('codex-filter-sheet').waitFor();
     const sets = await page.locator('[data-testid^="codex-set-"]').allInnerTexts();
     if (sets.join('|') !== 'All sets|Echoes|Small Hours') fail(`the Herbarium's set filter reads "${sets.join(' · ')}", expected All sets · Echoes · Small Hours`);
     await this.tap(this.byTestId('codex-set-budding'));
+    await this.tap(this.byTestId('codex-filter-done'));
+    await this.byTestId('codex-filter-sheet').waitFor({ state: 'detached' });
     const smallHours = await allCards();
     if (smallHours !== 17) fail(`the Small Hours filter shows ${smallHours} cards, expected 17`);
     await this.tap(this.byTestId('codex-card').first());
@@ -1099,7 +1104,10 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.shot('codex-small-hours');
     await this.tap(this.byTestId('sheet-close'));
     await this.byTestId('codex-set-note').waitFor({ state: 'detached' });
+    await this.tap(this.byTestId('codex-filter-open'));
     await this.tap(this.byTestId('codex-set-all'));
+    await this.tap(this.byTestId('codex-filter-done'));
+    await this.byTestId('codex-filter-sheet').waitFor({ state: 'detached' });
     await allCards();
     await this.tap(this.byTestId('codex-tab-relics'));
     await this.byTestId('codex-relic').first().waitFor();
@@ -1145,6 +1153,71 @@ export class Smoke extends DuelBots(SmokeBase) {
       const text = (await badge.innerText()).trim();
       if (text !== `${want} can grow`) fail(`the can-grow badge reads "${text}", expected "${want} can grow"`);
     }
+  }
+
+  /**
+   * The Herbarium's filters (LR-14) and drawing (PF-02): one sticky row (five elements and
+   * Filter) that stays put while the cards scroll; the Filter sheet with type, Windsown or
+   * Handsown, rarity, keyword, Spur, unlocked or locked and set, and the count of active
+   * filters on its button; every card has a slot, but only faces near the screen are drawn.
+   */
+  async checkHerbariumFilters(allCards) {
+    const page = this.page;
+    const bar = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="codex-filterbar"]');
+      const kids = [...el.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+      const body = document.querySelector('.codex-screen .screen-body');
+      return {
+        h: el.getBoundingClientRect().height,
+        rows: new Set(kids.map((r) => Math.round(r.top))).size,
+        n: kids.length,
+        minTap: Math.min(...kids.map((r) => Math.min(r.width, r.height))),
+        right: Math.max(...kids.map((r) => r.right)),
+        width: document.documentElement.clientWidth,
+        outside: !body.contains(el),
+        slots: document.querySelectorAll('[data-testid="codex-card"]').length,
+        faces: document.querySelectorAll('[data-testid="codex-card"] .card').length,
+      };
+    });
+    if (bar.n !== 6 || bar.rows !== 1) fail(`the Herbarium's filter row has ${bar.n} buttons on ${bar.rows} lines (expected the five elements and Filter on one)`);
+    if (bar.right > bar.width + 0.5) fail(`the Herbarium's filter row runs ${Math.round(bar.right - bar.width)} px off screen`);
+    if (bar.minTap < 43.5) fail(`a Herbarium filter button is ${bar.minTap.toFixed(0)} px (44 px touch targets)`);
+    if (!bar.outside) fail('the Herbarium filter row scrolls with the cards');
+    if (bar.faces >= bar.slots) fail(`the Herbarium drew all ${bar.slots} faces on opening (only faces near the screen should draw)`);
+    if (await this.byTestId('codex-filter-count').count()) fail('the Filter button shows a count with no filter on');
+    // The sheet: every group, Windsown/Handsown and Spur included.
+    await this.tap(this.byTestId('codex-filter-open'));
+    await this.byTestId('codex-filter-sheet').waitFor();
+    for (const id of ['codex-type-rite', 'codex-speed-windsown', 'codex-speed-handsown', 'codex-rarity-mythic', 'codex-keyword-swift', 'codex-spur', 'codex-owned-locked', 'codex-set-budding']) {
+      if (!(await this.byTestId(id).count())) fail(`the Filter sheet has no ${id}`);
+    }
+    await this.tap(this.byTestId('codex-type-rite'));
+    await this.tap(this.byTestId('codex-speed-windsown'));
+    await this.tap(this.byTestId('codex-filter-done'));
+    await this.byTestId('codex-filter-sheet').waitFor({ state: 'detached' });
+    const count = (await this.byTestId('codex-filter-count').innerText()).trim();
+    if (count !== '2') fail(`the Filter button counts "${count}" active filters, expected 2`);
+    const windRites = await allCards();
+    const rites = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="codex-card"]')].map((el) => window.__lotus.engine.getCardDef(el.dataset.cardId)),
+    );
+    const wrong = rites.filter((c) => c.type !== 'rite' || c.speed !== 'windsown').map((c) => c.id);
+    if (!windRites || wrong.length) fail(`the Windsown rites filter shows ${windRites} cards, ${wrong.length} not Windsown rites (${wrong.slice(0, 3).join(', ')})`);
+    await this.shot('codex-filtered');
+    // An element on the row narrows further; tapping it again shows every element.
+    await this.tap(this.byTestId('codex-filter-tide'));
+    const tide = await allCards();
+    if (!(tide > 0 && tide < windRites)) fail(`Tide on top of Windsown rites shows ${tide} cards (of ${windRites})`);
+    await this.tap(this.byTestId('codex-filter-tide'));
+    if ((await allCards()) !== windRites) fail('tapping the lit element again did not show every element');
+    await this.tap(this.byTestId('codex-filter-open'));
+    await this.tap(this.byTestId('codex-filter-clear'));
+    await this.tap(this.byTestId('codex-filter-done'));
+    await this.byTestId('codex-filter-sheet').waitFor({ state: 'detached' });
+    if (await this.byTestId('codex-filter-count').count()) fail('Clear all left a filter count on the button');
+    const back = await allCards();
+    if (back !== bar.slots) fail(`after Clear all the Herbarium shows ${back} cards, expected ${bar.slots}`);
+    log(`Herbarium filters: one row (5 elements + Filter), ${windRites} Windsown rites, ${tide} of them Tide; ${bar.faces} of ${bar.slots} faces drawn on opening`);
   }
 
   /**

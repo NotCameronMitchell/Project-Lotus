@@ -1795,6 +1795,19 @@ button.kw-chip {
   color: var(--gold);
 }
 
+/* Card faces drawn once off screen at idle (warmFaces.tsx, PF-02). */
+.face-warmup {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  display: flex;
+  width: 240px;
+  height: 160px;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+}
+
 /* ---------- screen transitions (AF-11, 6.8) ----------
  * feel/transitions.ts sets data-nav on the root ("push" forward, "pop" back,
  * "fade" under calm motion) and runs a view transition: the new screen slides in

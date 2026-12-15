@@ -13,6 +13,7 @@ import type { NavKind, NavPlace } from './feel/transitions';
 import { Toast } from './components/Toast';
 import { HomeScreen } from './screens/HomeScreen';
 import { lazyScreen, preloadAtIdle } from './screens/parts/lazyScreen';
+import { warmCardFaces } from './screens/parts/warmFaces';
 import type { LazyScreen } from './screens/parts/lazyScreen';
 // The screens' and the duel's styles stay in the main stylesheet, in their old place in
 // the cascade (before card.css and styles.css, which main.tsx imports after this module),
@@ -73,8 +74,12 @@ const SettingsScreen = lazyScreen(() => import('./screens/SettingsScreen').then(
 /** `?gallery`: the hidden dev card gallery. */
 const Gallery = lazyScreen(() => import('./art/Gallery').then((m) => m.Gallery));
 
-/** Preload order: where a player most likely goes next from Home. */
-const PRELOAD: ReadonlyArray<LazyScreen<object>> = [
+/**
+ * Idle work after start, in order: warm the card face path (PF-02; most screens
+ * draw faces), then each screen's code, where a player most likely goes next from Home.
+ */
+const PRELOAD: ReadonlyArray<{ preload(): Promise<void> }> = [
+  { preload: warmCardFaces },
   LadderScreen,
   DuelScreen,
   DraftScreen,

@@ -1978,6 +1978,78 @@ button.status-cell:active {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* PF-02: an off-screen section skips style, layout and paint; its height is known
+     from its rows (CodexScreen sets --sec-h), so the scrollbar never jumps. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto var(--sec-h, 600px);
+}
+
+/* The sticky row (LR-14): the five elements, then the Filter button with its count. */
+.codex-filterbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px 8px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.codex-filterbar .chip-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 4px;
+}
+
+.codex-filterbar .chip-row .filter-chip {
+  flex: 1 0 44px;
+  min-width: 44px;
+  padding: 4px;
+}
+
+.filter-chip.filter-open {
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 4px 12px;
+}
+
+.filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg-0);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The Filter sheet: one group per filter, its chips wrapping. */
+.codex-filter-group .section-label {
+  margin-bottom: 8px;
+}
+
+.chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip-wrap .filter-chip {
+  flex: 0 0 auto;
+}
+
+.filter-glyph {
+  margin-right: 6px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.codex-filter-sheet .sheet-foot .btn-ghost {
+  flex: 0 0 auto;
 }
 
 .codex-section-head {
@@ -1989,18 +2061,23 @@ button.status-cell:active {
   font-weight: 800;
 }
 
-.codex-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px 8px;
-  justify-items: center;
+/* Rows, not one grid (PF-02): an off-screen row skips style, layout and paint, and
+   a row's height is known (--row-h, the card's), so nothing jumps as rows come near. */
+.codex-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.codex-grid .card {
-  --cw: calc((min(100vw, var(--app-max)) - 56px - var(--safe-left) - var(--safe-right)) / 3);
+.codex-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto var(--row-h, 154px);
 }
 
-.codex-grid .card-head .card-name {
+.codex-row .card-head .card-name {
   /* Hyphenate where the browser can; break-word (from styles.css) remains the fallback. */
   -webkit-hyphens: auto;
   hyphens: auto;
@@ -2024,13 +2101,29 @@ button.status-cell:active {
 
 .codex-slot {
   position: relative;
-  animation: fade-in calc(240ms * var(--anim)) ease-out both;
-  /* ~350 cards: off-screen ones skip style, layout and paint until scrolled near,
-     which makes the Codex open several times faster. The placeholder size is the
-     card's own (5:7); `auto` keeps the real size once a card has been shown. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto var(--slot-w, 110px) auto calc(var(--slot-w, 110px) * 1.4);
+  /* A slot is exactly its card (5:7) and contains it, so a face drawn into it (PF-02)
+     relayouts the slot alone, never the grid around it. */
+  width: var(--slot-w, 110px);
+  height: calc(var(--slot-w, 110px) * 1.4);
+  contain: strict;
   /* The slot carries data-fit-defer (cardFit.ts): its face's text fit waits until it nears the screen. */
+}
+
+/* A face fades in over its slot's silhouette when it nears the screen (PF-02). */
+.codex-slot > .card {
+  animation: fade-in calc(240ms * var(--anim)) ease-out both;
+}
+
+.codex-slot-ph {
+  width: var(--slot-w, 110px);
+  height: calc(var(--slot-w, 110px) * 1.4);
+  border-radius: calc(var(--slot-w, 110px) * 0.065);
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--el-a, var(--none-a)) 22%, var(--bg-1)),
+    color-mix(in srgb, var(--el-b, var(--none-b)) 18%, var(--bg-0))
+  );
+  box-shadow: inset 0 0 0 1px rgba(255, 241, 194, 0.12);
 }
 
 .codex-slot.is-locked .card {
