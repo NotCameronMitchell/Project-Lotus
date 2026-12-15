@@ -20,10 +20,10 @@ import {
   isWindsown,
   spurOptions,
   getCardDef,
-  getCastableCards,
+  getCastableCards as engineCastableCards,
   getEnergy,
   getEnergySources,
-  getPlayableShrines,
+  getPlayableShrines as enginePlayableShrines,
   getRelicDef,
   getSpiritView,
   getValidTargets,
@@ -287,6 +287,30 @@ export function shortfallText(s: EnergyShortfall | null): string | null {
   if (parts.length === 0) return 'Not enough energy';
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
   return `Need ${list}`;
+}
+
+/**
+ * PF-01: the engine's castable/playable queries, remembered per duel state. Engine states
+ * are immutable (every action returns a new one), and a render asks the same question for
+ * every hand card (`handLook` → `checkPlay`), the bar and the End-turn ring: without this a
+ * 9-card hand ran the full castable scan ~20 times in one render at the throttled tier.
+ */
+type PlayQueries = Partial<Record<PlayerId, { castable?: readonly string[]; shrines?: readonly string[] }>>;
+const playQueries = new WeakMap<DuelState, PlayQueries>();
+function queriesOf(state: DuelState, player: PlayerId): { castable?: readonly string[]; shrines?: readonly string[] } {
+  let byPlayer = playQueries.get(state);
+  if (!byPlayer) playQueries.set(state, (byPlayer = {}));
+  return (byPlayer[player] ??= {});
+}
+/** `getCastableCards`, remembered for this state (don't mutate the result). */
+export function getCastableCards(state: DuelState, player: PlayerId): readonly string[] {
+  const q = queriesOf(state, player);
+  return (q.castable ??= engineCastableCards(state, player));
+}
+/** `getPlayableShrines`, remembered for this state (don't mutate the result). */
+export function getPlayableShrines(state: DuelState, player: PlayerId): readonly string[] {
+  const q = queriesOf(state, player);
+  return (q.shrines ??= enginePlayableShrines(state, player));
 }
 
 /** Can the player play this hand card now, and if not, why (player-facing text)? */
