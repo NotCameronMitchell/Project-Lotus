@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { buildStamp, stampServiceWorkerSource } from '../../../../vite.config';
 
 const SW_SOURCE = readFileSync(new URL('../../../../public/sw.js', import.meta.url), 'utf8');
 const ORIGIN = 'https://garden.test';
@@ -124,7 +125,7 @@ class FakeServer {
 type Listener = (e: unknown) => void;
 
 /** One service worker instance: sw.js evaluated against the fakes. */
-function boot(server: FakeServer, cachesFake: FakeCaches, { active = false }: { active?: boolean } = {}) {
+function boot(server: FakeServer, cachesFake: FakeCaches, { active = false, source = SW_SOURCE }: { active?: boolean; source?: string } = {}) {
   const listeners = new Map<string, Listener[]>();
   let skipped = 0;
   const self = {
@@ -136,7 +137,7 @@ function boot(server: FakeServer, cachesFake: FakeCaches, { active = false }: { 
     },
     clients: { claim: async () => undefined },
   };
-  vm.runInNewContext(SW_SOURCE, {
+  vm.runInNewContext(source, {
     self,
     caches: cachesFake,
     fetch: server.fetch,
@@ -292,7 +293,7 @@ describe('service worker: updates (FC-08)', () => {
     const { sw } = await installed();
     const got: unknown[] = [];
     await sw.message({ type: 'lotus-sw-info' }, { postMessage: (m) => got.push(m) });
-    expect(got).toEqual([{ type: 'lotus-sw-info', version: expect.any(String), protocol: 1, entry: '/lotus/assets/index-a1.js' }]);
+    expect(got).toEqual([{ type: 'lotus-sw-info', version: expect.any(String), build: 'dev', protocol: 1, entry: '/lotus/assets/index-a1.js' }]);
   });
 
   it('reads the entry from index.html when there is no build manifest', async () => {
@@ -314,5 +315,26 @@ describe('service worker: updates (FC-08)', () => {
     expect(keys).not.toContain('lotus-v2-0.2.0-old');
     expect(keys).toContain('someone-else');
     expect(keys.filter((k) => k.startsWith('lotus-'))).toHaveLength(1);
+  });
+
+  it('the build stamps BUILD, so a new build is a new worker script with its own cache', async () => {
+    const a = buildStamp('{"index.html":{"file":"assets/index-a1.js"}}', '<html>a1</html>');
+    const b = buildStamp('{"index.html":{"file":"assets/index-b2.js"}}', '<html>b2</html>');
+    expect(a).toMatch(/^[0-9a-f]{12}$/);
+    expect(b).not.toBe(a);
+    expect(buildStamp('{"index.html":{"file":"assets/index-a1.js"}}', '<html>a1</html>')).toBe(a);
+
+    const stamped = stampServiceWorkerSource(SW_SOURCE, a);
+    expect(stamped).not.toBe(SW_SOURCE);
+    expect(stamped).toContain(`const BUILD = '${a}';`);
+    expect(() => stampServiceWorkerSource('const VERSION = 1;', a)).toThrow();
+
+    const cachesFake = new FakeCaches();
+    const sw = boot(new FakeServer(build('a1')), cachesFake, { source: stamped });
+    await sw.install();
+    expect((await cachesFake.keys()).some((k) => k.endsWith(`-${a}`))).toBe(true);
+    const got: Array<{ build: string }> = [];
+    await sw.message({ type: 'lotus-sw-info' }, { postMessage: (m) => got.push(m as { build: string }) });
+    expect(got[0].build).toBe(a);
   });
 });

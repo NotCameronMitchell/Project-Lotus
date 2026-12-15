@@ -2,6 +2,10 @@
  * Project Lotus service worker: offline play and update notices.
  *
  * - Versioned cache: bump VERSION on release; old caches are deleted on activate.
+ *   The build stamps BUILD (vite.config.ts, `stampServiceWorker`) with a hash of
+ *   its manifest and index.html, so every deploy that changes a file changes
+ *   this script too: the browser installs the new worker, which precaches the
+ *   new build (lazy chunks included) even when VERSION wasn't bumped.
  * - Precache (plan 7.2, 8.3 WP-16): index.html, plus every file of Vite's build
  *   manifest (`build.manifest: true` writes `.vite/manifest.json`): the entry
  *   chunk and its CSS, every lazy chunk and its CSS, the AI worker (an entry
@@ -34,7 +38,9 @@
  *   https://user.github.io/project-lotus/).
  */
 const VERSION = 'v2-0.2.0';
-const CACHE = `lotus-${VERSION}`;
+/** Replaced at build time with a hash of the build (see vite.config.ts); 'dev' in the source. */
+const BUILD = 'dev';
+const CACHE = `lotus-${VERSION}-${BUILD}`;
 /** Bump when the page ↔ worker messages change. 1: the update toast (FC-08). */
 const PROTOCOL = 1;
 const SCOPE = self.registration.scope;
@@ -198,7 +204,7 @@ self.addEventListener('message', (event) => {
     event.waitUntil(
       (async () => {
         const entry = await entryOf(await caches.open(CACHE));
-        const info = { type: 'lotus-sw-info', version: VERSION, protocol: PROTOCOL, entry };
+        const info = { type: 'lotus-sw-info', version: VERSION, build: BUILD, protocol: PROTOCOL, entry };
         if (port) port.postMessage(info);
         else if (event.source) event.source.postMessage(info);
       })(),
