@@ -12,7 +12,7 @@
  * While the first decision beat of an action plays, the board shows the staged state of
  * that moment (`useDuelFx().stage`, 5.3 and K4), and nothing can be played.
  */
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { REASONS, budView, canAttack, getCardDef, getEnergy, getOpponentDef, getSpiritViews, whoMustAct } from '../../engine';
 import type { Action, DuelState, OpponentDef, PlayerId, RunState, SpiritView, SpurOption, TargetRef } from '../../engine';
 import { actions, getDuelTally, getState, useStore } from '../store';
@@ -60,6 +60,9 @@ import type { SpiritUi } from './Field';
 import { Hand } from './Hand';
 import { HandPreview, HandPreviewScrim, previewCardWidth } from './HandPreview';
 import { TalismanRow } from './TalismanRow';
+import { Ticker } from './Ticker';
+import { nextRecentPlays } from './recentPlays';
+import type { RecentPlay } from './recentPlays';
 import { useAnimSpeed, useDuelFx, useEnemyDriver, useViewport, wakeStats } from './hooks';
 import { duelCue } from './cues';
 import { useBoardMotion } from './motionDom';
@@ -266,6 +269,14 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const slept = useRef<SleptLog>(EMPTY_SLEPT);
 
   const { fx, busyUntil, gameOverAt, stage, host, settled } = useDuelFx(live, ff ? speed / 3 : speed, enemyName);
+  // FC-10: the enemy's last plays, from each action's events (not kept across a reload).
+  const [recent, setRecent] = useState<readonly RecentPlay[]>([]);
+  const recentSeen = useRef(live);
+  useLayoutEffect(() => {
+    if (!live || recentSeen.current === live) return;
+    recentSeen.current = live;
+    setRecent((cur) => nextRecentPlays(cur, live));
+  }, [live]);
   // WP-10: lunges, shake, motes, draw flights and counter pulses (6.8), started on the timeline.
   const { calm } = useFeel();
   const screenRef = useRef<HTMLDivElement>(null);
@@ -1272,7 +1283,9 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         floats={fx.floats}
         flashes={fx.flashes}
         onPortrait={() => onPortrait('enemy')}
-        onFallen={() => setPanel('pile-enemy')}
+        onOpponent={() => setPanel('opponent')}
+        recent={recent}
+        onRecent={() => setPanel('log')}
         tillDawn={
           enemyTurn
             ? {
@@ -1289,6 +1302,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         finish={fx.finish[0] ?? null}
       />
       <div class="board" ref={boardRef}>
+        <Ticker notices={fx.notices} onMore={() => setPanel('log')} />
         <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} />
         <Field
           owner="enemy"
@@ -1302,7 +1316,15 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           focus={blockMode ? combatAttackers : undefined}
         />
         <BudFan rows={budRows} open={budTargets.size > 0} targets={budTargets} hot={hotKey} onTap={(id) => tryTarget({ kind: 'bud', id })} />
-        <PhaseBar budChip={budChip} dayDot={duel.phase === 'mulligan' ? null : model.dayDot} {...bar} badge={badge} beat={beat} wake={wake} />
+        <PhaseBar
+          budChip={budChip}
+          dayDot={duel.phase === 'mulligan' ? null : model.dayDot}
+          {...bar}
+          badge={badge}
+          beat={beat}
+          wake={wake}
+          banner={fx.banners.length ? fx.banners[fx.banners.length - 1] : null}
+        />
         <Field
           owner="player"
           views={playerViews}
@@ -1435,7 +1457,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         onTarget={(id) => tryTarget({ kind: 'bud', id })}
         onClose={closePanel}
       />
-      <LogSheet open={panel === 'log'} log={duel.log} onClose={closePanel} enemyName={enemyName} turn={duel.turn} />
+      <LogSheet open={panel === 'log'} log={duel.log} onClose={closePanel} enemyName={enemyName} enemyGlyph={opponent.glyph} turn={duel.turn} />
       <MenuSheet open={panel === 'menu'} onClose={closePanel} turn={duel.turn} />
       <PileSheet open={panel === 'pile-player'} title="Your Fallen pile" cards={duel.players.player.graveyard} onClose={closePanel} />
       <PileSheet

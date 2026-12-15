@@ -155,6 +155,7 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
   const buff = markOf(marks, ['buff']);
   const thorns = markOf(marks, ['thorns']);
   const fizzle = markOf(marks, ['fizzle']);
+  const badge = markOf(marks, ['badge']);
   const kws = view.keywords;
   const { shown: shownKws, more: moreKws, grid: kwGrid } = tileKeywords(kws, width);
   const temp = new Set(kws.filter((k) => !(def.keywords ?? []).includes(k)));
@@ -265,6 +266,11 @@ export function SpiritTile({ view, width, ui = {}, ghost, marks, floats, onTap, 
           {thorns && (
             <span class="spirit-thorns" style={{ '--fx-delay': `${thorns.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
               🌵
+            </span>
+          )}
+          {badge && (
+            <span class="spirit-badge" data-testid="notice-badge" style={{ '--fx-delay': `${badge.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
+              {badge.icon}
             </span>
           )}
           {fizzle && <span class="spirit-fizzle" data-testid="fizzle" style={{ '--fx-delay': `${fizzle.delay}ms` } as JSX.CSSProperties} aria-hidden="true" />}

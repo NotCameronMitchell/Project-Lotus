@@ -145,8 +145,13 @@ export interface FinishFx {
 export interface MarkFx {
   id: number;
   uid: string;
-  /** `fizzle`: an ability found no target (5.4a): a short puff on its source tile. */
-  cls: 'attack' | 'block' | 'arrive' | 'hit' | 'buff' | 'thorns' | 'fizzle';
+  /**
+   * `fizzle`: an ability found no target (5.4a): a short puff on its source tile.
+   * `badge`: LR-07: the ticker's line came from this tile: a badge pops on it.
+   */
+  cls: 'attack' | 'block' | 'arrive' | 'hit' | 'buff' | 'thorns' | 'fizzle' | 'badge';
+  /** The badge's glyph (`badge` only). */
+  icon?: string;
   delay: number;
 }
 
@@ -222,6 +227,8 @@ export interface BannerFx {
   mine: boolean;
   /** An extra turn (same player again): gold "Extra turn!" banner. */
   extra?: boolean;
+  /** How long it replaces the phase bar's contents (ms; set by the timeline, AF-10). */
+  life?: number;
   delay: number;
 }
 
@@ -232,6 +239,10 @@ export interface NoticeFx {
   icon?: string;
   /** gold: rare, big moments (extra turn, wheel). */
   tone?: 'gold';
+  /** LR-07: the tile the effect came from (a badge pops on it). */
+  uid?: string;
+  /** How long it shows (ms; set by the timeline). */
+  life?: number;
   delay: number;
 }
 
@@ -430,6 +441,8 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
   const ms = (n: number) => Math.round(n * speed);
   const entries: FxEntry[] = [];
   const add = <K extends FxKind>(kind: K, item: FxState[K][number], life: number) => {
+    if (kind === 'notices') (item as NoticeFx).life = life;
+    if (kind === 'banners') (item as BannerFx).life = life;
     const entry: FxEntry = { kind, item, end: item.delay + life };
     entries.push(entry);
     return entry;
@@ -446,8 +459,16 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
   };
   const ghosted = new Set<string>();
   const name = (p: PlayerId) => (p === 'player' ? 'You' : opts.enemyName);
-  const notice = (text: string, icon?: string, tone?: 'gold', life = 1800) => {
-    add('notices', { id: nextId(), text, ...(icon ? { icon } : {}), ...(tone ? { tone } : {}), delay: t }, ms(life));
+  // LR-07: the permanent whose Spur or ability is unfurling: its effects' notices badge its tile.
+  let sourceUid: string | null = null;
+  const onBoard = (uid: string) => [...next.players.player.spirits, ...next.players.enemy.spirits, ...next.players.player.talismans, ...next.players.enemy.talismans].some((x) => x.uid === uid);
+  const badge = (uid: string | null | undefined, icon: string | undefined) => {
+    if (uid && onBoard(uid)) add('marks', { id: nextId(), uid, cls: 'badge', icon: icon ?? '✦', delay: t }, ms(1100));
+  };
+  const notice = (text: string, icon?: string, tone?: 'gold', life = 1800, uid: string | null = sourceUid) => {
+    const src = uid && onBoard(uid) ? uid : null;
+    add('notices', { id: nextId(), text, ...(icon ? { icon } : {}), ...(tone ? { tone } : {}), ...(src ? { uid: src } : {}), delay: t }, ms(life));
+    badge(src, icon);
     bump(t + ms(700));
   };
   const cues: TimedCue[] = [];
@@ -760,7 +781,8 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         break;
       }
       case 'unfurled': {
-        removeFromBud(e.id);
+        const done = removeFromBud(e.id);
+        sourceUid = done && done.source.kind !== 'card' ? done.source.uid : null;
         add('buds', { id: nextId(), kind: 'peel', defId: e.defId, owner: e.player, delay: t, duration: ms(250) }, ms(250));
         cues.push({ id: 'bud.unfurl', at: t });
         bump(t + ms(250));
@@ -816,15 +838,20 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         break;
       case 'turnStart': {
         turnSeen = true;
+        sourceUid = null;
         phaseNow = 'main1';
         const mine = e.player === 'player';
         // Same player again (not the first turn after the opening hands): an extra turn.
         const extra = prev.phase !== 'mulligan' && prev.active === e.player && prev.turn >= 1;
         const text = extra ? 'Extra turn!' : mine ? 'Your turn' : `${opts.enemyName}'s turn`;
         const sub = extra ? `Turn ${e.turn} · ${mine ? 'you go again' : `${opts.enemyName} goes again`}` : `Turn ${e.turn}`;
-        add('banners', { id: nextId(), text, sub, mine, ...(extra ? { extra } : {}), delay: t }, ms(extra ? 1500 : 1100));
+        // AF-10: the banner replaces the phase bar's contents for as long as the turn's opening
+        // holds the board: 700 ms for yours (with the turn sound and a buzz), 900 for theirs.
+        const life = mine ? (extra ? 1000 : 700) : 900;
+        add('banners', { id: nextId(), text, sub, mine, ...(extra ? { extra } : {}), delay: t }, ms(life));
         cues.push({ id: mine ? 'turn.mine' : 'turn.theirs', at: t });
-        bump(t + ms(mine ? (extra ? 1000 : 700) : 900));
+        if (mine) buzzes.push({ name: 'light', at: t });
+        bump(t + ms(life));
         t += ms(mine ? (extra ? 450 : 250) : 450);
         break;
       }
@@ -1082,7 +1109,9 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
       pricked.length === 1 && thorny && victim
         ? `${thorny.def.name} pricks ${victim.def.name} (Nettle)`
         : `Nettle pricks ${pricked.length === 1 ? 'an attacker' : `${pricked.length} spirits`} for 1 damage`;
-    add('notices', { id: nextId(), text, icon: '🌵', delay: t }, ms(1800));
+    const thornyUid = onBoard(first.thorny) ? first.thorny : null;
+    add('notices', { id: nextId(), text, icon: '🌵', ...(thornyUid ? { uid: thornyUid } : {}), delay: t }, ms(1800));
+    badge(thornyUid, '🌵');
   }
   // Sacrifices: "You offer up X" (no event of its own: the engine logs it).
   for (const l of lines) {

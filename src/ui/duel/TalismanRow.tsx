@@ -17,6 +17,8 @@ import { producesLabel } from './Talismans';
 interface ChipProps {
   t: TalismanInPlay;
   mark?: MarkFx;
+  /** LR-07: the ticker's line came from this talisman. */
+  badge?: MarkFx;
   compact: boolean;
   gem?: 'ready' | 'sick';
   onGem?: (uid: string, el: HTMLElement) => void;
@@ -24,7 +26,7 @@ interface ChipProps {
   onOpen?: (uid: string) => void;
 }
 
-function TalismanChip({ t, mark, compact, gem, onGem, onOpen, paying }: ChipProps & { paying?: boolean }) {
+function TalismanChip({ t, mark, badge, compact, gem, onGem, onOpen, paying }: ChipProps & { paying?: boolean }) {
   const def = getCardDef(t.defId);
   const open = () => (onOpen ? onOpen(t.uid) : showCardDetail(def));
   const lp = useLongPress(open, { onClick: open });
@@ -48,6 +50,11 @@ function TalismanChip({ t, mark, compact, gem, onGem, onOpen, paying }: ChipProp
         <CardArt def={def} variant="portrait" foil={def.rarity === 'mythic'} />
       </span>
       {!compact && <span class="talisman-name">{def.name}</span>}
+      {badge && (
+        <span class="spirit-badge talisman-badge" data-testid="notice-badge" style={{ '--fx-delay': `${badge.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
+          {badge.icon}
+        </span>
+      )}
       {makes && (
         <span class={`talisman-makes ${makes === '✨' ? 'is-any' : ''}`} aria-hidden="true">
           {makes}
@@ -83,6 +90,7 @@ export function TalismanRow({ owner, talismans, marks, gems, onGem, onOpen, payi
             key={t.uid}
             t={t}
             mark={marks.find((m) => m.uid === t.uid && m.cls === 'arrive')}
+            badge={marks.find((m) => m.uid === t.uid && m.cls === 'badge')}
             compact={compact}
             gem={gems?.get(t.uid)?.state}
             onGem={onGem}

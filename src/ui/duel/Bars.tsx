@@ -8,10 +8,13 @@ import { elementClasses } from '../components/elements';
 import { RelicChip, RelicInfo } from '../components/RelicChip';
 import { Modal } from '../components/Sheet';
 import { useLongPress } from '../components/useLongPress';
+import { CardArt } from '../art/CardArt';
 import { BUTTON, GLIMPSE, STATIC } from './copy';
 import type { FinishFx, FlashFx, FloatFx, RollFx } from './fx';
+import { energyMeters, readySources, spentPips, tailwindOf } from './energyMeters';
+import type { EnergyMeter } from './energyMeters';
+import type { RecentPlay } from './recentPlays';
 import { groupShrines } from './logic';
-import type { ShrineGroup } from './logic';
 
 function Floats({ floats, at }: { floats: FloatFx[]; at: string }) {
   return (
@@ -283,6 +286,35 @@ export function TillDawnPill({ on, onTap }: { on: boolean; onTap: () => void }) 
   );
 }
 
+const NO_PLAYS: readonly RecentPlay[] = [];
+const PLAY_BADGE: Record<RecentPlay['status'], string> = { played: '', nipped: '🤏', dropped: '🍂' };
+
+/**
+ * FC-10: the enemy's last 4 plays as thumbnails, newest first (nipped and dropped ones keep a
+ * badge); one button that opens the log, where every line has tappable card chips.
+ */
+function RecentPlays({ plays, name, onTap }: { plays: readonly RecentPlay[]; name: string; onTap?: () => void }) {
+  const label = `${name}'s recent plays: ${plays
+    .map((p) => `${getCardDef(p.defId).name}${p.kind === 'spur' ? ' (Spur)' : ''}${p.status === 'nipped' ? ' (nipped)' : p.status === 'dropped' ? ' (dropped)' : ''}`)
+    .join(', ')}. Open the log`;
+  return (
+    <button type="button" class="recent-plays" data-testid="recent-plays" aria-label={label} title={label} onClick={onTap}>
+      <span class="recent-plays-in">
+        {plays.map((p) => {
+          const def = getCardDef(p.defId);
+          return (
+            <span key={p.id} class={`recent-play is-${p.status} ${elementClasses(def.elements)}`} data-testid="recent-play" data-status={p.status} aria-hidden="true">
+              <CardArt def={def} variant="portrait" />
+              {PLAY_BADGE[p.status] && <span class="recent-play-badge">{PLAY_BADGE[p.status]}</span>}
+              {p.kind === 'spur' && <span class="recent-play-badge is-spur">✴️</span>}
+            </span>
+          );
+        })}
+      </span>
+    </button>
+  );
+}
+
 export interface EnemyBarProps {
   duel: DuelState;
   opponent: OpponentDef;
@@ -291,7 +323,11 @@ export interface EnemyBarProps {
   floats: FloatFx[];
   flashes: FlashFx[];
   onPortrait: () => void;
-  onFallen: () => void;
+  /** LR-08: the opponent chip (hand, deck, Fallen pile) opens the opponent sheet. */
+  onOpponent: () => void;
+  /** FC-10: the enemy's last plays (newest first); tapping the strip opens the log. */
+  recent?: readonly RecentPlay[];
+  onRecent?: () => void;
   /** Till dawn (5.8): shown on the enemy's turn. */
   tillDawn?: { on: boolean; onTap: () => void } | null;
   /** The Glimpse's life delta of the enemy (5.6). */
@@ -301,7 +337,7 @@ export interface EnemyBarProps {
   finish?: FinishFx | null;
 }
 
-export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onFallen, tillDawn, glimpse, rolls, finish }: EnemyBarProps) {
+export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onOpponent, recent = NO_PLAYS, onRecent, tillDawn, glimpse, rolls, finish }: EnemyBarProps) {
   const ps = duel.players.enemy;
   return (
     <header class="duel-bar enemy-bar">
@@ -335,12 +371,22 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
           <EnemyEnergyPips duel={duel} />
         </div>
         <div class="bar-stats">
-          <span class="counter-wrap">
-            <Counter icon="hand" value={ps.hand.length} label="Cards in hand" at="hand:enemy" />
-            <Floats floats={floats} at="h:enemy" />
-          </span>
-          <Counter icon="deck" value={ps.deck.length} label="Cards in deck" at="deck:enemy" />
-          <Counter icon="fallen" value={ps.graveyard.length} label="Fallen pile" at="fallen:enemy" onClick={onFallen} />
+          {/* LR-08: hand, deck and Fallen pile in one chip that opens the opponent sheet. */}
+          <button
+            type="button"
+            class="opp-chip"
+            data-testid="opponent-chip"
+            aria-label={`${opponent.name}: ${ps.hand.length} in hand, ${ps.deck.length} in deck, ${ps.graveyard.length} in the Fallen pile. Details`}
+            onClick={onOpponent}
+          >
+            <span class="counter-wrap">
+              <Counter icon="hand" value={ps.hand.length} label="Cards in hand" at="hand:enemy" />
+              <Floats floats={floats} at="h:enemy" />
+            </span>
+            <Counter icon="deck" value={ps.deck.length} label="Cards in deck" at="deck:enemy" />
+            <Counter icon="fallen" value={ps.graveyard.length} label="Fallen pile" at="fallen:enemy" />
+          </button>
+          {recent.length > 0 && <RecentPlays plays={recent} name={opponent.name} onTap={onRecent} />}
           <span class="counter-wrap">
             <PoolChips pool={ps.pool} small />
             <Floats floats={floats} at="e:enemy" />
@@ -444,34 +490,39 @@ function RelicsButton({ relics }: { relics: readonly string[] }) {
   );
 }
 
-function ShrineChip({ group, flash, paying }: { group: ShrineGroup; flash: boolean; paying?: boolean }) {
-  const def = getCardDef(group.defId);
-  const lp = useLongPress(() => showCardDetail(def));
-  const spent = group.ready === 0;
+/** LR-09: one element's pip meter (shrines, energy talismans and the floating pool of it). */
+function EnergyMeterChip({ m, flash, spending, paying }: { m: EnergyMeter; flash: boolean; spending?: readonly number[]; paying?: boolean }) {
+  const lp = useLongPress(() => {
+    if (m.defId) showCardDetail(getCardDef(m.defId));
+  });
+  const label = `${m.name}: ${m.ready} of ${m.total} ready${m.pool ? `, ${m.pool} floating this turn` : ''}`;
   return (
     <span
-      class={`shrine-chip ${spent ? 'is-spent' : ''} ${flash ? 'is-new' : ''} ${paying ? 'is-paying' : ''}`}
+      class={`energy-meter shrine-chip ${m.ready === 0 ? 'is-spent' : ''} ${flash ? 'is-new' : ''} ${paying ? 'is-paying' : ''}`}
       data-paying={paying ? 'true' : undefined}
-      aria-label={`${def.name}: ${group.ready} of ${group.total} ready`}
-      title={`${def.name}: ${group.ready}/${group.total} ready`}
+      data-testid="energy-meter"
+      data-meter={m.key}
+      data-ready={m.ready}
+      aria-label={label}
+      title={label}
       {...lp}
     >
-      <span class={`shrine-chip-orb ${elementClasses(group.elements)}`} aria-hidden="true">
-        {group.elements.map((e) => (
-          <span key={e}>{ELEMENT_INFO[e].glyph}</span>
-        ))}
+      <span class={`energy-meter-orb ${m.key === 'any' ? 'is-any' : elementClasses(m.elements)}`} aria-hidden="true">
+        {m.glyph}
       </span>
-      <span class="shrine-chip-num">
-        {group.ready}
-        <span class="shrine-chip-total">/{group.total}</span>
+      <span class="energy-pips" aria-hidden="true">
+        {m.pips.map((p, i) => (
+          <span key={i} class={`energy-pip is-${p.kind} ${p.on ? 'is-on' : ''} ${spending?.includes(i) ? 'is-spending' : ''}`} />
+        ))}
       </span>
     </span>
   );
 }
 
 /**
- * Your energy bar: total energy ready (shrines, energy talismans and floating
- * energy), the floating pool as chips, then your shrines grouped by element.
+ * Your energy row (LR-09): the total first, then one pip meter per element (wrapping onto a
+ * second line rather than overflowing), the floating pool as glowing pips in its element's
+ * meter, and the Tailwind chip. Pips being spent flash.
  */
 export function ShrineRow({
   duel,
@@ -479,7 +530,6 @@ export function ShrineRow({
   floats = [],
   drop,
   paying,
-  vw,
 }: {
   duel: DuelState;
   newShrines: Set<string>;
@@ -487,37 +537,69 @@ export function ShrineRow({
   drop?: boolean;
   /** The sources a payment preview would exhaust (the stake prompt, 5.4d): outlined. */
   paying?: ReadonlySet<string>;
-  /**
-   * The viewport width (`useViewport`). Never `window.innerWidth` in a render: reading it
-   * forces a layout of everything the render has changed so far (PF-01).
-   */
-  vw: number;
+  /** Unused since LR-09 (the row wraps instead of measuring); kept for callers. */
+  vw?: number;
 }) {
   const ps = duel.players.player;
-  const groups = groupShrines(ps.shrines);
+  const meters = energyMeters(ps);
   const energy = getEnergy(duel, 'player').total;
-  const poolW = poolGroups(ps.pool).length * 46;
-  const width = groups.reduce((n, g) => n + (g.elements.length > 1 ? 74 : 66), 0) + 104 + poolW;
-  const room = Math.min(vw, 480) - 20;
-  const crowded = width > room;
-  const overflowing = crowded && width - 60 - groups.length * 8 > room;
+  const tailwind = tailwindOf(duel, energy);
+  // Pips that just went out flash once (a state change, so a later render can't cut it short).
+  const prevReady = useRef<Map<string, number> | null>(null);
+  const [spending, setSpending] = useState<Map<string, number[]>>(EMPTY_SPENT);
+  const readySig = meters.map((m) => `${m.key}:${m.ready - m.pool}`).join(',');
+  useLayoutEffect(() => {
+    const prev = prevReady.current;
+    prevReady.current = readySources(meters);
+    if (!prev) return undefined;
+    const spent = spentPips(prev, meters);
+    if (spent.size === 0) return undefined;
+    setSpending(spent);
+    const t = setTimeout(() => setSpending(EMPTY_SPENT), 700);
+    return () => clearTimeout(t);
+  }, [readySig]);
+  const pool = ps.pool.length;
   return (
-    <div class={`shrine-row ${crowded ? 'is-crowded' : ''} ${drop ? 'is-drop-zone' : ''}`} data-testid="player-shrines">
-      <span class="energy-total" aria-label={`${energy} energy ready`} title="Energy ready" data-testid="energy-total">
+    <div class={`shrine-row energy-row ${drop ? 'is-drop-zone' : ''}`} data-testid="player-shrines">
+      {/* The Tailwind chip (0b) is the total itself, while that energy can carry a Windsown card or Spur in. */}
+      <span
+        class={`energy-total ${tailwind !== null ? 'is-tailwind' : ''}`}
+        aria-label={
+          tailwind !== null
+            ? `Tailwind ${tailwind}: ready energy to carry a Windsown card or a Spur in${pool ? `, ${pool} of it floating this turn` : ''}`
+            : `${energy} energy ready${pool ? `, ${pool} of it floating this turn` : ''}`
+        }
+        title={tailwind !== null ? 'Tailwind: ready energy to carry a Windsown card or a Spur in' : 'Energy ready'}
+        data-testid="energy-total"
+        data-tailwind={tailwind !== null ? 'true' : undefined}
+      >
         <span class="energy-icon" aria-hidden="true">
-          ✦
+          {tailwind !== null ? '🌬️' : '✦'}
         </span>
         <span class="energy-num">{energy}</span>
-        <span class="energy-label">energy</span>
+        {tailwind !== null ? (
+          <span class="energy-label" data-testid="tailwind-chip">
+            Tailwind
+          </span>
+        ) : (
+          <span class="energy-label">energy</span>
+        )}
         <Floats floats={floats} at="e:player" />
       </span>
-      <PoolChips pool={ps.pool} />
-      <div class={`shrine-chips ${overflowing ? 'is-overflowing' : ''}`}>
-        {groups.length === 0 && <span class="faint tiny">No shrines yet: play one from your hand</span>}
-        {groups.map((g) => (
-          <ShrineChip key={g.key} group={g} flash={g.uids.some((u) => newShrines.has(u))} paying={!!paying && g.uids.some((u) => paying.has(u))} />
+      <div class="shrine-chips energy-meters">
+        {meters.length === 0 && <span class="faint tiny">No shrines yet: play one from your hand</span>}
+        {meters.map((m) => (
+          <EnergyMeterChip
+            key={m.key}
+            m={m}
+            flash={ps.shrines.some((s) => newShrines.has(s.uid) && m.uids.includes(s.uid))}
+            spending={spending.get(m.key)}
+            paying={!!paying && m.uids.some((u) => paying.has(u))}
+          />
         ))}
       </div>
     </div>
   );
 }
+
+const EMPTY_SPENT: Map<string, number[]> = new Map();

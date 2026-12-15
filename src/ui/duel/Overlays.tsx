@@ -313,25 +313,9 @@ function LifeNum({ n }: { n: LifeNumFx }) {
   );
 }
 
-/** "Your turn" banner, drawn across the phase bar (render inside the board). */
+/** The callouts over the board (AF-10: the turn banners now play inside the phase bar). */
 export function TurnBanners({ fx }: { fx: FxState }) {
-  return (
-    <>
-      {fx.banners.map((b) => (
-        <div
-          key={b.id}
-          class={`turn-banner ${b.mine ? 'is-mine' : 'is-theirs'} ${b.extra ? 'is-extra' : ''}`}
-          data-testid={b.extra ? 'extra-turn-banner' : undefined}
-          style={{ '--fx-delay': `${b.delay}ms` } as JSX.CSSProperties}
-          aria-hidden="true"
-        >
-          <span class="turn-banner-text title-display">{b.text}</span>
-          {b.sub && <span class="turn-banner-sub">{b.sub}</span>}
-        </div>
-      ))}
-      <Callouts callouts={fx.callouts} />
-    </>
-  );
+  return <Callouts callouts={fx.callouts} />;
 }
 
 /** The queued banners of 5.3 ("Old Ruo slips in!", "Blown in!", "X drops"): 900 ms each, one at a time. */
@@ -587,16 +571,6 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
       {fx.lifeNums.map((n) => (
         <LifeNum key={n.id} n={n} />
       ))}
-      {fx.notices.length > 0 && (
-        <div class="notices">
-          {fx.notices.map((n) => (
-            <div key={n.id} class={`notice ${n.tone ? `is-${n.tone}` : ''}`} style={{ '--fx-delay': `${n.delay}ms` } as JSX.CSSProperties}>
-              {n.icon && <span class="notice-icon">{n.icon}</span>}
-              {n.text}
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

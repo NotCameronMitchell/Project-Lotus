@@ -108,12 +108,13 @@
   color: #ffd0d8;
 }
 
+/* Not clipped: the opponent chip's and the recent-plays strip's 44 px tap areas reach past the
+   row (a clipping row would clip them too); the strip shrinks instead when the row is full. */
 .bar-stats {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  overflow: hidden;
 }
 
 .bar-counters {
@@ -261,6 +262,132 @@
 
 .enemy-bar .counter.is-button {
   background: rgba(255, 255, 255, 0.05);
+}
+
+/* LR-08: the opponent chip: hand, deck and Fallen pile in one button (opens the opponent
+   sheet), drawn 26 px tall with a 44 px tap area. */
+.opp-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 0 3px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.opp-chip::after {
+  content: '';
+  position: absolute;
+  inset: -9px -2px;
+}
+
+.opp-chip:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.opp-chip .counter {
+  min-height: 22px;
+}
+
+/* FC-10: the enemy's last plays, newest first, as one button that opens the log. */
+.recent-plays {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.recent-plays::after {
+  content: '';
+  position: absolute;
+  inset: -8px -11px -8px -2px;
+}
+
+.recent-plays-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px;
+}
+
+.recent-play {
+  position: relative;
+  flex: 0 0 auto;
+  width: 21px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 1px 3px rgba(0, 0, 0, 0.5);
+  animation: recent-in calc(300ms * var(--anim)) ease-out calc(900ms * var(--anim)) both;
+}
+
+.recent-play:not(:first-child) {
+  animation: none;
+}
+
+.recent-play .card-art-img {
+  position: absolute;
+  inset: 0;
+}
+
+.recent-play.is-nipped .card-art-img,
+.recent-play.is-dropped .card-art-img {
+  filter: saturate(0.35) brightness(0.6);
+}
+
+.recent-play-badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 13px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+
+.recent-play-badge.is-spur {
+  top: auto;
+  bottom: 1px;
+  transform: translateX(-50%);
+  font-size: 12px;
+}
+
+@keyframes recent-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+:root.calm-motion .recent-play {
+  animation-name: fade-in-only;
+}
+
+@keyframes fade-in-only {
+  from {
+    opacity: 0;
+  }
 }
 
 .player-bar .counter {
@@ -1280,22 +1407,19 @@
   opacity: 0.85;
 }
 
+/* LR-09: one pip meter per element; the meters wrap onto a second line rather than overflow. */
 .shrine-chips {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px 5px;
   flex: 1 1 auto;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
   padding: 2px 0;
 }
 
-.shrine-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.shrine-chip {
+.energy-meter {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1305,15 +1429,21 @@
   border-radius: 999px;
   border: 1px solid var(--panel-border-strong);
   background: rgba(255, 255, 255, 0.06);
-  font-weight: 900;
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: default;
+  -webkit-touch-callout: none;
+  user-select: none;
   transition: opacity calc(200ms * var(--anim)) ease;
 }
 
-.shrine-chip-orb {
+/* LR-08: a 44 px long-press area (the meter draws 32 px). */
+.energy-meter::after {
+  content: '';
+  position: absolute;
+  inset: -6px -2px;
+}
+
+.energy-meter-orb {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1328,52 +1458,107 @@
     inset 0 -2px 4px rgba(0, 0, 0, 0.25);
 }
 
-.shrine-chip-orb.el-dual {
-  font-size: 11px;
+.energy-meter-orb.el-dual {
+  font-size: 12px;
 }
 
-.shrine-chip-total {
-  color: var(--text-faint);
-  font-weight: 700;
-  font-size: 13px;
+.energy-meter-orb.is-any {
+  background: linear-gradient(135deg, rgba(255, 150, 200, 0.55), rgba(120, 230, 255, 0.5));
 }
 
-/* Many shrine groups on a narrow screen: drop the word "energy", tighten chips. */
-.shrine-row.is-crowded .energy-label {
-  display: none;
-}
-
-.shrine-row.is-crowded .shrine-chip {
+.energy-pips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 3px;
-  padding: 2px 7px 2px 2px;
-  font-size: 14px;
+  max-width: 128px;
 }
 
-.shrine-row.is-crowded .shrine-chip-orb {
-  min-width: 23px;
-  height: 23px;
-  font-size: 12px;
+/* A pip: filled when ready, hollow when spent. Talismans are diamonds; the pool glows. */
+.energy-pip {
+  position: relative;
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 243, 196, 0.55);
+  background: transparent;
 }
 
-.shrine-row.is-crowded .shrine-chip-total {
-  font-size: 12px;
+.energy-pip.is-on {
+  border-color: #fff3c4;
+  background: radial-gradient(circle at 35% 30%, #fffbe6, #f6d58e 55%, #d9a441);
+  box-shadow: 0 0 4px rgba(246, 213, 142, 0.55);
 }
 
-.shrine-chips.is-overflowing {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
+.energy-pip.is-talisman {
+  width: 11px;
+  height: 11px;
+  margin: 0 1px;
+  border-radius: 2px;
+  transform: rotate(45deg);
 }
 
-.shrine-chip.is-spent {
-  opacity: 0.5;
+.energy-pip.is-pool {
+  border-color: #ffd6f0;
+  background: radial-gradient(circle at 40% 35%, #ffffff, #ffd0ec 45%, #c88bff);
+  box-shadow:
+    0 0 6px 1px rgba(255, 233, 168, 0.9),
+    0 0 12px 2px rgba(255, 154, 213, 0.45);
+  animation: pip-glow calc(1800ms * var(--anim)) ease-in-out infinite;
 }
 
-.shrine-chip.is-spent .shrine-chip-orb {
-  filter: saturate(0.4) brightness(0.7);
+/* Pips being spent flash once as they go out. */
+.energy-pip.is-spending {
+  animation: pip-spend calc(650ms * var(--anim)) ease-out both;
 }
 
-.shrine-chip.is-new {
+@keyframes pip-spend {
+  0% {
+    background: #fffbe6;
+    box-shadow: 0 0 10px 3px rgba(255, 243, 196, 0.95);
+    transform: scale(1.35);
+  }
+  100% {
+    background: transparent;
+    box-shadow: none;
+    transform: scale(1);
+  }
+}
+
+@keyframes pip-glow {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+.duel-screen[data-idle] .energy-pip.is-pool,
+:root.calm-motion .energy-pip.is-pool {
+  animation: none;
+}
+
+:root.calm-motion .energy-pip.is-spending {
+  animation-duration: 1ms;
+}
+
+.energy-meter.is-spent .energy-meter-orb {
+  filter: saturate(0.5) brightness(0.75);
+}
+
+.energy-meter.is-new {
   animation: chip-new calc(800ms * var(--anim)) ease-out both;
+}
+
+/* Tailwind (0b): the total turns into the Tailwind chip outside your own time, while a
+   Windsown card or a Spur can use that energy. */
+.energy-total.is-tailwind {
+  border-color: rgba(140, 230, 255, 0.65);
+  background: linear-gradient(135deg, rgba(120, 220, 255, 0.2), rgba(180, 160, 255, 0.18));
+  color: #d8f6ff;
 }
 
 /* ---------- hand ---------- */
@@ -2257,21 +2442,95 @@
   color: var(--text-dim);
 }
 
-.notices {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(66px + var(--safe-top));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 0 16px;
+/* AF-10: the turn banner replaces the phase bar's contents (crossfade 150 ms), so nothing
+   overlaps the bar: the contents fade out as the banner fades in, and back at its end. */
+.phase-banner {
+  inset: 0;
+  top: 0;
+  z-index: 3;
+  min-height: 0;
+  padding: 4px 10px;
+  gap: 1px;
+  transform: none;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  animation:
+    phase-banner-in calc(150ms * var(--anim)) ease-out var(--fx-delay, 0ms) both,
+    phase-banner-out calc(150ms * var(--anim)) ease-in calc(var(--fx-delay, 0ms) + var(--life, 700ms) - 150ms * var(--anim)) forwards;
 }
 
-.notice {
+.phase-banner .turn-banner-text {
+  /* Room for the glow inside the clip (a long name still ends in an ellipsis). */
+  max-width: calc(100% + 40px);
+  margin: -6px -20px;
+  padding: 6px 20px;
+  font-size: clamp(20px, 6.4vw, 26px);
+}
+
+.phase-bar.has-banner > .phase-bud-slot,
+.phase-bar.has-banner > .phase-info,
+.phase-bar.has-banner > .phase-actions {
+  animation:
+    phase-contents-out calc(150ms * var(--anim)) ease-out var(--fx-delay, 0ms) both,
+    phase-contents-in calc(150ms * var(--anim)) ease-in calc(var(--fx-delay, 0ms) + var(--life, 700ms) - 150ms * var(--anim)) forwards;
+}
+
+@keyframes phase-banner-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes phase-banner-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes phase-contents-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes phase-contents-in {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+/* LR-07: one ticker line in a fixed slot under the enemy bar; the newest replaces the last. */
+.ticker {
+  position: absolute;
+  top: 3px;
+  left: 8px;
+  right: 8px;
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  height: 30px;
+  pointer-events: none;
+}
+
+.ticker-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   max-width: 100%;
-  padding: 6px 14px;
+  height: 30px;
+  padding: 0 6px 0 14px;
   border-radius: 999px;
   background: rgba(36, 22, 62, 0.95);
   border: 1px solid var(--panel-border-strong);
@@ -2279,9 +2538,71 @@
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
+  animation:
+    ticker-in calc(150ms * var(--anim)) ease-out both,
+    ticker-out calc(250ms * var(--anim)) ease-in calc(var(--life, 1800ms) - 250ms) forwards;
+}
+
+.ticker-line:not(:has(.ticker-more)) {
+  padding-right: 14px;
+}
+
+.ticker-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  animation: notice calc(1500ms * var(--anim)) ease-out var(--fx-delay, 0ms) both;
+}
+
+.ticker-icon {
+  flex: 0 0 auto;
+}
+
+.ticker-line.is-gold {
+  color: #ffe9a8;
+  border-color: rgba(246, 213, 142, 0.75);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.45),
+    0 0 14px rgba(246, 213, 142, 0.45);
+}
+
+/* "+2 more" opens the log: drawn 22 px, tapped through a 44 px area. */
+.ticker-more {
+  position: relative;
+  flex: 0 0 auto;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(214, 190, 255, 0.45);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.ticker-more::after {
+  content: '';
+  position: absolute;
+  inset: -11px -4px;
+}
+
+@keyframes ticker-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ticker-out {
+  to {
+    opacity: 0;
+  }
 }
 
 /* ---------- sheets ---------- */
@@ -2337,6 +2658,51 @@
 .log-line.is-theirs {
   border-left-color: rgba(255, 120, 150, 0.7);
   color: #f3dfe8;
+}
+
+/* FC-10: who the line is about, and tappable card names (a 44 px tall tap area each). */
+.log-actor {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: -4px;
+  font-size: 12px;
+  background: rgba(111, 224, 214, 0.18);
+}
+
+.log-actor.is-enemy {
+  background: rgba(255, 120, 150, 0.2);
+}
+
+.log-chip {
+  position: relative;
+  display: inline;
+  padding: 0 4px;
+  margin: 0 1px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(214, 190, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(214, 190, 255, 0.35);
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.log-chip::after {
+  content: '';
+  position: absolute;
+  inset: -12px -2px;
+}
+
+.log-chip:active {
+  background: rgba(214, 190, 255, 0.3);
 }
 
 .duel-menu-toggle {
@@ -2581,23 +2947,6 @@
   }
 }
 
-@keyframes notice {
-  0% {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  12% {
-    opacity: 1;
-    transform: none;
-  }
-  80% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
 /* Calm motion (6.8; the root class, see styles.css): the duel's ambient loops freeze. */
 :root.calm-motion .spirit.is-selectable .spirit-body,
 :root.calm-motion .spirit.is-target .spirit-body,
@@ -2667,7 +3016,7 @@ html.is-card-dragging * {
 }
 
 .shrine-row.is-drop-zone .shrine-chips {
-  border-radius: 999px;
+  border-radius: 18px;
   box-shadow: inset 0 0 0 2px rgba(111, 224, 214, 0.55);
   background: rgba(111, 224, 214, 0.08);
 }
@@ -3066,6 +3415,10 @@ html.is-card-dragging * {
   color: #ffe9a8;
 }
 
+.phase-banner.is-extra {
+  background: radial-gradient(ellipse at center, rgba(90, 62, 12, 0.85), rgba(70, 48, 8, 0.35) 70%, transparent);
+}
+
 /* ---------- the wheel ---------- */
 .vortex {
   position: absolute;
@@ -3112,26 +3465,7 @@ html.is-card-dragging * {
   animation: vortex-core var(--vortex-dur, 1400ms) ease-in-out var(--fx-delay, 0ms) both;
 }
 
-/* ---------- notices & log ---------- */
-.notice-icon {
-  margin-right: 6px;
-}
-
-.notice.is-gold {
-  /* Gold notices carry the big moments (extra turn, wheel): wrap to two lines rather than cut. */
-  white-space: normal;
-  text-align: center;
-  border-radius: 16px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  color: #ffe9a8;
-  border-color: rgba(246, 213, 142, 0.75);
-  box-shadow:
-    0 4px 14px rgba(0, 0, 0, 0.45),
-    0 0 16px rgba(246, 213, 142, 0.35);
-}
+/* ---------- log ---------- */
 
 .log-icon {
   margin-right: 5px;
@@ -3938,6 +4272,24 @@ html.is-card-dragging * {
   height: 44px;
 }
 
+/* LR-08: the enemy's chips draw 34 px (the board is short at 360×640) with a 44 px tap area. */
+.talisman-row-enemy .talisman-chip {
+  height: 34px;
+}
+
+.talisman-row-enemy .talisman-chip::after {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+
+/* The chips scroll sideways, which clips them: room for the tap area inside the scroller,
+   taken back from the row with negative margins. */
+.talisman-row-enemy .talisman-chips {
+  padding: 5px 0;
+  margin: -3px 0;
+}
+
 /* A talisman's Spur gem sits beside its chip, overlapping its edge by 8 px only, so the chip
    keeps a 44 px tap area for its details next to the 44 px gem (P3-PROD-09). */
 .talisman-chip.has-gem {
@@ -4432,6 +4784,70 @@ html.is-card-dragging * {
   animation: shake calc(380ms * var(--anim)) ease-in-out both;
 }
 
+/* LR-07: the ticker's line came from this tile: a badge pops on its top edge. */
+.spirit-badge {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 243, 196, 0.85);
+  background: rgba(36, 22, 62, 0.96);
+  box-shadow: 0 0 10px rgba(246, 213, 142, 0.6);
+  font-size: 13px;
+  line-height: 1;
+  pointer-events: none;
+  animation: badge-pop calc(1100ms * var(--anim)) ease-out var(--fx-delay, 0ms) both;
+}
+
+.talisman-badge {
+  top: -6px;
+  left: 14px;
+}
+
+@keyframes badge-pop {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.3);
+  }
+  18% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.2);
+  }
+  30%,
+  80% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.9);
+  }
+}
+
+:root.calm-motion .spirit-badge {
+  animation-name: badge-calm;
+}
+
+@keyframes badge-calm {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translateX(-50%);
+  }
+  15%,
+  80% {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
 /* An ability that finds no target: a grey puff on its source (5.4a). */
 .spirit-fizzle {
   position: absolute;
@@ -4632,7 +5048,7 @@ html.is-card-dragging * {
 }
 
 /* ---------- payment preview: the sources a Stake would spend (5.4d) ---------- */
-.shrine-chip.is-paying,
+.energy-meter.is-paying,
 .talisman-chip.is-paying {
   outline: 2px dashed var(--gold);
   outline-offset: 2px;
