@@ -2971,11 +2971,12 @@
 }
 
 /* ---------- drag to play ---------- */
-html.is-card-dragging,
-html.is-card-dragging * {
-  cursor: grabbing !important;
-  user-select: none !important;
-  -webkit-user-select: none !important;
+/* The held card holds the pointer's capture, so its cursor is the one shown during a mouse drag.
+   PF-01: no rule on every element here (`html.is-card-dragging *` restyled the whole page, 80+ ms
+   at 4x, as a drag began); the app root already turns text selection off. */
+.is-grabbed,
+.is-grabbed * {
+  cursor: grabbing;
 }
 
 /* Your side of the board while a card is held: release here to play it. */
@@ -4489,6 +4490,12 @@ html.is-card-dragging * {
 
 .spot.spot-enemy.is-budding.has-band {
   top: calc(var(--band-top) + var(--band-h) / 2);
+}
+
+/* Your own cast waits, hidden, for the frame that measures your half (PF-01). */
+.spot.spot-player.is-measuring {
+  visibility: hidden;
+  animation: none;
 }
 
 /* Your own cast mirrors it in your half (between the phase bar and your energy row), so it

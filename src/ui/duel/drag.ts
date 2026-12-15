@@ -284,7 +284,6 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
         window.removeEventListener('pointerup', onUp, true);
         window.removeEventListener('pointercancel', onCancel, true);
         window.removeEventListener('blur', onBlur);
-        document.documentElement.classList.remove('is-card-dragging');
       };
 
       const setPeek = (p: HandPeek | null) => {
@@ -306,6 +305,7 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
         } catch {
           /* already released */
         }
+        g.el.classList.remove('is-grabbed');
         gesture.current = null;
         detach();
       };
@@ -363,7 +363,9 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
         } catch {
           /* not capturable (synthetic pointer): window listeners still see it */
         }
-        document.documentElement.classList.add('is-card-dragging');
+        // The held card shows the grabbing cursor (it holds the pointer's capture). PF-01: only that
+        // card restyles; a rule on every element restyled the whole page as a drag began.
+        g.el.classList.add('is-grabbed');
         // 6.10 `card.lift`, 6.11 lift → light.
         duelCue('card.lift');
         buzzFor('card.lift');

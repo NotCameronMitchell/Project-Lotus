@@ -35,19 +35,41 @@ function enterFrame(time: number): void {
   }, 0);
 }
 
+/** True while a frame's `beforePaint` callbacks (and the microtasks they queue) run. */
+export function inBeforePaintFrame(): boolean {
+  return inFrame;
+}
+
+/** How a frame's callbacks run (renderTasks.ts: a render they ask for lands in that frame). */
+let frameWrap: ((fn: () => void) => void) | null = null;
+
+/** Set (or clear, with null) the wrapper every `beforePaint` callback runs through. */
+export function setFrameWrap(wrap: ((fn: () => void) => void) | null): void {
+  frameWrap = wrap;
+}
+
+const runInFrame = (fn: () => void): void => {
+  if (frameWrap) frameWrap(fn);
+  else fn();
+};
+
 /**
  * Runs `fn` before the next paint, in that frame's animation callbacks (at once inside one, or
  * where frames aren't available). With `canWait`, at once inside one only while the frame is
  * within its budget. Returns a function that cancels it if it hasn't run.
  */
 export function beforePaint(fn: () => void, canWait = false): () => void {
-  if (typeof requestAnimationFrame !== 'function' || (inFrame && (!canWait || now() - frameStart < FRAME_BUDGET_MS))) {
+  if (typeof requestAnimationFrame !== 'function') {
     fn();
+    return () => {};
+  }
+  if (inFrame && (!canWait || now() - frameStart < FRAME_BUDGET_MS)) {
+    runInFrame(fn);
     return () => {};
   }
   const id = requestAnimationFrame((time) => {
     enterFrame(time);
-    fn();
+    runInFrame(fn);
   });
   return () => cancelAnimationFrame(id);
 }

@@ -20,6 +20,7 @@ import { buzz, buzzFor, haptics, useFeel } from '../feel';
 import { duelPetals } from '../../run';
 import { Button } from '../components/Button';
 import { showCardDetail, useCardDetailOpen } from '../components/CardDetailSheet';
+import { installRenderTasks } from '../components/renderTasks';
 import { useBackLayer } from '../backNav';
 import { EnemyBar, PlayerBar, ShrineRow } from './Bars';
 import { BudChip, BudFan } from './BudChip';
@@ -200,6 +201,8 @@ function opponentFor(run: RunState): OpponentDef {
 /** The duel screen's content: the board, or a way home when there is no duel. */
 export function DuelBoardScreen() {
   const run = useStore((s) => s.run);
+  // PF-01: while the duel is up, a state change renders in a task of its own (renderTasks.ts).
+  useLayoutEffect(() => installRenderTasks(), []);
   if (!run || !run.duel) {
     return (
       <div class="screen screen-fixed duel-screen duel-missing">

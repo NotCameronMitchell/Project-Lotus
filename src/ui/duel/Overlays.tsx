@@ -1,6 +1,7 @@
 /** Full-board overlays: the opening hand (with who you face), game over, and the effects layer. */
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useBeforePaint } from '../components/beforePaint';
+import { renderInThisFrame } from '../components/renderTasks';
 import type { JSX } from 'preact';
 import { getGameDb } from '../../engine';
 import type { CardInstance, DuelState, OpponentDef, RelicDef } from '../../engine';
@@ -461,7 +462,8 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
   const spots = held && !fx.spots.some((s) => s.id === held.id) ? [...fx.spots, held] : fx.spots;
   const layer = useRef<HTMLDivElement>(null);
   const [band, setBand] = useState<EnemyBand | null>(null);
-  const [mine, setMine] = useState<PlayerBand | null>(null);
+  /** Your half, measured for the own casts showing now (`key`); `band` null: no room, centred. */
+  const [mine, setMine] = useState<{ key: string; band: PlayerBand | null } | null>(null);
   const enemyKey = spots
     .filter((s) => s.owner === 'enemy' && s.hold !== undefined)
     .map((s) => s.id)
@@ -478,15 +480,23 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
     // Re-measured while it shows: the bar can grow under it (a two-line hint once he slips in).
     const measure = () => {
       const next = measurePlayerBand(layer.current);
-      setMine((cur) => (cur && next && cur.top === next.top && cur.height === next.height ? cur : next));
+      setMine((cur) =>
+        cur && cur.key === ownKey && (cur.band === next || (cur.band && next && cur.band.top === next.top && cur.band.height === next.height))
+          ? cur
+          : { key: ownKey, band: next },
+      );
     };
     measure();
     const bar = document.querySelector('[data-testid="phase-bar"]');
     if (!bar || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(() => renderInThisFrame(measure));
     ro.observe(bar);
     return () => ro.disconnect();
   }, [ownKey]);
+  // Your own cast waits, hidden and empty, for the frame that measures your half (PF-01: the
+  // measure runs before that frame paints; a render can land between them), so it is never
+  // shown, nor its card laid out, in the wrong place.
+  const ownBand = mine && mine.key === ownKey ? mine.band : undefined;
   return (
     <div class="fx-layer" aria-hidden="true" ref={layer}>
       {fx.vortex.map((v) => (
@@ -525,13 +535,14 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
                   : {}),
               }
             : {}),
-          ...(s.owner === 'player' && mine ? { '--band-top': `${mine.top}px`, '--band-h': `${mine.height}px` } : {}),
+          ...(s.owner === 'player' && ownBand ? { '--band-top': `${ownBand.top}px`, '--band-h': `${ownBand.height}px` } : {}),
         } as JSX.CSSProperties;
-        const banded = enemy ? !!band : s.owner === 'player' && !!mine;
+        const banded = enemy ? !!band : s.owner === 'player' && !!ownBand;
+        const measuring = !enemy && s.owner === 'player' && ownBand === undefined;
         return (
           <div
             key={s.id}
-            class={`spot spot-${s.owner} ${enemy ? 'is-budding' : ''} ${banded ? 'has-band' : ''} ${isHeld ? 'is-held' : ''}`}
+            class={`spot spot-${s.owner} ${enemy ? 'is-budding' : ''} ${banded ? 'has-band' : ''} ${measuring ? 'is-measuring' : ''} ${isHeld ? 'is-held' : ''}`}
             data-spot-id={s.id}
             data-testid={enemy ? 'enemy-cast' : 'own-cast'}
             style={style}
@@ -548,11 +559,11 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
                   {s.detail && <div class="spot-detail">{s.detail}</div>}
                 </div>
               </>
-            ) : mine ? (
+            ) : measuring ? null : ownBand ? (
               // Your cast stays in your half, card beside its caption, so the phase bar above
               // ("Budding · …", "Old Ruo considers…") stays readable (P3-PROD-04).
               <>
-                <CardFace card={s.defId} size="md" width={ownCardWidth(mine)} onLongPress={false} />
+                <CardFace card={s.defId} size="md" width={ownCardWidth(ownBand)} onLongPress={false} />
                 <div class="spot-side">
                   <div class="spot-caption">{s.caption}</div>
                   {s.detail && <div class="spot-detail">{s.detail}</div>}

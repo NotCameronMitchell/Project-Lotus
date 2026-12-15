@@ -9,6 +9,7 @@ import type { FxEntry, FxKind, FxState } from './fx';
 import { duelBuzz, duelCue } from './cues';
 import { saysOf } from './pacing';
 import { aiClient } from './aiClient';
+import { renderInThisFrame } from '../components/renderTasks';
 import { EnemyDriver, lastApplied } from './driver';
 import type { DriverDeps } from './driver';
 
@@ -64,7 +65,8 @@ export function useElementSize<T extends HTMLElement>(ref: RefObject<T>): Size {
       window.addEventListener('resize', measure);
       return () => window.removeEventListener('resize', measure);
     }
-    const ro = new ResizeObserver(measure);
+    // A resize is seen in the frame that laid it out: its re-render lands before that paint.
+    const ro = new ResizeObserver(() => renderInThisFrame(measure));
     ro.observe(el);
     return () => ro.disconnect();
   }, [ref]);

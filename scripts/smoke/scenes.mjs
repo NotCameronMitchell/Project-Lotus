@@ -264,12 +264,14 @@ export class Scenes extends DuelBots(SmokeBase) {
     const arrow = (await this.duel()).players.player.hand.find((c) => c.defId === 'cinder_arrow').uid;
     // P3-PROD-04: your own cast never covers the phase bar (sampled every frame for 6 s). Each
     // frame is read in the task after it, so what it painted is measured: the spotlight measures
-    // its band in that frame's own callbacks (PF-01), which may run after this one.
+    // its band in that frame's own callbacks (PF-01), which may run after this one. Until then it
+    // waits hidden (a render task can land between the mount and that frame).
     await page.evaluate(() => {
       const rec = (window.__ownCast = { seen: false, over: 0 });
       const t0 = performance.now();
       const read = () => {
-        const spot = document.querySelector('[data-testid="own-cast"]')?.getBoundingClientRect();
+        const el = document.querySelector('[data-testid="own-cast"]');
+        const spot = el && getComputedStyle(el).visibility !== 'hidden' ? el.getBoundingClientRect() : null;
         const bar = document.querySelector('[data-testid="phase-bar"]')?.getBoundingClientRect();
         if (spot && bar && spot.width > 0) {
           rec.seen = true;

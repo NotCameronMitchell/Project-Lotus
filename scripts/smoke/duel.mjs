@@ -34,6 +34,36 @@ const TEXT_FLOOR_PX = 12;
 /** The duel bots as a mixin over `SmokeBase` (the meta session and the scenes both use them). */
 export const DuelBots = (Base) =>
   class extends Base {
+    /**
+     * PF-01: while the duel is up, a state change renders in a task of its own
+     * (components/renderTasks.ts). After a tap, wait for the frame that handles it (input is
+     * dispatched ahead of a frame's callbacks) and then for a posted message: posted messages run
+     * in order, so the render posted by the tap has run, and the next read sees the new board.
+     */
+    async tap(locator, opts = {}) {
+      await super.tap(locator, opts);
+      await this.renderSettled();
+    }
+
+    async renderSettled() {
+      await this.page
+        .evaluate(
+          () =>
+            new Promise((resolve) => {
+              const done = setTimeout(resolve, 1_000);
+              requestAnimationFrame(() => {
+                const ch = new MessageChannel();
+                ch.port1.onmessage = () => {
+                  clearTimeout(done);
+                  ch.port1.close();
+                  resolve();
+                };
+                ch.port2.postMessage(null);
+              });
+            }),
+        )
+        .catch(() => {});
+    }
 
     /**
      * 5.12's bar checks (common.mjs), then LR-01's 12 px text lint (WP-10) and LR-08's 44 px
