@@ -115,8 +115,15 @@ import './duel.css';
 
 type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | 'bud' | null;
 
-/** The staged arrival's last step (see `arrival` in DuelBoard): everything is mounted. */
-const ARRIVAL_DONE = 4;
+/**
+ * The duel's staged arrival (see `arrival` in DuelBoard), one step a frame: how many opening-hand
+ * faces the first steps draw (all from the step after), then the step each part of the board
+ * joins at. The last step has everything.
+ */
+const ARRIVAL_FACES = [2, 4];
+const ARRIVAL_BARS = 3;
+const ARRIVAL_FIELDS = 4;
+const ARRIVAL_DONE = 5;
 
 const FALLBACK_OPPONENT: OpponentDef = {
   id: 'unknown',
@@ -405,15 +412,18 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const opening = phase === 'mulligan';
   // PF-01 with AF-11 (the P6 gate): the ladder's view transition renders the duel's arrival in
   // one task, which at 4x throttle came to 200-250 ms with the whole board in it. A duel opens
-  // under its opening hand, which covers the board, so the board joins in stages, a task and a
-  // frame apart: the hand's first faces, then the rest of them, then the bars, then the fields,
-  // then the hand. A duel shown past its opening hand (a reload) mounts everything at once.
+  // under its opening hand, which covers the board, so the board joins in steps, a task and a
+  // frame apart (ARRIVAL_*): the opening hand's faces a few at a time, then the bars, then the
+  // fields, then the hand. The hand measures itself on mount, which lays it out in its render's
+  // task, so its paint is the next frame's alone. A duel shown past its opening hand (a reload)
+  // mounts everything at once.
   const [arrival, setArrival] = useState(() => (opening ? 0 : ARRIVAL_DONE));
   useEffect(() => {
     if (arrival < ARRIVAL_DONE) setArrival(arrival + 1);
   }, [arrival]);
-  const barsIn = arrival >= 2;
-  const fieldsIn = arrival >= 3;
+  const openingFaces = arrival < ARRIVAL_FACES.length ? ARRIVAL_FACES[arrival] : undefined;
+  const barsIn = arrival >= ARRIVAL_BARS;
+  const fieldsIn = arrival >= ARRIVAL_FIELDS;
   const handIn = arrival >= ARRIVAL_DONE;
   const detailOpen = useCardDetailOpen();
   // The enemy waits while the player reads something (any sheet or menu is open),
@@ -1479,7 +1489,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           onKeep={() => act({ type: 'keepHand', player: me })}
           onReplant={() => act({ type: 'mulligan', player: me })}
           onOpponent={() => setPanel('opponent')}
-          faces={arrival === 0 ? 2 : undefined}
+          faces={openingFaces}
         />
       )}
       {live.winner && showOver && (
