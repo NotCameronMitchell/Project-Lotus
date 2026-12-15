@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX, Ref } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { cardTypeLabel, cardTypeLine, describeCard, orderedKeywords } from '../../data';
+import { cardTypeLabel, cardTypeLine, describeCard, orderedKeywords, speedOf } from '../../data';
 import { KEYWORD_INFO, tryGetCardDef } from '../../engine';
 import type { CardDef, Keyword } from '../../engine';
 import { CardArt } from '../art/CardArt';
@@ -53,6 +53,90 @@ export interface CardFaceProps {
   style?: JSX.CSSProperties;
   /** Turn off the mythic foil sheen (e.g. on a drag ghost). Default false. */
   noFoil?: boolean;
+  /**
+   * The compact face (plan LR-12): an md face narrower than COMPACT_MAX_W shows only the
+   * art, name, cost, P/T, keyword icons and a one-line summary, at a readable size.
+   * Default: on for faces sized by CSS (no `width`; the card's own width decides, through a
+   * container query), off for faces given a `width` (the duel sizes its own). Meta screens
+   * pass `compact` with their width.
+   */
+  compact?: boolean;
+}
+
+/** Below this card width (px) an md face may turn compact (plan LR-12); at and above it, no card text is under 11 px. */
+export const COMPACT_MAX_W = 150;
+
+/** Whether an md face of this width renders the compact layout (known in JS only when the width is). */
+export function isCompactFace(size: CardSize, width: number | undefined, compact: boolean | undefined): boolean {
+  return size === 'md' && compact === true && width !== undefined && width <= COMPACT_MAX_W - 0.5;
+}
+
+/** The face may turn compact below COMPACT_MAX_W: by its known width, or by CSS when no width is given. */
+function mayCompact(size: CardSize, width: number | undefined, compact: boolean | undefined): boolean {
+  return size === 'md' && (compact ?? width === undefined);
+}
+
+/** Long trigger labels and the short ones the Bud rows use (5.4a), for the compact summary. */
+const SHORT_LABELS: Array<[RegExp, string]> = [
+  [/^After each rite you cast unfurls:/, 'After a rite:'],
+  [/^Whenever (?:another|a) spirit arrives under your control:/, 'Spirit joins:'],
+  [/^Whenever (?:another|a) spirit you control falls:/, 'Spirit falls:'],
+  [/^On arrival and whenever (?:another|a) spirit you control falls:/, 'On arrival, spirit falls:'],
+];
+
+/** Phrases the compact summary shortens (the meaning stays; the full text is in the preview). */
+const SHORT_PHRASES: Array<[RegExp, string]> = [
+  [/^Exhaust it for 1 /, 'Gives 1 '],
+  [/\bDeal (\d+) damage to\b/g, 'Deal $1 to'],
+  [/\btarget (enemy|friendly|exhausted enemy|exhausted) spirit\b/gi, 'a $1 spirit'],
+  [/\btarget spirit\b/gi, 'a spirit'],
+  [/\btarget enemy\b/gi, 'an enemy'],
+  [/\bany target\b/g, 'anything'],
+  [/\ba (enemy|exhausted)\b/gi, 'an $1'],
+  [/ (\d+\/\d+) (?:Bloom|Tide|Shade|Ember|Stone) (\w+) token(s?)\b/g, ' $1 $2$3'],
+  [/ (\d+\/\d+) (\w+) token(s?)\b/g, ' $1 $2$3'],
+  [/\bEach (other )?spirit you control gets\b/gi, 'Your $1spirits get'],
+  [/\bEach (other )?spirit you control gains\b/gi, 'Your $1spirits gain'],
+  [/\b(Your (?:other )?spirits get [^.]*?) and gains\b/g, '$1 and gain'],
+  [/\bPut a random (\w+) card from your deck into your hand\b/gi, 'Draw a random $1'],
+  [/\bReturn a random spirit card from your Fallen(?: pile)? to your hand\b/gi, 'Return a random spirit from your Fallen'],
+  [/\bfrom your Fallen pile\b/g, 'from your Fallen'],
+  [/\bOffer up your weakest (other )?spirit \(tokens first\)/gi, 'Offer your weakest $1spirit'],
+  [/\bto its owner's hand\b/g, 'to hand'],
+  [/\bYour opponent loses (\d+) life and you gain \1 life\b/gi, 'Opponent loses $1, you gain $1'],
+  [/\bYour opponent\b/g, 'Opponent'],
+  [/\byour opponent\b/g, 'the opponent'],
+];
+
+/**
+ * A rules line made terse for the compact face's single line: the trigger label of the
+ * Bud rows ("After a rite:"), shorter phrases ("Deal 2 to an enemy spirit"), no final stop.
+ */
+export function terseRules(line: string): string {
+  let out = line;
+  for (const [re, short] of SHORT_LABELS) out = out.replace(re, short);
+  for (const [re, short] of SHORT_PHRASES) out = out.replace(re, short);
+  out = out.replace(/\.$/, '');
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
+/**
+ * The compact face's one-line summary (plan LR-12): the first rules line that isn't the
+ * keyword line, made terse; else the keyword names (a keyword-only spirit); else the type
+ * line. The card cuts it to one line (the full text is in the preview and the details).
+ */
+export function compactSummary(def: CardDef): string {
+  const kws = def.type !== 'shrine' ? orderedKeywords(def.keywords ?? []) : [];
+  const kwLine = kws.map((k) => KEYWORD_INFO[k].name).join(', ');
+  const lines = describeCard(def).filter((l) => l !== kwLine);
+  if (lines.length > 0) return terseRules(lines[0]);
+  if (kwLine) return kwLine;
+  return cardTypeLine(def);
+}
+
+/** Every rules line of a face, for the compact summary's tooltip and screen readers. */
+function fullRules(def: CardDef): string {
+  return describeCard(def).join(' ');
 }
 
 /** Rules lines that start with a trigger or Spur label ("On arrival:", "Whenever …:", "After each rite you cast unfurls:", "Spur 2🔥:"). */
@@ -120,7 +204,10 @@ const TYPE_MARK: Partial<Record<CardDef['type'], string>> = { rite: '✦', talis
  * banner with cost gems, a procedural illustration (see ../art), a type bar with
  * the rarity gem, a parchment rules box with keyword chips and flavor, and a
  * power/toughness shield. Mythic cards get an animated foil sheen.
- * sm shows only the art, name, cost, keyword glyphs and power/toughness.
+ * sm shows only the art, name, cost, keyword glyphs and power/toughness; an md face
+ * below 150 px that may turn compact shows the compact face (plan LR-12: art, name,
+ * cost, P/T, keyword icons and a one-line summary), and at 150 px and wider no text
+ * is under 11 px (card.css).
  * Long-press (or right-click / the ⓘ button) opens the CardDetailSheet.
  */
 export function CardFace(props: CardFaceProps) {
@@ -141,8 +228,12 @@ export function CardFace(props: CardFaceProps) {
     class: cls,
     style,
     noFoil,
+    compact,
   } = props;
   const def = resolveDef(card);
+  // Compact (LR-12): known from the width, or left to the card's container query (no width).
+  const knownCompact = isCompactFace(size, width, compact);
+  const canCompact = mayCompact(size, width, compact);
 
   const openDetail = () => {
     if (!def) return;
@@ -163,7 +254,8 @@ export function CardFace(props: CardFaceProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const typeRef = useRef<HTMLSpanElement>(null);
   const shownKeywords = props.keywords ?? def?.keywords ?? [];
-  const key = fitKey(def?.id, size, width, shownKeywords);
+  // A compact face has no rules box: nothing to fit, so no measuring (key '' starts settled).
+  const key = knownCompact ? '' : fitKey(def?.id, size, width, shownKeywords);
   const cacheable = width !== undefined;
   const [fitState, setFitState] = useState<FitState>(() => startFit(key, cacheable));
   const fit = fitState.key === key ? fitState : startFit(key, cacheable);
@@ -251,7 +343,9 @@ export function CardFace(props: CardFaceProps) {
     `rarity-${def.rarity}`,
     elementClasses(def.elements),
     def.token ? 'card-token' : '',
-    size !== 'sm' ? fitAt.art : '',
+    size !== 'sm' && !knownCompact ? fitAt.art : '',
+    canCompact ? 'can-compact' : '',
+    knownCompact ? 'is-compact' : '',
     selected ? 'is-selected' : '',
     disabled ? 'is-disabled' : '',
     glow ? 'is-glow' : '',
@@ -339,6 +433,62 @@ export function CardFace(props: CardFaceProps) {
     );
   }
 
+  // Compact pieces (LR-12): keyword icons and the rarity gem over the art, a one-line summary.
+  // A Windsown rite shows its 🌬️ too, since the compact face has no type line (5.5, AU-02).
+  const icons: Array<{ key: string; glyph: string; name: string }> = [];
+  if (canCompact) {
+    if (def.type === 'rite' && speedOf(def) === 'windsown') icons.push({ key: 'speed', glyph: KEYWORD_INFO.windsown.glyph, name: 'Windsown rite' });
+    for (const k of keywords) icons.push({ key: k, glyph: KEYWORD_INFO[k].glyph, name: KEYWORD_INFO[k].name });
+  }
+  const shownIcons = icons.length > 4 ? icons.slice(0, 3) : icons;
+  const compactBits = canCompact && (
+    <>
+      {icons.length > 0 && (
+        <span class="card-kw-icons" role="img" aria-label={icons.map((i) => i.name).join(', ')}>
+          {shownIcons.map((i) => (
+            <span key={i.key} class="card-kw-icon" aria-hidden="true">
+              {i.glyph}
+            </span>
+          ))}
+          {icons.length > shownIcons.length && (
+            <span class="card-kw-icon card-kw-more" aria-hidden="true">
+              +{icons.length - shownIcons.length}
+            </span>
+          )}
+        </span>
+      )}
+      <span class={`card-gem card-gem-art gem-${def.rarity}`} aria-hidden="true" />
+    </>
+  );
+  const summary = canCompact && (
+    <p class="card-summary" title={fullRules(def)}>
+      {compactSummary(def)}
+    </p>
+  );
+
+  if (knownCompact) {
+    return (
+      <div class={classes} style={mergedStyle} role={role} aria-label={def.name} aria-disabled={disabled || undefined} {...keyProps} {...lp}>
+        <div class="card-inner">
+          <div class="card-head">
+            <span class="card-name">{def.name}</span>
+          </div>
+          <div class="card-art">
+            <CardArt def={def} />
+            <CostPips cost={def.cost} size="sm" class="card-cost" showZero={freeShown} />
+            {compactBits}
+          </div>
+          {summary}
+          {foilLayer}
+        </div>
+        {pt}
+        {count !== undefined && <span class="card-count">×{count}</span>}
+        {infoBtn}
+        {children}
+      </div>
+    );
+  }
+
   return (
     <div class={classes} style={mergedStyle} role={role} aria-label={def.name} aria-disabled={disabled || undefined} {...keyProps} {...lp}>
       <div class="card-inner">
@@ -348,6 +498,7 @@ export function CardFace(props: CardFaceProps) {
         <div class="card-art">
           <CardArt def={def} />
           <CostPips cost={def.cost} size={size === 'lg' ? 'md' : 'sm'} class="card-cost" showZero={freeShown} />
+          {compactBits}
         </div>
         <div class="card-typeline">
           <TypeLine def={def} dots={fit.dots} typeRef={typeRef} />
@@ -372,6 +523,7 @@ export function CardFace(props: CardFaceProps) {
             {def.flavor && <p class="card-flavor">{def.flavor}</p>}
           </div>
         </div>
+        {summary}
         {foilLayer}
       </div>
       {pt}

@@ -126,34 +126,16 @@
   font-size: 13px;
 }
 
-/* ---------- offer grid (draft & reward) ---------- */
+/* ---------- offer grid (Sowing & Harvest, plan LR-17) ---------- */
+/* OfferGrid passes the columns and the card width (offerLayout): 3-across, 2×2 for four. */
 .offer-grid {
-  /* Two cards per row; shrink so two rows fit under the header and above the footer. */
-  --offer-pad: 44px;
-  --offer-cw: clamp(
-    118px,
-    min(calc((min(100vw, var(--app-max)) - var(--offer-pad)) / 2), calc((100dvh - 270px) * 0.357)),
-    196px
-  );
-  display: flex;
-  flex-wrap: wrap;
+  --offer-cols: 3;
+  --offer-cw: 104px;
+  display: grid;
+  grid-template-columns: repeat(var(--offer-cols), var(--offer-cw));
   justify-content: center;
-  gap: 14px 12px;
+  gap: 8px;
   padding-top: 4px;
-}
-
-.reward-section .offer-grid {
-  --offer-pad: 72px;
-  --offer-cw: clamp(118px, calc((min(100vw, var(--app-max)) - var(--offer-pad)) / 2), 190px);
-}
-
-.offer-wrap {
-  width: 100%;
-}
-
-/* Fallback size until the grid has been measured (OfferGrid then passes an exact width). */
-.offer-grid .card {
-  --cw: var(--offer-cw);
 }
 
 .offer-slot {
@@ -161,39 +143,137 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   animation: deal-in calc(380ms * var(--anim)) cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
   animation-delay: calc(var(--i, 0) * 70ms * var(--anim));
 }
 
+/* The Harvest reveal deals face-down cards that flip one by one (no second deal-in). */
+.offer-slot.is-revealed {
+  animation: none;
+}
+
+.offer-face {
+  position: relative;
+  perspective: 600px;
+}
+
+.offer-slot.is-revealed.is-up .offer-face .card {
+  animation: card-flip calc(340ms * var(--anim)) cubic-bezier(0.3, 0.8, 0.4, 1) both;
+}
+
+@keyframes card-flip {
+  from {
+    transform: rotateY(90deg) scale(0.96);
+  }
+  to {
+    transform: none;
+  }
+}
+
 .offer-grid .card.is-selected {
-  transform: translateY(-3px) scale(1.025);
+  transform: translateY(-4px) scale(1.04);
+  z-index: 2;
 }
 
 .offer-grid.has-selection .offer-slot:not(.is-picked) .card {
-  filter: saturate(0.55) brightness(0.72);
+  filter: saturate(0.6) brightness(0.75);
 }
 
-.offer-check {
+.offer-grid.is-locked .card {
+  pointer-events: none;
+}
+
+/* The deal glint (AF-12): a soft sweep; gold for a rare, an iridescent burst for a mythic. */
+.offer-glint {
   position: absolute;
-  top: -12px;
-  left: 50%;
-  margin-left: -15px;
-  z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
+  inset: 0;
+  z-index: 3;
+  border-radius: calc(var(--offer-cw) * 0.07);
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.offer-glint::before {
+  content: '';
+  position: absolute;
+  inset: -20% -60%;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.55) 50%, transparent 62%);
+  transform: translateX(-60%);
+}
+
+.offer-glint {
+  animation: glint-show calc(900ms * var(--anim)) ease-out both;
+  animation-delay: calc((var(--i, 0) * 70ms + 220ms) * var(--anim));
+}
+
+.offer-glint::before {
+  animation: glint-sweep calc(900ms * var(--anim)) ease-out both;
+  animation-delay: inherit;
+}
+
+.offer-glint.glint-rare::before {
+  background: linear-gradient(105deg, transparent 34%, rgba(255, 226, 140, 0.9) 50%, transparent 66%);
+}
+
+.offer-glint.glint-rare {
+  box-shadow: inset 0 0 0 2px rgba(246, 213, 142, 0.9), 0 0 22px rgba(246, 213, 142, 0.75);
+}
+
+.offer-glint.glint-mythic {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.8), 0 0 28px rgba(180, 140, 255, 0.85);
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.55), transparent 60%);
+}
+
+.offer-glint.glint-mythic::before {
+  inset: -40%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(255, 120, 200, 0.55),
+    rgba(120, 200, 255, 0.55),
+    rgba(140, 255, 180, 0.55),
+    rgba(255, 230, 120, 0.55),
+    rgba(200, 140, 255, 0.55),
+    rgba(255, 120, 200, 0.55)
+  );
   border-radius: 50%;
-  font-size: 16px;
-  font-weight: 900;
-  color: #2a0d2e;
-  background: linear-gradient(135deg, #fff, var(--accent));
-  box-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.5),
-    0 0 12px rgba(246, 165, 214, 0.7);
-  animation: card-pop calc(240ms * var(--anim)) ease-out both;
+  animation-name: glint-burst;
+}
+
+@keyframes glint-show {
+  0% {
+    opacity: 0;
+  }
+  20%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes glint-sweep {
+  from {
+    transform: translateX(-60%);
+  }
+  to {
+    transform: translateX(60%);
+  }
+}
+
+@keyframes glint-burst {
+  from {
+    transform: scale(0.2) rotate(0deg);
+  }
+  to {
+    transform: scale(1.2) rotate(140deg);
+  }
+}
+
+:root.calm-motion .offer-glint {
+  display: none;
 }
 
 .offer-owned {
@@ -202,6 +282,7 @@
   background: rgba(255, 255, 255, 0.07);
   color: var(--text-dim);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 @keyframes deal-in {
@@ -215,11 +296,214 @@
   }
 }
 
-/* ---------- draft ---------- */
+/* A face-down card (the Harvest deal). */
+.card.card-back {
+  --cw: 104px;
+  width: var(--cw);
+  height: calc(var(--cw) * 1.4);
+  border-radius: calc(var(--cw) * 0.07);
+  background:
+    radial-gradient(circle at 50% 42%, rgba(246, 165, 214, 0.35), transparent 55%),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.05) 0 6px, transparent 6px 12px),
+    linear-gradient(160deg, var(--plum), var(--indigo));
+  box-shadow:
+    inset 0 0 0 2px rgba(246, 213, 142, 0.55),
+    0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+.card.card-back .card-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.card-back-mark {
+  font-size: calc(var(--cw) * 0.34);
+  filter: drop-shadow(0 0 8px rgba(246, 165, 214, 0.7));
+}
+
+/* The large preview of the selected card (LR-12): at least 150 px wide, above Take. */
+.offer-preview {
+  display: flex;
+  justify-content: center;
+  padding-top: 10px;
+}
+
+.offer-preview-hole {
+  width: var(--pw);
+  height: var(--ph);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px;
+  border-radius: calc(var(--pw) * 0.07);
+  border: 2px dashed rgba(214, 190, 255, 0.22);
+  text-align: center;
+}
+
+.offer-preview-hole > span {
+  font-size: 28px;
+  opacity: 0.5;
+}
+
+.offer-preview-card {
+  animation: card-pop calc(220ms * var(--anim)) ease-out both;
+}
+
+/* ---------- the Sowing (draft) ---------- */
 .draft-screen .topbar-title,
 .ladder-screen .topbar-title {
   max-width: 66vw;
   font-size: 17px;
+}
+
+.sow-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  /* Room for the Take footer. */
+  padding-bottom: 8px;
+}
+
+.sow-stage {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.sow-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sow-hint-text {
+  min-width: 0;
+}
+
+.sow-hint .btn {
+  flex: none;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/* The sticky deck strip (FC-14): progress, count, element pips, curve, shrine split. */
+.deck-strip {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 16px 6px;
+  background: linear-gradient(180deg, rgba(20, 14, 40, 0.92), rgba(20, 14, 40, 0.7));
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.deck-strip-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.deck-strip-row:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.strip-count {
+  flex: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-dim);
+  white-space: nowrap;
+  animation: strip-bump calc(420ms * var(--anim)) ease-out both;
+}
+
+.strip-count b {
+  font-size: 16px;
+  color: var(--text);
+}
+
+@keyframes strip-bump {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.25);
+    color: var(--accent);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.strip-pips {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.strip-pip {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.strip-empty {
+  white-space: nowrap;
+}
+
+.strip-curve {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 22px;
+}
+
+.strip-bar {
+  width: 4px;
+  height: calc(2px + 20px * var(--h, 0));
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--accent), var(--accent-2));
+}
+
+.strip-shrines {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.strip-shrine-mark {
+  opacity: 0.7;
 }
 
 .pick-progress {
@@ -228,14 +512,40 @@
 }
 
 .pick-seg {
+  position: relative;
   flex: 1 1 0;
   height: 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
 }
 
 .pick-seg.is-done {
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+/* The segment of the pick just taken fills from the left (AF-12). */
+.pick-seg.is-fresh {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.pick-seg.is-fresh::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transform-origin: left center;
+  animation: seg-fill calc(420ms * var(--anim)) ease-out both;
+  animation-delay: calc(200ms * var(--anim));
+}
+
+@keyframes seg-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
 .pick-seg.is-now {
@@ -243,54 +553,32 @@
   box-shadow: 0 0 8px rgba(246, 165, 214, 0.6);
 }
 
-.draft-tools {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+/* A taken card flies into the deck strip's count (FC-14). */
+.take-flight {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  animation: take-fly calc(460ms * var(--anim)) cubic-bezier(0.5, 0, 0.75, 0.4) both;
 }
 
-.draft-tools .btn {
-  padding-left: 10px;
-  padding-right: 10px;
+@keyframes take-fly {
+  0% {
+    transform: none;
+    opacity: 1;
+  }
+  25% {
+    transform: translate(calc(var(--dx) * 0.08), calc(var(--dy) * 0.08 - 14px)) scale(1.05);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) scale(var(--s));
+    opacity: 0.2;
+  }
 }
 
-.top-elements {
-  gap: 6px 10px;
-}
-
-.el-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.el-group-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 5px;
-}
-
-.el-group-name {
-  font-size: 13px;
-  font-weight: 800;
-}
-
-.el-group-count {
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--text-faint);
-}
-
-.el-group-cards {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.shrine-line {
-  padding-top: 8px;
-  border-top: 1px solid var(--panel-border);
+:root.calm-motion .take-flight {
+  display: none;
 }
 
 /* ---------- energy curve ---------- */
@@ -1997,4 +2285,403 @@ button.status-cell:active {
 
 .sfx-note {
   color: var(--gold);
+}
+
+/* ---------- the Harvest (FC-15, FC-16, AF-12) ---------- */
+.harvest-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 16px 0;
+}
+
+.harvest-head .victory-banner {
+  padding: 8px 14px;
+  border-radius: var(--radius);
+}
+
+.harvest-head .victory-title {
+  font-size: 24px;
+}
+
+.harvest-head .victory-petals {
+  font-size: 22px;
+}
+
+.victory-petals.is-counting {
+  animation: petals-glow calc(700ms * var(--anim)) ease-out both;
+}
+
+@keyframes petals-glow {
+  0% {
+    transform: scale(0.9);
+  }
+  60% {
+    transform: scale(1.12);
+    text-shadow: 0 0 26px rgba(246, 213, 142, 0.9);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.harvest-steps {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-faint);
+}
+
+.harvest-step {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.harvest-step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.harvest-step.is-now {
+  color: var(--text);
+}
+
+.harvest-step.is-now .harvest-step-dot {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #2a0d2e;
+  box-shadow: 0 0 10px rgba(246, 165, 214, 0.6);
+}
+
+.harvest-step.is-done {
+  color: var(--good);
+}
+
+.harvest-step.is-done .harvest-step-dot {
+  background: rgba(126, 225, 154, 0.18);
+}
+
+.harvest-body.stack {
+  padding-top: 10px;
+}
+
+.harvest-gift {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: gift-rise calc(520ms * var(--anim)) cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+
+.harvest-gift-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--gold);
+  text-align: center;
+}
+
+@keyframes gift-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.harvest-gift-line {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(246, 213, 142, 0.1);
+  border: 1px solid rgba(246, 213, 142, 0.3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.harvest-skip-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(84px + var(--safe-bottom));
+  z-index: 6;
+  margin: 0;
+  text-align: center;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+/* The 1 s flourish after a take, with Undo (FC-15). */
+.harvest-flourish {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: auto 0;
+  padding: 18px 16px;
+  text-align: center;
+  font-size: 15px;
+  animation: card-pop calc(260ms * var(--anim)) ease-out both;
+}
+
+.harvest-flourish p {
+  margin: 0;
+}
+
+.harvest-flourish-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  font-size: 24px;
+  font-weight: 900;
+  color: #10301c;
+  background: linear-gradient(135deg, #d9ffe4, var(--good));
+  box-shadow: 0 0 18px rgba(126, 225, 154, 0.55);
+}
+
+.harvest-flourish-glyph {
+  font-size: 44px;
+  line-height: 1;
+}
+
+.undo-bar {
+  width: min(220px, 70%);
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+/* The Undo window is a fixed 1 s (not an animation the speed settings scale). */
+.undo-bar-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transform-origin: left center;
+  animation: undo-drain 1000ms linear both;
+}
+
+@keyframes undo-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.harvest-done ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Relics rise from their boxes (AF-12). */
+.relic-box {
+  overflow: hidden;
+  animation: none;
+}
+
+.relic-box-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: relic-rise calc(520ms * var(--anim)) cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  animation-delay: calc((260ms + var(--i, 0) * 160ms) * var(--anim));
+}
+
+.relic-box-lid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(180deg, rgba(246, 213, 142, 0.5), rgba(246, 213, 142, 0) 14%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.04) 0 10px, transparent 10px 20px),
+    linear-gradient(160deg, #4a2a58, #241a4a);
+  box-shadow: inset 0 0 0 2px rgba(246, 213, 142, 0.6);
+  animation: lid-open calc(420ms * var(--anim)) ease-in both;
+  animation-delay: calc((120ms + var(--i, 0) * 160ms) * var(--anim));
+}
+
+@keyframes lid-open {
+  from {
+    transform: none;
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-105%) rotate(-4deg);
+    opacity: 0;
+  }
+}
+
+@keyframes relic-rise {
+  from {
+    opacity: 0;
+    transform: translateY(26px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+:root.calm-motion .relic-box-lid {
+  display: none;
+}
+
+/* ---------- "garden planted" (FC-22) ---------- */
+.planted-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.planted-emblem {
+  font-size: 40px;
+  filter: drop-shadow(0 0 14px rgba(246, 165, 214, 0.7));
+}
+
+.planted-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.planted-fans {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px 18px;
+}
+
+.planted-fan {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.planted-fan-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.planted-fan-cards {
+  display: flex;
+  padding: 6px 0 2px 34px;
+}
+
+.planted-fan-card {
+  display: block;
+  margin-left: -34px;
+  transform-origin: 50% 120%;
+  transform: rotate(var(--r, 0deg));
+  animation: fan-in calc(420ms * var(--anim)) cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+  animation-delay: calc(var(--d, 0) * 45ms * var(--anim));
+}
+
+@keyframes fan-in {
+  from {
+    opacity: 0;
+    transform: translateY(30px) rotate(0deg) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(var(--r, 0deg));
+  }
+}
+
+.planted-keepsake {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.planted-keepsake-box {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+
+.planted-keepsake-box .relic-box-lid {
+  animation-delay: calc(500ms * var(--anim));
+}
+
+.planted-keepsake-glyph {
+  font-size: 34px;
+  animation: relic-rise calc(520ms * var(--anim)) cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  animation-delay: calc(650ms * var(--anim));
+}
+
+.planted-keepsake-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* ---------- FC-17: "can grow" on Home ---------- */
+.nav-tree-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.nav-tree-wrap > .btn {
+  flex: 1 1 auto;
+}
+
+.can-grow-badge {
+  position: absolute;
+  top: -9px;
+  right: -4px;
+  z-index: 2;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 16px;
+  white-space: nowrap;
+  color: #2a0d2e;
+  background: linear-gradient(135deg, #fff3c9, var(--gold));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 10px rgba(246, 213, 142, 0.6);
+  pointer-events: none;
+  animation: card-pop calc(260ms * var(--anim)) ease-out both;
 }

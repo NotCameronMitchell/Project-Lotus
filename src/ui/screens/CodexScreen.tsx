@@ -72,7 +72,7 @@ function CodexCard({ def, locked, width }: { def: CardDef; locked: boolean; widt
       {...{ [FIT_DEFER_ATTR]: '' }}
       style={width ? { '--slot-w': `${width}px` } : undefined}
     >
-      <CardFace card={def} size="md" width={width} onClick={open} onLongPress={open}>
+      <CardFace card={def} size="md" width={width} compact onClick={open} onLongPress={open}>
         {locked && (
           <span class="codex-lock" aria-label={`Locked: ${u?.name ?? ''}`}>
             <span class="codex-lock-icon">🔒</span>

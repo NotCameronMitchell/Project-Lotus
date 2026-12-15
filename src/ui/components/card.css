@@ -894,3 +894,202 @@
   opacity: 0.9;
   filter: drop-shadow(0 0 6px rgba(246, 165, 214, 0.7));
 }
+
+/* ==========================================================================
+   Compact face (plan LR-12). An md face that may turn compact (.can-compact)
+   and is narrower than 150 px shows the art, name, cost, P/T, keyword icons
+   and a one-line summary, at 11 px or more. The card is its own container
+   (container-type above): its content box is 93.2% of its width (the frame
+   padding), so a 150 px card is a ~139.8 px container. Faces whose width is
+   known render only the compact parts (.is-compact, see CardFace); the others
+   carry both layouts and this query picks one.
+   ========================================================================== */
+.card-summary,
+.card-kw-icons,
+.card-gem-art {
+  display: none;
+}
+
+@container (max-width: 139.4px) {
+  .card-md.can-compact .card-typeline,
+  .card-md.can-compact .card-text {
+    display: none;
+  }
+
+  .card-md.can-compact .card-head {
+    min-height: 0;
+    margin: 2.4cqw 2.4cqw 0;
+    padding: 1.2cqw 2.4cqw;
+  }
+
+  .card.card-md.can-compact .card-head .card-name {
+    font-size: max(11px, 8.4cqw);
+    line-height: 1.1;
+    letter-spacing: 0;
+    -webkit-line-clamp: 3;
+    -webkit-hyphens: auto;
+    hyphens: auto;
+  }
+
+  .card-md.can-compact .card-art {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 20cqw;
+    margin: 1.6cqw 3cqw 0;
+  }
+
+  .card-md.can-compact .card-summary {
+    display: block;
+    position: relative;
+    z-index: 1;
+    flex: none;
+    margin: 1.8cqw 3cqw 3cqw;
+    padding: 1.4cqw 2.4cqw;
+    border-radius: 1.6cqw;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--ink);
+    background:
+      radial-gradient(130% 90% at 20% 10%, rgba(255, 255, 255, 0.55), transparent 60%),
+      linear-gradient(160deg, var(--parch), var(--parch-2));
+    box-shadow:
+      0 0 0 1px var(--trim),
+      0 0 0 0.8cqw rgba(0, 0, 0, 0.4);
+  }
+
+  /* the power/toughness shield sits on the art, just above the summary line */
+  .card-md.can-compact .card-pt {
+    bottom: calc(14.3px + 9.6cqw);
+    right: 3.4cqw;
+  }
+
+  .card-md.can-compact .card-kw-icons {
+    position: absolute;
+    top: 1.8cqw;
+    left: 1.8cqw;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding: 2px;
+    border-radius: 8px;
+    background: rgba(10, 6, 22, 0.62);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  }
+
+  .card-md.can-compact .card-kw-icon {
+    display: block;
+    min-width: 17px;
+    font-size: 13px;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .card-md.can-compact .card-kw-more {
+    font-size: 11px;
+    font-weight: 850;
+    color: #fff;
+  }
+
+  .card-md.can-compact .card-gem-art {
+    display: block;
+    position: absolute;
+    left: 3cqw;
+    bottom: 3cqw;
+    z-index: 1;
+  }
+
+  .card-md.can-compact .card-pt-face {
+    font-size: max(11px, 8.4cqw);
+  }
+}
+
+.card.rarity-mythic .card-summary {
+  z-index: 4;
+}
+
+/* ==========================================================================
+   The 11 px floor (plan LR-12): at 150 px and wider (a ~139.8 px container),
+   no card text is under 11 px. Flavour goes first (the fit's first level),
+   then denser lines at 11 px, then a shorter illustration window.
+   ========================================================================== */
+@container (min-width: 139.41px) {
+  .card.card-md .card-head .card-name {
+    font-size: max(11.5px, 7.8cqw);
+  }
+
+  .card.card-md.name-long .card-head .card-name {
+    font-size: max(11px, 7cqw);
+  }
+
+  .card.card-md.name-xl .card-head .card-name {
+    font-size: max(11px, 6.4cqw);
+  }
+
+  .card.card-lg .card-head .card-name {
+    font-size: max(11.5px, 7.2cqw);
+  }
+
+  .card.card-lg.name-long .card-head .card-name,
+  .card.card-lg.name-xl .card-head .card-name {
+    font-size: max(11px, 6.5cqw);
+  }
+
+  .card.card-md .card-typeline {
+    font-size: max(11px, 5.4cqw);
+  }
+
+  .card.card-lg .card-typeline {
+    font-size: max(11px, 4.8cqw);
+  }
+
+  .card.card-md .card-text {
+    font-size: max(11px, 6.4cqw);
+  }
+
+  .card.card-lg .card-text {
+    font-size: max(11px, 5.3cqw);
+  }
+
+  .card.card-md .card-text.text-dense {
+    font-size: 11px;
+    line-height: 1.12;
+  }
+
+  .card.card-md .card-text.text-xdense {
+    font-size: 11px;
+    line-height: 1.05;
+    padding: 2cqw 2.6cqw;
+  }
+
+  .card.card-md .card-flavor,
+  .card.card-lg .card-flavor {
+    font-size: max(11px, 0.92em);
+  }
+
+  .card .card-kw .kw-glyph {
+    font-size: 1em;
+  }
+
+  .card.card-md .card-cost .pip,
+  .card.card-lg .card-cost .pip {
+    --pip: max(20px, 9.4cqw);
+  }
+
+  .card.card-lg .card-pt-face {
+    font-size: max(11px, 7.6cqw);
+  }
+
+  .card.card-md.art-short .card-art {
+    height: 30cqw;
+  }
+
+  .card.card-md.art-shorter .card-art {
+    height: 15cqw;
+  }
+}

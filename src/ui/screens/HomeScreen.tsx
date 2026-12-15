@@ -7,6 +7,8 @@ import { LotusEmblem } from '../components/LotusEmblem';
 import { ConfirmModal, Sheet } from '../components/Sheet';
 import { PetalCount } from '../components/TopBar';
 import { APP_VERSION } from '../components/version';
+import { canGrowCount } from './parts/growth';
+import { metaMoment } from './parts/moments';
 
 const STAGE_LABEL: Record<RunState['stage'], string> = {
   draft: 'Sowing',
@@ -54,6 +56,8 @@ export function HomeScreen() {
   };
 
   const st = meta.stats;
+  // FC-17: how many Lotus Tree upgrades the banked petals can buy now.
+  const canGrow = canGrowCount(meta);
 
   return (
     <div class="screen home" data-testid="home-screen">
@@ -109,9 +113,22 @@ export function HomeScreen() {
           New run
         </Button>
         <div class="home-menu-row">
-          <Button variant="secondary" icon="🪷" onClick={() => actions.navigate('tree')} data-testid="nav-tree">
-            Lotus Tree
-          </Button>
+          <span class="nav-tree-wrap">
+            <Button
+              variant="secondary"
+              icon="🪷"
+              onClick={() => actions.navigate('tree')}
+              data-testid="nav-tree"
+              aria-label={canGrow > 0 ? `Lotus Tree: ${canGrow} can grow` : undefined}
+            >
+              Lotus Tree
+            </Button>
+            {canGrow > 0 && (
+              <span class="can-grow-badge" data-testid="tree-can-grow" aria-hidden="true">
+                {canGrow} can grow
+              </span>
+            )}
+          </span>
           <Button variant="secondary" icon="📖" onClick={() => actions.navigate('codex')} data-testid="nav-codex">
             Herbarium
           </Button>
@@ -157,6 +174,7 @@ export function HomeScreen() {
             class={`difficulty-option ${d > 0 ? 'is-thorn' : ''}`}
             data-testid={`difficulty-${d}`}
             onClick={() => {
+              metaMoment('thorn.pick');
               setPickDifficulty(false);
               actions.newRun(d);
             }}

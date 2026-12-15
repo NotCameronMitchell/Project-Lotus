@@ -11,6 +11,8 @@ import { elementClasses } from '../components/elements';
 import { ShrineWarning } from './parts/AttunementPanel';
 import { GauntletPath, lookupOpponent } from './parts/GauntletPath';
 import { TIER_INFO, plural } from './parts/deckInfo';
+import { loadPlantedSeed, savePlantedSeed, showPlanted } from './parts/deckStrip';
+import { Planted } from './parts/Planted';
 import './screens.css';
 
 function OpponentCard({
@@ -101,8 +103,22 @@ export function LadderScreen() {
   const run = useStore((s) => s.run);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
+  const [plantedSeen, setPlantedSeen] = useState(() => loadPlantedSeed());
 
   if (!run) return <div class="screen" />;
+  // Once per run, straight after the Sowing: the garden planted (FC-22).
+  if (showPlanted(run, plantedSeen)) {
+    return (
+      <Planted
+        run={run}
+        onWalk={() => {
+          savePlantedSeed(run.seed);
+          setPlantedSeen(run.seed);
+        }}
+        onHome={() => actions.navigate('home')}
+      />
+    );
+  }
   const slot = run.gauntlet[run.position];
   const opponent = slot ? lookupOpponent(slot.opponentId) : undefined;
   const deckSize = fullDeck(run).length;
