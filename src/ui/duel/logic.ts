@@ -711,6 +711,16 @@ export interface BarInput {
   glimpse?: string | null;
 }
 
+/**
+ * AF-08/AF-09: the duel has ended, but its last blow and the finisher are still playing. Until
+ * the result card shows, the bar keeps the moment before the end (`model` is the bar of the
+ * last state without a winner, or the staged one): its title, no hint, and a disabled `Wait`.
+ * No "Victory!" or "Defeat" and no Continue while the blow has not landed on screen.
+ */
+export function finishPendingBar(model: BarModel): BarModel {
+  return { ...model, hint: '', thinking: false, primary: { action: 'wait', label: BUTTON.wait, disabled: true }, secondary: null };
+}
+
 /** The day-track dot of a phase (FC-13); trigger-only says light the nearest dot. */
 export function dayDot(s: DuelState): number {
   if (s.resume === 'draw') return 0;

@@ -1882,10 +1882,36 @@ export class Scenes extends DuelBots(SmokeBase) {
 
     // A win: his life shows 0 (AF-08), the result card (AF-09), one Continue.
     await this.load('tourWin');
+    // P5-PROD-01: every frame until the result card shows: no "Victory!" and no Continue while
+    // the blow and the finisher still play (the bar keeps the moment before, with a Wait).
+    await page.evaluate(() => {
+      const rec = (window.__finishFrames = []);
+      const shown = (el) => !!el && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== 'hidden';
+      const t0 = performance.now();
+      const tick = () => {
+        const over = !!document.querySelector('.gameover-overlay');
+        rec.push({
+          t: Math.round(performance.now() - t0),
+          title: document.querySelector('[data-testid="phase-title"]')?.textContent.trim() ?? '',
+          cont: [...document.querySelectorAll('button')].filter((b) => /^\s*Continue\s*$/.test(b.textContent) && shown(b)).length,
+          life: document.querySelector('[data-testid="enemy-life"]')?.textContent.replace(/[^\d-]+/g, '') ?? '',
+          over,
+        });
+        if (!over && performance.now() - t0 < 25_000) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
     await this.tapPlay(await hand('cinder_arrow'), { kind: 'player', player: 'enemy' });
     await this.waitDuel(() => window.__lotusDev.getDuel().winner === 'player', null, 15_000, 'the win');
     await this.byTestId('duel-result').waitFor({ timeout: 15_000 });
     await this.settle();
+    const frames = await page.evaluate(() => window.__finishFrames);
+    const early = frames.filter((f) => !f.over && (/Victory|Defeat/.test(f.title) || f.cont > 0));
+    if (early.length > 0) {
+      fail(`${this.tag}: before the result card, ${early.length} frames show "${early[0].title}" with ${early[0].cont} Continue at his life ${early[0].life} (t=${early[0].t} ms; AF-08: no Victory and no Continue before the blow lands)`);
+    }
+    const rolled = frames.filter((f) => !f.over).map((f) => f.life);
+    if (rolled[rolled.length - 1] !== '0') fail(`${this.tag}: his life showed "${rolled[rolled.length - 1]}" when the result card opened (AF-09: the blow lands first)`);
     const end = await page.evaluate(() => {
       const shown = (el) => !!el && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== 'hidden';
       const conts = [...document.querySelectorAll('button')].filter((b) => /^\s*Continue\s*$/.test(b.textContent) && shown(b));
@@ -1901,6 +1927,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (!/Turns/.test(end.result ?? '') || !/Damage dealt 3/.test(end.result ?? '') || !/Cards played 1/.test(end.result ?? '') || !/Best play Cinder Arrow/.test(end.result ?? '')) {
       fail(`${this.tag}: the result card reads "${end.result}" (AF-09: turns, damage dealt, cards played, best play)`);
     }
+    // 0b: petals are 🪷 (🌸 is Bloom).
+    if (/Petals/.test(end.result ?? '') && !/Petals \+\d+ 🪷/.test(end.result ?? '')) fail(`${this.tag}: the result card's petals read "${end.result}" (0b: 🪷)`);
     await this.checkDuelText(`the result card at ${this.tag}`);
     await this.shot('result-card');
 
@@ -1917,7 +1945,10 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.waitDuel(() => window.__lotusDev.getDuel().winner === 'enemy', null, 20_000, 'the loss');
     await this.byTestId('duel-continue').waitFor({ timeout: 15_000 });
     await this.settle();
-    log(`  ${this.tag} cue tour: drag, energy, debuff, heal, drop, extra turn, wheel, wilt, win ("${end.result}", life shown ${end.shown} at ${end.engine}, ${end.continues} Continue) and loss`);
+    log(
+      `  ${this.tag} cue tour: drag, energy, debuff, heal, drop, extra turn, wheel, wilt, win ("${end.result}", life shown ${end.shown} at ${end.engine}, ${end.continues} Continue; ` +
+        `${frames.length} frames to the card, none with Victory or Continue) and loss`,
+    );
   }
 
   /**

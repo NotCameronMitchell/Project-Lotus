@@ -77,6 +77,7 @@ import {
   decideDrop,
   dragTargets,
   endTurnNeedsArming,
+  finishPendingBar,
   handLook,
   incomingDamage,
   isWake,
@@ -130,12 +131,13 @@ function thicketSize(blocks: Record<string, string>): number {
 /** AF-09: the result card's numbers for a finished duel. */
 function duelResult(duel: DuelState, run: RunState): DuelResult {
   const tally = getDuelTally(duel);
-  const best = bestPlay(tally);
+  // A tally begun mid-duel (a reload with no saved tally) would show short counts: leave them out.
+  const best = tally.partial ? null : bestPlay(tally);
   const slot = run.gauntlet[run.position];
   return {
     turns: duel.turn,
-    dealt: tally.dealt,
-    played: tally.played,
+    dealt: tally.partial ? null : tally.dealt,
+    played: tally.partial ? null : tally.played,
     best: best ? { name: getCardDef(best.defId).name, points: best.points } : null,
     petals: duel.winner === 'player' && slot ? duelPetals(slot.tier, run.difficulty) : null,
   };
@@ -243,6 +245,9 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const [plan, setPlan] = useState<BlockPlan>(EMPTY_BLOCK_PLAN);
   const [panel, setPanel] = useState<Panel>(null);
   const [showOver, setShowOver] = useState(!!live.winner);
+  /** The last state before the duel ended: the bar shows it until the result card does (AF-08). */
+  const preOver = useRef<DuelState | null>(live.winner ? null : live);
+  if (!live.winner) preOver.current = live;
   /** FC-09: End turn armed until this time. */
   const [armedUntil, setArmedUntil] = useState(0);
   /** FC-04: hold-to-fast-forward on the enemy-turn button. */
@@ -934,7 +939,12 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   }, [ringOn, stepKey]);
 
   // ---- phase bar -------------------------------------------------------------
-  const model = barModel({ state: duel, enemyName, slipIn: stops.slipIn, planned: preselect ? liveAttackers.length : 0, glimpse: glimpseText });
+  // AF-08/AF-09: until the result card shows (when the finisher has played), the bar keeps the
+  // moment before the end, with a disabled Wait: no "Victory!" and no Continue before the blow lands.
+  const overPending = !!live.winner && !showOver;
+  const barState = overPending ? (stage ?? preOver.current ?? duel) : duel;
+  const barBase = barModel({ state: barState, enemyName, slipIn: stops.slipIn, planned: preselect ? liveAttackers.length : 0, glimpse: glimpseText });
+  const model = overPending ? finishPendingBar(barBase) : barBase;
   /** FC-05: a long press on Attack selects every able attacker (the release doesn't also send). */
   const holdForAll = (on: boolean) => {
     if (holdTimer.current) clearTimeout(holdTimer.current);

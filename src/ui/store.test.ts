@@ -88,3 +88,36 @@ describe('Sound on and off (5.10)', () => {
     expect(store.soundVolume(false, 0.5, 0.5)).toBe(0);
   });
 });
+
+describe("the result card's tally across a reload (AF-09, P5-PROD-04)", () => {
+  it('is kept with the duel state it was tallied up to, and a state that matches nothing is partial', async () => {
+    const { whoMustAct } = await import('../engine');
+    const { chooseAiAction } = await import('../ai');
+    const { tallyFingerprint, TALLY_KEY } = await import('./duel/tally');
+    store.actions.newRun(0);
+    for (let i = 0; i < 40 && store.getState().run?.stage === 'draft'; i++) store.actions.draftPick(store.getState().run!.draft!.offer[0]);
+    store.actions.startDuel();
+    expect(store.getState().run?.stage).toBe('duel');
+    // Play the duel through the store until a card of yours has been played (or a few turns pass).
+    for (let i = 0; i < 400; i++) {
+      const d = store.getState().run!.duel!;
+      if (d.winner || store.getDuelTally(d).played >= 2) break;
+      const who = whoMustAct(d);
+      if (!who) break;
+      if (!store.actions.duelAction(chooseAiAction(d, who, 'midrange'))) break;
+    }
+    const live = store.getState().run!.duel!;
+    const before = store.getDuelTally(live);
+    expect(before.played).toBeGreaterThan(0);
+    expect(before.partial).toBeUndefined();
+    // The record is saved with the state's fingerprint.
+    expect(JSON.parse(ls.getItem(TALLY_KEY)!).fp).toBe(tallyFingerprint(live));
+    // A reload: the same state, a new object (from the run save). The tally comes back whole.
+    const reloaded = JSON.parse(JSON.stringify(live));
+    expect(store.getDuelTally(reloaded)).toEqual(before);
+    // A state the record doesn't match (the record lost): partial, so the card leaves the counts out.
+    ls.removeItem(TALLY_KEY);
+    const other = { ...JSON.parse(JSON.stringify(live)), rng: live.rng + 1 };
+    expect(store.getDuelTally(other)).toMatchObject({ dealt: 0, played: 0, partial: true });
+  });
+});

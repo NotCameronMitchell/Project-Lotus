@@ -1,12 +1,12 @@
 /**
  * Combat choreography (AF-01, plan 6.8): the pure part.
  *
- * - `combatSteps` finds the damage steps inside one action's events. A step is a run of
- *   combat damage events (the engine logs them as "Your X deals N damage to …" or
- *   "Enemy's X deals …", which tells them from effect damage and Nettle pricks). Two steps
- *   (Whipcrack or Shears in combat, R-K5) can follow each other with nothing between them;
- *   the engine emits each step's hits pair by pair in attack order (an attacker's hits, then
- *   its blockers' hits), so the order restarting marks the second step.
+ * - `combatSteps` finds the damage steps inside one action's events. A step is the run of
+ *   `damage` events after a `damageStep` event (which tells them from effect damage and
+ *   Nettle pricks). Two steps (Whipcrack or Shears in combat, R-K5) can follow each other
+ *   with nothing budding between them; each has its own `damageStep` event. (For states
+ *   without that event: the engine emits each step's hits pair by pair in attack order, an
+ *   attacker's hits, then its blockers' hits, so the order restarting marks the second step.)
  * - `planStep` lays one step out as a single beat (AF-01: "each damage step plays as one
  *   beat"; damage in a step is simultaneous, R-K4): every attacker that deals damage winds
  *   up (lift 6 px, 150 ms), lunges at its blocker(s) or the portrait (120 ms, ease-in), the
@@ -54,11 +54,24 @@ const COMBAT_LINE = /^(Your|Enemy's) .+ deals \d+ damage to /;
 const DAMAGE_LINE = / deals \d+ damage to |\(Nettle\)\.$/;
 
 /**
- * Which damage events are combat damage, from the engine's log lines (one per damage event,
- * in order; see fx.ts `flaggedEvents`). When the lines can't be matched up (a capped log),
- * a damage event whose source is in combat and that doesn't follow an unfurl counts.
+ * Which damage events are combat damage. The engine announces each damage step with a
+ * `damageStep` event, and the step's hits follow it as one run of `damage` events. Without
+ * that event (a state from an older engine), the engine's log lines tell (one per damage
+ * event, in order; see fx.ts `flaggedEvents`); when those can't be matched up either (a capped
+ * log), a damage event whose source is in combat and that doesn't follow an unfurl counts.
  */
 export function combatDamage(events: readonly GameEvent[], lines: readonly string[], shape: CombatShape): Set<number> {
+  if (events.some((e) => e.type === 'damageStep')) {
+    const out = new Set<number>();
+    let inRun = false;
+    events.forEach((e, i) => {
+      if (e.type === 'damageStep') inRun = true;
+      else if (e.type === 'damage' && inRun) {
+        if (e.target.kind !== 'bud') out.add(i);
+      } else inRun = false;
+    });
+    return out;
+  }
   const idx: number[] = [];
   events.forEach((e, i) => {
     if (e.type === 'damage') idx.push(i);
@@ -92,7 +105,11 @@ function orderOf(hit: CombatHit, shape: CombatShape): { pair: number; role: numb
 
 const targetKey = (t: CombatHit['target']): string => (t.kind === 'player' ? `p:${t.player}` : `s:${t.uid}`);
 
-/** The damage steps of an action (see the module comment). */
+/**
+ * The damage steps of an action (see the module comment). A `damageStep` event (or anything
+ * else that isn't combat damage) ends the run, so two steps with nothing budding between them
+ * stay two steps (R-K5); without the event, the hit order restarting tells them apart.
+ */
 export function combatSteps(events: readonly GameEvent[], flags: ReadonlySet<number>, shape: CombatShape): CombatStep[] {
   const steps: CombatStep[] = [];
   let cur: CombatStep | null = null;

@@ -600,6 +600,11 @@ export type GameEvent =
   | { type: 'spiritArrived'; player: PlayerId; uid: string; defId: string; fromUid?: string }
   | { type: 'attack'; player: PlayerId; attackers: string[] }
   | { type: 'block'; player: PlayerId; blocks: Record<string, string> }
+  /**
+   * A combat damage step begins (R-K4, R-K5); its hits follow as `damage` events. `step` 2 is
+   * the second step of two-step damage (Whipcrack or Shears in combat); one-step damage is 1.
+   */
+  | { type: 'damageStep'; step: 1 | 2 }
   | { type: 'damage'; target: TargetRef; amount: number; source?: string }
   | { type: 'heal'; target: TargetRef; amount: number }
   | { type: 'lifeLoss'; player: PlayerId; amount: number }

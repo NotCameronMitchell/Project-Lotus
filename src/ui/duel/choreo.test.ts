@@ -9,6 +9,8 @@
  *   number per player per step, with a roll; falls dissolve after the hit-stop; the finisher.
  * - `fitTiles`: the row switch's hysteresis (two rows at ≥ 5, one at ≤ 3).
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { applyAction, whoMustAct } from '../../engine';
 import type { Action, DuelState, GameEvent, StopPolicy } from '../../engine';
@@ -17,8 +19,8 @@ import type { BuildSpec } from '../../engine/testkit';
 import { hitStopMs } from '../feel/motion';
 import { combatSteps, LETHAL_SLOW, LUNGE_MS, lungeVector, planStep, RECOIL_MS, WINDUP_MS } from './choreo';
 import type { CombatShape, CombatStep } from './choreo';
-import { buildFx, FALL_DISSOLVE_MS, ROLL_MS } from './fx';
-import type { BudFx, FxBatch, GhostFx, LifeNumFx, LungeFx, RollFx, ShakeFx } from './fx';
+import { buildFx, FALL_DISSOLVE_MS, FALL_MOTE_MS, ROLL_MS } from './fx';
+import type { BudFx, CounterFx, FloatFx, FxBatch, GhostFx, LifeNumFx, LungeFx, RollFx, ShakeFx } from './fx';
 import { fitTiles } from './Field';
 
 beforeAll(() => useTestDb());
@@ -151,6 +153,13 @@ describe('combatSteps: the steps of one action (R-K5)', () => {
     expect(steps.map((s) => s.hits.map((h) => h.ei))).toEqual([[0], [1, 2]]);
   });
 
+  it('a damageStep event starts a new step even when the hit order runs on', () => {
+    const shape2: CombatShape = { attackers: ['a1', 'a2'], blocks: {} };
+    const hit = (source: string): GameEvent => ({ type: 'damage', source, target: { kind: 'player', player: 'enemy' }, amount: 2 });
+    const events: GameEvent[] = [{ type: 'damageStep', step: 1 }, hit('a1'), { type: 'damageStep', step: 2 }, hit('a2')];
+    expect(combatSteps(events, new Set([1, 3]), shape2).map((s) => s.hits.map((h) => h.source))).toEqual([['a1'], ['a2']]);
+  });
+
   it('anything between two runs of hits ends the step; effect damage is no step', () => {
     const events: GameEvent[] = [dmg('a1', 'b1', 2), { type: 'unfurled', id: 'x', player: 'enemy', defId: 'zap' } as GameEvent, dmg('b1', 'a1', 1)];
     expect(combatSteps(events, new Set([0]), shape).map((s) => s.hits.length)).toEqual([1]);
@@ -195,6 +204,45 @@ describe('the combat timeline (AF-01, AF-02)', () => {
     expect(batch.cues.filter((c) => c.id === 'combat.hit.player')).toHaveLength(2);
   });
 
+  it('Whipcrack with a plain attacker, both unblocked: two steps are two beats, "-2" then "-2" (R-K5, P5-RULES-01)', () => {
+    // Quick Blade (2/1, Whipcrack) strikes in step 1, Cinder Pup (2/2) in step 2: nothing buds
+    // between them, so both steps arrive in one action, the second's first hit sorting after the first's.
+    const s0 = duel({ player: { spirits: ['quick_blade', 'cinder_pup'] }, enemy: { spirits: [] } });
+    const steps = lastWithDamage(playCombat(s0));
+    expect(steps).toHaveLength(1);
+    expect(steps[0].next.events.filter((e) => e.type === 'damageStep').map((e) => (e.type === 'damageStep' ? e.step : 0))).toEqual([1, 2]);
+    const batch = fxOf(steps[0]);
+    const lunges = items<LungeFx>(batch, 'lunges');
+    const [blade, pup] = steps[0].prev.players.player.spirits.map((x) => x.uid);
+    expect(lunges.map((l) => l.uid)).toEqual([blade, pup]);
+    const [l1, l2] = lunges;
+    expect(l2.delay).toBeGreaterThanOrEqual(l1.delay + l1.windup + l1.lunge + l1.stop + l1.recoil);
+    expect(items<LifeNumFx>(batch, 'lifeNums').map((n) => n.amount)).toEqual([-2, -2]);
+    expect(batch.cues.filter((c) => c.id === 'combat.hit.player')).toHaveLength(2);
+  });
+
+  it('Whipcrack blocked by a survivor: the lunge in beat 1, the blocker\'s jab in beat 2 (R-K5, P5-RULES-01)', () => {
+    // Quick Blade (2/1) blocked by Tall Willow (1/4): the Blade hits first; the Willow survives
+    // and strikes back in step 2, which fells the Blade.
+    const s0 = duel({ player: { spirits: ['quick_blade'] }, enemy: { spirits: ['tall_willow'] } });
+    const steps = lastWithDamage(playCombat(s0, [[0, 0]]));
+    const st = steps[steps.length - 1];
+    const blade = st.prev.players.player.spirits[0].uid;
+    const willow = st.prev.players.enemy.spirits[0].uid;
+    const batch = fxOf(st);
+    const lunges = items<LungeFx>(batch, 'lunges');
+    expect(lunges.map((l) => [l.uid, l.jab, l.to])).toEqual([
+      [blade, false, [`s:${willow}`]],
+      [willow, true, [`s:${blade}`]],
+    ]);
+    const [l1, l2] = lunges;
+    expect(l2.delay).toBeGreaterThanOrEqual(l1.delay + l1.windup + l1.lunge + l1.stop + l1.recoil);
+    // The Blade falls after the Willow's blow lands, not with its own.
+    const [fall] = items<GhostFx>(batch, 'ghosts');
+    expect(fall.view.uid).toBe(blade);
+    expect(fall.delay).toBeGreaterThanOrEqual(l2.delay + l2.windup + l2.lunge);
+  });
+
   it('Nettle: the prick buds after its step\'s beat; a say between blows holds the second step until the Bud is empty', () => {
     // Twin Blade (2/2, Shears) blocked by Thorn Hedge (1/4, Nettle); you hold Zap, so the say opens between blows.
     const s0 = duel({ player: { spirits: ['twin_blade'], hand: ['zap'] }, enemy: { spirits: ['thorn_hedge'] } });
@@ -226,6 +274,54 @@ describe('the combat timeline (AF-01, AF-02)', () => {
       expect(g.dissolve).toBe(FALL_DISSOLVE_MS);
     }
     expect(b2.cues.filter((c) => c.id.startsWith('spirit.fall.'))).toHaveLength(2);
+  });
+
+  it('a Thicket: each blocker\'s hit pops on the attacker, stacked one line apart, never side by side (AF-01, P5-PROD-10)', () => {
+    // Moss Bear (3/3) blocked by two Cinder Pups (2/2 each): two pops of -2 on the Bear.
+    const s0 = duel({ player: { spirits: ['moss_bear'] }, enemy: { spirits: ['cinder_pup', 'cinder_pup'] } });
+    const steps = lastWithDamage(
+      playCombat(s0, [
+        [0, 0],
+        [1, 0],
+      ]),
+    );
+    const st = steps[steps.length - 1];
+    const bear = st.prev.players.player.spirits[0].uid;
+    const pops = items<FloatFx>(fxOf(st), 'floats').filter((f) => f.at === `s:${bear}`);
+    expect(pops.map((f) => [f.text, f.slot])).toEqual([
+      ['-2', -0.5],
+      ['-2', 0.5],
+    ]);
+    // The pop's keyframes move a slot vertically (one line, 1.05em), never sideways into its neighbour.
+    const css = readFileSync(fileURLToPath(new URL('./duel.css', import.meta.url)), 'utf8');
+    const frames = css.slice(css.indexOf('@keyframes dmg-pop'), css.indexOf('}\n}', css.indexOf('@keyframes dmg-pop')));
+    const moves = frames.split('\n').filter((l) => l.includes('transform:'));
+    expect(moves.length).toBe(4);
+    for (const m of moves) expect(m).toMatch(/translate\(-50%, calc\(var\(--slot, 0\) \* 1\.05em( - 32px)?\)\)/);
+  });
+
+  it('a token that falls only dissolves: no mote and no Fallen pulse; a card keeps both (AF-04, P5-RULES-02)', () => {
+    // Two Moss Bears (3/3) attack; a Sprout token (1/1) blocks one and Cinder Pup (2/2, a card) the other: both blockers fall.
+    const s0 = duel({
+      player: { spirits: ['moss_bear', 'moss_bear'] },
+      enemy: { spirits: [{ defId: 'sprout', isToken: true }, 'cinder_pup'] },
+    });
+    const steps = playCombat(s0, [
+      [0, 0],
+      [1, 1],
+    ]);
+    const st = steps.find((x) => x.next.events.some((e) => e.type === 'spiritFell'))!;
+    const [sprout, pup] = st.prev.players.enemy.spirits.map((x) => x.uid);
+    expect(st.next.players.enemy.graveyard.map((c) => c.defId)).toEqual(['cinder_pup']);
+    const batch = fxOf(st);
+    const ghosts = items<GhostFx>(batch, 'ghosts');
+    const tokenFall = ghosts.find((g) => g.view.uid === sprout)!;
+    const cardFall = ghosts.find((g) => g.view.uid === pup)!;
+    expect(tokenFall).toMatchObject({ kind: 'fall', mote: 0, dissolve: FALL_DISSOLVE_MS });
+    expect(cardFall).toMatchObject({ kind: 'fall', mote: FALL_MOTE_MS, dissolve: FALL_DISSOLVE_MS });
+    // One pulse on the enemy's 🥀 counter, for the card, when its mote lands.
+    const pulses = items<CounterFx>(batch, 'counters').filter((c) => c.at === 'fallen:enemy');
+    expect(pulses.map((c) => c.delay)).toEqual([cardFall.delay + FALL_DISSOLVE_MS + FALL_MOTE_MS]);
   });
 
   it('calm motion: no shake, no hit-stop and no travel; the numbers and rolls still show', () => {

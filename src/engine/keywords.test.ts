@@ -122,6 +122,15 @@ describe('twinstrike', () => {
     expect(s.players.enemy.spirits[0].damage).toBe(4);
   });
 
+  it('each damage step is announced by a damageStep event before its hits (step 2 too, with nothing budding between)', () => {
+    const b = fight({ player: { spirits: ['twin_blade'] }, enemy: { spirits: ['quick_wall'] } }, ['twin_blade'], [['quick_wall', 'twin_blade']]);
+    const seq = b.events.filter((e) => e.type === 'damageStep' || e.type === 'damage').map((e) => (e.type === 'damageStep' ? `step${e.step}` : e.amount));
+    expect(seq).toEqual(['step1', 2, 1, 'step2', 2]);
+    // One-step damage is step 1.
+    const c = fight({ player: { spirits: ['cinder_pup'] } }, ['cinder_pup']);
+    expect(ofType(c, 'damageStep')).toEqual([{ type: 'damageStep', step: 1 }]);
+  });
+
   it('the duel can end after the first step (no second hit)', () => {
     const s = fight({ player: { spirits: ['twin_blade'] }, enemy: { life: 2 } }, ['twin_blade']);
     expect(s.phase).toBe('ended');

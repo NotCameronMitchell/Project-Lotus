@@ -13,7 +13,7 @@ import type { Action, DuelState, Element, MetaState, RunState, StopPolicy } from
 import * as R from '../run';
 import type { RunSummary } from '../run';
 import { noteSays, recordSays } from './duel/pacing';
-import { emptyTally, tallyAction } from './duel/tally';
+import { emptyTally, freshTally, readSavedTally, savedTallyText, TALLY_KEY, tallyAction } from './duel/tally';
 import type { DuelTally } from './duel/tally';
 
 export type Screen = 'home' | 'run' | 'tree' | 'codex' | 'settings' | 'deck';
@@ -273,6 +273,7 @@ export function devLoadDuel(duel: DuelState, opponentId?: string): void {
   const gauntlet = opponentId
     ? run.gauntlet.map((g, i) => (i === run.position ? { ...g, opponentId } : g))
     : run.gauntlet;
+  devStartTally(duel);
   setState({ run: { ...run, gauntlet, duel }, screen: 'run', stops: NO_STOPS, toast: null, syncRev: s.syncRev + 1 });
 }
 
@@ -373,16 +374,45 @@ function bankRun(run: RunState, meta: MetaState): MetaState {
 
 /**
  * AF-09: the current duel's result card numbers (turns come from the duel itself), tallied
- * from every applied action. A tally belongs to the chain of states it was built from: a
- * duel that did not come from the last tallied action (a new duel, a reload) starts afresh.
- * It is not saved, so a reload mid-duel counts from there.
+ * from every applied action. A tally belongs to the chain of states it was built from. It is
+ * kept across a reload in a UI record (`TALLY_KEY`, with the fingerprint of the state it was
+ * tallied up to; P5-PROD-04); a duel state that matches neither starts afresh, and is marked
+ * partial unless the duel is at its start (the result card then leaves the counts out).
  */
 let duelTally: DuelTally = emptyTally();
 let tallyHead: DuelState | null = null;
 
-/** The tally of the duel whose latest state is `duel` (empty for any other duel). */
+function tallyStorage(): Storage | null {
+  try {
+    return (globalThis as { localStorage?: Storage }).localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The tally of the duel whose latest state is `duel` (a fresh one for any other duel). */
 export function getDuelTally(duel: DuelState | null | undefined): DuelTally {
-  return duel && duel === tallyHead ? duelTally : emptyTally();
+  if (!duel) return emptyTally();
+  if (duel === tallyHead) return duelTally;
+  let raw: string | null = null;
+  try {
+    raw = tallyStorage()?.getItem(TALLY_KEY) ?? null;
+  } catch {
+    raw = null;
+  }
+  const saved = readSavedTally(raw, duel);
+  if (saved) {
+    duelTally = saved;
+    tallyHead = duel;
+    return saved;
+  }
+  return freshTally(duel);
+}
+
+/** Smoke builds (a fixture loaded by the dev hooks): its duel's tally starts here, whole. */
+export function devStartTally(duel: DuelState): void {
+  duelTally = emptyTally();
+  tallyHead = duel;
 }
 
 function noteTally(prev: DuelState, next: DuelState): void {
@@ -391,6 +421,12 @@ function noteTally(prev: DuelState, next: DuelState): void {
     tallyHead = next;
   } catch (err) {
     console.error('[lotus] duel tally failed', err);
+    return;
+  }
+  try {
+    tallyStorage()?.setItem(TALLY_KEY, savedTallyText(next, duelTally));
+  } catch {
+    // A full or blocked storage only loses the counts after a reload.
   }
 }
 

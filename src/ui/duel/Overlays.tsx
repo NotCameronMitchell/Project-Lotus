@@ -13,6 +13,7 @@ import { RelicInfo } from '../components/RelicChip';
 import { DAMAGE_POP, useFeel } from '../feel';
 import type { BudFx, CalloutFx, FxState, LifeNumFx, SpotFx } from './fx';
 import { LIFE_NUM_HOLD_MS } from './fx';
+import { resultPetals } from './copy';
 import { mulliganDrawCount, mulligansLeft } from './logic';
 
 const TIER_LABEL: Record<OpponentDef['tier'], string> = { normal: 'Duel', elite: 'Elite duel', boss: 'Boss duel' };
@@ -157,8 +158,9 @@ export function MulliganOverlay({ duel, viewport, onKeep, onMulligan }: {
 /** AF-09: the result card's numbers. */
 export interface DuelResult {
   turns: number;
-  dealt: number;
-  played: number;
+  /** null: unknown (the tally began mid-duel, after a reload with no saved tally). */
+  dealt: number | null;
+  played: number | null;
   /** Your best play: a card name and what it did. */
   best: { name: string; points: number } | null;
   /** Petals this win earns (null on a loss). */
@@ -194,18 +196,22 @@ export function GameOverOverlay({ won, opponent, rebirths, result, onContinue }:
               <dt>Turns</dt>
               <dd>{result.turns}</dd>
             </div>
-            <div>
-              <dt>Damage dealt</dt>
-              <dd>{result.dealt}</dd>
-            </div>
-            <div>
-              <dt>Cards played</dt>
-              <dd>{result.played}</dd>
-            </div>
+            {result.dealt !== null && (
+              <div>
+                <dt>Damage dealt</dt>
+                <dd>{result.dealt}</dd>
+              </div>
+            )}
+            {result.played !== null && (
+              <div>
+                <dt>Cards played</dt>
+                <dd>{result.played}</dd>
+              </div>
+            )}
             {result.petals !== null && (
               <div>
                 <dt>Petals</dt>
-                <dd>+{result.petals} 🌸</dd>
+                <dd>{resultPetals(result.petals)}</dd>
               </div>
             )}
             {result.best && (
@@ -255,11 +261,13 @@ function LifeNum({ n }: { n: LifeNumFx }) {
     setPos({ left: Math.round(left), top: Math.round(top) });
   }, []);
   const k = fast ? 0.5 : 1;
+  // AF-09: the lethal hit's number pops and holds in slow motion.
+  const slow = n.slow ?? 1;
   const style = {
     ...(pos ? { left: `${pos.left}px`, top: `${pos.top}px` } : { visibility: 'hidden' }),
     '--fx-delay': `${n.delay}ms`,
-    '--pop': `${Math.round(DAMAGE_POP.popMs * k)}ms`,
-    '--hold': `${Math.round(LIFE_NUM_HOLD_MS * k)}ms`,
+    '--pop': `${Math.round(DAMAGE_POP.popMs * k * slow)}ms`,
+    '--hold': `${Math.round(LIFE_NUM_HOLD_MS * k * slow)}ms`,
     '--float': `${Math.round(DAMAGE_POP.floatMs * k)}ms`,
   } as JSX.CSSProperties;
   return (

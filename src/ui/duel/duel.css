@@ -4851,7 +4851,11 @@ html.is-card-dragging * {
   animation-play-state: paused;
 }
 
-/* AF-01/AF-02: a combat pop: scale 0.6 → 1.15 → 1 (180 ms), then a 32 px float faded at the end. */
+/*
+ * AF-01/AF-02: a combat pop: scale 0.6 → 1.15 → 1 (180 ms), then a 32 px float faded at the end.
+ * Several pops on one spirit in one step (a Thicket's blockers on their attacker) stack one line
+ * apart (`--slot`, centred on 0), so "-3", "-1", "-1" never run together into one string.
+ */
 .duel-float.is-pop {
   animation: dmg-pop calc(880ms * var(--anim)) linear both;
 }
@@ -4859,22 +4863,22 @@ html.is-card-dragging * {
 @keyframes dmg-pop {
   0% {
     opacity: 0;
-    transform: translate(calc(-50% + var(--slot, 0) * 26px), 0) scale(0.6);
+    transform: translate(-50%, calc(var(--slot, 0) * 1.05em)) scale(0.6);
   }
   10% {
     opacity: 1;
-    transform: translate(calc(-50% + var(--slot, 0) * 26px), 0) scale(1.15);
+    transform: translate(-50%, calc(var(--slot, 0) * 1.05em)) scale(1.15);
   }
   20%,
   77% {
     opacity: 1;
   }
   20% {
-    transform: translate(calc(-50% + var(--slot, 0) * 26px), 0) scale(1);
+    transform: translate(-50%, calc(var(--slot, 0) * 1.05em)) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translate(calc(-50% + var(--slot, 0) * 26px), -32px) scale(1);
+    transform: translate(-50%, calc(var(--slot, 0) * 1.05em - 32px)) scale(1);
   }
 }
 
@@ -5105,6 +5109,7 @@ html.is-card-dragging * {
 /* Calm motion (6.8): numbers fade in place; nothing travels, bursts or shakes. */
 :root.calm-motion .duel-float.is-pop {
   animation: calm-num 1200ms linear both;
+  transform: translate(-50%, calc(var(--slot, 0) * 1.05em));
 }
 
 :root.calm-motion .life-num {

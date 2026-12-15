@@ -159,6 +159,9 @@ export const playableHint = (n: number): string => `${n} card${n === 1 ? '' : 's
 export const readyHint = (n: number): string => `${n} card${n === 1 ? '' : 's'} ready to cast`;
 /** "Old Ruo is beaten". */
 export const beatenHint = (enemy: string): string => `${enemy} is beaten`;
+
+/** AF-09: the petals a win earns, on the result card: 🪷 is petals (0b); 🌸 is Bloom. */
+export const resultPetals = (n: number): string => `+${n} 🪷`;
 /** "Cinder Arrow: tap a target". */
 export const tapATarget = (name: string): string => `${name}: tap a target`;
 /** "Release to cast Cinder Arrow". */

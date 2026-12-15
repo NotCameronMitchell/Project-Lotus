@@ -20,7 +20,7 @@ import { copyKey, ELEMENT_INFO, getCardDef, getSpiritViews, isWindsown } from '.
 import type { BudItem, DuelState, GameEvent, Phase, PlayerId, SpiritView, TargetRef } from '../../engine';
 import { CALM_CROSSFADE_MS, DAMAGE_POP, hitRate } from '../feel';
 import type { HapticPattern } from '../feel';
-import { combatDamage, combatSteps, planStep } from './choreo';
+import { combatDamage, combatSteps, LETHAL_SLOW, planStep } from './choreo';
 import type { CombatShape, CombatStep } from './choreo';
 import { BANNER, slipsIn } from './copy';
 import { elOf } from './cues';
@@ -38,7 +38,7 @@ export interface FloatFx {
   text: string;
   cls: 'dmg' | 'heal' | 'buff' | 'info';
   delay: number;
-  /** Several pops on one spirit in one beat (a Thicket's blockers on their attacker): side by side. */
+  /** Several pops on one spirit in one beat (a Thicket's blockers on their attacker): stacked one line apart, centred on 0. */
   slot?: number;
   /** A combat damage pop (6.8): scale 0.6 → 1.15 → 1, then the 32 px float. */
   pop?: boolean;
@@ -98,6 +98,8 @@ export interface LifeNumFx {
   amount: number;
   cls: 'dmg' | 'heal';
   delay: number;
+  /** AF-09: the lethal hit's number pops and holds this many times slower (`LETHAL_SLOW`). */
+  slow?: number;
 }
 
 /** AF-02: the life counter rolls from `from` to `to`, starting at `delay`. */
@@ -477,6 +479,23 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
   const stepAt = new Map<number, CombatStep>(steps.map((st) => [st.first, st]));
   const inStep = new Set<number>(steps.flatMap((st) => st.hits.map((h) => h.ei)));
   const gameOverIdx = events.findIndex((e) => e.type === 'gameOver');
+  // AF-09: the lethal hit is the last blow to the loser's life before the game ends: a combat
+  // step's (it plays slow, `planStep`) or a rite's, an ability's, a life loss or a wilt (its
+  // number and roll play slow, and the finisher waits for them).
+  const over = gameOverIdx >= 0 ? events[gameOverIdx] : null;
+  const loser: PlayerId | null = over?.type === 'gameOver' ? (over.winner === 'player' ? 'enemy' : 'player') : null;
+  let lethalEi = -1;
+  for (let i = gameOverIdx - 1; loser && i >= 0; i--) {
+    const e = events[i];
+    const hurts =
+      (e.type === 'damage' && e.target.kind === 'player' && e.target.player === loser) || ((e.type === 'lifeLoss' || e.type === 'wilt') && e.player === loser);
+    if (hurts && e.amount > 0) {
+      lethalEi = i;
+      break;
+    }
+  }
+  /** The slow-motion factor of a blow that isn't a combat step's (1, or `LETHAL_SLOW` for the lethal one). */
+  const slowOf = (ei: number): number => (ei === lethalEi && !calm ? LETHAL_SLOW : 1);
   /** Spirits hit in a combat step of this action (their falls follow the hit-stop). */
   const struck = new Set<string>();
   /** The end of the last combat step's beat: the field reflows only after it (AF-07). */
@@ -486,20 +505,28 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
   // AF-02: life as it runs through the action (for the rolls), and the moment's combined number.
   const life: Record<PlayerId, number> = { player: prev.players.player.life, enemy: prev.players.enemy.life };
   const lifeNumAt = new Map<string, LifeNumFx>();
-  const changeLife = (p: PlayerId, delta: number, at: number) => {
+  const changeLife = (p: PlayerId, delta: number, at: number, slow = 1) => {
     if (delta === 0) return;
     const cls: LifeNumFx['cls'] = delta < 0 ? 'dmg' : 'heal';
     const key = `${p}:${cls}:${at}`;
     const num = lifeNumAt.get(key);
-    if (num) num.amount += delta;
-    else {
-      const item: LifeNumFx = { id: nextId(), player: p, amount: delta, cls, delay: at };
+    const numLife = (n: number) => (DAMAGE_POP.popMs + LIFE_NUM_HOLD_MS) * n + DAMAGE_POP.floatMs;
+    if (num) {
+      num.amount += delta;
+      if (slow > (num.slow ?? 1)) {
+        num.slow = slow;
+        const entry = entries.find((x) => x.item === num);
+        if (entry) entry.end = at + numLife(slow);
+      }
+    } else {
+      const item: LifeNumFx = { id: nextId(), player: p, amount: delta, cls, delay: at, ...(slow > 1 ? { slow } : {}) };
       lifeNumAt.set(key, item);
-      add('lifeNums', item, DAMAGE_POP.popMs + LIFE_NUM_HOLD_MS + DAMAGE_POP.floatMs);
+      add('lifeNums', item, numLife(slow));
     }
     const from = life[p];
     life[p] += delta;
-    add('rolls', { id: nextId(), player: p, from, to: life[p], delay: at, duration: calm ? 0 : ms(ROLL_MS) }, ms(ROLL_MS) + 50);
+    const roll = ms(ROLL_MS) * slow;
+    add('rolls', { id: nextId(), player: p, from, to: life[p], delay: at, duration: calm ? 0 : roll }, roll + 50);
   };
   /** A damage pop on a spirit (6.8: scale 0.6 → 1.15 → 1, then a 32 px float). */
   const popOn = (uid: string, text: string, at: number, slot?: number) => {
@@ -514,7 +541,10 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
   const playStep = (step: CombatStep) => {
     // A second step (after a say between blows) waits for everything before it: the Bud emptied.
     t = Math.max(t, total);
-    const lethal = gameOverIdx > step.last && !steps.some((o) => o.first > step.last && o.first < gameOverIdx);
+    const lethal =
+      lethalEi >= 0
+        ? lethalEi >= step.first && lethalEi <= step.last
+        : gameOverIdx > step.last && !steps.some((o) => o.first > step.last && o.first < gameOverIdx);
     const plan = planStep(step, shape, { speed, calm, lethal });
     const t0 = t;
     for (const l of plan.lunges) {
@@ -533,7 +563,7 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
       add('marks', { id: nextId(), uid, cls: 'hit', delay: at }, ms(450));
     }
     for (const [p, n] of plan.playerDamage) {
-      changeLife(p, -n, at);
+      changeLife(p, -n, at, plan.slow && p === loser ? LETHAL_SLOW : 1);
       hitPlayer({ kind: 'player', player: p }, 'hurt', at);
     }
     if (plan.trauma > 0) add('shakes', { id: nextId(), trauma: plan.trauma, delay: at }, 900);
@@ -918,7 +948,7 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
           add('marks', { id: nextId(), uid: e.target.uid, cls: 'hit', delay: at }, ms(450) + (at - t));
           cues.push({ id: 'combat.hit.spirit', at, opts: { rate: hitRate(e.amount) } });
         } else if (e.target.kind === 'player') {
-          changeLife(e.target.player, -e.amount, at);
+          changeLife(e.target.player, -e.amount, at, slowOf(ei));
           cues.push({ id: 'combat.hit.player', at, opts: { rate: hitRate(e.amount) } });
           if (e.target.player === 'player' && e.amount >= 5) buzzes.push({ name: 'heavy', at });
         }
@@ -927,7 +957,7 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
           pricked.push({ thorny: e.source, victim: e.target.uid });
         }
         hitPlayer(e.target, 'hurt', at);
-        bump(at + ms(900));
+        bump(at + ms(900) * slowOf(ei));
         break;
       }
       case 'heal': {
@@ -940,16 +970,16 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         break;
       }
       case 'lifeLoss':
-        changeLife(e.player, -e.amount, t);
+        changeLife(e.player, -e.amount, t, slowOf(ei));
         hitPlayer({ kind: 'player', player: e.player }, 'hurt', t);
-        bump(t + ms(800));
+        bump(t + ms(800) * slowOf(ei));
         break;
       case 'wilt':
-        changeLife(e.player, -e.amount, t);
+        changeLife(e.player, -e.amount, t, slowOf(ei));
         cues.push({ id: 'wilt', at: t });
         hitPlayer({ kind: 'player', player: e.player }, 'hurt', t);
         add('notices', { id: nextId(), text: `${e.player === 'player' ? 'You wilt' : `${opts.enemyName} wilts`}: empty deck`, delay: t }, ms(1600));
-        bump(t + ms(900));
+        bump(t + ms(900) * slowOf(ei));
         break;
       case 'buff':
         if (e.power === 0 && e.toughness === 0) break;
@@ -972,10 +1002,11 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
           const kind: GhostFx['kind'] = e.type === 'bounced' ? 'bounce' : returning.has(e.uid) ? 'perennial' : 'fall';
           if (kind === 'fall') {
             // AF-04: the element dissolve, then a mote to the owner's Fallen counter, which pulses.
+            // A token never enters the Fallen pile: it only dissolves (no mote, no pulse).
             const dissolve = calm ? CALM_CROSSFADE_MS : ms(FALL_DISSOLVE_MS);
-            const mote = calm ? 0 : ms(FALL_MOTE_MS);
+            const mote = calm || view.isToken ? 0 : ms(FALL_MOTE_MS);
             const entry = add('ghosts', { id: nextId(), view, index: loc.index, kind, delay, dissolve, mote }, dissolve + mote + 50);
-            add('counters', { id: nextId(), at: `fallen:${view.owner}`, delay: delay + dissolve + mote }, ms(600));
+            if (!view.isToken) add('counters', { id: nextId(), at: `fallen:${view.owner}`, delay: delay + dissolve + mote }, ms(600));
             if (struck.has(e.uid)) combatGhosts.push(entry);
             bump(delay + dissolve + mote - ms(50));
           } else {
