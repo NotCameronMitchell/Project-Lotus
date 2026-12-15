@@ -287,6 +287,9 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const hand = duel.players.player.hand;
   const inHand = (uid: string | null) => !!uid && hand.some((c) => c.uid === uid);
   const sel = inHand(selected) ? selected : null;
+  /** The selected card, for handlers made once (the thumb-peek waits while a preview is up). */
+  const selRef = useRef(sel);
+  selRef.current = sel;
   const targetUid = inHand(targeting) ? targeting : null;
   const targetCheck = targetUid ? checkPlay(duel, targetUid) : null;
   const cardTargetKeys = targetCheck?.ok ? targetCheck.targets.map(refKey) : [];
@@ -710,6 +713,18 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       return !!cur && !cur.winner && cur.phase !== 'mulligan' && cur.players.player.hand.some((c) => c.uid === uid) && panel === null && !detailOpen;
     },
     measure: measureDropZones,
+    // LR-02: a sideways slide peeks when the fan fits and nothing else is open.
+    canPeek: () => {
+      const cur = getState().run?.duel;
+      const row = document.querySelector('[data-testid="hand"] .hand-row');
+      return !!cur && cur.phase !== 'mulligan' && panel === null && !detailOpen && !selRef.current && !!row && !row.classList.contains('is-scrolling');
+    },
+    measurePeek: () =>
+      Array.from(document.querySelectorAll<HTMLElement>('[data-testid="hand-card"]')).map((el) => {
+        const r = el.getBoundingClientRect();
+        const card = getState().run?.duel?.players.player.hand.find((c) => c.uid === el.dataset.uid);
+        return { uid: el.dataset.uid ?? '', defId: card?.defId ?? '', left: r.left, right: r.right, top: r.top };
+      }).filter((s) => s.uid && s.defId),
     onStart: () => {
       setTargeting(null);
       setSpurAim(null);
@@ -1344,6 +1359,9 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         onCardPointerDown={drag.onPointerDown}
         isDragging={drag.isDragging}
         redeal={lastWheel.current > 0}
+        peek={drag.peek}
+        viewportWidth={viewport.width}
+        viewportHeight={viewport.height}
       />
 
       <FxLayer fx={fx} held={heldSpot} onHold={setHeldSpot} />

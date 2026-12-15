@@ -1322,13 +1322,6 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.25);
 }
 
-/* Overlapped (fanned) hand: names start at the visible left edge. */
-.hand-row.is-overlapped .hand-slot:not(:last-child):not(.is-selected) .card-sm .card-name {
-  justify-content: flex-start;
-  text-align: left;
-  padding-left: 5cqw;
-}
-
 .hand-slot .card.is-selected {
   transform: translateY(-10px);
 }
@@ -1347,6 +1340,239 @@
   padding: 24px 0;
   font-size: 13px;
   font-style: italic;
+}
+
+/* ---------- LR-02: strips (14 px pips, 12 px name tab), the plaque tab and the thumb-peek ---------- */
+/* The tab says the name (at 12 px): the face's own plaque keeps its colour, not its text. */
+.hand-slot .card-sm .card-name {
+  color: transparent;
+  text-shadow: none;
+}
+
+.hand-slot .card-sm .card-top .pip {
+  --pip: max(14px, 19cqw);
+}
+
+/* A covered card's own pips would be cut by the next card: its strip shows them. */
+.hand-slot.is-strip .card-sm .card-top .pips {
+  visibility: hidden;
+}
+
+.hand-tab {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.hand-name {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  color: #fffaf0;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
+}
+
+/* The whole card: its name on its plaque, up to two lines. */
+.hand-tab.is-plaque {
+  left: 4%;
+  right: 4%;
+  bottom: 4%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22%;
+  padding: 1px 2px 2px;
+  border-radius: 0 0 calc(var(--hand-w, 64px) * 0.06) calc(var(--hand-w, 64px) * 0.06);
+}
+
+.hand-tab.is-plaque .hand-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+/* Room for the two-line tab: the P/T and the reason glyph stand on it. */
+.hand-slot .card-sm .card-pt {
+  bottom: calc(26% + 3px);
+}
+
+.hand-slot:not(.is-strip) .hand-reason {
+  bottom: calc(28% + 2px);
+}
+
+/* A covered card's strip: its pips in a column, then its name reading upward. */
+.hand-tab.is-strip {
+  top: 4px;
+  bottom: 4px;
+  left: 3px;
+  width: calc(var(--strip, 24px) - 5px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.hand-tab.is-strip.has-reason {
+  bottom: 23px;
+}
+
+/* A wide strip (a fan of 8 or fewer): the name runs the card's whole height, the pips beside it. */
+.hand-tab.is-strip.is-wide {
+  bottom: 4px;
+  display: grid;
+  grid-template-columns: 16px 14px;
+  grid-template-rows: auto auto 1fr;
+  column-gap: 2px;
+  row-gap: 3px;
+  align-items: start;
+}
+
+.hand-tab.is-wide .hand-name {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  height: 100%;
+}
+
+.hand-tab.is-wide .hand-tab-pips {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.hand-tab.is-wide .hand-tab-glyph {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.hand-tab-pips.pips {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.hand-tab-pips .pip {
+  --pip: 14px;
+}
+
+.hand-tab-pips .pip + .pip {
+  margin-left: 0;
+  margin-top: -4px;
+}
+
+.hand-tab-glyph {
+  font-size: 13px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+
+.hand-tab.is-strip .hand-name {
+  flex: 1 1 0;
+  min-height: 0;
+  max-width: 100%;
+  padding: 4px 1px;
+  border-radius: 6px;
+  background: rgba(14, 8, 30, 0.84);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* In a strip the reason glyph is a 16 px disc at the strip's foot (beside the name when wide). */
+.hand-slot.is-strip .hand-reason {
+  left: 3px;
+  bottom: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0;
+  font-size: 10px;
+}
+
+.hand-slot.is-strip:has(.hand-tab.is-wide) .hand-reason {
+  left: 21px;
+}
+
+/* The thumb-peek: the card under a sliding thumb, 1.6× above its strip with its full name,
+   cost and type. Its slot lifts a little and lights up. */
+.hand-peek {
+  position: fixed;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  animation: peek-in calc(120ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.hand-peek-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(20, 14, 36, 0.95);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  text-align: center;
+}
+
+.hand-peek-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #fffaf0;
+  overflow-wrap: anywhere;
+}
+
+.hand-peek-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 6px;
+}
+
+.hand-peek-type {
+  font-size: 12px;
+  line-height: 1.2;
+  color: rgba(255, 244, 220, 0.85);
+}
+
+.hand-peek-card {
+  box-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+
+.hand-slot.is-peeked .card {
+  transform: translateY(-8px);
+  box-shadow:
+    0 0 0 2px rgba(255, 226, 150, 0.9),
+    -3px 4px 10px rgba(0, 0, 0, 0.55);
+}
+
+@keyframes peek-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+:root.calm-motion .hand-peek {
+  animation: none;
 }
 
 /* FC-19: the lifted preview stands on the hand; the scrim under the hand closes it. */
@@ -2478,10 +2704,16 @@ html.is-card-dragging * {
   animation: burst-spark calc(560ms * var(--anim)) ease-out both;
 }
 
-/* Hand cards: sideways swipes scroll the hand, upward drags pick a card up. */
+/* Hand cards: upward drags pick a card up; sideways slides peek (LR-02), or scroll a hand too
+   big to fan. */
 .hand-row,
 .hand-slot {
   touch-action: pan-x;
+}
+
+.hand-row:not(.is-scrolling),
+.hand-row:not(.is-scrolling) .hand-slot {
+  touch-action: none;
 }
 
 .hand-slot.is-playable .card:not(.is-selected) {
@@ -5367,4 +5599,29 @@ html.is-card-dragging * {
 .duel-screen.is-blocking [data-testid='field-player'] [data-testid='spirit'],
 .duel-screen.is-targeting [data-testid='bud-chip'] {
   touch-action: none;
+}
+
+/* LR-02: the tab moves with its card (lift, selection, peek, drag source, dimming). */
+.hand-tab {
+  transition: transform calc(160ms * var(--anim)) ease, opacity calc(160ms * var(--anim)) ease;
+}
+
+.hand-slot.is-playable:not(.is-selected) .hand-tab {
+  transform: translateY(-4px);
+}
+
+.hand-slot.is-selected .hand-tab {
+  transform: translateY(-10px);
+}
+
+.hand-slot.is-peeked .hand-tab {
+  transform: translateY(-8px);
+}
+
+.hand-slot.is-drag-source .hand-tab {
+  opacity: 0.28;
+}
+
+.hand-slot:has(.card.is-muted) .hand-tab {
+  opacity: 0.55;
 }

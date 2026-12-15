@@ -84,6 +84,39 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     },
     enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
   }),
+  /**
+   * Readability (WP-15): your main phase with an 11-card hand (LR-02: the fan compresses into
+   * strips with 14 px pips and 12 px name tabs; the thumb-peek), an exhausted spirit that bows
+   * (LR-04), one that just arrived (FC-20), two of a kind (LR-06's index dot), long names on the
+   * tiles (LR-06), talismans (LR-08) and energy of three elements (LR-09).
+   */
+  readability: () => ({
+    player: {
+      hand: [
+        'sparkcaller_imp',
+        'mirrorlake_sovereign',
+        'duskwing_bat',
+        'night_of_fallen_petals',
+        'sh_masquer_of_stolen_dreams',
+        'cinder_arrow',
+        'ember_flick',
+        'sh_widowmother_of_the_hollow',
+        'ti_hazefin_shark',
+        'bd_lost_among_the_reeds',
+        'ancient_lilyback',
+      ],
+      shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_shade', 2), ...shrines('shrine_tide', 1, true)],
+      talismans: ['bd_bone_wind_chime', 'ta_patient_water_clock'],
+      deck: deckOf('shrine_ember'),
+      spirits: [{ defId: 'mistveil_swan', exhausted: true }, { defId: 'sh_pale_lantern_drinker', arrivedThisTurn: true }, 'pillar_sage', 'pillar_sage', 'sh_widowmother_of_the_hollow'],
+    },
+    enemy: {
+      hand: ['mistveil_swan', 'mistveil_swan', 'mistveil_swan'],
+      shrines: shrines('shrine_tide', 3),
+      deck: deckOf('shrine_tide'),
+      spirits: [{ defId: 'ti_hazefin_shark', exhausted: true }, 'mirrorlake_sovereign'],
+    },
+  }),
   /** End turn arming (FC-09): your main phase with a castable Handsown Mistveil Swan. */
   endTurnArm: () => ({
     player: { hand: ['mistveil_swan'], shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide') },
