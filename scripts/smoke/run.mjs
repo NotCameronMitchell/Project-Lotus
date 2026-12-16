@@ -1486,7 +1486,10 @@ export class Smoke extends DuelBots(SmokeBase) {
         switch (run.stage) {
           case 'victory':
           case 'defeat':
-            return { end: run.stage, won: run.duelsWon, petals: run.petalsEarned, ...counts };
+            // `mark`: the cue trail at the run's end, in the task that ended it. The last
+            // finishDuel shows the run screen, so the Run end can mount (and play its moment)
+            // before a mark taken in a later evaluate.
+            return { end: run.stage, won: run.duelsWon, petals: run.petalsEarned, mark: L.feel.mark(), ...counts };
           case 'draft':
             A.draftPick(run.draft.offer[0]);
             break;
@@ -1545,7 +1548,9 @@ export class Smoke extends DuelBots(SmokeBase) {
     log(`run over: ${r.end} after ${r.won} duel wins (${r.duels} fast duels, ${r.actions} AI actions)`);
     this.addProxy(r);
     this.checkErrors();
-    this.runEndMark = endedInUi && this.lastDuelMark !== undefined ? this.lastDuelMark : await this.cueMark();
+    // A run ended here: the mark from the fast-forward's own task (its last finishDuel already
+    // shows the run screen, so a mark taken now could come after the Run end's moment).
+    this.runEndMark = endedInUi && this.lastDuelMark !== undefined ? this.lastDuelMark : (r.mark ?? (await this.cueMark()));
     await this.page.evaluate(() => window.__lotus.store.actions.continueRun());
   }
 
