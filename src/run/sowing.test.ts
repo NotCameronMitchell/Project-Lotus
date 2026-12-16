@@ -30,6 +30,7 @@ import {
   rerollOffer,
   resolveDuel,
   saveRun,
+  setAttunementMode,
   shrineTarget,
   spellCount,
   startDuel,
@@ -322,5 +323,18 @@ describe('saves from before WP-21 (frozen fixture)', () => {
     // Loading and saving again changes nothing.
     saveRun(loaded);
     expect(loadRun()).toEqual(loaded);
+  });
+
+  it("a Moonpath run's shrines reach the new floor only when its deck changes or the player re-attunes", () => {
+    const loaded = normalizeRun(JSON.parse(JSON.stringify(PRE.moonpath)))!;
+    const basics = basicShrineCount(loaded);
+    expect(loaded.attunement).toBe('auto');
+    // The deck view and the ladder's shrine chip say the deck wants more shrines than it has.
+    expect(shrineTarget(loaded)).toBe(MIN_SHRINES);
+    expect(basics + dualShrineCount(loaded)).toBeLessThan(MIN_SHRINES);
+    // Switching Manual then Auto again (or any deck change) attunes to today's target; the drafted cards stay.
+    const attuned = setAttunementMode(loaded, 'auto');
+    expect(attuned.deck).toEqual(loaded.deck);
+    expect(basicShrineCount(attuned) + dualShrineCount(attuned)).toBe(MIN_SHRINES);
   });
 });

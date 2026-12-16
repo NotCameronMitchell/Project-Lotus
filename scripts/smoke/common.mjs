@@ -180,6 +180,14 @@ export class SmokeBase {
     return file;
   }
 
+  /** Screenshot one element (`locator`), numbered like `shot`. */
+  async shotOf(locator, name) {
+    this.shotCount += 1;
+    const file = path.join(SHOTS, `${this.shotPrefix ?? ''}${String(this.shotCount).padStart(2, '0')}-${name}.png`);
+    await locator.screenshot({ path: file });
+    return file;
+  }
+
   /** Screenshot only the first time `name` is seen. */
   async shotFirst(name) {
     if (this.shotOnce.has(name)) return;

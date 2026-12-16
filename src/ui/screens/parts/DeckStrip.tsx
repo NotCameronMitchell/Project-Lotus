@@ -1,7 +1,8 @@
 import type { JSX, Ref } from 'preact';
 import { ELEMENT_INFO } from '../../../engine';
 import type { RunState } from '../../../engine';
-import { deckStripStats } from './deckStrip';
+import { deckStripStats, pickSegmentsFit } from './deckStrip';
+import { useElementWidth } from './useSize';
 import { plural } from './deckInfo';
 
 export interface DeckStripProps {
@@ -14,23 +15,35 @@ export interface DeckStripProps {
   countRef?: Ref<HTMLSpanElement>;
 }
 
-/** Sowing progress: one segment per pick; the newest done one fills (AF-12). */
+/**
+ * Sowing progress: one segment per pick; the newest done one fills (AF-12). When the
+ * segments would be thinner than 8 px (23 seeds on a narrow screen, WP-21) it is one
+ * continuous bar instead.
+ */
 export function PickProgress({ done, total }: { done: number; total: number }) {
+  const [ref, width] = useElementWidth<HTMLDivElement>();
+  const segmented = pickSegmentsFit(width, total);
   return (
     <div
-      class="pick-progress"
+      ref={ref}
+      class={`pick-progress${segmented ? '' : ' is-continuous'}`}
       role="progressbar"
       aria-label="Sowing progress"
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={done}
+      data-testid="pick-progress"
     >
-      {Array.from({ length: total }, (_, i) => (
-        <span
-          key={i === done - 1 ? `fresh-${done}` : i}
-          class={`pick-seg ${i < done ? 'is-done' : i === done ? 'is-now' : ''} ${i === done - 1 ? 'is-fresh' : ''}`}
-        />
-      ))}
+      {segmented ? (
+        Array.from({ length: total }, (_, i) => (
+          <span
+            key={i === done - 1 ? `fresh-${done}` : i}
+            class={`pick-seg ${i < done ? 'is-done' : i === done ? 'is-now' : ''} ${i === done - 1 ? 'is-fresh' : ''}`}
+          />
+        ))
+      ) : (
+        <span class="pick-bar" style={{ '--p': total > 0 ? done / total : 0 } as JSX.CSSProperties} />
+      )}
     </div>
   );
 }
@@ -55,7 +68,7 @@ function MiniCurve({ curve }: { curve: number[] }) {
 export function DeckStrip({ run, progress, onOpen, countRef }: DeckStripProps) {
   const s = deckStripStats(run);
   return (
-    <div class="deck-strip">
+    <div class="deck-strip" data-testid="deck-strip">
       {progress && <PickProgress done={progress.done} total={progress.total} />}
       <button
         type="button"

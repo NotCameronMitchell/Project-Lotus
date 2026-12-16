@@ -58,6 +58,69 @@ export function fanByElement(deck: readonly string[]): Array<{ key: Element | 'n
 }
 
 // ---------------------------------------------------------------------------
+// Sizes for a 23-seed Sowing and a 23-spell fan (WP-21)
+// ---------------------------------------------------------------------------
+
+/** The Sowing's progress bar: the gap between segments and the thinnest segment it draws (px). */
+export const PICK_SEG_GAP = 4;
+export const PICK_SEG_MIN_W = 8;
+
+/**
+ * Whether `total` segments fit `width` px at {@link PICK_SEG_MIN_W} or wider. Below that the
+ * bar is one continuous fill (WP-21: 23 seeds on a narrow phone). An unmeasured bar (0) keeps
+ * its segments.
+ */
+export function pickSegmentsFit(width: number, total: number): boolean {
+  if (width <= 0 || total <= 1) return true;
+  return (width - (total - 1) * PICK_SEG_GAP) / total >= PICK_SEG_MIN_W;
+}
+
+/**
+ * One fan of the garden planted (FC-22): a card's width, the step between two overlapping
+ * cards (the strip of each card left in view), and the most the end cards turn (degrees).
+ */
+export const FAN_CARD_W = 58;
+export const FAN_STEP = 24;
+export const FAN_MAX_TURN = 15;
+/** Each card turns this much from the next in a short fan; longer fans share {@link FAN_MAX_TURN}. */
+export const FAN_TURN_PER_CARD = 5;
+/**
+ * The room a fan's turned end card needs past the fan's box on each side (px): the card turns
+ * about a point 120% of its height down (the CSS `transform-origin`), so its top corner swings
+ * out by about 1.2 × height × sin(turn). A 58 px card is about 81 px tall: at 15° that is 25 px.
+ */
+export const FAN_EDGE = 26;
+
+/** The turn between two neighbouring cards of a fan of `len` cards (degrees). */
+export function fanTurn(len: number): number {
+  if (len <= 1) return 0;
+  return Math.min(FAN_TURN_PER_CARD, (2 * FAN_MAX_TURN) / (len - 1));
+}
+
+/** How wide (px) a fan of `len` cards is, its turned ends included. */
+export function fanWidth(len: number): number {
+  if (len <= 0) return 0;
+  return FAN_CARD_W + (len - 1) * FAN_STEP + (len > 1 ? 2 * FAN_EDGE : 0);
+}
+
+/**
+ * Splits one element's fan into rows that each fit `width` px (WP-21: 23 spells can put
+ * 13 or more cards in one element, wider than a 360 px phone). Rows are as even as possible,
+ * the longer ones first, and every card keeps its 24 px strip in view. `width` 0 (not
+ * measured yet) keeps one row.
+ */
+export function fanRows(n: number, width: number): number[] {
+  if (n <= 0) return [];
+  if (width <= 0) return [n];
+  let perRow = 1;
+  while (perRow < n && fanWidth(perRow + 1) <= width) perRow++;
+  const rows = Math.ceil(n / perRow);
+  const base = Math.floor(n / rows);
+  const extra = n % rows;
+  return Array.from({ length: rows }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+// ---------------------------------------------------------------------------
 // "Garden planted" (FC-22): once per run, between the Sowing and the Moonpath
 // ---------------------------------------------------------------------------
 

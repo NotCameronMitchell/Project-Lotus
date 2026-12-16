@@ -435,10 +435,13 @@
   border-bottom: 1px solid var(--panel-border);
 }
 
+/* A deck with many elements (23 seeds, WP-21) wraps its shrine split to a second line
+   rather than clip a pip or a shrine count. */
 .deck-strip-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 10px;
   min-height: 34px;
   padding: 2px 4px;
   border: 0;
@@ -485,9 +488,7 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
+  flex: 1 0 auto;
 }
 
 .strip-pip {
@@ -525,6 +526,7 @@
 
 .strip-shrines {
   flex: none;
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -541,6 +543,23 @@
 .pick-progress {
   display: flex;
   gap: 4px;
+}
+
+/* Segments thinner than 8 px read as noise: one continuous bar instead (WP-21). */
+.pick-progress.is-continuous {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.pick-bar {
+  flex: none;
+  width: calc(100% * var(--p, 0));
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width calc(420ms * var(--anim)) ease-out;
 }
 
 .pick-seg {
@@ -2816,7 +2835,7 @@ button.status-cell:active {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 14px 18px;
+  gap: 14px 8px;
 }
 
 .planted-fan {
@@ -2832,9 +2851,19 @@ button.status-cell:active {
   gap: 6px;
 }
 
+.planted-fan-rows {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Cards overlap by 34 px: FAN_CARD_W (58) minus FAN_STEP (24) in deckStrip.ts. The side
+   padding (--edge, FAN_EDGE) holds the turned end cards' corners, so fans side by side and
+   the screen's edge leave them whole (WP-21). */
 .planted-fan-cards {
   display: flex;
-  padding: 6px 0 2px 34px;
+  padding: 6px var(--edge, 0px) 2px calc(34px + var(--edge, 0px));
 }
 
 .planted-fan-card {
