@@ -49,7 +49,7 @@ export const ECHOES_SHADE: CardDef[] = [
     cost: cost(2, SH),
     rarity: 'common',
     power: 3,
-    toughness: 2,
+    toughness: 3, // WP-09: was 2 (the Shade spread, 8.4)
     abilities: [on('arrive', fx.draw(1), fx.loseLife(1))],
     glyph: '🦹',
     flavor: 'He brings you a secret in one hand and a ledger in the other.',

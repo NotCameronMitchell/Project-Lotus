@@ -140,7 +140,7 @@ export const OPPONENTS: OpponentDef[] = [
     glyph: '🗿',
     tier: 'normal',
     elements: ['stone'],
-    life: 9,
+    life: 8,
     aiStyle: 'midrange',
     slots: [1, 2, 4],
     taunt: '…',
@@ -154,12 +154,14 @@ export const OPPONENTS: OpponentDef[] = [
       st_ledgehorn_goat: 3,
       ec_st_bellringer_sparrow: 1,
       st_gatelion_guardian: 2,
-      bedrock_ward: 2,
+      bedrock_ward: 1, // WP-09: was 2 (the d2-d3 player win rate)
       scatter_the_cairns: 1,
       seal_of_stillness: 1,
-      // WP-09 fill: attackers in place of Heartsap and life gain (the token-and-heal stall, K2)
-      ec_st_twin_palm_hare: 3,
+      // WP-09 fill: attackers in place of Heartsap, life gain and walls (the token-and-heal
+      // stall, K2), kept small (the d2-d3 player win rate)
+      ec_st_twin_palm_hare: 1,
       ec_st_twice_raised_lantern: 2,
+      st_pebblefist_initiate: 3,
     }),
   },
 
@@ -203,7 +205,7 @@ export const OPPONENTS: OpponentDef[] = [
     glyph: '🦑',
     tier: 'normal',
     elements: ['tide', 'shade'],
-    life: 12,
+    life: 13,
     aiStyle: 'control',
     slots: [4, 5],
     taunt: 'Come closer. The reeds have secrets to share.',
@@ -477,8 +479,8 @@ export const OPPONENTS: OpponentDef[] = [
       undertow_eel: 2,
       riverborn_trickster: 2,
       skyfin_koi: 1,
-      mirrorlake_sovereign: 2,
-      ancient_lilyback: 2,
+      mirrorlake_sovereign: 1, // WP-09: was 2 (Stone and Shade lost most duels to this boss)
+      ancient_lilyback: 1, // WP-09: was 2 (as above)
       tidecrown_serpent: 1,
       receding_wave: 2,
       moonpool_reverie: 2,
@@ -486,6 +488,9 @@ export const OPPONENTS: OpponentDef[] = [
       // v0.3 swap (plan 3.4): ripple_mote and skyfin_koi x1 out
       bd_before_it_opens: 1,
       bd_mouth_of_the_koi: 1,
+      // WP-09: in place of a Mirrorlake Sovereign and an Ancient Lilyback
+      ti_fogfeather_dove: 1,
+      dewmoss_sprite: 1,
     }),
   },
   {
