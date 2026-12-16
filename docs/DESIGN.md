@@ -442,8 +442,9 @@ duel shows an "Extra turn!" banner and a ⏳+N chip in the phase bar.
 The game asks for your say only when it matters. When you hold no play that
 fits, every budding item unfurls on its own and play goes on.
 - **Light sleep** (the default): the game wakes you only when you hold a play
-  that fits this moment, and sleeps through the rest. It wakes you when the
-  enemy slips in on top of yours, at every Brink where you hold a play, at
+  that fits this moment, and sleeps through the rest. It wakes you whenever
+  the enemy casts a card or uses a Spur (on either turn, including on top of
+  yours) and you hold a play, at every Brink where you hold a play, at
   the enemy's Rustle if you hold a play that targets an enemy spirit, at the
   enemy's Dusk if you hold a Windsown spirit, an untargeted Windsown rite or
   a usable Spur, and once when an enemy ability that harms your spirits buds
