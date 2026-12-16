@@ -29,7 +29,7 @@ import {
   type EvalCtx,
   type Weights,
 } from './eval';
-import { Budget, sim } from './sim';
+import { Budget, sim, simMeter } from './sim';
 
 /** Combat-relevant snapshot of a spirit (current stats, including this-turn buffs and damage). */
 export interface Unit {
@@ -1043,6 +1043,81 @@ function afterCrackBack(state: DuelState, attackers: string[], ctx: EvalCtx, bud
     if (!s3) return evaluate(s1, ctx);
   }
   return evaluate(s3, ctx);
+}
+
+// ---------------------------------------------------------------------------
+// The attack plan memo (WP-09, sim wall time)
+// ---------------------------------------------------------------------------
+
+/**
+ * The full-size attack plan of the last main-1 combat check (`decideMain`), kept for the
+ * `declareAttackers` decision that follows it. That decision used to plan the same attack again
+ * on the same state: about a fifth of all AI time in self-play. It is a pure memo: the plan is
+ * reused only when every input is the same (the state's fingerprint, the side, the style, the
+ * known hand and the limits), so the AI chooses exactly what it chose before. Any difference
+ * (the opponent cast something at Rustle, a card was drawn) misses and plans afresh. One entry,
+ * so it holds no history; a worker or a sim process each have their own.
+ */
+let planMemo: { key: string; plan: AttackPlan; sims: number } | null = null;
+
+/** Hits and misses of the memo (tests and sims read them; no decision does). */
+export const planMemoStats = { hits: 0, misses: 0 };
+
+/** Everything `planAttack` reads, as one string: the state without its events and log (they are output, never read). */
+function planKey(state: DuelState, ctx: EvalCtx, budget: number, maxEvals: number, verifyCount: number, crackCheck: number): string {
+  const st = JSON.stringify(state, (k, v) => (k === 'events' || k === 'log' ? undefined : v));
+  return `${ctx.me}|${ctx.style}|${[...ctx.knownHand].sort().join(',')}|${budget}|${maxEvals}|${verifyCount}|${crackCheck}|${st}`;
+}
+
+/**
+ * `planAttack` with a fresh budget of `budget` sims, through the one-entry memo. Use it only
+ * where the inputs repeat: the main-1 combat check and the attack decision right after it.
+ */
+export function planAttackMemo(
+  state: DuelState,
+  ctx: EvalCtx,
+  budget: number,
+  maxEvals: number,
+  verifyCount: number,
+  crackCheck: number,
+): AttackPlan {
+  const key = planKey(state, ctx, budget, maxEvals, verifyCount, crackCheck);
+  if (planMemo && planMemo.key === key) {
+    planMemoStats.hits++;
+    // The decision trace still counts the sims the plan took (plan 4.5): the same position
+    // gives the same answer and the same sim count, whichever call made the plan.
+    simMeter.calls += planMemo.sims;
+    const p = planMemo.plan;
+    return { attackers: p.attackers.slice(), value: p.value, baseline: p.baseline };
+  }
+  planMemoStats.misses++;
+  const before = simMeter.calls;
+  const plan = planAttack(state, ctx, new Budget(budget), maxEvals, verifyCount, crackCheck);
+  planMemo = { key, plan: { attackers: plan.attackers.slice(), value: plan.value, baseline: plan.baseline }, sims: simMeter.calls - before };
+  return plan;
+}
+
+/** Forget the memo (tests). */
+export function clearPlanMemo(): void {
+  planMemo = null;
+}
+
+/**
+ * The main-1 combat check: `planAttackFromMain` at full size, through the memo, so the
+ * `declareAttackers` decision that follows finds the same plan (same limits, so both agree).
+ */
+export function planAttackFromMainMemo(
+  state: DuelState,
+  ctx: EvalCtx,
+  budget: number,
+  maxEvals: number,
+  verifyCount: number,
+  crackCheck: number,
+): AttackPlan | null {
+  if (state.phase !== 'main1' || state.active !== ctx.me) return null;
+  const s = sim(state, { type: 'goToCombat', player: ctx.me } as Action);
+  if (!s) return null;
+  return planAttackMemo(s, ctx, budget, maxEvals, verifyCount, crackCheck);
 }
 
 /** Plan an attack from a main1 state (simulates goToCombat first). */

@@ -22,7 +22,7 @@
  */
 import { getLegalActions, validateAction } from '../engine';
 import type { Action, AiStyle, DuelState, PlayerId } from '../engine';
-import { chooseBlocks, hasPotentialAttacker, planAttack, planAttackFromMain } from './combat';
+import { chooseBlocks, hasPotentialAttacker, planAttackFromMainMemo, planAttackMemo } from './combat';
 import { makeCtx, type EvalCtx } from './eval';
 import { chooseCast, chooseShrine } from './main';
 import { limitsFor, type Limits } from './limits';
@@ -116,7 +116,8 @@ function decide(state: DuelState, me: PlayerId, style: AiStyle): Decision | null
     case 'declareAttackers': {
       const ctx = makeCtx(state, me, style);
       const lim = limitsFor(state);
-      const plan = planAttack(state, ctx, new Budget(lim.attackBudget), lim.attackEvals, lim.verify, lim.crack);
+      // The main-1 combat check usually planned this very attack already (the memo, combat.ts).
+      const plan = planAttackMemo(state, ctx, lim.attackBudget, lim.attackEvals, lim.verify, lim.crack);
       return { action: { type: 'declareAttackers', player: me, attackers: plan.attackers }, row: 'attack' };
     }
     case 'declareBlockers': {
@@ -144,7 +145,7 @@ function decideMain(state: DuelState, me: PlayerId, ctx: EvalCtx, lim: Limits): 
 
   if (state.phase === 'main1' && hasPotentialAttacker(state, me)) {
     // Same limits as the declareAttackers decision that follows, so both agree.
-    const plan = planAttackFromMain(state, ctx, new Budget(lim.attackBudget), lim.attackEvals, lim.verify, lim.crack);
+    const plan = planAttackFromMainMemo(state, ctx, lim.attackBudget, lim.attackEvals, lim.verify, lim.crack);
     if (plan && plan.attackers.length > 0) return { type: 'goToCombat', player: me };
   }
   return { type: 'endTurn', player: me };
