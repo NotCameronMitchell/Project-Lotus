@@ -14,8 +14,9 @@ import type { FinishFx, FlashFx, FloatFx, RollFx } from './fx';
 import { energyMeters, readySources, spentPips, tailwindOf } from './energyMeters';
 import type { EnergyMeter } from './energyMeters';
 import type { RecentPlay } from './recentPlays';
-import { enemyStatsCrowded, groupShrines } from './logic';
+import { enemyNameRowCrowded, enemyStatsCrowded, groupShrines } from './logic';
 import { MountLater } from './Overlays';
+import { actions } from '../store';
 
 function Floats({ floats, at }: { floats: FloatFx[]; at: string }) {
   return (
@@ -274,15 +275,18 @@ export function EnemyEnergyPips({ duel }: { duel: DuelState }) {
  * at 360, and when `compact`: a crowded stats row, see `enemyStatsCrowded`).
  */
 export function TillDawnPill({ on, onTap, compact }: { on: boolean; onTap: () => void; compact?: boolean }) {
+  // K25 (WP14-PHONE-02): touch never shows `title`, so a long press shows the 0b reminder; a tap toggles.
+  const lp = useLongPress(() => actions.showToast(STATIC.tillDawnReminder), { onClick: onTap });
   return (
     <button
       type="button"
       class={`till-dawn-pill ${on ? 'is-on' : ''} ${compact ? 'is-compact' : ''}`}
       aria-pressed={on ? 'true' : 'false'}
       aria-label={BUTTON.tillDawn}
+      aria-description={STATIC.tillDawnReminder}
       title={STATIC.tillDawnReminder}
       data-testid="till-dawn"
-      onClick={onTap}
+      {...lp}
     >
       <span aria-hidden="true">🌙</span>
       <span class="till-dawn-label">{BUTTON.tillDawn}</span>
@@ -406,7 +410,7 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
           )}
         </div>
       </div>
-      {tillDawn && <TillDawnPill on={tillDawn.on} onTap={tillDawn.onTap} compact={enemyStatsCrowded(ps)} />}
+      {tillDawn && <TillDawnPill on={tillDawn.on} onTap={tillDawn.onTap} compact={enemyStatsCrowded(ps) || enemyNameRowCrowded(opponent.tier, ps.relics)} />}
     </header>
   );
 }
@@ -569,17 +573,21 @@ export function ShrineRow({
   const pool = ps.pool.length;
   return (
     <div class={`shrine-row energy-row ${drop ? 'is-drop-zone' : ''}`} data-testid="player-shrines">
-      {/* The Tailwind chip (0b) is the total itself, while that energy can carry a Windsown card or Spur in. */}
+      {/* The Tailwind chip (0b) is the total itself, while that energy can carry a Windsown card or
+          Spur in. K25 (WP14-PHONE-02): a tap shows its 0b reminder (touch never shows `title`). */}
       <span
         class={`energy-total ${tailwind !== null ? 'is-tailwind' : ''}`}
         aria-label={
           tailwind !== null
-            ? `Tailwind ${tailwind}: ready energy to carry a Windsown card or a Spur in${pool ? `, ${pool} of it floating this turn` : ''}`
+            ? `${BUTTON.tailwind} ${tailwind}: ${STATIC.tailwindReminder}${pool ? ` ${pool} of it floating this turn.` : ''}`
             : `${energy} energy ready${pool ? `, ${pool} of it floating this turn` : ''}`
         }
-        title={tailwind !== null ? 'Tailwind: ready energy to carry a Windsown card or a Spur in' : 'Energy ready'}
+        title={tailwind !== null ? `${BUTTON.tailwind}: ${STATIC.tailwindReminder}` : 'Energy ready'}
         data-testid="energy-total"
         data-tailwind={tailwind !== null ? 'true' : undefined}
+        {...(tailwind !== null
+          ? { role: 'button', tabIndex: 0, onClick: () => actions.showToast(STATIC.tailwindReminder), onKeyDown: (e: KeyboardEvent) => e.key === 'Enter' && actions.showToast(STATIC.tailwindReminder) }
+          : {})}
       >
         <span class="energy-icon" aria-hidden="true">
           {tailwind !== null ? '🌬️' : '✦'}
@@ -587,7 +595,7 @@ export function ShrineRow({
         <span class="energy-num">{energy}</span>
         {tailwind !== null ? (
           <span class="energy-label" data-testid="tailwind-chip">
-            Tailwind
+            {BUTTON.tailwind}
           </span>
         ) : (
           <span class="energy-label">energy</span>

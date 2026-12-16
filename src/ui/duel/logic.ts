@@ -163,6 +163,15 @@ export function enemyStatsCrowded(ps: Pick<PlayerState, 'hand' | 'deck' | 'grave
   return digits >= 5 || ps.pool.length > 0 || ps.extraTurns > 0;
 }
 
+/**
+ * WP14-PHONE-06: an elite's or a boss's name row also holds the tier tag, a relic chip and the
+ * energy pips; beside the labelled Till dawn pill (390) the name kept about 15 px. The pill
+ * drops its label there too, so the name keeps a few letters before its ellipsis.
+ */
+export function enemyNameRowCrowded(tier: string, relics: readonly string[]): boolean {
+  return tier !== 'normal' && relics.length > 0;
+}
+
 /** Group shrines in play by the element(s) they produce: basics in wheel order, then duals. */
 export function groupShrines(shrines: readonly ShrineInPlay[]): ShrineGroup[] {
   const map = new Map<string, ShrineGroup>();
@@ -724,6 +733,8 @@ export interface BarButton {
 export interface BarModel {
   title: string;
   hint: string;
+  /** A shorter hint, shown instead when the title takes two lines and `hint` would be cut. */
+  hintShort?: string;
   tone: 'mine' | 'theirs' | 'alert' | 'target';
   primary: BarButton;
   secondary?: BarButton | null;
@@ -740,6 +751,11 @@ export interface BarInput {
   enemyName: string;
   /** Slip in is set (5.8). */
   slipIn: boolean;
+  /**
+   * Till dawn is set (5.8, R-P8): no pauses until your Dawn, so Slip in is not offered (the
+   * engine never wakes you under Till dawn; tap the pill again to cancel it).
+   */
+  tillDawn?: boolean;
   /** Attackers pre-selected in main1 (FC-05): the primary reads `Attack ×N`. */
   planned?: number;
   /** The Brink hint: the Glimpse summary (5.2), from the screen. */
@@ -820,7 +836,7 @@ function momentTitle(s: DuelState, enemyName: string): string | null {
  * your say, the enemy acting (its turn, a decision beat, its blocks) and your quiet main.
  * Attack and block modes and the drag overlays are added by the screen.
  */
-export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = null, option: knownOption }: BarInput): BarModel {
+export function barModel({ state: s, enemyName, slipIn, tillDawn = false, planned = 0, glimpse = null, option: knownOption }: BarInput): BarModel {
   const dot = dayDot(s);
   const wait = (label: string = BUTTON.wait): BarButton => ({ action: 'wait', label, disabled: true });
   if (s.winner || s.phase === 'ended') {
@@ -875,6 +891,7 @@ export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = n
       return {
         title: buddingTitle(top.name, uiLabel(top.targetLabel, enemyName)),
         hint,
+        ...(hint === HINT.budding ? { hintShort: HINT.buddingShort } : {}),
         tone: top.controller === 'enemy' ? 'alert' : 'mine',
         primary,
         dayDot: dot,
@@ -907,17 +924,21 @@ export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = n
         dayDot: dot,
       };
     }
-    // Their turn. Slip in when you hold an option (a one-shot stop, 5.8).
-    const option = knownOption ?? holdsOption(s);
-    const primary: BarButton = slipIn
-      ? { action: 'slipIn', label: BUTTON.slipIn, pressed: true }
-      : option
-        ? { action: 'slipIn', label: BUTTON.slipIn }
-        : { ...wait(BUTTON.enemyTurn), fastForward: true };
+    // Their turn. Slip in when you hold an option (a one-shot stop, 5.8); under Till dawn
+    // nothing wakes you, so it isn't offered (WP14-PHONE-01) and the hint says why.
+    const option = !tillDawn && (knownOption ?? holdsOption(s));
+    const primary: BarButton =
+      slipIn && !tillDawn
+        ? { action: 'slipIn', label: BUTTON.slipIn, pressed: true }
+        : option
+          ? { action: 'slipIn', label: BUTTON.slipIn }
+          : { ...wait(BUTTON.enemyTurn), fastForward: true };
     const atSay = s.priority === 'enemy' || !!choice;
+    // K25: Slip in explains itself in place while it is offered and not pressed (0b reminder).
+    const idle = s.phase === 'declareAttackers' ? HINT.choosingAttackers : option ? HINT.slipInOffer : HINT.casting;
     return {
       title: momentTitle(s, enemyName) ?? theirTurn(enemyName),
-      hint: slipIn ? HINT.slipInSet : atSay ? considers(enemyName) : s.phase === 'declareAttackers' ? HINT.choosingAttackers : HINT.casting,
+      hint: tillDawn ? HINT.tillDawnSet : slipIn ? HINT.slipInSet : atSay ? considers(enemyName) : idle,
       tone: 'theirs',
       primary,
       thinking: true,

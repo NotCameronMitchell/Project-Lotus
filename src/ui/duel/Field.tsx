@@ -223,6 +223,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
     ui.hot ? 'is-drop-hover' : '',
     ui.dim ? 'is-dim' : '',
     mythic ? 'is-mythic' : '',
+    (nameFit?.lines.length ?? 0) >= 2 ? 'has-name2' : '',
     nameFit?.lines.length === 3 ? 'has-name3' : '',
     view.exhausted ? 'is-exhausted' : '',
     view.isToken ? 'is-token' : '',

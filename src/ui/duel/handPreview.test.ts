@@ -22,9 +22,10 @@ describe('FC-19 hand preview', () => {
   });
 
   it('labels Play by what happens next', () => {
-    expect(playLabel(check({ kind: 'shrine' }))).toBe('Play shrine');
-    expect(playLabel(check({ needsChoice: true }))).toBe('Play · choose target');
-    expect(playLabel(check({ needsChoice: true, autoTarget: { kind: 'player', player: 'enemy' } as PlayCheck['autoTarget'] }))).toBe('Play');
-    expect(playLabel(check({}))).toBe('Play');
+    expect(playLabel(check({ kind: 'shrine' }))).toEqual({ label: 'Play shrine' });
+    // WP14-PHONE-08: the target prompt is a sub-line, so the label keeps 0b.5's 12 characters.
+    expect(playLabel(check({ needsChoice: true }))).toEqual({ label: 'Play', sub: 'choose target' });
+    expect(playLabel(check({ needsChoice: true, autoTarget: { kind: 'player', player: 'enemy' } as PlayCheck['autoTarget'] }))).toEqual({ label: 'Play' });
+    expect(playLabel(check({}))).toEqual({ label: 'Play' });
   });
 });

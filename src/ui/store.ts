@@ -543,6 +543,8 @@ export const actions = {
     const s = getState();
     const duel = s.run?.duel;
     if (on && (!duel || duel.active !== 'enemy' || duel.winner)) return;
+    // Till dawn means no pauses until your Dawn (R-P8): Slip in can't promise one (WP14-PHONE-01).
+    if (on && s.stops.tillDawn) return;
     if (s.stops.slipIn === on) return;
     setState({ stops: { ...s.stops, slipIn: on } });
   },

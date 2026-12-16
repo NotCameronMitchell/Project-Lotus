@@ -142,6 +142,8 @@
   margin-left: auto;
   padding: 0;
   overflow: visible;
+  /* WP14-PHONE-06: the name ellipsizes first; the relic chips keep their size (and 44 px pads). */
+  flex-shrink: 0;
 }
 
 .bar-relics .relic-compact {
@@ -157,6 +159,12 @@
   content: '';
   position: absolute;
   inset: -8px;
+}
+
+/* His chips sit at the bar's top: the pad sits a little low, so the screen's top edge never
+   cuts it (WP14-PHONE-06). */
+.enemy-relics .relic-compact::after {
+  inset: -3px -8px -13px;
 }
 
 .bar-relics .relic-compact .relic-glyph {
@@ -1113,9 +1121,20 @@
 }
 
 /* An enemy attacker's Thicket hangs below the tile, often over the phase bar: lift it above. */
-.spirit-enemy:has(> .thicket),
 .spirit-enemy.is-lifted {
   z-index: 7;
+}
+
+/* Any tile with a Thicket chip (his attackers and yours) rises over its row's other tiles, so a
+   chip wider than its tile is never painted under the next one (WP14-PHONE-05); his rise over
+   lifted tiles too. The tile is its own stacking context (container-type), so the chip's own
+   z-index can't. */
+.spirit.has-thicket {
+  z-index: 7;
+}
+
+.spirit-enemy.has-thicket {
+  z-index: 8;
 }
 
 .field-row.is-tight .pair-badge {
@@ -1336,6 +1355,17 @@
 .tone-alert .phase-hint {
   color: #ffc2cc;
   font-weight: 700;
+}
+
+/* WP14-PHONE-03: under a two-line title a hint with a short form shows that instead of an
+   ellipsis (PhaseBar's fitHint sets is-short). */
+.phase-hint .hint-short,
+.phase-hint.is-short .hint-full {
+  display: none;
+}
+
+.phase-hint.is-short .hint-short {
+  display: inline;
 }
 
 .phase-actions {
@@ -1578,9 +1608,20 @@
 /* Tailwind (0b): the total turns into the Tailwind chip outside your own time, while a
    Windsown card or a Spur can use that energy. */
 .energy-total.is-tailwind {
+  cursor: pointer;
   border-color: rgba(140, 230, 255, 0.65);
   background: linear-gradient(135deg, rgba(120, 220, 255, 0.2), rgba(180, 160, 255, 0.18));
   color: #d8f6ff;
+}
+
+/* K25 (WP14-PHONE-02): the Tailwind chip is tappable (it shows its reminder): a 44 px tap area. */
+.energy-total.is-tailwind::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 22px);
+  bottom: calc(50% - 22px);
+  left: -4px;
+  right: -4px;
 }
 
 /* ---------- hand ---------- */
@@ -4271,6 +4312,13 @@
   touch-action: manipulation;
 }
 
+/* Under a two-line name (full-size tiles in one row) the 26 px face sits 8 px below the tile's
+   edge, clear of the name's second line (it covered 11 px of it), still centred in its 44 px
+   pad (WP14-PHONE-07). Wrapped rows keep it higher: the next row is only 18 px below. */
+.field-row:not(.is-wrapped) .spirit.has-name2 .spur-gem {
+  bottom: -30px;
+}
+
 .spur-gem-face {
   position: relative;
   display: inline-flex;
@@ -4657,6 +4705,9 @@
   top: calc(env(safe-area-inset-top, 0px) + 4px);
   z-index: 65;
   transform: translateX(-50%);
+  /* WP14-PHONE-04: a fixed box at left 50% shrinks to fit half the screen; its own width keeps
+     the recap to one or two lines. */
+  width: max-content;
   max-width: min(92vw, 420px);
   min-height: 44px;
   padding: 8px 14px;

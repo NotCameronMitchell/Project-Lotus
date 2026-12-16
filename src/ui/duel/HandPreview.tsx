@@ -11,7 +11,7 @@ import type { CardDef } from '../../engine';
 import { Button } from '../components/Button';
 import { CardFace } from '../components/CardFace';
 import { CostPips } from '../components/CostPips';
-import { BUTTON } from './copy';
+import { BUTTON, SHORT } from './copy';
 import type { PlayCheck } from './logic';
 
 /** Room kept under the preview for its cost line, reason and buttons (px). */
@@ -31,11 +31,14 @@ export function previewCardWidth(viewport: { width: number; height: number }, ha
   return Math.floor(Math.max(120, Math.min(byWidth, byHeight)));
 }
 
-/** The Play button's label: a shrine, a card that asks for a target, or a plain play. */
-export function playLabel(check: PlayCheck): string {
-  if (check.kind === 'shrine') return 'Play shrine';
-  if (check.needsChoice && !check.autoTarget) return 'Play · choose target';
-  return BUTTON.play;
+/**
+ * The Play button's label and sub-line: a shrine, a card that asks for a target (`Play` with
+ * the sub "choose target", so the label keeps 0b.5's 12 characters; WP14-PHONE-08), or a plain play.
+ */
+export function playLabel(check: PlayCheck): { label: string; sub?: string } {
+  if (check.kind === 'shrine') return { label: BUTTON.playShrine };
+  if (check.needsChoice && !check.autoTarget) return { label: BUTTON.play, sub: SHORT.chooseTarget };
+  return { label: BUTTON.play };
 }
 
 export interface HandPreviewProps {
@@ -53,6 +56,7 @@ export interface HandPreviewProps {
 export function HandPreview({ def, check, energy, width, busy, onPlay, onClose }: HandPreviewProps) {
   const close = useRef(onClose);
   close.current = onClose;
+  const play = playLabel(check);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close.current();
@@ -80,8 +84,8 @@ export function HandPreview({ def, check, energy, width, busy, onPlay, onClose }
           <Button variant="ghost" onClick={onClose} data-testid="preview-close" aria-label={`${BUTTON.close} ${def.name}`}>
             {BUTTON.close}
           </Button>
-          <Button variant="primary" block disabled={!check.ok || busy} onClick={onPlay} data-testid="play-card">
-            {playLabel(check)}
+          <Button variant="primary" block disabled={!check.ok || busy} onClick={onPlay} data-testid="play-card" sub={play.sub}>
+            {play.label}
           </Button>
         </div>
       </div>

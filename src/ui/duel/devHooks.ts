@@ -66,6 +66,14 @@ const FIXTURES: Record<string, () => BuildSpec> = {
       graveyard: deckOf('mistveil_swan', 25),
     },
   }),
+  /**
+   * Elite and boss bars (WP14-PHONE-06): his turn against an elite or a boss (the scene loads
+   * it as Grandmother Hollyhock, then The Sunken Sovereign): the tier tag, his relic chip and
+   * his ready energy pips share the name row, the Till dawn pill sits beside it. The relic keeps
+   * its 28 px chip and 44 px pad; the name ellipsizes first.
+   */
+  eliteBar: () => eliteBarSpec('orchard_blessing'),
+  bossBar: () => eliteBarSpec('deepwater_mirror'),
   /** Light sleep: their turn, you hold no Windsown card: no stop at Rustle, Brink or Dusk. */
   lightSleep: () => ({
     active: 'enemy',
@@ -380,6 +388,19 @@ const FIXTURES: Record<string, () => BuildSpec> = {
 /** A scene fixture's spec by name (for the unit tests that pin a scene's premise), or null. */
 export function fixtureSpec(name: string): BuildSpec | null {
   return FIXTURES[name]?.() ?? null;
+}
+
+function eliteBarSpec(relic: string): BuildSpec {
+  return {
+    active: 'enemy',
+    player: { hand: ['ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['mistveil_swan'] },
+    enemy: {
+      hand: ['cinder_arrow', 'cinder_arrow'],
+      shrines: [...shrines('shrine_bloom', 3), ...shrines('shrine_tide', 3)],
+      deck: deckOf('shrine_tide', 30),
+      relics: [relic],
+    },
+  };
 }
 
 function beatSpec(enemyHand: string[]): BuildSpec {

@@ -171,6 +171,30 @@ describe('the phase bar (5.2) and the day track (FC-13)', () => {
     const empty: DuelState = { ...s, players: { ...s.players, player: { ...s.players.player, hand: [], spirits: [] } } };
     expect(barModel({ state: empty, enemyName: 'Old Ruo', slipIn: false }).primary).toMatchObject({ label: 'Enemy turn…', disabled: true, fastForward: true });
   });
+
+  it('their turn, Slip in offered: the hint is the Slip in reminder (K25, WP14-PHONE-02)', () => {
+    const s = enemyTurn();
+    expect(barModel({ state: s, enemyName: 'Old Ruo', slipIn: false }).hint).toBe('Tap Slip in to pause at your next chance');
+    const empty: DuelState = { ...s, players: { ...s.players, player: { ...s.players.player, hand: [], spirits: [] } } };
+    expect(barModel({ state: empty, enemyName: 'Old Ruo', slipIn: false }).hint).toBe('Casting…');
+  });
+
+  it('under Till dawn Slip in is not offered, since the engine never wakes you (WP14-PHONE-01)', () => {
+    const s0 = enemyTurn();
+    // The engine: Slip in alone wakes you at their Rustle; with Till dawn on it does not (R-P8).
+    const slipOnly = applyAction(s0, { type: 'goToCombat', player: 'enemy' }, { stops: { ...LIGHT, slipIn: true } });
+    expect(hasSay(slipOnly, 'player') && slipOnly.priority === 'player').toBe(true);
+    const both = applyAction(s0, { type: 'goToCombat', player: 'enemy' }, { stops: { ...LIGHT, slipIn: true, tillDawn: true } });
+    expect(both.priority === 'player').toBe(false);
+    // So the bar under Till dawn: a disabled Enemy turn… with fast-forward and the Till dawn hint,
+    // whether or not you hold an option and even if Slip in was pressed before.
+    for (const slipIn of [false, true]) {
+      const m = barModel({ state: s0, enemyName: 'Old Ruo', slipIn, tillDawn: true });
+      expect(m.primary).toMatchObject({ action: 'wait', label: 'Enemy turn…', disabled: true, fastForward: true });
+      expect(m.primary.pressed).toBeFalsy();
+      expect(m.hint).toBe('Till dawn: no pauses until your Dawn');
+    }
+  });
 });
 
 describe('End turn (FC-09), auto-end (FC-11) and the step key (5.5)', () => {

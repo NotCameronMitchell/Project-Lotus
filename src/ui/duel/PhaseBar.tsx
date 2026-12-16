@@ -50,6 +50,8 @@ export interface PhaseBarProps {
   title: string;
   /** Second line: what to do, or what the enemy is doing. */
   hint: string;
+  /** A shorter second line, shown when the title takes two lines and `hint` doesn't fit (WP14-PHONE-03). */
+  hintShort?: string;
   tone: 'mine' | 'theirs' | 'alert' | 'target';
   primary: PhaseButton;
   secondary?: PhaseButton | null;
@@ -184,18 +186,23 @@ function overflowsLine(el: HTMLElement): boolean {
  */
 function fitHint(hint: HTMLElement, title: HTMLElement): void {
   const bar = hint.closest('.phase-bar');
-  hint.classList.remove('is-two-line', 'is-three-line');
+  hint.classList.remove('is-two-line', 'is-three-line', 'is-short');
   bar?.classList.remove('has-three-line-hint');
   if (!overflowsLine(hint)) return;
   const line = parseFloat(getComputedStyle(title).lineHeight) || 18;
-  if (title.getBoundingClientRect().height > line * 1.5) return;
+  if (title.getBoundingClientRect().height > line * 1.5) {
+    // Under a two-line title the hint keeps one line: its short form, when it has one
+    // ("Slip in or Unfurl" for the Budding reminder, WP14-PHONE-03), rather than an ellipsis.
+    if (hint.querySelector('.hint-short')) hint.classList.add('is-short');
+    return;
+  }
   hint.classList.add('is-two-line');
   if (hint.scrollHeight <= hint.clientHeight + 1) return;
   hint.classList.add('is-three-line');
   bar?.classList.add('has-three-line-hint');
 }
 
-export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake, titleHidden, banner }: PhaseBarProps) {
+export function PhaseBar({ budChip, dayDot, title, hint, hintShort, tone, primary, secondary, thinking, wide, badge, beat, wake, titleHidden, banner }: PhaseBarProps) {
   const titleRef = useRef<HTMLSpanElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
   const arrow = title.indexOf(' → ');
@@ -207,7 +214,7 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
   useBeforePaint(() => {
     if (titleRef.current) fitTitle(titleRef.current);
     if (hintRef.current && titleRef.current) fitHint(hintRef.current, titleRef.current);
-  }, [title, hint, thinking, wide, badge?.text, primary.label, primary.sub, secondary?.label]);
+  }, [title, hint, hintShort, thinking, wide, badge?.text, primary.label, primary.sub, secondary?.label]);
   return (
     <div
       class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''} ${titleHidden ? 'is-title-hidden' : ''} ${banner ? 'has-banner' : ''}`}
@@ -254,7 +261,16 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
           )}
         </div>
         <div class="phase-hint" aria-live="polite" data-testid="phase-hint" ref={hintRef} hidden={titleHidden && !hint}>
-          {hint}
+          {hintShort ? (
+            <>
+              <span class="hint-full">{hint}</span>
+              <span class="hint-short" aria-hidden="true">
+                {hintShort}
+              </span>
+            </>
+          ) : (
+            hint
+          )}
         </div>
       </div>
       <div class="phase-actions">

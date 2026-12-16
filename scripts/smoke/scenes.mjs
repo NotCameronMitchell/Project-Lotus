@@ -105,6 +105,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       'tillDawn',
       // WP-21
       'bigDecks',
+      // WP-14
+      'eliteBar',
       'lightSleep',
       'autoEnd',
       'endTurnArm',
@@ -340,6 +342,15 @@ export class Scenes extends DuelBots(SmokeBase) {
     const slip = this.byTestId('slip-in');
     await slip.waitFor();
     if ((await slip.getAttribute('data-label')) !== 'Slip in') fail(`${this.tag}: the enemy-turn primary is not "Slip in"`);
+    // K25 (WP14-PHONE-02): while Slip in is offered, the bar's hint says what it does.
+    const offer = await this.phaseText();
+    if (!/Tap Slip in to pause at your next chance/.test(offer.hint) || offer.hintCut) fail(`${this.tag}: beside Slip in the hint reads "${offer.hint}"${offer.hintCut ? ' (cut)' : ''}`);
+    // ...and the Tailwind chip (his turn, Ember Flick in hand) explains itself on a tap.
+    const tailwind = page.locator('[data-testid="energy-total"][data-tailwind="true"]');
+    if (!(await this.visible(tailwind))) fail(`${this.tag}: no Tailwind chip on his turn with Ember Flick and its energy`);
+    const twBox = await tailwind.boundingBox();
+    await this.tap(tailwind);
+    await this.waitDuel(() => /can carry a Windsown card or Spur in/.test(document.querySelector('.toast')?.textContent ?? ''), null, 3_000, 'the Tailwind reminder after a tap');
     await this.controlReady(slip);
     await this.tap(slip);
     await this.waitDuel(() => document.querySelector('[data-testid="duel-screen"]').dataset.slipIn === 'true', null, 5_000, 'Slip in set');
@@ -366,7 +377,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.unfurlAll('Ember Flick');
     const after = await this.duel();
     if (!after.players.player.graveyard.some((c) => c.defId === 'ember_flick')) fail(`${this.tag}: Ember Flick did not unfurl on his turn`);
-    log(`  ${this.tag} Slip in: woken at ${d.phase} on his turn, Ember Flick cast and unfurled`);
+    log(`  ${this.tag} Slip in: "${offer.hint}" while offered, the Tailwind chip (${Math.round(twBox.width)}×${Math.round(twBox.height)} px) explains itself on a tap; woken at ${d.phase} on his turn, Ember Flick cast and unfurled`);
   }
 
   /** A Spur with a target (5.7): the gem, its popover, Spur, a target, Unfurl. */
@@ -381,6 +392,19 @@ export class Scenes extends DuelBots(SmokeBase) {
     const box = await gem.boundingBox();
     if (!box || box.width < 43.5 || box.height < 43.5) fail(`${this.tag}: the Spur gem is ${box?.width}×${box?.height} px (44 px wanted)`);
     if ((await gem.getAttribute('data-state')) !== 'ready') fail(`${this.tag}: the Spur gem is not ready`);
+    // WP14-PHONE-07: under a two-line name (one row of full-size tiles) the gem's face clears the
+    // name's second line instead of covering 11 px of it.
+    const nameGap = await page.evaluate((u) => {
+      const tile = document.querySelector(`[data-testid="spirit"][data-uid="${u}"]`);
+      const lines = [...tile.querySelectorAll('.spirit-name-line')];
+      const face = tile.querySelector('.spur-gem-face');
+      if (lines.length < 2 || !face || tile.closest('.field-row.is-wrapped')) return null;
+      const text = document.createRange();
+      text.selectNodeContents(lines[lines.length - 1]);
+      const ink = text.getBoundingClientRect();
+      return { lines: lines.length, overlap: Math.round((ink.bottom - face.getBoundingClientRect().top) * 10) / 10 };
+    }, bees);
+    if (nameGap && nameGap.overlap > 3) fail(`${this.tag}: the Spur gem covers ${nameGap.overlap} px of its tile's name (${nameGap.lines} lines)`);
     await this.tap(gem);
     await this.byTestId('spur-popover').waitFor();
     await this.shot('spur-popover');
@@ -393,7 +417,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.unfurlAll('the Spur');
     const s = (await this.duel()).players.player.spirits.find((x) => x.uid === swan);
     if (s.tempPower !== 1 || s.tempToughness !== 1) fail(`${this.tag}: the Spur gave ${s.tempPower}/${s.tempToughness}, expected +1/+1`);
-    log(`  ${this.tag} Spur: gem → popover → Spur → target → Unfurl: +1/+1`);
+    log(`  ${this.tag} Spur: gem → popover → Spur → target → Unfurl: +1/+1${nameGap ? `; the gem's face ${nameGap.overlap > 0 ? `overlaps the name's last line by ${nameGap.overlap} px` : `clears the name by ${-nameGap.overlap} px`}` : ' (no two-line name in one row)'}`);
   }
 
   /**
@@ -484,9 +508,21 @@ export class Scenes extends DuelBots(SmokeBase) {
     await pill.waitFor();
     const box = await pill.boundingBox();
     if (!box || box.height < 43.5 || box.width < 43.5) fail(`${this.tag}: the Till dawn pill is ${box?.width}×${box?.height} px`);
+    // K25 (WP14-PHONE-02): a long press shows its 0b reminder (touch never shows `title`) and
+    // leaves Till dawn off.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(650);
+    await page.mouse.up();
+    await this.waitDuel(() => /No pauses until your next Dawn/.test(document.querySelector('.toast')?.textContent ?? ''), null, 3_000, 'the Till dawn reminder after a long press');
+    if ((await pill.getAttribute('aria-pressed')) !== 'false') fail(`${this.tag}: a long press on the Till dawn pill also set it`);
     await this.tap(pill);
     await this.waitDuel(() => document.querySelector('[data-testid="duel-screen"]').dataset.tillDawn === 'true', null, 5_000, 'Till dawn set');
     if ((await pill.getAttribute('aria-pressed')) !== 'true') fail(`${this.tag}: Till dawn does not show as pressed`);
+    // ...and once set, the bar says so (no Slip in beside it: it could not wake you).
+    const set = await this.phaseText();
+    if (!/Till dawn: no pauses until your Dawn/.test(set.hint) || set.hintCut) fail(`${this.tag}: with Till dawn set the hint reads "${set.hint}"${set.hintCut ? ' (cut)' : ''}`);
+    if (await this.visible(this.byTestId('slip-in'))) fail(`${this.tag}: Slip in is still offered under Till dawn`);
     await this.shot('till-dawn-set');
     await page.evaluate(() => window.__lotusDev.holdEnemy(false));
     await this.waitDuel(
@@ -504,6 +540,17 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (wakes.saysOnTheirTurn || wakes.alerts || wakes.buzzes) fail(`${this.tag}: Till dawn still woke you: ${JSON.stringify(wakes)}`);
     await this.waitDuel(() => !document.querySelector('[data-testid="duel-screen"]').dataset.tillDawn, null, 5_000, 'Till dawn to clear at your Dawn');
     await this.waitDuel(() => !!window.__seen['slept-recap'], null, 5_000, 'the "While you slept" recap');
+    // WP14-PHONE-04: a one- or two-line toast over the enemy bar (not a half-width column of 3-5 lines).
+    const recap = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="slept-recap"]');
+      if (!el) return null;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+      const r = el.getBoundingClientRect();
+      return { lines: tops.size, width: Math.round(r.width), height: Math.round(r.height), text: el.textContent };
+    });
+    if (recap && recap.lines > 2) fail(`${this.tag}: the "While you slept" recap takes ${recap.lines} lines (${recap.width}×${recap.height} px): "${recap.text}"`);
     await this.shot('till-dawn-recap');
     // P3-PROD-01: the recap goes about 5 s after it shows, even while you act (a shrine here).
     const shrine = (await this.duel()).players.player.hand.find((c) => c.defId === 'shrine_ember');
@@ -513,7 +560,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.waitDuel(() => !document.querySelector('[data-testid="slept-recap"]'), null, 9_000, 'the recap to hide about 5 s after your Dawn');
     const shownMs = Math.round(await page.evaluate(() => performance.now() - window.__seen['slept-recap']));
     if (shownMs < 4_500 || shownMs > 6_500) fail(`${this.tag}: the recap showed for ${shownMs} ms (about 5000 wanted)`);
-    log(`  ${this.tag} Till dawn: his rite at your spirit, no wake / alert / haptic, recap shown for ${shownMs} ms though you played a shrine`);
+    log(`  ${this.tag} Till dawn: his rite at your spirit, no wake / alert / haptic, recap shown for ${shownMs} ms though you played a shrine${recap ? ` (${recap.lines} line${recap.lines === 1 ? '' : 's'}, ${recap.width} px wide)` : ''}`);
   }
 
   /**
@@ -573,6 +620,49 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.shot('big-decks-bar');
     await page.evaluate(() => window.__lotusDev.holdEnemy(false));
     log(`  ${this.tag} big decks: chip ${row.chip.width} px (10 / 33 / 25), recent plays ${row.plays.width} px, Till dawn ${row.pill.width} px without its label`);
+  }
+
+  /**
+   * WP14-PHONE-06: elite and boss bars. On his turn the name row holds his name, the Elite or
+   * Boss tag, his relic chip and his energy pips, with the Till dawn pill beside them: the bar
+   * lint passes (nothing cut, 44 px pads), the relic chip keeps its 28 px and its pad stays on
+   * screen, and the name ellipsizes first but still shows a few letters.
+   */
+  async eliteBarScene() {
+    const { page } = this;
+    const seen = [];
+    for (const [fixture, opponentId, tier] of [
+      ['eliteBar', 'grandmother_hollyhock', 'Elite'],
+      ['bossBar', 'sunken_sovereign', 'Boss'],
+    ]) {
+      await this.load(fixture, { hold: true, opponentId });
+      await this.byTestId('till-dawn').waitFor();
+      await this.settle();
+      await this.checkDuelBars(`the ${tier.toLowerCase()} bar at ${this.tag}`);
+      const bar = await page.evaluate(() => {
+        const root = document.querySelector('.enemy-bar');
+        const name = root.querySelector('.bar-name');
+        const relic = root.querySelector('.enemy-relics .relic-compact');
+        const r = relic?.getBoundingClientRect();
+        const pad = relic ? getComputedStyle(relic, '::after') : null;
+        return {
+          name: name?.textContent ?? '',
+          nameW: name ? Math.round(name.getBoundingClientRect().width) : 0,
+          tag: root.querySelector('.tier-tag')?.textContent ?? '',
+          relic: r ? { w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, padTop: Math.round((r.top + parseFloat(pad.top)) * 10) / 10 } : null,
+          pips: !!root.querySelector('[data-testid="enemy-energy"]'),
+        };
+      });
+      if (bar.tag !== tier) fail(`${this.tag}: the ${fixture} bar shows the tag "${bar.tag}" (${tier} wanted)`);
+      if (!bar.relic) fail(`${this.tag}: the ${fixture} bar shows no relic chip`);
+      if (bar.relic.w < 27.5 || bar.relic.h < 27.5) fail(`${this.tag}: the ${tier.toLowerCase()}'s relic chip is squeezed to ${bar.relic.w}×${bar.relic.h} px`);
+      if (bar.relic.padTop < -0.5) fail(`${this.tag}: the ${tier.toLowerCase()}'s relic pad starts ${bar.relic.padTop} px above the screen`);
+      if (bar.nameW < 40) fail(`${this.tag}: "${bar.name}" shows in ${bar.nameW} px beside the ${tier} tag and relic`);
+      await this.shot(`${fixture}-bar`);
+      seen.push(`${bar.name} (${tier}): name ${bar.nameW} px, relic ${bar.relic.w}×${bar.relic.h} px (pad from y ${bar.relic.padTop}), pips ${bar.pips ? 'shown' : 'none'}`);
+    }
+    await page.evaluate(() => window.__lotusDev.holdEnemy(false));
+    log(`  ${this.tag} elite and boss bars: ${seen.join('; ')}`);
   }
 
   /** Light sleep (R-A3): no stop at Rustle, Brink or Dusk without a castable Windsown card. */
@@ -927,6 +1017,9 @@ export class Scenes extends DuelBots(SmokeBase) {
           px: parseFloat(getComputedStyle(el).fontSize),
         };
       });
+      // WP14-PHONE-03: the hint under the Budding title is never cut (its short form under two lines).
+      const hint = await this.phaseText();
+      if (hint.hintCut) fail(`${this.tag}: the hint under "${r.title}" is cut: "${hint.hint}"`);
       if (name && !r.name.endsWith(name)) fail(`${this.tag}: the Budding title "${r.title}" does not carry ${name}`);
       if (r.clamped || !r.nameWhole) fail(`${this.tag}: the Budding title cuts the card name: "${r.title}" (${r.px} px, target ${r.targetShown ? 'shown' : 'dropped'})`);
       // LR-01: the title never shrinks under the 12 px floor (the P6b gate: 11 px at 360).
@@ -1815,6 +1908,28 @@ export class Scenes extends DuelBots(SmokeBase) {
       if (t.left < 0 || t.right > t.vw) fail(`${this.tag}: a Thicket chip runs past the screen (${t.left}–${t.right} of ${t.vw}, layout ${layout})`);
       if (!t.under) fail(`${this.tag}: a Thicket chip slid away from its tile (${JSON.stringify(t)})`);
     }
+    // WP14-PHONE-05: each chip is painted over the row's other tiles along its whole width (a
+    // chip wider than its tile, slid in from the edge, used to hide its "vs 6" under the next tile).
+    const hidden = await page.evaluate(() => {
+      const style = document.createElement('style');
+      style.textContent = '.thicket, .thicket * { pointer-events: auto !important; }';
+      document.head.appendChild(style);
+      const out = [];
+      for (const chip of document.querySelectorAll('[data-testid="thicket-chip"]')) {
+        const r = chip.getBoundingClientRect();
+        const y = r.top + r.height / 2;
+        for (let x = r.left + 2; x <= r.right - 2; x += 3) {
+          const hit = document.elementFromPoint(x, y);
+          if (!hit || !hit.closest('.thicket')) {
+            out.push(`${chip.getAttribute('data-text')} at x ${Math.round(x)}: ${hit ? hit.className || hit.tagName : 'nothing'}`);
+            break;
+          }
+        }
+      }
+      style.remove();
+      return out;
+    });
+    if (hidden.length) fail(`${this.tag}: a Thicket chip is painted under another tile: ${hidden.join('; ')}`);
     const over = await this.horizontalOverflow();
     if (over.page > 0 || over.screen > 0) fail(`${this.tag}: the duel scrolls sideways with Thickets at the row's ends (${JSON.stringify(over)})`);
     await this.checkDuelBars(`Thickets at a row's ends at ${this.tag}`);
@@ -2598,8 +2713,10 @@ export class Scenes extends DuelBots(SmokeBase) {
       else await page.evaluate(() => window.__lotus.store.actions.startDuel());
       const end = await this.playDuelUI({ untilTurn: turns });
       await this.settle(15_000);
-      // The AI's decision times at 4×, in the worker: an AI-vs-AI duel, every decision timed (the
-      // UI duel's own decisions are logged too, but it may meet few decision beats).
+      // The AI's decision times in the worker: an AI-vs-AI duel, every decision timed (the UI
+      // duel's own decisions are logged too, but it may meet few decision beats). RR-05 (WP-14):
+      // CDP's CPU throttle on the page's session does not slow a dedicated worker, so the worker
+      // figures are unthrottled; the in-thread figures are the throttled ones to quote.
       // Elite and boss decks (the AI's heaviest positions), then the same in-thread: the main
       // thread is throttled for certain, so that is the conservative figure for a slow phone.
       const MATCHUPS = [
@@ -2656,8 +2773,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       log(`  AI decision times at decision beats (${res.beatMs.length}): ${fmt(res.beatMs)}`);
       log(`  AI decision times at its free steps (${res.stepMs.length}): ${fmt(res.stepMs)}`);
       log(`  AI: ${res.worker} decisions in the worker, ${res.thread} in-thread, ${res.dropped} stale replies dropped, ${res.overruns} beats overrun`);
-      log(`  AI-vs-AI in the worker at ${rate}× (${bench.via.join('/')}, ${bench.duels} duels): decision beats (${bench.beat.length}) ${fmt(bench.beat)}; free steps (${bench.step.length}) ${fmt(bench.step)}`);
-      log(`  the same in-thread at ${rate}× (${benchThread.via.join('/')}): decision beats ${fmt(benchThread.beat)}; free steps ${fmt(benchThread.step)}`);
+      log(`  AI-vs-AI (worker, unthrottled: the page's ${rate}× throttle does not reach a worker) (${bench.via.join('/')}, ${bench.duels} duels): decision beats (${bench.beat.length}) ${fmt(bench.beat)}; free steps (${bench.step.length}) ${fmt(bench.step)}`);
+      log(`  the same in-thread at ${rate}× (throttled; the figures to quote) (${benchThread.via.join('/')}): decision beats ${fmt(benchThread.beat)}; free steps ${fmt(benchThread.step)}`);
       const over = res.longTasks.filter((t) => t.ms > 100);
       if (over.length) {
         const before = (t) => res.moments.filter((m) => m.at <= t.at + t.ms).slice(-2).map((m) => `${m.what} @${m.at}`).join(' → ');
@@ -2674,7 +2791,7 @@ export class Scenes extends DuelBots(SmokeBase) {
         if (pct(st, 0.95) > 300) fail(`AI decisions at free steps ${what}: p95 ${pct(st, 0.95)} ms at ${rate}× (budget 300 ms, 2.5)`);
       }
       log(
-        `  AI decision times at ${rate}×: decision beats p99 ${pct(beats, 0.99)} ms in the worker, ${pct(benchThread.beat, 0.99)} ms in-thread (budget 250); ` +
+        `  AI decision times: decision beats p99 ${pct(beats, 0.99)} ms in the worker (unthrottled), ${pct(benchThread.beat, 0.99)} ms in-thread at ${rate}× (budget 250); ` +
           `free steps p95 ${pct(steps, 0.95)} / ${pct(benchThread.step, 0.95)} ms (budget 300)`,
       );
     } finally {

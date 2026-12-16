@@ -1030,7 +1030,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   // Whether you hold an option on their turn (Slip in, 5.8): after paint too (PF-01).
   const theirMove = !barState.winner && barState.active === 'enemy' && whoMustAct(barState) === 'enemy';
   const option = useAfterPaint(() => holdsOption(barState), [barState], theirMove, false);
-  const barBase = barModel({ state: barState, enemyName, slipIn: stops.slipIn, planned: preselect ? liveAttackers.length : 0, glimpse: glimpseText, option });
+  const barBase = barModel({ state: barState, enemyName, slipIn: stops.slipIn, tillDawn: stops.tillDawn, planned: preselect ? liveAttackers.length : 0, glimpse: glimpseText, option });
   const model = overPending ? finishPendingBar(barBase) : barBase;
   /** FC-05: a long press on Attack selects every able attacker (the release doesn't also send). */
   const holdForAll = (on: boolean) => {
@@ -1128,6 +1128,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   let baseBar: Omit<PhaseBarProps, 'budChip' | 'dayDot'> = {
     title: model.title,
     hint: armed ? HINT.endTurnArmed : ringOn ? HINT.autoEnd : model.hint,
+    hintShort: armed || ringOn ? undefined : model.hintShort,
     tone: model.tone,
     primary: toButton(model.primary, true),
     secondary: model.secondary ? toButton(model.secondary, false) : null,
