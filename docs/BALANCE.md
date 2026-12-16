@@ -356,7 +356,7 @@ The first duel's player win rate is 87.1%. WP-21's hand-off asked for at least 8
 
 ## The release check (R1)
 
-R1 reran the full sim on the release content (commit `30f7730` plus the release's docs and version changes) and measured the wall time back to back with v0.2, as ruling RR-01 asks.
+R1 reran the full sim on the release content (commit `30f7730` plus the release's doc edits, before the version bump; the bump changes no behaviour) and measured the wall time back to back with v0.2, as ruling RR-01 asks.
 
 - **Balance: no change.** `npm run sim` (strict) passed and printed every balance figure of the "After" column: 34.6% pair average (all 15 plans 36.9%), the element spread bloom +3.4, tide +5.0, shade −3.9, ember −3.3, stone −1.3, worst pair shade+ember 25.0% (half the mean 17.3%), first elite 61.6%, max cast lift +16.2 (Lamp-Bound Bargainer, n = 69), 22.72 turns (p90 42), 14 turn-cap endings of 4,950 (0.28%), 92.5 actions, AI-proxy 0.265 wakes per round (0.007 enemy-ability), 0.19 order sheets (p90 1), 0.00 Stake prompts against Old Ruo (32 duels), valve 0 (most in one turn 26), 0 AI faults. The round-robin: 960 duels, 20.96 turns, 81.6 actions, 0 capped. No re-tune pass was needed.
 - **Timing.** Self-play ms per decision: 2.56 in the run sim (p99 40.2) and 2.72 in the round-robin, both under 4. Timings move with machine load; the balance figures do not.
