@@ -2602,13 +2602,21 @@ export class Scenes extends DuelBots(SmokeBase) {
         [77, 'vesperine', 'lady_sootveil'],
         [5, 'ozul', 'grandmother_hollyhock'],
       ];
+      // WP-21: how many decision beats a duel holds swings with its seed (2 to 30 in these
+      // matchups), so the bench plays the matchups again on the next seeds until it has timed
+      // MIN_BEATS of them (at most 4 rounds). Deterministic: the worker and in-thread runs play
+      // the same duels.
+      const MIN_BEATS = 20;
       const benchAll = async () => {
-        const out = { beat: [], step: [], via: new Set() };
-        for (const m of MATCHUPS) {
-          const r = await page.evaluate((x) => window.__lotusDev.aiTimes(...x), m);
-          out.beat.push(...r.beat);
-          out.step.push(...r.step);
-          r.via.forEach((v) => out.via.add(v));
+        const out = { beat: [], step: [], via: new Set(), duels: 0 };
+        for (let round = 0; round < 4 && (round === 0 || out.beat.length < MIN_BEATS); round++) {
+          for (const [seed, a, b] of MATCHUPS) {
+            const r = await page.evaluate((x) => window.__lotusDev.aiTimes(...x), [seed + round, a, b]);
+            out.beat.push(...r.beat);
+            out.step.push(...r.step);
+            r.via.forEach((v) => out.via.add(v));
+            out.duels++;
+          }
         }
         return { ...out, via: [...out.via] };
       };
@@ -2643,7 +2651,7 @@ export class Scenes extends DuelBots(SmokeBase) {
       log(`  AI decision times at decision beats (${res.beatMs.length}): ${fmt(res.beatMs)}`);
       log(`  AI decision times at its free steps (${res.stepMs.length}): ${fmt(res.stepMs)}`);
       log(`  AI: ${res.worker} decisions in the worker, ${res.thread} in-thread, ${res.dropped} stale replies dropped, ${res.overruns} beats overrun`);
-      log(`  AI-vs-AI in the worker at ${rate}× (${bench.via.join('/')}): decision beats (${bench.beat.length}) ${fmt(bench.beat)}; free steps (${bench.step.length}) ${fmt(bench.step)}`);
+      log(`  AI-vs-AI in the worker at ${rate}× (${bench.via.join('/')}, ${bench.duels} duels): decision beats (${bench.beat.length}) ${fmt(bench.beat)}; free steps (${bench.step.length}) ${fmt(bench.step)}`);
       log(`  the same in-thread at ${rate}× (${benchThread.via.join('/')}): decision beats ${fmt(benchThread.beat)}; free steps ${fmt(benchThread.step)}`);
       const over = res.longTasks.filter((t) => t.ms > 100);
       if (over.length) {
@@ -2655,7 +2663,7 @@ export class Scenes extends DuelBots(SmokeBase) {
       if (!benchThread.via.every((v) => v === 'thread')) fail(`the in-thread timing duels did not run in-thread (${benchThread.via.join('/')})`);
       const beats = [...res.beatMs, ...bench.beat];
       const steps = [...res.stepMs, ...bench.step];
-      if (beats.length < 20) fail(`only ${beats.length} AI decisions at decision beats were timed`);
+      if (beats.length < MIN_BEATS) fail(`only ${beats.length} AI decisions at decision beats were timed (${bench.duels} timing duels)`);
       for (const [what, b, st] of [['in the worker', beats, steps], ['in-thread', benchThread.beat, benchThread.step]]) {
         if (pct(b, 0.99) > 250) fail(`AI decisions at decision beats ${what}: p99 ${pct(b, 0.99)} ms at ${rate}× (budget 250 ms, 2.5)`);
         if (pct(st, 0.95) > 300) fail(`AI decisions at free steps ${what}: p95 ${pct(st, 0.95)} ms at ${rate}× (budget 300 ms, 2.5)`);
