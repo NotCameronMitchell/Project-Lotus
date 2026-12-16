@@ -9,6 +9,7 @@ import { ELEMENTS, UNLOCK_IDS } from '../engine';
 import type { Element, MetaState, RunState } from '../engine';
 import {
   basicShrineCount,
+  canReattune,
   deckElements,
   DRAFT_PICKS,
   draftLean,
@@ -367,9 +368,14 @@ describe('saves from before WP-21 (frozen fixture)', () => {
     // The deck view and the ladder's shrine chip say the deck wants more shrines than it has.
     expect(shrineTarget(loaded)).toBe(MIN_SHRINES);
     expect(basics + dualShrineCount(loaded)).toBeLessThan(MIN_SHRINES);
-    // Switching Manual then Auto again (or any deck change) attunes to today's target; the drafted cards stay.
+    // The deck view offers "Attune to 16" for it (canReattune; P6b review: tapping the active
+    // Auto does nothing). That, switching Manual then Auto again, or any deck change attunes to
+    // today's target; the drafted cards stay. The floor stays 16 for a legacy 15-spell deck
+    // (spec item 2): a one-run flood the player can trim in Manual, noted for R1's release notes.
+    expect(canReattune(loaded)).toBe(true);
     const attuned = setAttunementMode(loaded, 'auto');
     expect(attuned.deck).toEqual(loaded.deck);
     expect(basicShrineCount(attuned) + dualShrineCount(attuned)).toBe(MIN_SHRINES);
+    expect(canReattune(attuned)).toBe(false);
   });
 });

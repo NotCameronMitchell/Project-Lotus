@@ -1,4 +1,5 @@
 /** Store persistence across several open copies of the app (tabs / installed app). */
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as R from '../run';
 
@@ -71,6 +72,40 @@ describe('several open copies of the app', () => {
     expect(store.getState().syncRev).toBe(rev + 1);
     // Nothing changed since: no sync.
     expect(store.syncFromStorage()).toBe(false);
+  });
+});
+
+describe('a run saved before WP-21 in Auto attunement (P6b review)', () => {
+  it("the ladder's shrine chip opens the Shrines tab, and one tap attunes the old count to today's rule", () => {
+    const PRE = JSON.parse(readFileSync(new URL('../run/fixtures/v1-runs-pre-wp21.json', import.meta.url), 'utf8'));
+    // Another copy (the save on the phone) holds the run from before the change.
+    ls.setItem(R.RUN_KEY, JSON.stringify(PRE.moonpath));
+    expect(store.syncFromStorage()).toBe(true);
+    const loaded = store.getState().run!;
+    expect(loaded.attunement).toBe('auto');
+    expect(R.basicShrineCount(loaded)).toBeLessThan(R.shrineTarget(loaded));
+    expect(R.canReattune(loaded)).toBe(true);
+    // The chip opens the deck on Shrines; the deck button keeps Cards.
+    store.actions.openDeck('shrines');
+    expect(store.getState().screen).toBe('deck');
+    expect(store.getState().deckTab).toBe('shrines');
+    store.actions.closeDeck();
+    store.actions.openDeck();
+    expect(store.getState().deckTab).toBe('cards');
+    store.actions.closeDeck();
+    // Tapping the active Auto changes nothing (Segmented skips it); "Attune to N" does.
+    store.actions.reattune();
+    const after = store.getState().run!;
+    expect(after.deck).toEqual(loaded.deck);
+    expect(after.attunement).toBe('auto');
+    expect(R.basicShrineCount(after) + R.dualShrineCount(after)).toBe(R.shrineTarget(after));
+    expect(R.canReattune(after)).toBe(false);
+    // Saved, so the next load keeps it.
+    expect(JSON.parse(ls.getItem(R.RUN_KEY)!).shrines).toEqual(after.shrines);
+    // A fresh run in Auto, and a Manual run, never offer it.
+    store.actions.newRun(0);
+    expect(R.canReattune(store.getState().run!)).toBe(false);
+    expect(R.canReattune({ ...loaded, attunement: 'manual' })).toBe(false);
   });
 });
 

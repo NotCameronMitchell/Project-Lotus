@@ -193,6 +193,15 @@ export function fullDeck(run: RunState): string[] {
   return out;
 }
 
+/**
+ * Auto mode whose shrines no longer follow today's rule: a run saved before the rule
+ * changed (WP-21's floor of 16) keeps its old count until its deck changes. The deck view
+ * offers one tap to attune it (`attune`), since tapping the already-active Auto does nothing.
+ */
+export function canReattune(run: RunState): boolean {
+  return run.attunement === 'auto' && attune(run) !== run;
+}
+
 export function setAttunementMode(run: RunState, mode: 'auto' | 'manual'): RunState {
   const next: RunState = run.attunement === mode ? run : { ...run, attunement: mode };
   return mode === 'auto' ? attune(next) : next;

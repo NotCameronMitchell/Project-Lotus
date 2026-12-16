@@ -178,7 +178,7 @@ export function LadderScreen() {
               <span class="tiny muted">None yet — beat an elite to choose one.</span>
             )}
           </div>
-          <ShrineWarning run={run} onClick={() => actions.openDeck()} />
+          <ShrineWarning run={run} onClick={() => actions.openDeck('shrines')} />
         </section>
 
         <section aria-label="The Moonpath">

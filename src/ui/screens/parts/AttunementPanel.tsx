@@ -1,7 +1,8 @@
 import { ELEMENTS, ELEMENT_INFO, tryGetCardDef } from '../../../engine';
 import type { Element, RunState } from '../../../engine';
-import { isEnergyTalisman, shrineTarget } from '../../../run';
+import { canReattune, isEnergyTalisman, shrineTarget } from '../../../run';
 import { actions } from '../../store';
+import { Button } from '../../components/Button';
 import { ElementBadge } from '../../components/ElementBadge';
 import { showCardDetail } from '../../components/CardDetailSheet';
 import { basicShrines, draftedShrines, groupDeck, pipCounts, plural, shrineRuleText, zeroByElement } from './deckInfo';
@@ -103,6 +104,13 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
             </span>
           )}
         </div>
+        {!locked && canReattune(run) && (
+          // Auto, yet off the rule (a run saved before the rule changed): Auto is already
+          // chosen, so tapping it does nothing; this attunes in one tap.
+          <Button variant="secondary" size="sm" onClick={() => actions.reattune()} data-testid="attune-now">
+            Attune to {target}
+          </Button>
+        )}
       </div>
 
       <div class="attune-rows">
@@ -179,13 +187,13 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
   );
 }
 
-/** Small "⚠ shrines off" chip for other screens (null when the count matches). */
+/** Small "⚠ shrines off" chip for other screens (null when the count matches); it opens the Shrines tab. */
 export function ShrineWarning({ run, onClick }: { run: RunState; onClick?: () => void }) {
   const total = basicShrines(run) + draftedShrines(run).length;
   const target = shrineTarget(run);
   if (total === target) return null;
   return (
-    <button type="button" class="chip chip-warn" onClick={onClick}>
+    <button type="button" class="chip chip-warn" onClick={onClick} data-testid="shrine-warning">
       ⚠ {total} shrines · deck wants {target}
     </button>
   );

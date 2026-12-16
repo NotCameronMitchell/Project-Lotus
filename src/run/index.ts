@@ -59,6 +59,7 @@ export {
   fullDeck,
   attune,
   setAttunementMode,
+  canReattune,
   adjustShrine,
   deckElements,
   // extras

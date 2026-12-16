@@ -37,7 +37,12 @@ export interface AppState {
    * `applyAction`.
    */
   stops: DuelStops;
+  /** The deck view's tab when it opens (`openDeck`): the ladder's shrine chip opens Shrines. */
+  deckTab: DeckTab;
 }
+
+/** The deck view's two tabs. */
+export type DeckTab = 'cards' | 'shrines';
 
 /** Slip in and Till dawn (plan 5.8). */
 export interface DuelStops {
@@ -112,7 +117,7 @@ function initialState(): AppState {
   }
   seen = readSaved();
   installCrossWindowSync();
-  return { meta, run, screen: restoreScreen(run), summary: null, toast: null, syncRev: 0, stops: NO_STOPS };
+  return { meta, run, screen: restoreScreen(run), summary: null, toast: null, syncRev: 0, stops: NO_STOPS, deckTab: 'cards' };
 }
 
 // ---------------------------------------------------------------------------
@@ -470,9 +475,9 @@ export const actions = {
     if (s.screen !== screen) setState({ screen });
   },
 
-  /** Show the deck overlay (needs a run). */
-  openDeck(): void {
-    if (getState().run) setState({ screen: 'deck' });
+  /** Show the deck overlay (needs a run), on its Cards tab or (the shrine chip) its Shrines tab. */
+  openDeck(tab: DeckTab = 'cards'): void {
+    if (getState().run) setState({ screen: 'deck', deckTab: tab });
   },
 
   /** Close the deck overlay and return to the run. */
@@ -604,6 +609,11 @@ export const actions = {
 
   setAttunementMode(mode: 'auto' | 'manual'): void {
     withRun('Attune', (run) => R.setAttunementMode(run, mode));
+  },
+
+  /** Auto mode: attune again to today's rule (a run saved before the rule changed; `canReattune`). */
+  reattune(): void {
+    withRun('Attune', (run) => R.attune(run));
   },
 
   /** End the run (victory/defeat screen): bank petals, clear the save, show the summary on Home. */

@@ -6,7 +6,9 @@
  * the fast-forwarded rest of the run, RunEnd (Grow the Lotus Tree), Home (can grow), the
  * Lotus Tree, the Herbarium, and a full Harvest (card → relic → prune, each with Undo).
  */
-import { MAX_EXTRA_RUNS, MAX_RUNS, MAX_UI_DUELS, SmokeBase, UI_DUELS, fail, log, playwright } from './common.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { MAX_EXTRA_RUNS, MAX_RUNS, MAX_UI_DUELS, ROOT, SmokeBase, UI_DUELS, fail, log, playwright } from './common.mjs';
 import { DuelBots } from './duel.mjs';
 
 // ---------------------------------------------------------------------------
@@ -1247,6 +1249,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.byTestId('home-screen').waitFor();
     this.checkErrors();
     await this.widerSowing();
+    await this.legacyAttune();
   }
 
   /**
@@ -1332,6 +1335,55 @@ export class Smoke extends DuelBots(SmokeBase) {
     const now = await page.evaluate(() => window.__lotus.store.getState().meta.upgrades?.wider_petals ?? null);
     if (now !== had) fail(`Wider Petals was not put back (${now}, was ${had})`);
     log('Wider Petals Sowing: four offers and the preview above Take; the upgrade put back');
+    this.checkErrors();
+  }
+
+  /**
+   * A run saved on the Moonpath before WP-21, in Auto attunement (P6b review): its 11 shrines
+   * are under today's floor of 16, and tapping the active Auto does nothing. The ladder's
+   * chip opens the deck on its Shrines tab, "Attune to 16" attunes in one tap, and the chip
+   * goes. The frozen fixture goes into the stored run; the stored meta is put back afterwards.
+   */
+  async legacyAttune() {
+    const { page } = this;
+    const reload = async () => {
+      await this.load(this.url);
+      await this.byTestId('home-screen').waitFor();
+      await page.waitForFunction(() => !!window.__lotus?.store);
+    };
+    const pre = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/run/fixtures/v1-runs-pre-wp21.json'), 'utf8'));
+    const meta = await page.evaluate((run) => {
+      if (window.__lotus.store.getState().run) return null;
+      localStorage.setItem('lotus.run.v1', JSON.stringify(run));
+      return localStorage.getItem('lotus.meta.v1');
+    }, pre.moonpath);
+    if (meta === null) fail('a run was in progress before the legacy attunement check');
+    await reload();
+    await page.evaluate(() => window.__lotus.store.actions.continueRun());
+    await this.byTestId('ladder-screen').waitFor();
+    const chip = (await this.byTestId('shrine-warning').innerText()).replace(/\s+/g, ' ').trim();
+    if (!/^⚠ 11 shrines · deck wants 16$/.test(chip)) fail(`the legacy run's shrine chip reads "${chip}"`);
+    await this.shot('legacy-ladder');
+    await this.tap(this.byTestId('shrine-warning'));
+    await this.byTestId('attune-now').waitFor();
+    if ((await this.byTestId('deck-tab-shrines').getAttribute('aria-selected')) !== 'true') fail('the shrine chip did not open the Shrines tab');
+    const label = (await this.byTestId('attune-now').innerText()).trim();
+    if (label !== 'Attune to 16') fail(`the attune button reads "${label}"`);
+    await this.shot('legacy-shrines');
+    await this.tap(this.byTestId('attune-now'));
+    // 16 with its dual shrine: the basics rise from 10 to 15.
+    await this.waitUntil(() => /^16\s*\/\s*16 shrines/.test(document.querySelector('[data-testid="attune-total"]')?.innerText.replace(/\s+/g, ' ').trim() ?? ''), undefined, 5_000);
+    const total = (await this.byTestId('attune-total').innerText()).replace(/\s+/g, ' ').trim();
+    if (!/^16 \/ 16 shrines ✓/.test(total) || (await this.byTestId('attune-now').count()) !== 0) fail(`after Attune the panel reads "${total}"`);
+    await this.tap(this.byTestId('deck-close'));
+    await this.byTestId('ladder-screen').waitFor();
+    if ((await this.byTestId('shrine-warning').count()) !== 0) fail('the shrine chip stayed after attuning');
+    await page.evaluate(() => window.__lotus.store.actions.abandonRun());
+    await this.byTestId('home-screen').waitFor();
+    await page.waitForFunction(() => !history.state?.lotusBackGuard);
+    await page.evaluate((m) => localStorage.setItem('lotus.meta.v1', m), meta);
+    await reload();
+    log('legacy Moonpath run (Auto, 11 shrines): the chip opened Shrines, "Attune to 16" attuned it in one tap, the chip went; the meta put back');
     this.checkErrors();
   }
 
