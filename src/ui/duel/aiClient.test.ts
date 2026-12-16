@@ -298,16 +298,18 @@ describe('the same duel with the AI in the worker or in-thread (PF-01)', () => {
 
   it('worker, in-thread, and a worker that fails halfway play the same duel', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    // A duel of more than 40 decisions, so the worker fails halfway (4242 gave one of 37 once the
-    // decks grew to 40 cards, WP-21).
-    const seed = 4244;
     const a = OPPONENTS[0].id;
     const b = OPPONENTS[2].id;
     const viaWorker = new AiClient({ factory: fakeFactory().make });
     const inThread = new AiClient({ factory: null });
     const failing = new AiClient({ factory: fakeFactory({ misbehave: (n, req) => (n === 40 ? { id: req.id, error: 'out of memory' } : null) }).make });
+    // The test picks its own seed: the first from 4242 whose duel (played in-thread) takes more
+    // than 40 decisions, so the worker fails halfway. No opponent's life or deck is held for it.
+    let seed = 4242;
+    let t = await playThrough(inThread, seed, a, b);
+    while (t.actions.length <= 40 && seed < 4242 + 20) t = await playThrough(inThread, ++seed, a, b);
+    expect(t.actions.length, `no duel of more than 40 decisions in seeds 4242..${seed}`).toBeGreaterThan(40);
     const w = await playThrough(viaWorker, seed, a, b);
-    const t = await playThrough(inThread, seed, a, b);
     const f = await playThrough(failing, seed, a, b);
     expect(w.final.phase).toBe('ended');
     expect(w.actions.length).toBeGreaterThan(40);

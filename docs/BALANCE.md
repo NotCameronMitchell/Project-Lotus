@@ -346,6 +346,7 @@ The first duel's player win rate is 87.1%. WP-21's hand-off asked for at least 8
    - `aiClient.test.ts` ("worker, in-thread, and a worker that fails halfway play the same duel") plays Sprig against Ashlet at seed 4244 and needs a duel of more than 40 actions.
    - Changing Sprig's life to 12, or Ashlet's deck, made that duel 32–38 actions long and failed the test. Sprig's life (13) and Ashlet's deck order are held where the test passes.
    - The test should pick its seed (or its decks) for duel length itself, so balance changes can't break it.
+   - **Closed (R1 rulings).** The test now takes the first seed from 4242 whose duel, played in-thread, runs past 40 decisions (4242 itself: 58 decisions after K1-03). Sprig's life and Ashlet's deck are no longer held for it.
 4. **K1-03** (the Everlasting Rake exploit) is still open. It waits on the main session's ruling, as do RR-01 and RR-03. None of these changes the numbers above.
 
 ## How to rerun (v0.3)
