@@ -203,8 +203,9 @@ blockers on ties, and puts leftover damage on a blocker that is already
 falling, then on a survivor. A blocker with **Everlasting** can't be felled,
 so the automatic split never counts it as a kill: it gets leftover damage only
 when no other blocker can take it, and with Overgrow it takes its lethal only
-on the way to the player. The `Rake` chip appears at your Brink only when the
-split can change who falls; tap it to set your own (Overgrow's player row
+on the way to the player. The `Rake` chip appears at your Brink when the
+split can change who falls, and stays while a split you set still stands; tap
+it to set your own (Overgrow's player row
 opens once every blocker has lethal). A Shears attacker splits again among its
 surviving blockers in the second step, always automatically. The Rake can't
 be set between blows.
@@ -455,7 +456,7 @@ fits, every budding item unfurls on its own and play goes on.
   choose blocks, and anything only you can decide (the order of your
   abilities, a new target, a Stake).
 - At your Brink the game also stops for you when the Rake can change who
-  falls, even with nothing to cast.
+  falls, or while a split you set still stands, even with nothing to cast.
 - The opponent's pace never gives its hand away: every moment where it could
   answer shows "Old Ruo considers…" for the same fixed 0.3 s, whether or not
   it holds anything.

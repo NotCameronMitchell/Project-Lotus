@@ -68,6 +68,18 @@ export function rakeMatters(s: DuelState, attacker: string): boolean {
   return attackerPower(s, attacker) < sum;
 }
 
+/**
+ * The `Rake` chip and the Rake stop (R-K6, R-A4): `rakeMatters`, or the attacker's controller
+ * has a manual split stored that is still valid against two or more current blockers. Something
+ * cast at Brink (an Everlasting grant, say) can make the stored split stale while `rakeMatters`
+ * turns false; the chip and the stop then stay, so the split can still be seen and changed.
+ */
+export function rakeOpen(s: DuelState, attacker: string): boolean {
+  if (rakeMatters(s, attacker)) return true;
+  const split = s.combat?.rake[attacker];
+  return !!split && currentBlockers(s, attacker).length >= 2 && validRake(s, attacker, split);
+}
+
 interface BlockerInfo {
   uid: string;
   /** Battlefield index among the current blockers. */

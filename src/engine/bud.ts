@@ -28,7 +28,7 @@ import {
   settle,
   type Source,
 } from './resolve';
-import { rakeMatters } from './rake';
+import { rakeOpen } from './rake';
 import { aimSpec, aiPassesAtOnce, copyKey, harmsSide, queueAllyArrive, queueArrive, queueRiteCast, resolveTriggerItem } from './triggers';
 import { MAX_AUTO_PASSES, MAX_BUD, opponentOf, WINDOW_PHASES } from './types';
 import type {
@@ -502,12 +502,13 @@ export function shouldWake(s: DuelState, stops: StopPolicy): boolean {
 /**
  * The Rake stop (plan R-A4): wakes the human even without options at Brink on their own turn
  * (they hold the say, nothing is budding, not between or after blows) while one of their
- * attackers has `rakeMatters` (R-K6), so the Rake choice is never auto-passed away.
+ * attackers has `rakeMatters` (R-K6) or a stored manual split that is still valid
+ * (`rakeOpen`), so the Rake choice is never auto-passed away.
  */
 export function rakeStop(s: DuelState): boolean {
   if (s.phase !== 'brink' || s.active !== 'player' || s.priority !== 'player') return false;
   if (s.bud.length > 0 || s.resume !== null || s.choices.length > 0 || !s.combat) return false;
-  return s.combat.attackers.some((a) => rakeMatters(s, a));
+  return s.combat.attackers.some((a) => rakeOpen(s, a));
 }
 
 /**

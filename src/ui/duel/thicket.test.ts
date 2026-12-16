@@ -332,6 +332,21 @@ describe('the Rake sheet (5.6, R-K6–R-K8)', () => {
     expect(rakeClear(split, pebble)).toEqual({ blockers: { [pup]: 2 }, toPlayer: 0 });
   });
 
+  it('a split you stored keeps the chip while it is still valid, even when the Rake no longer matters (K103-R1)', () => {
+    const s = youAttack({ player: { hand: ['zap'], spirits: ['thorn_boar'] }, enemy: { spirits: ['cinder_pup', 'pebble'] } }, ['thorn_boar'], [
+      ['cinder_pup', 0, 'thorn_boar'],
+      ['pebble', 0, 'thorn_boar'],
+    ]);
+    const boar = uidIn(s, 'player', 'spirits', 'thorn_boar');
+    const pup = uidIn(s, 'enemy', 'spirits', 'cinder_pup');
+    const pebble = uidIn(s, 'enemy', 'spirits', 'pebble');
+    expect(rakeAttackers(s)).toEqual([]);
+    // Pup 1 and Pebble 4 (only the Pebble falls): stored, so the chip stays to see and change it.
+    const t = applyAction(s, rakeAction(boar, { blockers: { [pup]: 1, [pebble]: 4 }, toPlayer: 0 }));
+    expect(rakeAttackers(t)).toEqual([boar]);
+    expect(rakeStart(t, boar)).toEqual({ blockers: { [pup]: 1, [pebble]: 4 }, toPlayer: 0 });
+  });
+
   it('Everlasting blockers (K1-03): Auto and the Glimpse kill what can fall, and the chip reads R-K6 without them', () => {
     // Your Big Oak (5) into his Ever Golem (Everlasting, cost 3), Moss Bear (3), Cinder Pup (2) and Pebble (1).
     const s = youAttack(

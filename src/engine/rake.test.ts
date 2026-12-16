@@ -12,6 +12,7 @@ import {
   glimpseCombat,
   lethalFor,
   rakeMatters,
+  rakeOpen,
   REASONS,
   validateAction,
   validRake,
@@ -57,6 +58,19 @@ const X: CardDef[] = [
     cost: { generic: 0, pips: ['ember'] },
     rarity: 'common',
     effects: [{ kind: 'damage', amount: 2, to: 'randomEnemySpirit' }],
+    glyph: '✦',
+  },
+  // A Windsown Everlasting gift, to make a blocker unkillable at Brink.
+  {
+    id: 'x_ever_gift',
+    name: 'X ever gift',
+    type: 'rite',
+    speed: 'windsown',
+    elements: ['stone'],
+    cost: { generic: 0, pips: ['stone'] },
+    rarity: 'common',
+    effects: [{ kind: 'grantKeyword', keyword: 'everlasting', to: 'target', duration: 'turn' }],
+    target: { side: 'friendly', kinds: ['spirit'] },
     glyph: '✦',
   },
   // Costly plain spirits for the cost rule (R-K7).
@@ -529,6 +543,35 @@ describe('R-A4: the Rake stop', () => {
     let t = duel({ player: { spirits: ['big_oak'] }, enemy: { spirits: ['moss_bear', 'pebble'] } });
     const b = sp(t, 'player', 'big_oak');
     t = toBrink(t, [b], Object.fromEntries(t.players.enemy.spirits.map((x) => [x.uid, b])), { stops: LIGHT });
+    expect(t.phase).toBe('main2');
+  });
+
+  it('a stored split stays open after an Everlasting grant makes it stale, so Light sleep stops you again (K103-R1)', () => {
+    // Moss Bear (3) into two 1/2 cost-3 blockers (x, y): lethal 2 + 2 > 3. You hold nothing.
+    const opts = { stops: LIGHT };
+    let s = duel({ player: { spirits: ['moss_bear'], hand: [] }, enemy: { spirits: ['x_cost3', 'x_cost3'], hand: ['x_ever_gift'] } });
+    const a = sp(s, 'player', 'moss_bear');
+    const [x, y] = s.players.enemy.spirits.map((q) => q.uid);
+    s = toBrink(s, [a], { [x]: a, [y]: a }, opts);
+    expect([s.phase, s.priority]).toEqual(['brink', 'player']);
+    // You kill x (2) and put 1 on y, then pass.
+    s = applyAction(s, rake(s, a, { [x]: 2, [y]: 1 }), opts);
+    s = applyAction(s, { type: 'pass', player: 'player' }, opts);
+    expect(s.priority).toBe('enemy');
+    // The enemy makes x Everlasting: the stored split now kills nothing, and the split no longer "matters".
+    s = cast(s, 'enemy', 'x_ever_gift', spiritRef(x), opts);
+    expect([s.phase, s.priority, s.bud.length], 'stopped again after the grant').toEqual(['brink', 'player', 0]);
+    expect(rakeMatters(s, a)).toBe(false);
+    expect(rakeOpen(s, a)).toBe(true);
+    expect(s.combat!.rake[a]).toEqual({ blockers: { [x]: 2, [y]: 1 }, toPlayer: 0 });
+    // You re-split: all 3 on y, which falls.
+    s = applyAction(s, rake(s, a, { [x]: 0, [y]: 3 }), opts);
+    s = passAll(s, opts);
+    expect(s.players.enemy.spirits.map((q) => q.uid)).toEqual([x]);
+    // Without a stored split, the same board passes Brink by (the default already kills y).
+    let t = duel({ player: { spirits: ['moss_bear'], hand: [] }, enemy: { spirits: [{ defId: 'x_cost3', tempKeywords: ['everlasting'] }, 'x_cost3'] } });
+    const b = sp(t, 'player', 'moss_bear');
+    t = toBrink(t, [b], Object.fromEntries(t.players.enemy.spirits.map((q) => [q.uid, b])), opts);
     expect(t.phase).toBe('main2');
   });
 });

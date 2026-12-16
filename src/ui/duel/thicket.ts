@@ -15,7 +15,7 @@ import {
   getSpiritView,
   glimpseCombat,
   lethalFor,
-  rakeMatters,
+  rakeOpen,
   validRake,
 } from '../../engine';
 import type { Action, DuelState, GlimpseResult, PlayerId, RakeSplit } from '../../engine';
@@ -375,10 +375,13 @@ export interface RakeModel {
   valid: boolean;
 }
 
-/** The attacker of yours whose Rake matters at your Brink (5.6), if any: the `Rake` chip shows. */
+/**
+ * Your attackers whose Rake matters at your Brink (5.6), or whose stored split is still valid
+ * (`rakeOpen`): the `Rake` chip shows.
+ */
 export function rakeAttackers(s: DuelState): string[] {
   if (s.phase !== 'brink' || s.active !== 'player' || s.resume !== null || !s.combat) return [];
-  return s.combat.attackers.filter((a) => findSpirit(s, a) && rakeMatters(s, a));
+  return s.combat.attackers.filter((a) => findSpirit(s, a) && rakeOpen(s, a));
 }
 
 /** The split the sheet starts from: the attacker's chosen one, else `defaultRake`. */
