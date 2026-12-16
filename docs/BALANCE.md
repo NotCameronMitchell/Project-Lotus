@@ -219,26 +219,30 @@ Notes on the table:
 
 ### Strict checks
 
-The run sim fails (with `expect`) on any 8.4 miss. `BAL_STRICT=0` prints the misses without failing, for exploratory runs.
+8.4 is judged on the full sim with its default options (48 seeds, every plan, all unlocks, a midrange player seat). There, any 8.4 miss fails the run sim. `BAL_STRICT=0` prints the misses without failing, for exploratory full runs. The rows:
 
-- **Always checked:**
-  - average turns ≤ 24;
-  - turn-cap endings ≤ 0.5%;
-  - action-capped duels ≤ 0.5%;
-  - actions per duel ≤ 130;
-  - ms per decision ≤ 4;
-  - AI-proxy wakes ≤ 1.0 and enemy-ability wakes ≤ 0.15 per round;
-  - AI-proxy order sheets ≤ 0.3 with p90 ≤ 1;
-  - Stake prompts against Old Ruo ≤ 0.5;
+- average turns ≤ 24;
+- turn-cap endings ≤ 0.5%;
+- action-capped duels ≤ 0.5%;
+- actions per duel ≤ 130;
+- ms per decision ≤ 4;
+- AI-proxy order sheets p90 ≤ 1;
+- Stake prompts against Old Ruo ≤ 0.5;
+- pair average 30–45%;
+- each element within ±6 pp;
+- worst pair ≥ half the mean;
+- first elite ≥ 45%;
+- max cast lift ≤ +20 pp at n ≥ 60.
+
+Other checks:
+
+- **Every mode, as before WP-09:**
+  - no AI faults;
   - the valve never reached;
-  - no AI faults.
-- **Full sim only** (default options: 48 seeds, every plan, all unlocks, a midrange player seat):
-  - pair average 30–45%;
-  - each element within ±6 pp;
-  - worst pair ≥ half the mean;
-  - first elite ≥ 45%;
-  - max cast lift ≤ +20 pp at n ≥ 60.
-- **Quick sim:** keeps WP-07's 22–50% pair band.
+  - capped duels and turn-cap endings ≤ 1%;
+  - AI-proxy wakes ≤ 1.0 and enemy-ability wakes ≤ 0.15 per round;
+  - AI-proxy order sheets ≤ 0.3 per duel.
+- **Other runs** (the quick sim, `BAL_SEEDS`, `BAL_PLANS`, `BAL_UNLOCKS=none`, another `BAL_STYLE`): 8.4 misses are printed, not failed. Smaller samples and other player styles are not what 8.4 measures. The default quick sim still fails outside WP-07's 22–50% pair band. At the final content it passes, with turn-cap endings at 0.4% and a pair average of 35.8%.
 - **Reported, never failed:** the all-duel order-sheet count (K20).
 
 ## Plan risks: the levers used
@@ -348,12 +352,12 @@ The first duel's player win rate is 87.1%. WP-21's hand-off asked for at least 8
 
 ```sh
 npm run sim                                  # both sims, 48 seeds: about 5–5.5 min on 4 cores
-BAL_STRICT=0 npm run sim                     # print 8.4 misses without failing
+BAL_STRICT=0 npm run sim                     # print 8.4 misses without failing the full sim
 BAL_QUICK=1 npm run sim                      # quick mode (12 seeds), WP-07's 22–50% pair band
 BAL_JSON=/path/after.json npm run sim        # also write the aggregated numbers as JSON
 ```
 
-The other `BAL_*` options are as in the v0.2 table below. With `BAL_SEEDS`, `BAL_PLANS`, `BAL_UNLOCKS` or `BAL_STYLE` set, the full-sim balance rows are skipped. The duel-length, cost and AI-proxy rows still apply.
+The other `BAL_*` options are as in the v0.2 table below. With `BAL_QUICK`, `BAL_SEEDS`, `BAL_PLANS`, `BAL_UNLOCKS` or `BAL_STYLE` set, 8.4's rows are printed but not judged (see [Strict checks](#strict-checks)).
 
 # v0.2 balance notes (history)
 

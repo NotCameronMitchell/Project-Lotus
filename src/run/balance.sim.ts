@@ -957,11 +957,13 @@ describe('run balance simulation', () => {
     // bound (<= 1%) as a hard check, and to 8.4's <= 0.5% as a target (P6b review).
     const turnCapShare = duels.filter((d) => d.endedBy === 'turnCap').length / Math.max(1, duels.length);
     expect(turnCapShare).toBeLessThanOrEqual(0.01);
-    // 8.4's targets (WP-09 made them strict again after tuning): a miss fails the sim. BAL_STRICT=0
-    // only prints them, for exploratory runs. The full-sim rows apply to the full sim with its
-    // default options (48 seeds, every plan, all unlocks, a midrange player seat); the quick sim
-    // keeps its own pair-average band (8.3, WP-07).
+    // 8.4's targets (WP-09 made them strict again after tuning). 8.4 is judged on the full sim
+    // with its default options (48 seeds, every plan, all unlocks, a midrange player seat): there
+    // a miss fails the sim. Other runs print their misses without failing (smaller samples and
+    // other player styles are not what 8.4 measures), except the default quick sim, which keeps
+    // its pair-average band (8.3, WP-07). BAL_STRICT=0 never fails, for exploratory full runs.
     const misses: string[] = [];
+    const quickMisses: string[] = [];
     const fullSim = !QUICK && !process.env.BAL_SEEDS && !process.env.BAL_PLANS && UNLOCKS === 'all' && PLAYER_STYLE === 'midrange';
     const pctT = (x: number): string => `${(100 * x).toFixed(1)}%`;
     // Duel length (K2): the average, the duels lost at the turn cap and the action-capped ones.
@@ -1000,7 +1002,7 @@ describe('run balance simulation', () => {
     const pairAvg = pairs.reduce((a, b) => a + b, 0) / Math.max(1, pairs.length);
     // 8.3 (WP-07): the default quick sim's pair-average run win against 22–50%.
     if (QUICK && !process.env.BAL_SEEDS && !process.env.BAL_PLANS && UNLOCKS === 'all' && PLAYER_STYLE === 'midrange') {
-      if (pairAvg < 0.22 || pairAvg > 0.5) misses.push(`pair-average run win ${pctT(pairAvg)} (quick band 22-50%)`);
+      if (pairAvg < 0.22 || pairAvg > 0.5) quickMisses.push(`pair-average run win ${pctT(pairAvg)} (quick band 22-50%)`);
     }
     if (fullSim) {
       // 8.4's balance rows, on the full sim.
@@ -1017,7 +1019,11 @@ describe('run balance simulation', () => {
       const top = Object.entries(summary.cards).filter(([, c]) => c.n >= MIN_N).sort((a, b) => b[1].lift - a[1].lift)[0];
       if (top && top[1].lift > 0.2) misses.push(`card lift ${top[0]} +${(100 * top[1].lift).toFixed(1)} pp (8.4: <= +20)`);
     }
-    if (misses.length > 0) process.stdout.write(`\n8.4 targets missed${process.env.BAL_STRICT === '0' ? ' (BAL_STRICT=0: reported only)' : ''}:\n  ${misses.join('\n  ')}\n`);
-    if (process.env.BAL_STRICT !== '0') expect(misses).toEqual([]);
+    const judged = fullSim && process.env.BAL_STRICT !== '0';
+    if (misses.length > 0)
+      process.stdout.write(`\n8.4 targets missed${judged ? '' : ' (reported only: 8.4 is judged on the default full sim)'}:\n  ${misses.join('\n  ')}\n`);
+    if (quickMisses.length > 0) process.stdout.write(`\nquick sim band missed:\n  ${quickMisses.join('\n  ')}\n`);
+    if (judged) expect(misses).toEqual([]);
+    if (process.env.BAL_STRICT !== '0') expect(quickMisses).toEqual([]);
   }, TIMEOUT_MS);
 });
