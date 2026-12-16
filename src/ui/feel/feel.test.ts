@@ -27,7 +27,8 @@ import {
   IOS_DOUBLE_TICK_MS,
 } from './haptics';
 import type { HapticEnv, HapticHost } from './haptics';
-import { applyFeelSettings, feelState, onFeelChange } from './index';
+import { applyFeelSettings, feelState, music, MUSIC_AVAILABLE, onFeelChange } from './index';
+import { MusicPlayer, MUSIC_LEVEL, TICK_MS } from './music';
 import {
   animSpeed,
   CALM_VOLUME,
@@ -856,6 +857,53 @@ describe('audio engine', () => {
     expect(targets[0].v).toBe(MUSIC_DUCK_GAIN);
     expect(targets[1].v).toBe(1);
     expect(targets[1].t).toBeGreaterThan(1.3);
+  });
+
+  it('plays the ambient bed (SH-07) through the music bus, so it ducks under every cue', async () => {
+    const { p, e, ctx } = await readyEngine();
+    const bus = e.music() as unknown as FakeGain;
+    const m = new MusicPlayer({
+      context: () => e.context(),
+      bus: () => e.music(),
+      hidden: () => p.hidden(),
+      later: (cb, ms) => p.later(cb, ms),
+      cancel: (h) => p.cancel(h),
+    });
+    const before = ctx.nodes.length;
+    m.setEnabled(true);
+    p.advance(TICK_MS);
+    const bed = ctx.nodes.slice(before);
+    const out = bed.find((n): n is FakeGain => n instanceof FakeGain && n.out.some((o) => o.node === bus))!;
+    expect(out).toBeDefined();
+    expect(out.gain.events.at(-1)!.v).toBeCloseTo(MUSIC_LEVEL);
+    // Every oscillator of the bed ends up on the music bus, never straight on the speakers.
+    const reaches = (n: FakeNode, seen = new Set<FakeNode>()): boolean =>
+      n === bus || (!seen.has(n) && (seen.add(n), n.out.some((o) => reaches(o.node, seen))));
+    const oscs = bed.filter((n): n is FakeOsc => n instanceof FakeOsc);
+    expect(oscs.length).toBeGreaterThan(0);
+    for (const o of oscs) expect(reaches(o)).toBe(true);
+    for (const o of oscs) expect(isPentatonic(o.frequency.events[0].v)).toBe(true);
+    // A cue ducks the bus by 6 dB, and it comes back after.
+    e.play('ui.tap');
+    const targets = bus.gain.events.filter((ev) => ev.kind === 'target');
+    expect(targets.at(-2)!.v).toBe(MUSIC_DUCK_GAIN);
+    expect(targets.at(-1)!.v).toBe(1);
+    m.setEnabled(false);
+  });
+
+  it('the Music setting turns the app’s bed on and off (off by default; the row ships with the module)', () => {
+    expect(MUSIC_AVAILABLE).toBe(true);
+    const root = { classList: { toggle: () => true }, style: { setProperty: () => {} } } as unknown as HTMLElement;
+    const base = newMeta().settings;
+    expect(base.music).toBe(false);
+    applyFeelSettings(base, false, root);
+    expect(music.stats().enabled).toBe(false);
+    applyFeelSettings({ ...base, music: true }, false, root);
+    expect(music.stats().enabled).toBe(true);
+    // No context before the first tap: nothing plays yet.
+    expect(music.stats().playing).toBe(false);
+    applyFeelSettings(base, false, root);
+    expect(music.stats().enabled).toBe(false);
   });
 
   it('suspends when hidden, resumes when visible, and rebuilds a context that hangs', async () => {

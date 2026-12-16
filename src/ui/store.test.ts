@@ -1,4 +1,5 @@
 /** Store persistence across several open copies of the app (tabs / installed app). */
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as R from '../run';
 
@@ -74,6 +75,40 @@ describe('several open copies of the app', () => {
   });
 });
 
+describe('a run saved before WP-21 in Auto attunement (P6b review)', () => {
+  it("the ladder's shrine chip opens the Shrines tab, and one tap attunes the old count to today's rule", () => {
+    const PRE = JSON.parse(readFileSync(new URL('../run/fixtures/v1-runs-pre-wp21.json', import.meta.url), 'utf8'));
+    // Another copy (the save on the phone) holds the run from before the change.
+    ls.setItem(R.RUN_KEY, JSON.stringify(PRE.moonpath));
+    expect(store.syncFromStorage()).toBe(true);
+    const loaded = store.getState().run!;
+    expect(loaded.attunement).toBe('auto');
+    expect(R.basicShrineCount(loaded)).toBeLessThan(R.shrineTarget(loaded));
+    expect(R.canReattune(loaded)).toBe(true);
+    // The chip opens the deck on Shrines; the deck button keeps Cards.
+    store.actions.openDeck('shrines');
+    expect(store.getState().screen).toBe('deck');
+    expect(store.getState().deckTab).toBe('shrines');
+    store.actions.closeDeck();
+    store.actions.openDeck();
+    expect(store.getState().deckTab).toBe('cards');
+    store.actions.closeDeck();
+    // Tapping the active Auto changes nothing (Segmented skips it); "Attune to N" does.
+    store.actions.reattune();
+    const after = store.getState().run!;
+    expect(after.deck).toEqual(loaded.deck);
+    expect(after.attunement).toBe('auto');
+    expect(R.basicShrineCount(after) + R.dualShrineCount(after)).toBe(R.shrineTarget(after));
+    expect(R.canReattune(after)).toBe(false);
+    // Saved, so the next load keeps it.
+    expect(JSON.parse(ls.getItem(R.RUN_KEY)!).shrines).toEqual(after.shrines);
+    // A fresh run in Auto, and a Manual run, never offer it.
+    store.actions.newRun(0);
+    expect(R.canReattune(store.getState().run!)).toBe(false);
+    expect(R.canReattune({ ...loaded, attunement: 'manual' })).toBe(false);
+  });
+});
+
 describe('Sound on and off (5.10)', () => {
   it('turning Sound back on restores the volume the player chose, from either toggle (P3-PROD-05)', () => {
     store.actions.setSettings({ sfxVolume: 0.3 });
@@ -86,5 +121,38 @@ describe('Sound on and off (5.10)', () => {
     expect(store.getState().meta.settings.sfxVolume).toBe(0.3);
     expect(store.soundVolume(true, 0, 0)).toBe(store.DEFAULT_VOLUME);
     expect(store.soundVolume(false, 0.5, 0.5)).toBe(0);
+  });
+});
+
+describe("the result card's tally across a reload (AF-09, P5-PROD-04)", () => {
+  it('is kept with the duel state it was tallied up to, and a state that matches nothing is partial', async () => {
+    const { whoMustAct } = await import('../engine');
+    const { chooseAiAction } = await import('../ai');
+    const { tallyFingerprint, TALLY_KEY } = await import('./duel/tally');
+    store.actions.newRun(0);
+    for (let i = 0; i < 40 && store.getState().run?.stage === 'draft'; i++) store.actions.draftPick(store.getState().run!.draft!.offer[0]);
+    store.actions.startDuel();
+    expect(store.getState().run?.stage).toBe('duel');
+    // Play the duel through the store until a card of yours has been played (or a few turns pass).
+    for (let i = 0; i < 400; i++) {
+      const d = store.getState().run!.duel!;
+      if (d.winner || store.getDuelTally(d).played >= 2) break;
+      const who = whoMustAct(d);
+      if (!who) break;
+      if (!store.actions.duelAction(chooseAiAction(d, who, 'midrange'))) break;
+    }
+    const live = store.getState().run!.duel!;
+    const before = store.getDuelTally(live);
+    expect(before.played).toBeGreaterThan(0);
+    expect(before.partial).toBeUndefined();
+    // The record is saved with the state's fingerprint.
+    expect(JSON.parse(ls.getItem(TALLY_KEY)!).fp).toBe(tallyFingerprint(live));
+    // A reload: the same state, a new object (from the run save). The tally comes back whole.
+    const reloaded = JSON.parse(JSON.stringify(live));
+    expect(store.getDuelTally(reloaded)).toEqual(before);
+    // A state the record doesn't match (the record lost): partial, so the card leaves the counts out.
+    ls.removeItem(TALLY_KEY);
+    const other = { ...JSON.parse(JSON.stringify(live)), rng: live.rng + 1 };
+    expect(store.getDuelTally(other)).toMatchObject({ dealt: 0, played: 0, partial: true });
   });
 });

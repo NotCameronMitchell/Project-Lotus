@@ -15,7 +15,7 @@ import {
   getSpiritView,
   glimpseCombat,
   lethalFor,
-  rakeMatters,
+  rakeOpen,
   validRake,
 } from '../../engine';
 import type { Action, DuelState, GlimpseResult, PlayerId, RakeSplit } from '../../engine';
@@ -94,6 +94,18 @@ export function tapForBlock(state: DuelState, plan: BlockPlan, uid: string, mine
   }
   if (plan.pendingAttacker === uid) return { plan: { ...plan, pendingAttacker: null } };
   return { plan: { ...plan, pendingAttacker: uid, pendingBlocker: null } };
+}
+
+/**
+ * Drag-to-join (5.6, P4-PROD-07): one of your spirits dragged onto an attacker pairs with it,
+ * joining its Thicket when it already has blockers, or moves there from the attacker it was
+ * blocking. Dropped on the attacker it already blocks, nothing changes. An illegal pairing
+ * leaves the plan as it is and returns the reason, as a tap does.
+ */
+export function dragForBlock(state: DuelState, plan: BlockPlan, blocker: string, attacker: string): { plan: BlockPlan; error?: string } {
+  if (plan.blocks[blocker] === attacker) return { plan: { ...plan, pendingBlocker: null, pendingAttacker: null } };
+  const res = tapForBlock(state, { ...plan, pendingAttacker: attacker, pendingBlocker: null }, blocker, true);
+  return res.error ? { plan, error: res.error } : res;
 }
 
 /** Drop assignments that are no longer legal (after a reload or a state change). Thickets stay. */
@@ -363,10 +375,13 @@ export interface RakeModel {
   valid: boolean;
 }
 
-/** The attacker of yours whose Rake matters at your Brink (5.6), if any: the `Rake` chip shows. */
+/**
+ * Your attackers whose Rake matters at your Brink (5.6), or whose stored split is still valid
+ * (`rakeOpen`): the `Rake` chip shows.
+ */
 export function rakeAttackers(s: DuelState): string[] {
   if (s.phase !== 'brink' || s.active !== 'player' || s.resume !== null || !s.combat) return [];
-  return s.combat.attackers.filter((a) => findSpirit(s, a) && rakeMatters(s, a));
+  return s.combat.attackers.filter((a) => findSpirit(s, a) && rakeOpen(s, a));
 }
 
 /** The split the sheet starts from: the attacker's chosen one, else `defaultRake`. */

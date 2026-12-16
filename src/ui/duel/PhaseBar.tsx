@@ -8,11 +8,16 @@
  * - The enemy-turn button offers hold-to-fast-forward (FC-04) via `onHold`.
  * - A button may carry the auto-end ring (FC-11) or the armed "End turn?" state (FC-09).
  */
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
+import { useBeforePaint } from '../components/beforePaint';
 import type { ComponentChildren, JSX } from 'preact';
 import { Button } from '../components/Button';
+import type { CueId } from '../feel';
 import { DAY_TRACK } from './copy';
+import { duelCue } from './cues';
+import type { BannerFx } from './fx';
 import { AUTO_END_MS, RELABEL_DEBOUNCE_MS } from './pacing';
+import { titleShrinkSizes } from './titleFit';
 
 export interface PhaseButton {
   label: string;
@@ -32,6 +37,8 @@ export interface PhaseButton {
   onHold?: (on: boolean) => void;
   /** Not rendered: a surface above the bar holds the answer (the order sheet, P4-PROD-05). */
   hidden?: boolean;
+  /** The tap's sound (6.10): `ui.tap` unless set (`ui.toggle` for Slip in, `bud.stake`…). */
+  cue?: CueId;
 }
 
 export interface PhaseBarProps {
@@ -43,6 +50,8 @@ export interface PhaseBarProps {
   title: string;
   /** Second line: what to do, or what the enemy is doing. */
   hint: string;
+  /** A shorter second line, shown when the title takes two lines and `hint` doesn't fit (WP14-PHONE-03). */
+  hintShort?: string;
   tone: 'mine' | 'theirs' | 'alert' | 'target';
   primary: PhaseButton;
   secondary?: PhaseButton | null;
@@ -58,10 +67,12 @@ export interface PhaseBarProps {
   wake?: boolean;
   /** The title is hidden (the stake prompt card asks the question, 5.4d; the order sheet, 5.4b). */
   titleHidden?: boolean;
+  /** AF-10: a turn banner replaces the bar's contents while it plays (crossfade 150 ms). */
+  banner?: BannerFx | null;
 }
 
 /** Ignores taps for RELABEL_DEBOUNCE_MS after the label changes (5.2). */
-function useDebounced(label: string, onClick: (() => void) | undefined): { click: (() => void) | undefined; at: number } {
+function useDebounced(label: string, onClick: (() => void) | undefined, sound: CueId = 'ui.tap'): { click: (() => void) | undefined; at: number } {
   // A button that just appeared counts as relabelled: the stake prompt's `Don't stake` is new
   // (5.4d: both answers ignore taps for 350 ms after the prompt appears).
   const last = useRef({ label, at: Date.now() });
@@ -71,6 +82,7 @@ function useDebounced(label: string, onClick: (() => void) | undefined): { click
   return {
     click: () => {
       if (Date.now() - last.current.at < RELABEL_DEBOUNCE_MS) return;
+      duelCue(sound);
       onClick();
     },
     at,
@@ -80,7 +92,7 @@ function useDebounced(label: string, onClick: (() => void) | undefined): { click
 /** A phase-bar button (exported for the order sheet's `Let them bud`, 5.4b: same look, same debounce). */
 export function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
   // `data-relabel-at` (when the label last changed) lets the smoke bots wait out the debounce.
-  const { click, at: relabelAt } = useDebounced(b.label, b.onClick);
+  const { click, at: relabelAt } = useDebounced(b.label, b.onClick, b.cue);
   const hold = b.onHold;
   const holdProps: Record<string, unknown> = hold
     ? {
@@ -125,14 +137,12 @@ export function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
   );
 }
 
-/** How far the title's font may step down (px below its CSS size) so a card name fits (5.2). */
-const TITLE_SHRINK_STEPS = [1, 2, 3];
-
 /**
  * Plan 5.2: a long "Budding · <name> → <target>" title wraps to two lines and the card name is
  * never cut. Once laid out, while the two-line title still overflows, its font steps down a
- * pixel at a time (at most 3); if it still overflows, the "→ target" part is dropped (the Bud
- * sheet and the target line show it) and the name alone is fitted the same way.
+ * pixel at a time (at most 3, never under LR-01's 12 px floor: `titleShrinkSizes`); if it still
+ * overflows, the "→ target" part is dropped (the Bud sheet and the target line show it) and the
+ * name alone is fitted the same way.
  */
 function fitTitle(el: HTMLElement): void {
   const target = el.querySelector<HTMLElement>('.phase-title-target');
@@ -145,8 +155,8 @@ function fitTitle(el: HTMLElement): void {
     if (target) target.hidden = !withTarget;
     el.style.fontSize = '';
     if (!over()) return;
-    for (const step of TITLE_SHRINK_STEPS) {
-      el.style.fontSize = `${base - step}px`;
+    for (const px of titleShrinkSizes(base)) {
+      el.style.fontSize = `${px}px`;
       if (!over()) return;
     }
   }
@@ -176,33 +186,53 @@ function overflowsLine(el: HTMLElement): boolean {
  */
 function fitHint(hint: HTMLElement, title: HTMLElement): void {
   const bar = hint.closest('.phase-bar');
-  hint.classList.remove('is-two-line', 'is-three-line');
+  hint.classList.remove('is-two-line', 'is-three-line', 'is-short');
   bar?.classList.remove('has-three-line-hint');
   if (!overflowsLine(hint)) return;
   const line = parseFloat(getComputedStyle(title).lineHeight) || 18;
-  if (title.getBoundingClientRect().height > line * 1.5) return;
+  if (title.getBoundingClientRect().height > line * 1.5) {
+    // Under a two-line title the hint keeps one line: its short form, when it has one
+    // ("Slip in or Unfurl" for the Budding reminder, WP14-PHONE-03), rather than an ellipsis.
+    if (hint.querySelector('.hint-short')) hint.classList.add('is-short');
+    return;
+  }
   hint.classList.add('is-two-line');
   if (hint.scrollHeight <= hint.clientHeight + 1) return;
   hint.classList.add('is-three-line');
   bar?.classList.add('has-three-line-hint');
 }
 
-export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondary, thinking, wide, badge, beat, wake, titleHidden }: PhaseBarProps) {
+export function PhaseBar({ budChip, dayDot, title, hint, hintShort, tone, primary, secondary, thinking, wide, badge, beat, wake, titleHidden, banner }: PhaseBarProps) {
   const titleRef = useRef<HTMLSpanElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
   const arrow = title.indexOf(' → ');
   const titleName = arrow >= 0 ? title.slice(0, arrow) : title;
   const titleTarget = arrow >= 0 ? title.slice(arrow) : '';
-  useLayoutEffect(() => {
+  // PF-01: fitted in the next frame's animation callback, before that frame paints: the layout
+  // the measuring needs is then the frame's own, not forced inside the task that changed the
+  // state (where it would add the whole board's layout to that task). Nothing paints unfitted.
+  useBeforePaint(() => {
     if (titleRef.current) fitTitle(titleRef.current);
     if (hintRef.current && titleRef.current) fitHint(hintRef.current, titleRef.current);
-  }, [title, hint, thinking, wide, badge?.text, primary.label, primary.sub, secondary?.label]);
+  }, [title, hint, hintShort, thinking, wide, badge?.text, primary.label, primary.sub, secondary?.label]);
   return (
     <div
-      class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''} ${titleHidden ? 'is-title-hidden' : ''}`}
+      class={`phase-bar tone-${tone} ${wide ? 'is-wide-actions' : ''} ${wake ? 'is-wake' : ''} ${titleHidden ? 'is-title-hidden' : ''} ${banner ? 'has-banner' : ''}`}
       data-testid="phase-bar"
       data-beat={beat ?? undefined}
+      style={banner ? ({ '--fx-delay': `${banner.delay}ms`, '--life': `${banner.life ?? 700}ms` } as JSX.CSSProperties) : undefined}
     >
+      {banner && (
+        <div
+          key={banner.id}
+          class={`turn-banner phase-banner ${banner.mine ? 'is-mine' : 'is-theirs'} ${banner.extra ? 'is-extra' : ''}`}
+          data-testid={banner.extra ? 'extra-turn-banner' : 'turn-banner'}
+          aria-hidden="true"
+        >
+          <span class="turn-banner-text title-display">{banner.text}</span>
+          {banner.sub && <span class="turn-banner-sub">{banner.sub}</span>}
+        </div>
+      )}
       <div class="phase-bud-slot">{budChip}</div>
       <div class="phase-info">
         {dayDot !== null && (
@@ -231,7 +261,16 @@ export function PhaseBar({ budChip, dayDot, title, hint, tone, primary, secondar
           )}
         </div>
         <div class="phase-hint" aria-live="polite" data-testid="phase-hint" ref={hintRef} hidden={titleHidden && !hint}>
-          {hint}
+          {hintShort ? (
+            <>
+              <span class="hint-full">{hint}</span>
+              <span class="hint-short" aria-hidden="true">
+                {hintShort}
+              </span>
+            </>
+          ) : (
+            hint
+          )}
         </div>
       </div>
       <div class="phase-actions">

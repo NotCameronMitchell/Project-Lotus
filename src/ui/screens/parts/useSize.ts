@@ -31,3 +31,38 @@ export function useViewportHeight(): number {
   }, []);
   return h;
 }
+
+/**
+ * Content-box width and height (px) of an element, kept up to date with a ResizeObserver;
+ * 0×0 until measured. A callback ref, so an element that mounts later (or is replaced)
+ * is measured too.
+ */
+export function useElementSize<T extends HTMLElement>(): [(el: T | null) => void, { width: number; height: number }] {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const stop = useRef<(() => void) | null>(null);
+  const current = useRef<T | null>(null);
+  const ref = useRef((el: T | null) => {
+    if (el === current.current) return;
+    stop.current?.();
+    stop.current = null;
+    current.current = el;
+    if (!el) return;
+    const update = () => {
+      const cs = getComputedStyle(el);
+      const width = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const height = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      setSize((s) => (Math.abs(s.width - width) < 0.5 && Math.abs(s.height - height) < 0.5 ? s : { width, height }));
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update);
+      stop.current = () => window.removeEventListener('resize', update);
+      return;
+    }
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    stop.current = () => ro.disconnect();
+  }).current;
+  useLayoutEffect(() => () => stop.current?.(), []);
+  return [ref, size];
+}

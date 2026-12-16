@@ -55,7 +55,7 @@ export { budView, choiceView, hasSay } from './views';
 // Abilities on the Bud (plan 2.2; WP-05): ordering, the skip rule, harm tests and copy keys.
 export { aiPassesAtOnce, copyKey, defaultTriggerOrder, harmsLife, harmsSide, orderFree } from './triggers';
 // Thickets, the Rake and the Glimpse (plan 1.13, 2.2; WP-05).
-export { currentBlockers, defaultRake, glimpseCombat, lethalFor, rakeMatters, validRake } from './rake';
+export { currentBlockers, defaultRake, glimpseCombat, lethalFor, rakeMatters, rakeOpen, validRake } from './rake';
 export type { GlimpseResult } from './rake';
 export { blockReason } from './combat';
 

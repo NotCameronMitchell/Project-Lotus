@@ -49,6 +49,10 @@
 
   /* Animation speed: multiply durations by this (0.5 with "fast animations"). */
   --anim: 1;
+  /* Easing (6.8): enter, exit and move. The --t-* timing tokens come from motionVars(). */
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
@@ -70,6 +74,14 @@
   --stone-b: #607d8b;
   --none-a: #c9c2e4;
   --none-b: #5b5578;
+
+  /* LR-01 type scale: nothing a player reads goes below --fs-xs (the 12 px floor). */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+  --fs-num: 28px;
 }
 
 :root.fast-anim {
@@ -285,17 +297,11 @@ p {
   gap: 8px;
 }
 
-.gap-lg {
-  gap: 16px;
-}
 
 .center {
   justify-content: center;
 }
 
-.center-x {
-  align-items: center;
-}
 
 .between {
   justify-content: space-between;
@@ -306,9 +312,6 @@ p {
   min-width: 0;
 }
 
-.spacer {
-  flex: 1 1 auto;
-}
 
 /** Wrapping, centered card grid (cards set their own width). */
 .card-grid {
@@ -360,11 +363,11 @@ p {
 }
 
 .small {
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .tiny {
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .text-center {
@@ -383,9 +386,6 @@ p {
   color: var(--danger);
 }
 
-.nowrap {
-  white-space: nowrap;
-}
 
 .ellipsis {
   overflow: hidden;
@@ -410,18 +410,21 @@ p {
   text-align: center;
   color: var(--text);
   background: none;
+  /* Press language (AF-13): springs back from the squash over `quick`. */
   transition:
-    transform calc(120ms * var(--anim)) ease,
-    filter calc(120ms * var(--anim)) ease,
-    box-shadow calc(160ms * var(--anim)) ease,
-    background-color calc(160ms * var(--anim)) ease;
+    transform var(--t-quick, 150ms) var(--ease-enter),
+    filter var(--t-quick, 150ms) ease,
+    box-shadow var(--t-quick, 150ms) ease,
+    background-color var(--t-quick, 150ms) ease;
   user-select: none;
   -webkit-user-select: none;
 }
 
+/* The 80 ms squash (AF-13, `press`): a little flatter than it is narrower. */
 .btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.97, 0.93);
   filter: brightness(1.12);
+  transition-duration: var(--t-press, 80ms);
 }
 
 .btn:disabled {
@@ -511,9 +514,16 @@ p {
   line-height: 1;
 }
 
+.icon-btn {
+  transition:
+    transform var(--t-quick, 150ms) var(--ease-enter),
+    background-color var(--t-quick, 150ms) ease;
+}
+
 .icon-btn:active:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
-  transform: scale(0.95);
+  transform: scale(0.92, 0.88);
+  transition-duration: var(--t-press, 80ms);
 }
 
 .icon-btn:disabled {
@@ -948,8 +958,15 @@ button.kw-chip {
   padding: 2px 4px;
 }
 
+/* LR-01: keyword icons sit on a 16 px disc. */
 .kw-glyph {
-  font-size: 1.05em;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(10, 6, 22, 0.7);
+  font-size: var(--fs-xs);
   line-height: 1;
 }
 
@@ -1304,12 +1321,15 @@ button.kw-chip {
   top: calc(64px + var(--safe-top));
   z-index: 200;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   padding: 0 16px;
   pointer-events: none;
 }
 
-.toast {
+.toast,
+.toast-update {
   pointer-events: auto;
   max-width: min(440px, 100%);
   padding: 11px 18px;
@@ -1323,6 +1343,43 @@ button.kw-chip {
     var(--shadow-lg),
     0 0 20px rgba(246, 165, 214, 0.2);
   animation: toast-in calc(260ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* In a duel a toast never covers the board's spirits (Close V4: a block reason hid his attackers'
+   ⚔ badges at 360x640). Where it would, Toast.tsx lifts it over the enemy bar, like the "While
+   you slept" recap. It is opaque there, and taps go through it to the bar and the board (his
+   portrait can be a target); it still goes after 2.8 s. */
+.toast-wrap.is-over-bar {
+  top: calc(6px + var(--safe-top));
+}
+
+.app-root:has(> .screen-host:not([inert]) .duel-screen) .toast {
+  pointer-events: none;
+  background: rgb(36, 22, 62);
+}
+
+/* FC-08: "A new version of Lotus is ready." with Refresh and a quiet close. */
+.toast-update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 16px;
+}
+
+.toast-update-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.toast-update-refresh {
+  flex: none;
+}
+
+.toast-update-close {
+  flex: none;
+  font-size: 16px;
+  color: var(--text-dim);
 }
 
 /* ---------- relics ---------- */
@@ -1576,15 +1633,6 @@ button.kw-chip {
   }
 }
 
-@keyframes fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
 @keyframes slide-up {
   from {
     transform: translateY(100%);
@@ -1726,32 +1774,9 @@ button.kw-chip {
 }
 
 /* Animation utility classes */
-.anim-fade-in {
-  animation: fade-in calc(240ms * var(--anim)) ease-out both;
-}
-
-.anim-fade-out {
-  animation: fade-out calc(240ms * var(--anim)) ease-in both;
-}
-
-.anim-slide-up {
-  animation: slide-up calc(260ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
 
 .anim-card-pop {
   animation: card-pop calc(320ms * var(--anim)) cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
-}
-
-.anim-pulse {
-  animation: pulse calc(1200ms * var(--anim)) ease-in-out infinite;
-}
-
-.anim-glow {
-  animation: glow calc(1600ms * var(--anim)) ease-in-out infinite;
-}
-
-.anim-shake {
-  animation: shake calc(380ms * var(--anim)) ease-in-out both;
 }
 
 /**
@@ -1785,6 +1810,115 @@ button.kw-chip {
   color: var(--gold);
 }
 
+/* Card faces drawn once off screen at idle (warmFaces.tsx, PF-02). */
+.face-warmup {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  display: flex;
+  width: 240px;
+  height: 160px;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+}
+
+/* ---------- screen transitions (AF-11, 6.8) ----------
+ * feel/transitions.ts sets data-nav on the root ("push" forward, "pop" back,
+ * "fade" under calm motion) and runs a view transition: the new screen slides in
+ * over --t-base, the old one leaves at 0.8× that. Browsers without view
+ * transitions animate the new screen in on mount (.screen-host.nav-*). Either
+ * way the screen's own fade-in steps aside, so nothing fades in twice. */
+:root[data-nav] .screen-host > .screen,
+.screen-host.nav-push > .screen,
+.screen-host.nav-pop > .screen,
+.screen-host.nav-fade > .screen {
+  animation: none;
+}
+
+:root[data-nav='push']::view-transition-old(root) {
+  animation: nav-exit-left calc(var(--t-base) * 0.8) cubic-bezier(0.7, 0, 0.84, 0) both;
+}
+
+:root[data-nav='push']::view-transition-new(root) {
+  animation: nav-enter-right var(--t-base) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+:root[data-nav='pop']::view-transition-old(root) {
+  animation: nav-exit-right calc(var(--t-base) * 0.8) cubic-bezier(0.7, 0, 0.84, 0) both;
+}
+
+:root[data-nav='pop']::view-transition-new(root) {
+  animation: nav-enter-left var(--t-base) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Calm motion: a 150 ms crossfade, no travel (the hero fades in place too). */
+:root[data-nav='fade']::view-transition-old(root),
+:root[data-nav='fade']::view-transition-old(foe-hero) {
+  animation: nav-fade-out 150ms linear both;
+}
+
+:root[data-nav='fade']::view-transition-new(root),
+:root[data-nav='fade']::view-transition-new(foe-hero) {
+  animation: fade-in 150ms linear both;
+}
+
+:root[data-nav='fade']::view-transition-group(foe-hero) {
+  animation-duration: 0s;
+}
+
+/* The ladder hero morphs into the duel's opening-hand portrait (same name, FC-12). */
+::view-transition-group(foe-hero) {
+  animation-duration: var(--t-move);
+  animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.screen-host.nav-push {
+  animation: nav-enter-right var(--t-base) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.screen-host.nav-pop {
+  animation: nav-enter-left var(--t-base) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.screen-host.nav-fade {
+  animation: fade-in 150ms linear backwards;
+}
+
+@keyframes nav-enter-right {
+  from {
+    transform: translateX(28%);
+    opacity: 0;
+  }
+}
+
+@keyframes nav-exit-left {
+  to {
+    transform: translateX(-14%);
+    opacity: 0;
+  }
+}
+
+@keyframes nav-enter-left {
+  from {
+    transform: translateX(-28%);
+    opacity: 0;
+  }
+}
+
+@keyframes nav-exit-right {
+  to {
+    transform: translateX(14%);
+    opacity: 0;
+  }
+}
+
+@keyframes nav-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /*
  * Calm motion (plan 6.8): the setting decides, not the OS. App.tsx puts
  * `calm-motion` on the root for "On", or "System" while the OS asks for reduced
@@ -1794,8 +1928,6 @@ button.kw-chip {
 :root.calm-motion .lotus-emblem.is-animated .lotus-flower,
 :root.calm-motion .lotus-emblem.is-animated .lotus-halo,
 :root.calm-motion .home-emblem,
-:root.calm-motion .anim-pulse,
-:root.calm-motion .anim-glow,
 :root.calm-motion .card.is-glow,
 :root.calm-motion .card-foil,
 :root.calm-motion .art-foil {
@@ -1831,9 +1963,6 @@ button.kw-chip {
   -webkit-user-select: text;
 }
 
-.mt-auto {
-  margin-top: auto;
-}
 
 .w-full {
   width: 100%;
@@ -1842,4 +1971,14 @@ button.kw-chip {
 /* Error fallback */
 .error-panel {
   margin: 24px 16px;
+}
+
+/* A screen whose code didn't load (lazyScreen.tsx): clear of the notch, and below the update
+   toast (top 64 px + safe top, up to two lines tall) while it shows (P6-PROD-02). */
+.load-failed {
+  margin-top: calc(24px + var(--safe-top));
+}
+
+.load-failed.is-under-toast {
+  margin-top: calc(140px + var(--safe-top));
 }

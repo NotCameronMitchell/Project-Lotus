@@ -68,7 +68,7 @@ const PLAYER_RELICS: RelicDef[] = [
     id: 'sprout_satchel',
     name: 'Sprout Satchel',
     glyph: '👝',
-    text: 'Start each duel with 1 Sprout token in play.',
+    text: 'Start each duel with 1 Greenling token in play.',
     effects: [{ kind: 'startToken', token: 'token_sprout', count: 1 }],
     rarity: 'common',
   },
@@ -283,7 +283,7 @@ const BOSS_RELICS: RelicDef[] = [
     id: 'orchard_blessing',
     name: 'Orchard Blessing',
     glyph: '🍎',
-    text: 'The enemy starts each duel with 1 Sprout token in play. The first spirit it casts each duel gets +1/+1 permanently.',
+    text: 'The enemy starts each duel with 1 Greenling token in play. The first spirit it casts each duel gets +1/+1 permanently.',
     effects: [
       { kind: 'startToken', token: 'token_sprout', count: 1 },
       { kind: 'firstSpiritBuff', power: 1, toughness: 1 },

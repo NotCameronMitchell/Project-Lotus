@@ -125,7 +125,7 @@ export const ECHOES_TIDE: CardDef[] = [
     name: 'Foamborn Pilgrim',
     cost: cost(1, TI),
     rarity: 'uncommon',
-    power: 2,
+    power: 1, // WP-09: was 2 (the Tide spread, 8.4 and K15)
     toughness: 1,
     keywords: ['drift', 'perennial'],
     glyph: '🚶',

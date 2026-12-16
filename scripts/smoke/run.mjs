@@ -1,10 +1,14 @@
 /**
  * The meta session of the smoke test: Home, Settings (fast animations, calm motion),
- * the ?sfx sound board, the service worker, a new run (Sowing picks, The Moonpath),
- * duels through the UI (scripts/smoke/duel.mjs), Harvest, a reload mid-duel, the
- * fast-forwarded rest of the run, RunEnd, Home, the Lotus Tree and the Herbarium.
+ * the ?sfx sound board, the service worker, a new run (Sowing picks by tapping a card
+ * twice, the garden planted, The Moonpath), duels through the UI (scripts/smoke/duel.mjs),
+ * Harvest (the reveal, tap to skip, once per Harvest; Take with Undo), a reload mid-duel,
+ * the fast-forwarded rest of the run, RunEnd (Grow the Lotus Tree), Home (can grow), the
+ * Lotus Tree, the Herbarium, and a full Harvest (card → relic → prune, each with Undo).
  */
-import { MAX_EXTRA_RUNS, MAX_RUNS, MAX_UI_DUELS, SmokeBase, UI_DUELS, fail, log, playwright } from './common.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { MAX_EXTRA_RUNS, MAX_RUNS, MAX_UI_DUELS, ROOT, SmokeBase, UI_DUELS, fail, log, playwright } from './common.mjs';
 import { DuelBots } from './duel.mjs';
 
 // ---------------------------------------------------------------------------
@@ -76,8 +80,7 @@ export class Smoke extends DuelBots(SmokeBase) {
   // ---- flow ------------------------------------------------------------------
 
   async run() {
-    const { page } = this;
-    await page.goto(this.url, { waitUntil: 'load' });
+    await this.load(this.url);
     await this.byTestId('home-screen').waitFor();
     await this.page.waitForFunction(() => !!window.__lotus?.store);
     await this.shot('home');
@@ -94,9 +97,11 @@ export class Smoke extends DuelBots(SmokeBase) {
       await this.waitUntil(() => window.__lotus.store.getState().meta.settings.fastAnimations === true);
     }
     await this.calmMotion();
+    await this.checkMusic();
     await this.tap(this.byTestId('topbar-back'));
     await this.byTestId('home-screen').waitFor();
     await this.calmLoops('Home', { expectLoops: true });
+    await this.checkTransitions();
 
     await this.newRunFromHome();
 
@@ -105,8 +110,13 @@ export class Smoke extends DuelBots(SmokeBase) {
       if (this.uiDuels >= MAX_UI_DUELS) fail(`gave up after ${this.uiDuels} UI duels (${this.rewards} rewards)`);
       const { stage } = await this.info();
       if (stage === 'ladder') await this.ladderToDuel();
-      else if (stage === 'duel') await this.playDuelUI();
-      else if (stage === 'reward') await this.rewardUI();
+      else if (stage === 'duel') {
+        this.harvestMark = await this.cueMark();
+        // The run can end in this duel; its Run end then mounts (and plays its moment) at the
+        // duel's Continue, before fastForward could take a mark.
+        this.lastDuelMark = this.harvestMark;
+        await this.playDuelUI();
+      } else if (stage === 'reward') await this.rewardUI();
       else if (stage === 'victory' || stage === 'defeat') {
         if (this.runs >= MAX_RUNS) fail(`runs kept ending too early (${this.runs} runs)`);
         log(`run ended (${stage}) before the UI part was done: starting another run`);
@@ -122,8 +132,192 @@ export class Smoke extends DuelBots(SmokeBase) {
 
     await this.fastForward();
     await this.afterRun();
+    await this.fullHarvest();
     await this.proxyRuns();
     this.checkErrors();
+  }
+
+  // ---- screen transitions (AF-11) ------------------------------------------------
+
+  /**
+   * AF-11: a forward navigation pushes (the new screen enters from the right), Back pops
+   * (it enters from the left), and under calm motion both are a crossfade. Read from the
+   * view transition's own animations (Chromium has the API; without it, the CSS fallback's
+   * class on the screen host).
+   */
+  async checkTransitions() {
+    const { page } = this;
+    const vt = await page.evaluate(() => typeof document.startViewTransition === 'function');
+    await page.evaluate((hasVT) => {
+      window.__navLog = [];
+      const seen = () => {
+        if (hasVT) {
+          return document
+            .getAnimations()
+            .filter((a) => (a.effect?.pseudoElement ?? '').startsWith('::view-transition'))
+            .map((a) => `${a.animationName}@${a.effect.pseudoElement}`);
+        }
+        const host = document.querySelector('.screen-host');
+        return host ? [...host.classList].filter((c) => c.startsWith('nav-')) : [];
+      };
+      const watch = (nav) => {
+        let frames = 0;
+        const tick = () => {
+          const anims = seen();
+          if (anims.length) window.__navLog.push({ nav, anims });
+          else if (++frames < 40) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      };
+      new MutationObserver(() => {
+        const nav = document.documentElement.dataset.nav;
+        if (nav) watch(nav);
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-nav'] });
+      if (!hasVT) {
+        new MutationObserver(() => {
+          const host = document.querySelector('.screen-host');
+          const nav = host && [...host.classList].find((c) => c.startsWith('nav-'));
+          if (nav) watch(nav.slice(4));
+        }).observe(document.querySelector('.app-root'), { childList: true, subtree: false, attributes: true, attributeFilter: ['class'] });
+      }
+    }, vt);
+    const trip = async () => {
+      await this.tap(this.byTestId('nav-tree'));
+      await this.byTestId('tree-screen').waitFor();
+      await page.waitForTimeout(500);
+      await this.tap(this.byTestId('topbar-back'));
+      await this.byTestId('home-screen').waitFor();
+      await page.waitForTimeout(500);
+    };
+    await trip();
+    const calm0 = await page.evaluate(() => window.__lotus.store.getState().meta.settings.calmMotion);
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ calmMotion: 'on' }));
+    await trip();
+    await page.evaluate((c) => window.__lotus.store.actions.setSettings({ calmMotion: c }), calm0);
+    const got = await page.evaluate(() => window.__navLog.map((e) => ({ nav: e.nav, anims: e.anims })));
+    const want = vt
+      ? [
+          ['push', 'nav-enter-right@::view-transition-new(root)'],
+          ['pop', 'nav-enter-left@::view-transition-new(root)'],
+          ['fade', 'fade-in@::view-transition-new(root)'],
+          ['fade', 'fade-in@::view-transition-new(root)'],
+        ]
+      : [
+          ['push', 'nav-push'],
+          ['pop', 'nav-pop'],
+          ['fade', 'nav-fade'],
+          ['fade', 'nav-fade'],
+        ];
+    const ok = got.length === want.length && want.every(([nav, anim], i) => got[i].nav === nav && got[i].anims.includes(anim));
+    if (!ok) fail(`screen transitions: expected ${JSON.stringify(want)}, saw ${JSON.stringify(got)}`);
+    // Calm: no travel at all.
+    const travel = got.filter((e) => e.nav === 'fade').flatMap((e) => e.anims).filter((a) => /nav-(enter|exit)-/.test(a));
+    if (travel.length) fail(`calm motion still slides screens: ${travel.join(', ')}`);
+    log(`transitions (${vt ? 'view transitions' : 'CSS fallback'}): Home → Lotus Tree pushes, Back pops; calm motion crossfades both`);
+  }
+
+  // ---- music (SH-07) -------------------------------------------------------------
+
+  /**
+   * The Music row ships with the bed, off by default (5.10). On, the bed plays notes through
+   * the music bus, and a cue ducks the bus 6 dB; off again, it stops. It stays off for the rest
+   * of the smoke run (the default).
+   */
+  async checkMusic() {
+    const row = this.byTestId('setting-music');
+    if (!(await this.visible(row))) fail('Settings shows no Music row, though the music module ships (SH-07)');
+    const st0 = await this.page.evaluate(() => ({ on: window.__lotus.store.getState().meta.settings.music, ...window.__lotus.music.stats() }));
+    if (st0.on !== false || st0.enabled || st0.playing || st0.notes !== 0) fail(`music is not off by default: ${JSON.stringify(st0)}`);
+    await this.tap(row);
+    await this.waitUntil(() => window.__lotus.store.getState().meta.settings.music === true);
+    await this.waitUntil(() => {
+      const m = window.__lotus.music.stats();
+      return m.playing && m.notes > 0;
+    }, null, 6_000);
+    // A cue ducks the bed (the bus drops to 0.5 under sound effects).
+    let low = 1;
+    for (let i = 0; i < 4 && !(low < 0.75); i++) {
+      low = await this.page.evaluate(async () => {
+        window.__lotus.feel.cue('ui.toggle');
+        let min = 1;
+        const t0 = performance.now();
+        while (performance.now() - t0 < 250) {
+          await new Promise((r) => requestAnimationFrame(r));
+          min = Math.min(min, window.__lotus.music.stats().busGain ?? 1);
+        }
+        return min;
+      });
+    }
+    if (!(low < 0.75)) fail(`a cue did not duck the music (the bus stayed at ${low})`);
+    const st1 = await this.page.evaluate(() => window.__lotus.music.stats());
+    await this.tap(row);
+    await this.waitUntil(() => window.__lotus.store.getState().meta.settings.music === false && !window.__lotus.music.stats().playing);
+    log(`music: off by default; on, ${st1.notes} notes over the ${st1.mood} drone, ducked to ${low.toFixed(2)} under a cue; off again`);
+  }
+
+  // ---- page loads ----------------------------------------------------------------
+
+  /**
+   * Load `url`. Arriving Home with nothing open, the app's Back support drops its guard
+   * entry with history.back() (backNav.ts), and a load started while that traversal is
+   * still pending can be aborted by it: wait for the traversal, then try again.
+   */
+  async load(url) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.page.goto(url, { waitUntil: 'load' });
+      } catch (err) {
+        if (attempt >= 3 || !/ERR_ABORTED|interrupted by another navigation/.test(String(err))) throw err;
+        log(`  the load of ${url} was aborted by a history step (try ${attempt}); loading again`);
+        await this.page.waitForTimeout(250);
+      }
+    }
+  }
+
+  // ---- meta cues (SH-05) -------------------------------------------------------
+
+  /** A mark in the app's cue trail (`window.__lotus.feel`). */
+  async cueMark() {
+    return this.page.evaluate(() => window.__lotus.feel.mark());
+  }
+
+  /** How often each cue was asked for since `mark`. */
+  async cueCounts(mark) {
+    return this.page.evaluate((m) => {
+      const out = {};
+      for (const id of window.__lotus.feel.cuesSince(m)) out[id] = (out[id] ?? 0) + 1;
+      return out;
+    }, mark);
+  }
+
+  /** Wait until `id` was asked for since `mark`. */
+  async waitForCue(mark, id, timeout = 5_000) {
+    await this.waitUntil(([m, cueId]) => window.__lotus.feel.cuesSince(m).includes(cueId), [mark, id], timeout);
+  }
+
+  /** Each cue in `want` was asked for exactly that often since `mark` (after a short settle). */
+  async expectCues(where, mark, want, settle = 150) {
+    if (settle) await this.page.waitForTimeout(settle);
+    const got = await this.cueCounts(mark);
+    const bad = Object.entries(want).filter(([id, n]) => (got[id] ?? 0) !== n);
+    if (bad.length) {
+      const tail = await this.page.evaluate((m) => ({ now: window.__lotus.feel.mark(), last: window.__lotus.feel.cuesSince(0).slice(-8) }), mark);
+      fail(`${where}: ${bad.map(([id, n]) => `${id} ×${got[id] ?? 0} (expected ${n})`).join(', ')}; heard ${JSON.stringify(got)} (mark ${mark}, now ${tail.now}, last cues ${tail.last.join(' ')})`);
+    }
+    return got;
+  }
+
+  /** Reseed (SH-05): one `reseed`, no generic tap on top (and a Sowing deals once). False without a reseed left. */
+  async checkReseed(testId, where) {
+    const left = await this.page.evaluate(() => window.__lotus.store.getState().run?.rerolls ?? 0);
+    const btn = this.byTestId(testId);
+    if (left <= 0 || (await btn.isDisabled())) return false;
+    const mark = await this.cueMark();
+    await this.tap(btn);
+    await this.waitUntil((n) => (window.__lotus.store.getState().run?.rerolls ?? 0) < n, left);
+    await this.expectCues(`${where} Reseed`, mark, { reseed: 1, 'ui.tap': 0, 'draft.deal': where === 'Sowing' ? 1 : 0 });
+    log(`${where}: Reseed sounds once`);
+    return true;
   }
 
   /**
@@ -263,7 +457,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     // A timing budget on a shared machine: one fresh reload is allowed if the
     // first measurement lands over it (another process can steal the CPU).
     for (let attempt = 1; attempt <= 2; attempt++) {
-      await page.goto(`${this.url}?sfx`, { waitUntil: 'load' });
+      await this.load(`${this.url}?sfx`);
       await this.byTestId('sfx-board').waitFor();
       // The first tap unlocks audio and starts the prerender.
       await this.tap(this.byTestId('cue-ui.tap'));
@@ -298,7 +492,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     }
     log(`?sfx: played ${played} cues; haptics path "${hapticPath}"`);
     this.checkErrors();
-    await page.goto(this.url, { waitUntil: 'load' });
+    await this.load(this.url);
     await this.byTestId('home-screen').waitFor();
     await this.page.waitForFunction(() => !!window.__lotus?.store);
   }
@@ -315,23 +509,36 @@ export class Smoke extends DuelBots(SmokeBase) {
 
   async newRunFromHome() {
     this.runs += 1;
+    const mark = await this.cueMark();
+    let thorn = 0;
     await this.tap(this.byTestId('new-run'));
     // Several Thorn levels unlocked → a difficulty sheet; a saved run → a confirm.
     for (let i = 0; i < 20; i++) {
       if (await this.visible(this.byTestId('draft-screen'))) break;
       if (await this.visible(this.byTestId('confirm-ok'))) await this.tap(this.byTestId('confirm-ok'));
-      else if (await this.visible(this.byTestId('difficulty-0'))) await this.tap(this.byTestId('difficulty-0'));
-      else await this.page.waitForTimeout(150);
+      else if (await this.visible(this.byTestId('difficulty-0'))) {
+        await this.tap(this.byTestId('difficulty-0'));
+        thorn += 1;
+      } else await this.page.waitForTimeout(150);
     }
+    this.sowing = { mark, thorn, reseeds: 0 };
     await this.byTestId('draft-screen').waitFor();
-    await this.expectTitle('draft-screen', /^Sowing · seed 1 of \d+$/);
+    // WP-21: a new run sows 23 seeds (DRAFT_PICKS).
+    await this.expectTitle('draft-screen', /^Sowing · seed 1 of 23$/);
     log(`run ${this.runs}: sowing (the draft)`);
     await this.draftUI();
   }
 
-  /** 14 picks: tap a card (efficient spirits in the deck's two main elements), then Take. */
+  /**
+   * 23 picks (WP-21), each by tapping a card twice (FC-14): the first tap selects it and the
+   * large preview shows it, the second takes it into the deck strip. Pick 1 checks the
+   * layout (LR-17, LR-12): three compact offers 3-across and a preview at least 150 px
+   * wide, with no text under 11 px, above Take. Picks 1 and 23 check the title, the
+   * progress bar and the deck strip (`checkSowingTop`). Then the garden planted (FC-22).
+   */
   async draftUI() {
     const total = (await this.info()).picksLeft;
+    this.openSeeds = await this.page.evaluate(() => window.__lotus.run.OPEN_DRAFT_PICKS);
     if (!(total > 0)) fail(`draft has no picks left at the start (${total})`);
     for (let pick = 1; pick <= total; pick++) {
       const { picksLeft, stage } = await this.info();
@@ -364,13 +571,33 @@ export class Smoke extends DuelBots(SmokeBase) {
         offer.forEach((id, i) => {
           if (score(id) > score(offer[best])) best = i;
         });
-        return { index: best, id: offer[best] };
+        return { index: best, id: offer[best], deck: run.deck.length };
       });
-      if (pick === 1) await this.shot('draft-pick-1');
-      await this.tapCard(this.byTestId('offer-card').nth(choice.index));
+      if (pick === 1 || pick === total) await this.checkSowingTop(pick, total);
+      if (pick <= this.openSeeds + 1) await this.checkSowingLean(pick);
+      if (pick === 1) {
+        await this.shot('draft-pick-1');
+        await this.checkOfferLayout('offer-card');
+        // SH-05: the first offer dealt once (and the Thorn, if picked, once).
+        await this.waitForCue(this.sowing.mark, 'draft.deal');
+        await this.expectCues('Sowing opens', this.sowing.mark, { 'draft.deal': 1, 'thorn.pick': this.sowing.thorn });
+        if (await this.checkReseed('draft-reroll', 'Sowing')) {
+          this.sowing.reseeds += 1;
+          pick -= 1;
+          continue;
+        }
+      }
+      const card = this.byTestId('offer-card').nth(choice.index);
+      await this.tapCard(card);
       await this.page.locator(`[data-testid="offer-card"][data-selected="true"]`).waitFor();
-      if (pick === 1) await this.shot('draft-selected');
-      await this.tap(this.byTestId('draft-take'));
+      await this.page.locator(`[data-testid="offer-preview"][data-card-id="${choice.id}"]`).waitFor();
+      if (pick === 1) {
+        await this.checkPreview('draft-take');
+        await this.shot('draft-selected');
+      }
+      // The second tap on the selected card takes it.
+      const takeMark = await this.cueMark();
+      await this.tapCard(card);
       await this.waitUntil(
         (p) => {
           const run = window.__lotus.store.getState().run;
@@ -378,12 +605,282 @@ export class Smoke extends DuelBots(SmokeBase) {
         },
         picksLeft,
       );
+      if (pick === 1) {
+        // SH-05: a take sounds draft.take once, with no generic tap on top, and the next offer deals once.
+        await this.waitForCue(takeMark, 'draft.deal');
+        await this.expectCues('Sowing take', takeMark, { 'draft.take': 1, 'ui.tap': 0, 'draft.deal': 1 });
+      }
+      if (pick === 1) {
+        const count = await this.byTestId('strip-count').innerText();
+        if (!/^1\s*card$/.test(count.trim())) fail(`the deck strip reads "${count}" after the first pick`);
+        if ((await this.byTestId('strip-pips').locator('.strip-pip').count()) < 1) fail('the deck strip shows no element pip after the first pick');
+      }
     }
     const { stage } = await this.info();
     if (stage !== 'ladder') fail(`expected the ladder after the draft, got ${stage}`);
+    // SH-05: one deal per offer (the first, after each take but the last, after each Reseed), one take per seed.
+    const { mark, thorn, reseeds } = this.sowing;
+    await this.expectCues('Sowing', mark, { 'draft.deal': total + reseeds, 'draft.take': total, reseed: reseeds, 'thorn.pick': thorn });
+    log(`sowed ${total} seeds, each by tapping a card twice; each deal and take sounded once`);
+    await this.planted();
+  }
+
+  /**
+   * The Sowing's "leaning" hint (P6b review): the open seeds (`OPEN_DRAFT_PICKS`, 3) deal
+   * uniform offers and show no lean; the next seed leans, and the hint shows the elements the
+   * offer leans toward (`draftLean`), never the old "from seed 3".
+   */
+  async checkSowingLean(pick) {
+    // The screen has rendered this seed (the store moves first).
+    await this.page.waitForFunction(
+      (n) => new RegExp(`seed ${n} of`).test(document.querySelector('[data-testid="draft-screen"] .topbar-title')?.textContent ?? ''),
+      pick,
+      { timeout: 5_000 },
+    );
+    const r = await this.page.evaluate(() => {
+      const L = window.__lotus;
+      const run = L.store.getState().run;
+      const pickIndex = run.draft.totalPicks - run.draft.picksLeft;
+      const el = document.querySelector('.sow-lean');
+      return {
+        want: L.run.draftLean(run, pickIndex),
+        shown: el ? [...el.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label')) : [],
+        has: !!el,
+      };
+    });
+    const open = pick <= this.openSeeds;
+    if (open && (r.has || r.want.length)) fail(`seed ${pick} is an open seed (uniform offer) but shows "leaning" ${JSON.stringify(r.shown)} (offer lean ${JSON.stringify(r.want)})`);
+    if (!open && !(r.has && r.want.length > 0 && r.shown.length === r.want.length)) fail(`seed ${pick} leans toward ${JSON.stringify(r.want)} but the hint shows ${JSON.stringify(r.shown)}`);
+    if (pick === this.openSeeds + 1) log(`Sowing lean: seeds 1-${this.openSeeds} show none (uniform offers), seed ${pick} shows ${r.shown.join(' and ')}`);
+  }
+
+  /**
+   * The top of the Sowing at seed `pick` of `total` (WP-21): the title counts seeds; the
+   * progress bar is inside the screen with one segment per seed, each at least 8 px wide,
+   * or one continuous bar; the deck strip's count matches the deck, every element pip and
+   * shrine count shows in full (nothing clipped), and its shrine split adds up to the
+   * attuned shrines. The last seed takes a screenshot of the screen and of the strip.
+   */
+  async checkSowingTop(pick, total) {
+    await this.expectTitle('draft-screen', new RegExp(`^Sowing · seed ${pick} of ${total}$`));
+    await this.settle('[data-testid="deck-strip"]');
+    const top = await this.page.evaluate(() => {
+      const run = window.__lotus.store.getState().run;
+      const box = (el) => el.getBoundingClientRect();
+      const bar = document.querySelector('[data-testid="pick-progress"]');
+      const segs = [...bar.querySelectorAll('.pick-seg')].map((el) => box(el).width);
+      const row = document.querySelector('.deck-strip-row');
+      const parts = ['strip-count', 'strip-pips', 'strip-shrines'].map((id) => document.querySelector(`[data-testid="${id}"]`));
+      const clipped = parts.filter((el) => el.scrollWidth > el.clientWidth + 1 || box(el).right > box(row).right + 1).map((el) => el.dataset.testid);
+      const shrineText = [...document.querySelectorAll('[data-testid="strip-shrines"] .strip-shrine')]
+        .filter((el) => !el.textContent.trim().startsWith('+'))
+        .reduce((a, el) => a + Number(el.textContent.replace(/\D+/g, '')), 0);
+      const shrines = Object.values(run.shrines).reduce((a, n) => a + Math.floor(n), 0);
+      return {
+        continuous: bar.classList.contains('is-continuous'),
+        segs: segs.length,
+        thinnest: segs.length ? Math.min(...segs) : null,
+        barRight: box(bar).right,
+        vw: window.innerWidth,
+        rowOverflow: row.scrollWidth - row.clientWidth,
+        clipped,
+        count: document.querySelector('[data-testid="strip-count"]').innerText.replace(/\s+/g, ' ').trim(),
+        deck: run.deck.length,
+        shrineText,
+        shrines,
+      };
+    });
+    if (top.barRight > top.vw + 0.5) fail(`seed ${pick}: the progress bar runs past the screen (${top.barRight.toFixed(0)} > ${top.vw})`);
+    if (!top.continuous) {
+      if (top.segs !== total) fail(`seed ${pick}: the progress bar has ${top.segs} segments for ${total} seeds`);
+      if (top.thinnest < 8) fail(`seed ${pick}: progress segments are ${top.thinnest.toFixed(1)} px wide (8 px or one continuous bar)`);
+    }
+    if (top.rowOverflow > 1) fail(`seed ${pick}: the deck strip overflows by ${top.rowOverflow} px`);
+    if (top.clipped.length) fail(`seed ${pick}: the deck strip clips ${top.clipped.join(', ')}`);
+    if (top.count !== `${top.deck} ${top.deck === 1 ? 'card' : 'cards'}`) fail(`seed ${pick}: the deck strip reads "${top.count}" for ${top.deck} cards`);
+    if (top.shrineText !== top.shrines) fail(`seed ${pick}: the strip's shrine split adds to ${top.shrineText}, the deck has ${top.shrines}`);
+    if (pick === total) {
+      await this.shot(`draft-pick-${pick}`);
+      await this.shotOf(this.byTestId('deck-strip'), `deck-strip-${pick}`);
+      await this.checkDeckView();
+    }
+    log(
+      `seed ${pick} of ${total}: ${top.continuous ? 'one continuous bar' : `${top.segs} segments, the thinnest ${top.thinnest.toFixed(1)} px`}; ` +
+        `the strip reads ${top.count}, ${top.shrines} shrines, nothing clipped`,
+    );
+  }
+
+  /**
+   * The deck view from the strip (WP-21): its total is the drafted cards plus the attuned
+   * shrines, the Shrines tab shows the count the deck wants (auto: they match) and the rule
+   * with today's floor ("at least 16"), nothing runs past the screen; Done returns to the Sowing.
+   */
+  async checkDeckView() {
+    await this.tap(this.byTestId('draft-view-deck'));
+    await this.byTestId('deck-screen').waitFor();
+    await this.tap(this.byTestId('deck-tab-shrines'));
+    await this.byTestId('attune-total').waitFor();
+    await this.settle('[data-testid="deck-screen"]');
+    const v = await this.page.evaluate(() => {
+      const run = window.__lotus.store.getState().run;
+      const text = (sel) => document.querySelector(sel)?.innerText.replace(/\s+/g, ' ').trim() ?? '';
+      const body = document.querySelector('[data-testid="deck-screen"] .screen-body');
+      return {
+        total: Number(text('.deck-total-num')),
+        deck: run.deck.length,
+        basics: Object.values(run.shrines).reduce((a, n) => a + Math.floor(n), 0),
+        attune: text('[data-testid="attune-total"] .attune-total-num'),
+        rule: text('[data-testid="attune-rule"]'),
+        overflow: body.scrollWidth - body.clientWidth,
+      };
+    });
+    if (v.total !== v.deck + v.basics) fail(`the deck view counts ${v.total} cards for ${v.deck} drafted + ${v.basics} shrines`);
+    const m = /^(\d+) \/ (\d+) shrines$/.exec(v.attune);
+    if (!m || m[1] !== m[2]) fail(`the deck view's shrines read "${v.attune}" (auto attunement should match)`);
+    if (!/\(at least 16\)/.test(v.rule)) fail(`the shrine rule reads "${v.rule}"`);
+    if (v.overflow > 1) fail(`the deck view runs ${v.overflow} px past the screen`);
+    await this.shot('deck-view-shrines');
+    await this.tap(this.byTestId('deck-close'));
+    await this.byTestId('draft-screen').waitFor();
+    log(`deck view: ${v.total} cards (${v.deck} drafted + ${v.basics} shrines), shrines "${v.attune}"`);
+  }
+
+  /** Wait for the finite animations in and under `selector` (a deal, a pop-in) to end, so boxes are measured at rest. */
+  async settle(selector) {
+    await this.page.evaluate(async (sel) => {
+      const anims = [...document.querySelectorAll(sel)].flatMap((el) => el.getAnimations({ subtree: true }));
+      const finite = anims.filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
+      await Promise.race([Promise.all(finite.map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 3000))]);
+    }, selector);
+  }
+
+  /**
+   * The offered cards (LR-17, LR-12): three compact faces 3-across (one row, inside the
+   * screen), each with its name, cost, art, keyword icons and a one-line summary, and no
+   * rules box (that is in the preview). Wider Petals' four: a 2x2 grid, or one row of four
+   * on a short phone (P5-PROD-02).
+   */
+  async checkOfferLayout(testId, n = 3) {
+    await this.settle(`[data-testid="${testId}"]`);
+    const lay = await this.page.evaluate((tid) => {
+      const shown = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0;
+      const slots = [...document.querySelectorAll(`[data-testid="${tid}"]`)];
+      return {
+        vw: window.innerWidth,
+        cards: slots.map((s) => {
+          const card = s.querySelector('.card');
+          const r = card.getBoundingClientRect();
+          const sum = card.querySelector('.card-summary');
+          return {
+            top: Math.round(r.top),
+            left: r.left,
+            right: r.right,
+            w: r.width,
+            name: shown(card.querySelector('.card-name')),
+            cost: card.classList.contains('card-type-shrine') || shown(card.querySelector('.card-cost')),
+            pt: !card.classList.contains('card-type-spirit') || shown(card.querySelector('.card-pt')),
+            summary: shown(sum) && sum.scrollHeight <= sum.clientHeight + 1 && parseFloat(getComputedStyle(sum).fontSize) >= 11,
+            rules: shown(card.querySelector('.card-text')),
+            // the cost discs keep the 11 px floor too (P5-PROD-06): each digit and glyph, and the disc
+            pips: [...card.querySelectorAll('.card-cost .pip')].map((pip) => {
+              const glyph = pip.querySelector('.pip-glyph');
+              return {
+                disc: pip.getBoundingClientRect().width,
+                text: parseFloat(getComputedStyle(glyph ?? pip).fontSize),
+              };
+            }),
+          };
+        }),
+      };
+    }, testId);
+    const c = lay.cards;
+    if (c.length !== n) fail(`${testId}: ${c.length} offers, expected ${n}`);
+    const rows = new Set(c.map((x) => x.top)).size;
+    if (n === 3 ? rows !== 1 : rows !== 1 && rows !== 2) fail(`${testId}: the offers are not in ${n === 3 ? 'one row' : 'one row or a 2x2 grid'} (tops ${c.map((x) => x.top).join(', ')})`);
+    if (c.some((x) => x.left < 0 || x.right > lay.vw + 0.5)) fail(`${testId}: an offer is cut by the screen edge`);
+    if (c.some((x) => x.w >= 150)) fail(`${testId}: offers are ${c.map((x) => x.w.toFixed(0)).join('/')} px wide, expected compact (< 150)`);
+    const bad = c.filter((x) => !x.name || !x.cost || !x.pt || !x.summary || x.rules);
+    if (bad.length) fail(`${testId}: compact faces miss a piece: ${JSON.stringify(bad)}`);
+    const pips = c.flatMap((x) => x.pips);
+    const small = pips.filter((p) => p.text < 11 || p.disc < 16);
+    if (small.length) fail(`${testId}: a cost disc is under the floor (text 11 px, disc 16 px): ${JSON.stringify(small)}`);
+    const minText = pips.length ? Math.min(...pips.map((p) => p.text)) : 0;
+    log(`${testId}: ${n} compact offers in ${rows === 1 ? `one row` : `a ${rows}x${n / rows} grid`} at ${c[0].w.toFixed(0)} px, cost text ${minText.toFixed(1)} px`);
+  }
+
+  /** The large preview (LR-12): at least 150 px wide, no text under 11 px, above Take and its footer (P5-PROD-02). */
+  async checkPreview(takeId) {
+    await this.settle('[data-testid="offer-preview"]');
+    const p = await this.page.evaluate((tid) => {
+      const card = document.querySelector('[data-testid="offer-preview"] .card');
+      const r = card.getBoundingClientRect();
+      let min = Infinity;
+      const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const el = n.parentElement;
+        if (!n.textContent.trim() || !el || el.closest('[aria-hidden="true"]') || getComputedStyle(el).display === 'none') continue;
+        if (el.getBoundingClientRect().height === 0) continue;
+        min = Math.min(min, parseFloat(getComputedStyle(el).fontSize));
+      }
+      const takeEl = document.querySelector(`[data-testid="${tid}"]`);
+      const take = (takeEl.closest('.screen-footer') ?? takeEl).getBoundingClientRect();
+      return { w: r.width, bottom: r.bottom, takeTop: take.top, min };
+    }, takeId);
+    if (p.w < 149.5) fail(`the preview is ${p.w.toFixed(0)} px wide (at least 150)`);
+    if (p.min < 11) fail(`the preview has text at ${p.min} px (11 px floor)`);
+    if (p.bottom > p.takeTop + 1) fail(`the preview (bottom ${p.bottom.toFixed(0)}) runs under Take's footer (top ${p.takeTop.toFixed(0)})`);
+    log(`preview ${p.w.toFixed(0)} px wide above Take, smallest text ${p.min} px`);
+  }
+
+  /** The garden planted (FC-22): the deck fanned by element, the curve, the shrines, the Keepsake; Walk the Moonpath. */
+  async planted() {
+    await this.byTestId('planted-screen').waitFor();
+    const run = await this.page.evaluate(() => {
+      const r = window.__lotus.store.getState().run;
+      return { deck: r.deck.length, relics: r.relics.length };
+    });
+    const fanned = await this.byTestId('planted-fans').locator('.card').count();
+    if (fanned !== run.deck) fail(`the garden planted fans ${fanned} cards of ${run.deck}`);
+    // WP-21: 23 spells stay legible at 360 px: every fanned card (turned) inside the screen, and
+    // each card of a fan row keeps at least a 20 px strip in view (long elements fan in rows).
+    await this.settle('[data-testid="planted-fans"]');
+    const fan = await this.page.evaluate(() => {
+      const vw = window.innerWidth;
+      const rows = [...document.querySelectorAll('[data-testid="planted-fans"] .planted-fan-cards')];
+      let outside = 0;
+      let narrowest = Infinity;
+      let widest = 0;
+      for (const row of rows) {
+        const cards = [...row.querySelectorAll('.planted-fan-card')].map((el) => el.getBoundingClientRect());
+        widest = Math.max(widest, cards.length);
+        outside += cards.filter((b) => b.left < -0.5 || b.right > vw + 0.5).length;
+        for (let i = 1; i < cards.length; i++) narrowest = Math.min(narrowest, cards[i].left - cards[i - 1].left);
+      }
+      return { rows: rows.length, outside, narrowest: Number.isFinite(narrowest) ? narrowest : null, widest };
+    });
+    if (fan.outside > 0) fail(`the garden planted fans ${fan.outside} cards past the screen's edge`);
+    if (fan.narrowest !== null && fan.narrowest < 20) fail(`the garden planted shows only ${fan.narrowest.toFixed(1)} px of a fanned card`);
+    if ((await this.byTestId('planted-shrines').count()) !== 1) fail('the garden planted shows no shrine split');
+    if (run.relics > 0 && !(await this.visible(this.byTestId('planted-keepsake')))) fail('the Keepsake is not revealed');
+    if (run.relics > 0 && this.sowing) {
+      // SH-05: the Keepsake rises once, with relic.take.
+      await this.waitForCue(this.sowing.mark, 'relic.take');
+      await this.expectCues('Garden planted', this.sowing.mark, { 'relic.take': 1 });
+    }
+    const walk = (await this.byTestId('walk-moonpath').innerText()).replace(/\s+/g, ' ').trim();
+    if (!/(^|\s)Walk the Moonpath$/.test(walk)) fail(`the planted button reads "${walk}"`);
+    await this.shotFirst('planted');
+    await this.tap(this.byTestId('walk-moonpath'));
+    await this.byTestId('ladder-screen').waitFor();
+    log(
+      `garden planted: ${fanned} cards fanned by element in ${fan.rows} rows (at most ${fan.widest} a row, ` +
+        `${fan.narrowest === null ? 'no overlap' : `${fan.narrowest.toFixed(0)} px of each card in view`}, all inside the screen)` +
+        `${run.relics ? ', the Keepsake' : ''}; walked the Moonpath`,
+    );
   }
 
   async ladderToDuel() {
+    if (await this.visible(this.byTestId('planted-screen'))) await this.planted();
     await this.byTestId('ladder-screen').waitFor();
     await this.expectTitle('ladder-screen', /^The Moonpath$/);
     await this.shotFirst('ladder');
@@ -392,27 +889,582 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.byTestId('duel-screen').waitFor();
   }
 
+  /**
+   * The Harvest (FC-15, AF-12): the first visit plays the reveal (petals, face-down
+   * cards flipping), a tap skips it, and coming back to the same Harvest doesn't play it
+   * again. Then the steps, one at a time, with Undo on the first Harvest.
+   */
   async rewardUI() {
     await this.byTestId('reward-screen').waitFor();
     await this.expectTitle('reward-screen', /^Harvest$/);
+    if (this.rewards === 0) await this.harvestReveal();
+    await this.harvestArrivalCues();
     await this.shot('reward');
-    if ((await this.byTestId('reward-card').count()) > 0) {
-      await this.tapCard(this.byTestId('reward-card').first());
-      await this.tap(this.byTestId('reward-take'));
-      await this.waitUntil(() => window.__lotus.store.getState().run?.reward?.cardOffer === null);
-    }
-    if ((await this.byTestId('reward-relic').count()) > 0) {
-      await this.tap(this.byTestId('reward-relic').first());
-      await this.tap(this.byTestId('reward-relic-take'));
-      await this.waitUntil(() => window.__lotus.store.getState().run?.reward?.relicOffer === null);
-    }
-    await this.shot('reward-taken');
-    const cont = this.byTestId('reward-continue');
-    if (await cont.isDisabled()) fail('reward Continue still disabled after choosing');
-    await this.tap(cont);
-    await this.waitUntil(() => window.__lotus.store.getState().run?.stage !== 'reward');
+    await this.harvestSteps({ undo: this.rewards === 0 });
     this.rewards += 1;
     log('harvest taken');
+  }
+
+  /** The reveal plays once per Harvest and a tap skips it. */
+  async harvestReveal() {
+    const { page } = this;
+    const calm = await page.evaluate(() => document.documentElement.classList.contains('calm-motion'));
+    // Read the phase and tap in one go: the reveal is short with Fast animations.
+    const r = await page.evaluate(async () => {
+      const screen = document.querySelector('[data-testid="reward-screen"]');
+      const before = screen.dataset.reveal;
+      const down = document.querySelectorAll('[data-testid="reward-card"][data-face="down"]').length;
+      if (before === 'done') return { before, down };
+      const target = document.querySelector('[data-testid="reward-banner"]');
+      const at = { bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: true };
+      target.dispatchEvent(new PointerEvent('pointerdown', at));
+      target.dispatchEvent(new PointerEvent('pointerup', at));
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      return {
+        before,
+        down,
+        after: screen.dataset.reveal,
+        downAfter: document.querySelectorAll('[data-testid="reward-card"][data-face="down"]').length,
+      };
+    });
+    if (calm) {
+      if (r.before !== 'done') fail(`calm motion still plays the Harvest reveal (${r.before})`);
+      log('Harvest: no reveal under calm motion');
+      return;
+    }
+    if (r.before === 'done') fail('the Harvest reveal did not play on the first visit');
+    if (r.after !== 'done' || r.downAfter !== 0) fail(`a tap did not skip the Harvest reveal (${JSON.stringify(r)})`);
+    // Once per Harvest: Home and back shows it done.
+    await this.tap(this.byTestId('topbar-back'));
+    await this.byTestId('home-screen').waitFor();
+    await this.tap(this.byTestId('continue-run'));
+    await this.byTestId('reward-screen').waitFor();
+    const again = await page.evaluate(() => ({
+      reveal: document.querySelector('[data-testid="reward-screen"]').dataset.reveal,
+      down: document.querySelectorAll('[data-testid="reward-card"][data-face="down"]').length,
+    }));
+    if (again.reveal !== 'done' || again.down !== 0) fail(`the Harvest reveal played again on a second visit (${JSON.stringify(again)})`);
+    log(`Harvest reveal: played (${r.before}, ${r.down} face-down), a tap skipped it, not again on a second visit`);
+  }
+
+  /**
+   * SH-05 on the Harvest's arrival (counted from the mark taken before its duel): the
+   * offer deals once, whether the reveal played, was skipped by a tap or (calm motion)
+   * showed the cards still; the gift's unlock and the petals at most once each, and each
+   * flip at most once per card. A second visit (the reveal check goes Home and back) adds
+   * none of them.
+   */
+  async harvestArrivalCues() {
+    if (this.harvestMark === undefined) return;
+    const mark = this.harvestMark;
+    this.harvestMark = undefined;
+    // A reveal still playing finishes (or is skipped later by harvestSteps): wait for it.
+    await this.waitUntil(() => document.querySelector('[data-testid="reward-screen"]')?.dataset.reveal === 'done', null, 8_000).catch(() => {});
+    const st = await this.page.evaluate(() => {
+      const r = window.__lotus.store.getState().run;
+      return {
+        offer: r?.reward?.cardOffer?.length ?? 0,
+        giftOpen: document.querySelector('[data-testid="harvest-gift"]')?.dataset.open === 'true',
+      };
+    });
+    if (st.offer === 0) return;
+    const got = await this.cueCounts(mark);
+    const deals = got['draft.deal'] ?? 0;
+    const flips = (got['reveal.rare'] ?? 0) + (got['reveal.mythic'] ?? 0);
+    const bad = [];
+    if (deals !== (st.giftOpen ? 0 : 1)) bad.push(`draft.deal ×${deals}`);
+    if ((got.unlock ?? 0) > 1) bad.push(`unlock ×${got.unlock}`);
+    if ((got['petals.count'] ?? 0) > 1) bad.push(`petals.count ×${got['petals.count']}`);
+    if (flips > st.offer) bad.push(`${flips} flips for ${st.offer} cards`);
+    if (bad.length) fail(`the Harvest's arrival cues: ${bad.join(', ')}; heard ${JSON.stringify(got)}`);
+    log(`Harvest arrival: deal ×${deals}, unlock ×${got.unlock ?? 0}, petals ×${got['petals.count'] ?? 0}, flips ×${flips}`);
+  }
+
+  /** The Harvest's store reward (observation only). */
+  async rewardState() {
+    return this.page.evaluate(() => {
+      const r = window.__lotus.store.getState().run;
+      const w = r?.reward;
+      return { stage: r?.stage ?? null, card: !!w?.cardOffer, relic: !!w?.relicOffer, prune: !!w?.canPrune };
+    });
+  }
+
+  /** Wait for the 1 s flourish; the store must not have the choice yet. */
+  async flourish(step, key) {
+    await this.page.locator(`[data-testid="harvest-flourish"][data-step="${step}"]`).waitFor();
+    const st = await this.rewardState();
+    if (!st[key]) fail(`the Harvest ${step} committed before its Undo timer ended`);
+  }
+
+  /** Undo the held choice: the flourish goes, the step is back, nothing reached the store. */
+  async undoStep(step, key) {
+    await this.tap(this.byTestId('reward-undo'));
+    await this.byTestId('harvest-flourish').waitFor({ state: 'detached' });
+    const st = await this.rewardState();
+    const at = await this.byTestId('reward-screen').getAttribute('data-step');
+    if (!st[key] || at !== step) fail(`Undo did not bring the ${step} step back (${JSON.stringify(st)}, step ${at})`);
+  }
+
+  /**
+   * One Harvest through its steps: card (tap twice), relic (tap twice), prune (pick, then
+   * Remove), each committing only when its 1 s Undo ends; with `undo`, each is undone once
+   * first. The last step's take, or Keep all, leaves the Harvest (P5-PROD-08). `leave`
+   * (card, relic, prune) checks the other commits: at once when the screen unmounts (Home),
+   * with the step dots as first seen on coming back (P5-PROD-07), or when the page is
+   * hidden, which keeps the summary of every take. Prune keeps all unless `prune`.
+   */
+  async harvestSteps({ undo = false, prune = undo, leave = false } = {}) {
+    const { page } = this;
+    const gone = () => {
+      const r = window.__lotus.store.getState().run;
+      return r?.stage !== 'reward';
+    };
+    // A reveal still playing: a tap skips it (the tap selects nothing).
+    if ((await this.byTestId('reward-screen').getAttribute('data-reveal')) !== 'done') {
+      await this.tap(this.byTestId('reward-banner'));
+      await this.waitUntil(() => document.querySelector('[data-testid="reward-screen"]')?.dataset.reveal === 'done', null, 5_000);
+    }
+    const lastStep = (await this.rewardState()).prune ? 'prune' : (await this.rewardState()).relic ? 'relic' : 'card';
+    let summary = false;
+    // ---- card ----
+    if ((await this.rewardState()).card) {
+      const take = async (check) => {
+        const card = this.byTestId('reward-card').first();
+        // After an Undo the card is still selected (its preview still showing).
+        if ((await card.getAttribute('data-selected')) !== 'true') {
+          await this.tapCard(card);
+          await page.locator('[data-testid="offer-preview"][data-card-id]').waitFor();
+        }
+        if (check) {
+          await this.checkPreview('reward-take');
+          await this.shot(leave ? 'harvest-elite-selected' : 'harvest-card-selected');
+        }
+        const mark = await this.cueMark();
+        await this.tapCard(card);
+        await this.flourish('card', 'card');
+        if (check) await this.expectCues('Harvest take', mark, { 'draft.take': 1, 'ui.tap': 0 }, 0);
+      };
+      if (this.rewards === 0 || leave) {
+        await this.checkOfferLayout('reward-card');
+      }
+      await take(this.rewards === 0 || leave);
+      if (undo) {
+        await this.undoStep('card', 'card');
+        await take(false);
+      }
+      if (leave) {
+        // Leaving the screen commits at once, and the Harvest stays as first seen.
+        const before = (await this.byTestId('harvest-steps').innerText()).replace(/\s+/g, ' ').trim();
+        await this.tap(this.byTestId('topbar-back'));
+        await this.byTestId('home-screen').waitFor();
+        if ((await this.rewardState()).card) fail('leaving the Harvest did not commit the held card');
+        await this.tap(this.byTestId('continue-run'));
+        await this.byTestId('reward-screen').waitFor();
+        const after = (await this.byTestId('harvest-steps').innerText()).replace(/\s+/g, ' ').trim();
+        if (!/Card.*Relic.*Prune/.test(after) || !/✓/.test(after)) fail(`back on the Harvest, its steps read "${after}" (first "${before}")`);
+      } else {
+        await page.waitForTimeout(500);
+        if ((await this.rewardState()).card) {
+          await this.waitUntil(() => !window.__lotus.store.getState().run?.reward?.cardOffer, null, 3_000);
+        } else fail('the Harvest card committed within half a second of Take');
+        if (lastStep === 'card') {
+          await this.waitUntil(gone, null, 5_000);
+          log('the Harvest\'s only step, the card, left it once its Undo ended');
+        }
+      }
+    }
+    // ---- relic ----
+    if ((await this.rewardState()).relic) {
+      const take = async () => {
+        const relic = this.byTestId('reward-relic').first();
+        if ((await relic.getAttribute('aria-pressed')) !== 'true') await this.tap(relic);
+        const mark = await this.cueMark();
+        await this.tap(relic);
+        await this.flourish('relic', 'relic');
+        await this.expectCues('Harvest relic', mark, { 'relic.take': 1, 'ui.tap': 0 }, 0);
+      };
+      await this.byTestId('reward-relic').first().waitFor();
+      await this.shotFirst('harvest-relic');
+      await take();
+      if (undo) {
+        await this.undoStep('relic', 'relic');
+        await take();
+      }
+      if (leave) {
+        await this.hideAndCommit('relic');
+        if (lastStep === 'relic') summary = true;
+      } else {
+        await this.waitUntil(() => !window.__lotus.store.getState().run?.reward?.relicOffer, null, 3_000);
+        if (lastStep === 'relic') await this.waitUntil(gone, null, 5_000);
+      }
+    }
+    // ---- prune (defaults to Keep all, which leaves) ----
+    if ((await this.rewardState()).prune) {
+      await this.byTestId('reward-keep-all').waitFor();
+      await this.shotFirst('harvest-prune');
+      const keep = (await this.byTestId('reward-keep-all').innerText()).replace(/\s+/g, ' ').trim();
+      if (!/^Keep all & continue$/.test(keep)) fail(`the Prune step's default reads "${keep}"`);
+      if (prune) {
+        const pick = async () => {
+          await this.tap(this.byTestId('prune-card').first());
+          const mark = await this.cueMark();
+          await this.tap(this.byTestId('reward-prune-confirm'));
+          await this.flourish('prune', 'prune');
+          await this.expectCues('Harvest prune', mark, { prune: 1, 'ui.tap': 0 }, 0);
+        };
+        const deckSize = () => page.evaluate(() => window.__lotus.store.getState().run.deck.length);
+        const deck = await deckSize();
+        await pick();
+        if (undo) {
+          await this.undoStep('prune', 'prune');
+          // Undo keeps the pick (as the card and relic steps do); Cancel clears it.
+          await this.byTestId('reward-prune-confirm').waitFor();
+          await this.tap(this.byTestId('reward-prune-cancel'));
+          await this.byTestId('reward-keep-all').waitFor();
+          await pick();
+        }
+        if (leave) {
+          await this.hideAndCommit('prune');
+          summary = true;
+        } else {
+          await this.waitUntil(gone, null, 5_000);
+        }
+        const after = await deckSize();
+        if (after !== deck - 1) fail(`pruning left ${after} cards of ${deck}`);
+      } else {
+        await this.tap(this.byTestId('reward-keep-all'));
+        await this.waitUntil(gone, null, 5_000);
+      }
+    }
+    if (summary) {
+      // Committed with the page hidden, the last take keeps the Harvest's summary: every
+      // take, the card from before the trip Home too (P5-PROD-07); Continue leaves.
+      await this.byTestId('harvest-done').waitFor();
+      await this.shotFirst('harvest-done');
+      const text = (await this.byTestId('harvest-done').innerText()).replace(/\s+/g, ' ');
+      const lines = ['joined your deck', 'joined your relics', ...(prune ? ['left your deck'] : [])];
+      const missing = lines.filter((l) => !text.includes(l));
+      if (missing.length) fail(`the Harvest summary misses "${missing.join('", "')}": "${text}"`);
+      const cont = this.byTestId('reward-continue');
+      if (await cont.isDisabled()) fail('reward Continue still disabled after the steps');
+      await this.tap(cont);
+    }
+    await this.waitUntil(gone);
+  }
+
+  /** Hide the page while a take waits out its Undo: it commits at once, and the Harvest stays on screen. */
+  async hideAndCommit(step) {
+    const { page } = this;
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const st = await this.rewardState();
+    await page.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const held = step === 'relic' ? st.relic : st.prune;
+    if (held) fail(`hiding the page did not commit the held ${step}`);
+    if (st.stage !== 'reward') fail(`a ${step} committed with the page hidden left the Harvest (stage ${st.stage})`);
+  }
+
+  /**
+   * A full Harvest (card → relic → prune) through the UI, with Undo on each step and the
+   * commits on leaving and on hiding the page: fresh runs are fast-forwarded through the
+   * store (AI on both seats) to the elite Harvest, the one with a relic and a prune.
+   */
+  async fullHarvest() {
+    const { page } = this;
+    let found = null;
+    for (let attempt = 1; attempt <= 30 && !found; attempt++) {
+      found = await page.evaluate(() => {
+        const L = window.__lotus;
+        const A = L.store.actions;
+        if (L.store.getState().run) A.abandonRun();
+        A.newRun(0);
+        A.navigate('home');
+        const def = (id) => L.engine.getCardDef(id);
+        const score = (id) => {
+          const d = def(id);
+          const cost = d.cost.generic + d.cost.pips.length;
+          return d.type === 'spirit' ? 6 + ((d.power ?? 0) + (d.toughness ?? 0)) / (cost + 1) : d.type === 'rite' ? 5 : 1;
+        };
+        for (let i = 0; i < 100_000; i++) {
+          const run = L.store.getState().run;
+          if (!run) return null;
+          switch (run.stage) {
+            case 'victory':
+            case 'defeat':
+              return null;
+            case 'draft':
+              A.draftPick([...run.draft.offer].sort((a, b) => score(b) - score(a))[0]);
+              break;
+            case 'ladder':
+              A.startDuel();
+              break;
+            case 'reward':
+              if (run.reward.cardOffer && run.reward.relicOffer && run.reward.canPrune) {
+                // Home, so the Harvest first opens on "Continue run" (under calm motion, below).
+                A.navigate('home');
+                return { position: run.position, attempt: 0 };
+              }
+              if (run.reward.cardOffer) A.pickRewardCard([...run.reward.cardOffer].sort((a, b) => score(b) - score(a))[0]);
+              else if (run.reward.relicOffer) A.pickRelic(run.reward.relicOffer[0]);
+              else A.leaveReward();
+              break;
+            case 'duel': {
+              const d = run.duel;
+              if (d.winner) {
+                A.finishDuel();
+                break;
+              }
+              const who = L.engine.whoMustAct(d);
+              const style = who === 'enemy' ? L.engine.getOpponentDef(run.gauntlet[run.position].opponentId).aiStyle : 'midrange';
+              if (!A.duelAction(L.ai.chooseAiAction(d, who, style))) throw new Error('illegal AI action');
+              break;
+            }
+            default:
+              throw new Error(`unknown stage ${run.stage}`);
+          }
+        }
+        return null;
+      });
+      if (found) found.attempt = attempt;
+    }
+    if (!found) fail('no fast-forwarded run reached a Harvest with a card, a relic and a prune');
+    log(`full Harvest: run ${found.attempt} reached duel ${found.position + 1}'s Harvest`);
+    // Calm motion plays no reveal: the gift is shown still before the offer (P5-PROD-09).
+    await this.setCalm('on', 'no-preference');
+    await page.evaluate(() => window.__lotus.store.actions.continueRun());
+    await this.byTestId('reward-screen').waitFor();
+    const steps = await this.byTestId('harvest-steps').innerText();
+    if (!/Card[\s\S]*Relic[\s\S]*Prune/.test(steps)) fail(`the Harvest steps read "${steps.replace(/\s+/g, ' ')}"`);
+    await this.calmGift();
+    await this.setCalm('system', 'no-preference');
+    await this.harvestSteps({ undo: true, prune: true, leave: true });
+    log('full Harvest walked: card → relic → prune, each undone once; leaving and hiding the page commit at once; back on it, its steps and summary keep every take');
+    await page.evaluate(() => window.__lotus.store.actions.abandonRun());
+    await this.byTestId('home-screen').waitFor();
+    this.checkErrors();
+    await this.widerSowing();
+    await this.keepsakePlanted();
+    await this.legacyAttune();
+  }
+
+  /**
+   * The gift from the garden under calm motion (P5-PROD-09): with no reveal, the Harvest
+   * opens on the gift's full list, every unlock named in full; "See the offer" folds it
+   * into a chip in the hint row, and the chip opens it again.
+   */
+  async calmGift() {
+    const { page } = this;
+    const gift = await page.evaluate(() => window.__lotus.store.getState().run.newUnlocks.length);
+    if (gift === 0) {
+      log('calm Harvest: this run brought no gift (nothing to show)');
+      return;
+    }
+    const read = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-testid="harvest-gift"]');
+        const names = [...document.querySelectorAll('[data-testid="harvest-gift-row"] .unlock-name')];
+        return {
+          open: el?.dataset.open ?? null,
+          reveal: document.querySelector('[data-testid="reward-screen"]')?.dataset.reveal ?? null,
+          calm: document.documentElement.classList.contains('calm-motion'),
+          rows: names.length,
+          cut: names.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent),
+          offer: document.querySelectorAll('[data-testid="reward-card"]').length,
+        };
+      });
+    const first = await read();
+    if (first.open !== 'true' || first.reveal !== 'done' || first.rows !== gift || first.offer !== 0) fail(`under calm motion the Harvest did not open on its gift (${JSON.stringify(first)}, ${gift} unlocks)`);
+    if (first.cut.length) fail(`the gift cuts a name: ${first.cut.join(', ')}`);
+    await this.shotFirst('harvest-gift-calm');
+    await this.tap(this.byTestId('harvest-gift-close'));
+    await this.byTestId('reward-card').first().waitFor();
+    if ((await read()).open !== 'false') fail('"See the offer" did not fold the gift into its chip');
+    await this.tap(this.byTestId('harvest-gift'));
+    await this.byTestId('harvest-gift-close').waitFor();
+    if ((await read()).rows !== gift) fail('the gift chip did not open the full list');
+    await this.tap(this.byTestId('harvest-gift-close'));
+    await this.byTestId('reward-card').first().waitFor();
+    log(`calm Harvest: the gift (${gift}) shown in full before the offer, folded into its chip and opened again`);
+  }
+
+  /**
+   * Wider Petals (P5-PROD-02): four offers, in a 2x2 grid or (a short phone) one row of
+   * four, inside the screen, with the large preview of the selected one above the footer.
+   * The upgrade goes into the stored meta for one fresh run, then the meta is put back.
+   */
+  async widerSowing() {
+    const { page } = this;
+    // A fresh load reads the stored meta (as the reload-resume check does).
+    const reload = async () => {
+      await this.load(this.url);
+      await this.byTestId('home-screen').waitFor();
+      await page.waitForFunction(() => !!window.__lotus?.store);
+    };
+    const had = await page.evaluate(() => {
+      const m = JSON.parse(localStorage.getItem('lotus.meta.v1'));
+      const before = m.upgrades?.wider_petals ?? null;
+      m.upgrades = { ...(m.upgrades ?? {}), wider_petals: 1 };
+      localStorage.setItem('lotus.meta.v1', JSON.stringify(m));
+      return before;
+    });
+    await reload();
+    await page.evaluate(() => window.__lotus.store.actions.newRun(0));
+    await this.byTestId('draft-screen').waitFor();
+    await this.checkOfferLayout('offer-card', 4);
+    const card = this.byTestId('offer-card').nth(3);
+    await this.tapCard(card);
+    await page.locator('[data-testid="offer-preview"][data-card-id]').waitFor();
+    await this.checkPreview('draft-take');
+    await this.shot('sowing-wider');
+    await page.evaluate(() => window.__lotus.store.actions.abandonRun());
+    await this.byTestId('home-screen').waitFor();
+    // Home drops the Back guard with history.back(): let that land before loading afresh.
+    await page.waitForFunction(() => !history.state?.lotusBackGuard);
+    await page.evaluate((v) => {
+      const m = JSON.parse(localStorage.getItem('lotus.meta.v1'));
+      if (v === null) delete m.upgrades.wider_petals;
+      else m.upgrades.wider_petals = v;
+      localStorage.setItem('lotus.meta.v1', JSON.stringify(m));
+    }, had);
+    await reload();
+    const now = await page.evaluate(() => window.__lotus.store.getState().meta.upgrades?.wider_petals ?? null);
+    if (now !== had) fail(`Wider Petals was not put back (${now}, was ${had})`);
+    log('Wider Petals Sowing: four offers and the preview above Take; the upgrade put back');
+    this.checkErrors();
+  }
+
+  /**
+   * The Keepsake reveal on "Garden planted" (FC-22, P6b review): its lid and rise are timed
+   * from arrival and `relic.take` sounds at 700 ms, so when it sounds the Keepsake's box must
+   * already be on screen, with no scrolling: under the top bar, above the footer, inside the
+   * viewport. A 23-seed Sowing's fans once pushed it below the fold at 390x844. The upgrade
+   * goes into the stored meta for one fresh run, sown through the store, then the meta is put back.
+   */
+  async keepsakePlanted() {
+    const { page } = this;
+    const reload = async () => {
+      await this.load(this.url);
+      await this.byTestId('home-screen').waitFor();
+      await page.waitForFunction(() => !!window.__lotus?.store);
+    };
+    const had = await page.evaluate(() => {
+      const m = JSON.parse(localStorage.getItem('lotus.meta.v1'));
+      const before = m.upgrades?.keepsake ?? null;
+      m.upgrades = { ...(m.upgrades ?? {}), keepsake: 1 };
+      localStorage.setItem('lotus.meta.v1', JSON.stringify(m));
+      return before;
+    });
+    await reload();
+    await page.evaluate(() => window.__lotus.store.actions.newRun(0));
+    await this.byTestId('draft-screen').waitFor();
+    const mark = await this.cueMark();
+    const sown = await page.evaluate(() => {
+      const L = window.__lotus;
+      let n = 0;
+      for (let run = L.store.getState().run; run?.stage === 'draft' && n < 100; run = L.store.getState().run) {
+        L.store.actions.draftPick(run.draft.offer[0]);
+        n++;
+      }
+      const run = L.store.getState().run;
+      return { n, stage: run?.stage, relics: run?.relics.length ?? 0 };
+    });
+    if (sown.stage !== 'ladder' || sown.relics !== 1) fail(`the Keepsake Sowing ended in ${sown.stage} with ${sown.relics} relics after ${sown.n} seeds`);
+    await this.byTestId('planted-keepsake').waitFor();
+    await this.waitForCue(mark, 'relic.take');
+    const k = await page.evaluate(() => {
+      const screen = document.querySelector('[data-testid="planted-screen"]');
+      const box = screen.querySelector('[data-testid="planted-keepsake"] .planted-keepsake-box').getBoundingClientRect();
+      const bar = screen.querySelector('.topbar')?.getBoundingClientRect();
+      const footer = screen.querySelector('.screen-footer').getBoundingClientRect();
+      return {
+        top: box.top,
+        bottom: box.bottom,
+        barBottom: bar ? bar.bottom : 0,
+        footerTop: footer.top,
+        vh: window.innerHeight,
+        scrolled: screen.querySelector('.screen-body').scrollTop,
+      };
+    });
+    if (k.scrolled !== 0) fail(`the planted garden had scrolled (${k.scrolled} px) before the Keepsake's reveal`);
+    if (k.top < k.barBottom - 0.5 || k.bottom > Math.min(k.footerTop, k.vh) + 0.5)
+      fail(
+        `the Keepsake's reveal sounds with its box off screen: box ${k.top.toFixed(0)}-${k.bottom.toFixed(0)}, ` +
+          `visible between ${k.barBottom.toFixed(0)} and ${Math.min(k.footerTop, k.vh).toFixed(0)}`,
+      );
+    await this.shot('planted-keepsake');
+    await this.expectCues('Garden planted (Keepsake)', mark, { 'relic.take': 1 });
+    await page.evaluate(() => window.__lotus.store.actions.abandonRun());
+    await this.byTestId('home-screen').waitFor();
+    await page.waitForFunction(() => !history.state?.lotusBackGuard);
+    await page.evaluate((v) => {
+      const m = JSON.parse(localStorage.getItem('lotus.meta.v1'));
+      if (v === null) delete m.upgrades.keepsake;
+      else m.upgrades.keepsake = v;
+      localStorage.setItem('lotus.meta.v1', JSON.stringify(m));
+    }, had);
+    await reload();
+    const now = await page.evaluate(() => window.__lotus.store.getState().meta.upgrades?.keepsake ?? null);
+    if (now !== had) fail(`the Keepsake upgrade was not put back (${now}, was ${had})`);
+    log(
+      `Keepsake planted: ${sown.n} seeds, relic.take with the box at ${k.top.toFixed(0)}-${k.bottom.toFixed(0)} px ` +
+        `(on screen between ${k.barBottom.toFixed(0)} and ${Math.min(k.footerTop, k.vh).toFixed(0)}); the upgrade put back`,
+    );
+    this.checkErrors();
+  }
+
+  /**
+   * A run saved on the Moonpath before WP-21, in Auto attunement (P6b review): its 11 shrines
+   * are under today's floor of 16, and tapping the active Auto does nothing. The ladder's
+   * chip opens the deck on its Shrines tab, "Attune to 16" attunes in one tap, and the chip
+   * goes. The frozen fixture goes into the stored run; the stored meta is put back afterwards.
+   */
+  async legacyAttune() {
+    const { page } = this;
+    const reload = async () => {
+      await this.load(this.url);
+      await this.byTestId('home-screen').waitFor();
+      await page.waitForFunction(() => !!window.__lotus?.store);
+    };
+    const pre = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/run/fixtures/v1-runs-pre-wp21.json'), 'utf8'));
+    const meta = await page.evaluate((run) => {
+      if (window.__lotus.store.getState().run) return null;
+      localStorage.setItem('lotus.run.v1', JSON.stringify(run));
+      return localStorage.getItem('lotus.meta.v1');
+    }, pre.moonpath);
+    if (meta === null) fail('a run was in progress before the legacy attunement check');
+    await reload();
+    await page.evaluate(() => window.__lotus.store.actions.continueRun());
+    await this.byTestId('ladder-screen').waitFor();
+    const chip = (await this.byTestId('shrine-warning').innerText()).replace(/\s+/g, ' ').trim();
+    if (!/^⚠ 11 shrines · deck wants 16$/.test(chip)) fail(`the legacy run's shrine chip reads "${chip}"`);
+    await this.shot('legacy-ladder');
+    await this.tap(this.byTestId('shrine-warning'));
+    await this.byTestId('attune-now').waitFor();
+    if ((await this.byTestId('deck-tab-shrines').getAttribute('aria-selected')) !== 'true') fail('the shrine chip did not open the Shrines tab');
+    const label = (await this.byTestId('attune-now').innerText()).trim();
+    if (label !== 'Attune to 16') fail(`the attune button reads "${label}"`);
+    await this.shot('legacy-shrines');
+    await this.tap(this.byTestId('attune-now'));
+    // 16 with its dual shrine: the basics rise from 10 to 15.
+    await this.waitUntil(() => /^16\s*\/\s*16 shrines/.test(document.querySelector('[data-testid="attune-total"]')?.innerText.replace(/\s+/g, ' ').trim() ?? ''), undefined, 5_000);
+    const total = (await this.byTestId('attune-total').innerText()).replace(/\s+/g, ' ').trim();
+    if (!/^16 \/ 16 shrines ✓/.test(total) || (await this.byTestId('attune-now').count()) !== 0) fail(`after Attune the panel reads "${total}"`);
+    await this.tap(this.byTestId('deck-close'));
+    await this.byTestId('ladder-screen').waitFor();
+    if ((await this.byTestId('shrine-warning').count()) !== 0) fail('the shrine chip stayed after attuning');
+    await page.evaluate(() => window.__lotus.store.actions.abandonRun());
+    await this.byTestId('home-screen').waitFor();
+    await page.waitForFunction(() => !history.state?.lotusBackGuard);
+    await page.evaluate((m) => localStorage.setItem('lotus.meta.v1', m), meta);
+    await reload();
+    log('legacy Moonpath run (Auto, 11 shrines): the chip opened Shrines, "Attune to 16" attuned it in one tap, the chip went; the meta put back');
+    this.checkErrors();
   }
 
   // ---- fast-forward and meta screens -----------------------------------------------
@@ -434,7 +1486,10 @@ export class Smoke extends DuelBots(SmokeBase) {
         switch (run.stage) {
           case 'victory':
           case 'defeat':
-            return { end: run.stage, won: run.duelsWon, petals: run.petalsEarned, ...counts };
+            // `mark`: the cue trail at the run's end, in the task that ended it. The last
+            // finishDuel shows the run screen, so the Run end can mount (and play its moment)
+            // before a mark taken in a later evaluate.
+            return { end: run.stage, won: run.duelsWon, petals: run.petalsEarned, mark: L.feel.mark(), ...counts };
           case 'draft':
             A.draftPick(run.draft.offer[0]);
             break;
@@ -482,6 +1537,10 @@ export class Smoke extends DuelBots(SmokeBase) {
 
   async fastForward() {
     log('fast-forwarding the rest of the run (AI on both seats)');
+    // A run lost (or won) in the last UI duel is already over: its Run end has mounted at that
+    // duel's Continue and played its moment, so the Run end cues count from before that duel.
+    const { stage } = await this.info();
+    const endedInUi = stage === 'victory' || stage === 'defeat';
     // Leave the run screens first so the duel screen's own AI driver can't race us.
     await this.page.evaluate(() => window.__lotus.store.actions.navigate('home'));
     await this.byTestId('home-screen').waitFor();
@@ -489,6 +1548,9 @@ export class Smoke extends DuelBots(SmokeBase) {
     log(`run over: ${r.end} after ${r.won} duel wins (${r.duels} fast duels, ${r.actions} AI actions)`);
     this.addProxy(r);
     this.checkErrors();
+    // A run ended here: the mark from the fast-forward's own task (its last finishDuel already
+    // shows the run screen, so a mark taken now could come after the Run end's moment).
+    this.runEndMark = endedInUi && this.lastDuelMark !== undefined ? this.lastDuelMark : (r.mark ?? (await this.cueMark()));
     await this.page.evaluate(() => window.__lotus.store.actions.continueRun());
   }
 
@@ -496,9 +1558,12 @@ export class Smoke extends DuelBots(SmokeBase) {
     const { page } = this;
     await this.byTestId('run-end').waitFor();
     await this.shot('run-end', { settle: 800 });
+    await this.runEndCues();
+    await this.checkGrowCta();
     await this.tap(this.byTestId('run-finish'));
     await this.byTestId('home-screen').waitFor();
     await this.shot('home-after-run');
+    await this.checkCanGrow();
 
     // Make sure an upgrade is affordable: fast-forward whole extra runs if needed.
     let tree = await this.treeAffordable();
@@ -513,6 +1578,9 @@ export class Smoke extends DuelBots(SmokeBase) {
     }
     this.checkErrors();
 
+    // FC-17: Home counts what can grow.
+    await this.checkCanGrow();
+
     // Lotus Tree: buy the first affordable upgrade with a tap.
     await this.tap(this.byTestId('nav-tree'));
     await this.byTestId('tree-screen').waitFor();
@@ -523,7 +1591,9 @@ export class Smoke extends DuelBots(SmokeBase) {
     const id = (await buy.getAttribute('data-testid')).slice(4);
     const before = await this.info();
     await buy.scrollIntoViewIfNeeded();
+    const growMark = await this.cueMark();
     await this.tap(buy);
+    await this.expectCues('Lotus Tree', growMark, { 'tree.grow': 1, 'ui.tap': 0 });
     await this.waitUntil(([upId, lvl]) => (window.__lotus.store.getState().meta.upgrades[upId] ?? 0) > lvl, [id, before.upgrades[id] ?? 0]);
     const after = await this.info();
     if (after.petals >= before.petals) fail('buying an upgrade did not spend petals');
@@ -552,9 +1622,10 @@ export class Smoke extends DuelBots(SmokeBase) {
       return this.byTestId('codex-card').count();
     };
     const mounted = await allCards();
+    await this.checkHerbariumFaces();
     const fit1 = await fitStats();
     const firstOpen = fit1.measured - fit0.measured;
-    log(`Herbarium: ${mounted} faces mounted, ${firstOpen} fit measurements on opening`);
+    log(`Herbarium: ${mounted} card slots, ${firstOpen} fit measurements on opening`);
     if (firstOpen > mounted / 4) fail(`opening the Herbarium measured ${firstOpen} card faces of ${mounted}: off-screen faces must wait`);
     await this.shot('codex-cards');
     await this.tap(this.byTestId('codex-tab-relics'));
@@ -564,10 +1635,15 @@ export class Smoke extends DuelBots(SmokeBase) {
     await allCards();
     const again = (await fitStats()).measured - fit1.measured;
     if (again !== 0) fail(`opening the Herbarium's cards again measured ${again} card faces (fits are kept for the session)`);
+    await this.checkHerbariumFilters(allCards);
     // The new set shows as Small Hours, after Echoes (plan 3.1), as a filter and in the card details.
+    await this.tap(this.byTestId('codex-filter-open'));
+    await this.byTestId('codex-filter-sheet').waitFor();
     const sets = await page.locator('[data-testid^="codex-set-"]').allInnerTexts();
     if (sets.join('|') !== 'All sets|Echoes|Small Hours') fail(`the Herbarium's set filter reads "${sets.join(' · ')}", expected All sets · Echoes · Small Hours`);
     await this.tap(this.byTestId('codex-set-budding'));
+    await this.tap(this.byTestId('codex-filter-done'));
+    await this.byTestId('codex-filter-sheet').waitFor({ state: 'detached' });
     const smallHours = await allCards();
     if (smallHours !== 17) fail(`the Small Hours filter shows ${smallHours} cards, expected 17`);
     await this.tap(this.byTestId('codex-card').first());
@@ -577,7 +1653,10 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.shot('codex-small-hours');
     await this.tap(this.byTestId('sheet-close'));
     await this.byTestId('codex-set-note').waitFor({ state: 'detached' });
+    await this.tap(this.byTestId('codex-filter-open'));
     await this.tap(this.byTestId('codex-set-all'));
+    await this.tap(this.byTestId('codex-filter-done'));
+    await this.byTestId('codex-filter-sheet').waitFor({ state: 'detached' });
     await allCards();
     await this.tap(this.byTestId('codex-tab-relics'));
     await this.byTestId('codex-relic').first().waitFor();
@@ -585,6 +1664,163 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('topbar-back'));
     await this.byTestId('home-screen').waitFor();
     await this.shot('home-final');
+  }
+
+  /**
+   * SH-05 at the run end: the petals bank once (when there are any) and the unlocks land
+   * once (when there are new ones); Home and back to the same run end stays quiet.
+   */
+  async runEndCues() {
+    const want = await this.page.evaluate(() => {
+      const r = window.__lotus.store.getState().run;
+      return { 'petals.count': r.petalsEarned > 0 ? 1 : 0, unlock: r.newUnlocks.length > 0 ? 1 : 0 };
+    });
+    const mark = this.runEndMark;
+    await this.expectCues('Run end', mark, want);
+    // Back (Android back or the browser's) goes Home with the run kept; Continue run returns.
+    await this.page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+    await this.byTestId('home-screen').waitFor();
+    await this.tap(this.byTestId('continue-run'));
+    await this.byTestId('run-end').waitFor();
+    await this.expectCues('Run end, second visit', mark, want, 300);
+    log(`run end: petals ×${want['petals.count']}, unlock ×${want.unlock}; quiet on a second visit`);
+  }
+
+  /** FC-17: the run end offers Grow the Lotus Tree exactly when the banked petals can buy an upgrade. */
+  async checkGrowCta() {
+    const want = await this.page.evaluate(() => {
+      const L = window.__lotus;
+      const s = L.store.getState();
+      const meta = { ...s.meta, petals: s.meta.petals + (s.run?.petalsEarned ?? 0) };
+      return L.run.UPGRADES.filter((u) => {
+        const cost = L.run.upgradeCost(meta, u.id);
+        return cost !== null && meta.petals >= cost;
+      }).length;
+    });
+    const cta = this.byTestId('run-grow-tree');
+    const shown = await this.visible(cta);
+    if (shown !== want > 0) fail(`the run end ${shown ? 'shows' : 'does not show'} Grow the Lotus Tree with ${want} upgrades affordable`);
+    if (shown && !/Grow the Lotus Tree/.test(await cta.innerText())) fail('the run end CTA does not read "Grow the Lotus Tree"');
+    log(`run end: ${shown ? `Grow the Lotus Tree (${want} can grow)` : 'nothing can grow yet'}`);
+  }
+
+  /** FC-17: Home's Lotus Tree button carries "N can grow" when N upgrades are affordable. */
+  async checkCanGrow() {
+    const want = await this.page.evaluate(() => {
+      const L = window.__lotus;
+      const meta = L.store.getState().meta;
+      return L.run.UPGRADES.filter((u) => {
+        const cost = L.run.upgradeCost(meta, u.id);
+        return cost !== null && meta.petals >= cost;
+      }).length;
+    });
+    const badge = this.byTestId('tree-can-grow');
+    const shown = await this.visible(badge);
+    if (want === 0 && shown) fail('Home shows a can-grow badge with nothing affordable');
+    if (want > 0) {
+      if (!shown) fail(`Home shows no can-grow badge with ${want} upgrades affordable`);
+      const text = (await badge.innerText()).trim();
+      if (text !== `${want} can grow`) fail(`the can-grow badge reads "${text}", expected "${want} can grow"`);
+    }
+  }
+
+  /**
+   * The Herbarium's filters (LR-14) and drawing (PF-02): one sticky row (five elements and
+   * Filter) that stays put while the cards scroll; the Filter sheet with type, Windsown or
+   * Handsown, rarity, keyword, Spur, unlocked or locked and set, and the count of active
+   * filters on its button; every card has a slot, but only faces near the screen are drawn.
+   */
+  async checkHerbariumFilters(allCards) {
+    const page = this.page;
+    const bar = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="codex-filterbar"]');
+      const kids = [...el.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+      const body = document.querySelector('.codex-screen .screen-body');
+      return {
+        h: el.getBoundingClientRect().height,
+        rows: new Set(kids.map((r) => Math.round(r.top))).size,
+        n: kids.length,
+        minTap: Math.min(...kids.map((r) => Math.min(r.width, r.height))),
+        right: Math.max(...kids.map((r) => r.right)),
+        width: document.documentElement.clientWidth,
+        outside: !body.contains(el),
+        slots: document.querySelectorAll('[data-testid="codex-card"]').length,
+        faces: document.querySelectorAll('[data-testid="codex-card"] .card').length,
+      };
+    });
+    if (bar.n !== 6 || bar.rows !== 1) fail(`the Herbarium's filter row has ${bar.n} buttons on ${bar.rows} lines (expected the five elements and Filter on one)`);
+    if (bar.right > bar.width + 0.5) fail(`the Herbarium's filter row runs ${Math.round(bar.right - bar.width)} px off screen`);
+    if (bar.minTap < 43.5) fail(`a Herbarium filter button is ${bar.minTap.toFixed(0)} px (44 px touch targets)`);
+    if (!bar.outside) fail('the Herbarium filter row scrolls with the cards');
+    if (bar.faces >= bar.slots) fail(`the Herbarium drew all ${bar.slots} faces on opening (only faces near the screen should draw)`);
+    if (await this.byTestId('codex-filter-count').count()) fail('the Filter button shows a count with no filter on');
+    // The sheet: every group, Windsown/Handsown and Spur included.
+    await this.tap(this.byTestId('codex-filter-open'));
+    await this.byTestId('codex-filter-sheet').waitFor();
+    for (const id of ['codex-type-rite', 'codex-speed-windsown', 'codex-speed-handsown', 'codex-rarity-mythic', 'codex-keyword-swift', 'codex-spur', 'codex-owned-locked', 'codex-set-budding']) {
+      if (!(await this.byTestId(id).count())) fail(`the Filter sheet has no ${id}`);
+    }
+    await this.tap(this.byTestId('codex-type-rite'));
+    await this.tap(this.byTestId('codex-speed-windsown'));
+    await this.tap(this.byTestId('codex-filter-done'));
+    await this.byTestId('codex-filter-sheet').waitFor({ state: 'detached' });
+    const count = (await this.byTestId('codex-filter-count').innerText()).trim();
+    if (count !== '2') fail(`the Filter button counts "${count}" active filters, expected 2`);
+    const windRites = await allCards();
+    const rites = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="codex-card"]')].map((el) => window.__lotus.engine.getCardDef(el.dataset.cardId)),
+    );
+    const wrong = rites.filter((c) => c.type !== 'rite' || c.speed !== 'windsown').map((c) => c.id);
+    if (!windRites || wrong.length) fail(`the Windsown rites filter shows ${windRites} cards, ${wrong.length} not Windsown rites (${wrong.slice(0, 3).join(', ')})`);
+    await this.shot('codex-filtered');
+    // An element on the row narrows further; tapping it again shows every element.
+    await this.tap(this.byTestId('codex-filter-tide'));
+    const tide = await allCards();
+    if (!(tide > 0 && tide < windRites)) fail(`Tide on top of Windsown rites shows ${tide} cards (of ${windRites})`);
+    await this.tap(this.byTestId('codex-filter-tide'));
+    if ((await allCards()) !== windRites) fail('tapping the lit element again did not show every element');
+    await this.tap(this.byTestId('codex-filter-open'));
+    await this.tap(this.byTestId('codex-filter-clear'));
+    await this.tap(this.byTestId('codex-filter-done'));
+    await this.byTestId('codex-filter-sheet').waitFor({ state: 'detached' });
+    if (await this.byTestId('codex-filter-count').count()) fail('Clear all left a filter count on the button');
+    const back = await allCards();
+    if (back !== bar.slots) fail(`after Clear all the Herbarium shows ${back} cards, expected ${bar.slots}`);
+    log(`Herbarium filters: one row (5 elements + Filter), ${windRites} Windsown rites, ${tide} of them Tide; ${bar.faces} of ${bar.slots} faces drawn on opening`);
+  }
+
+  /**
+   * The Herbarium's faces (LR-12): under 150 px a face is compact (a one-line summary, no
+   * rules box); at 150 px and wider no card text is under 11 px.
+   */
+  async checkHerbariumFaces() {
+    const r = await this.page.evaluate(() => {
+      const shown = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0;
+      const out = { compact: 0, full: 0, bad: [], min: Infinity };
+      const faces = [...document.querySelectorAll('[data-testid="codex-card"]:not(.is-locked) .card')].filter((c) => {
+        const b = c.getBoundingClientRect();
+        return b.bottom > 0 && b.top < window.innerHeight;
+      });
+      for (const card of faces) {
+        const w = card.getBoundingClientRect().width;
+        if (w < 149.5) {
+          out.compact += 1;
+          if (!shown(card.querySelector('.card-summary')) || shown(card.querySelector('.card-text'))) out.bad.push(`${w.toFixed(0)} px face not compact`);
+        } else {
+          out.full += 1;
+          const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+            const el = n.parentElement;
+            if (!n.textContent.trim() || !el || el.closest('[aria-hidden="true"]') || !shown(el)) continue;
+            out.min = Math.min(out.min, parseFloat(getComputedStyle(el).fontSize));
+          }
+        }
+      }
+      return out;
+    });
+    if (r.bad.length) fail(`Herbarium: ${r.bad.join('; ')}`);
+    if (r.full > 0 && r.min < 11) fail(`Herbarium: a 150 px face has text at ${r.min} px (11 px floor)`);
+    log(`Herbarium faces: ${r.compact} compact, ${r.full} full${r.full ? ` (smallest text ${r.min} px)` : ''}`);
   }
 
   /** Whether any Lotus Tree upgrade is affordable right now (store read). */

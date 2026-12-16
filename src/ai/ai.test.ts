@@ -5,7 +5,7 @@ import { applyAction, createDuel, ELEMENTS, validateAction, whoMustAct } from '.
 import type { Action, AiStyle, ApplyOptions, CardDef, DuelState, Element, PlayerId, TargetRef } from '../engine';
 import { Rng } from '../engine/rng';
 import { build, spiritRef, uidIn, type BuildSpec } from '../engine/testkit';
-import { clash, type Unit } from './combat';
+import { clash, modelRake, thicketClash, type Unit } from './combat';
 import { evaluate, guaranteedDamage, makeCtx } from './eval';
 import { aiFaults, chooseAiAction, chooseAiActionTraced, type AiTrace } from './index';
 import { playDuel } from './selfplay';
@@ -564,7 +564,7 @@ describe('AI scenarios: v0.2 mechanics', () => {
       const a = act(s, 'enemy', style);
       expect(a.type === 'declareAttackers' && a.attackers.length).toBe(2);
       expect(applyAction(s, a).winner).toBe('enemy');
-      // A Looming attacker can't be blocked by weaker spirits (the Elk and the Sprout have less power).
+      // A Looming attacker can't be blocked by weaker spirits (the Elk and the Greenling have less power).
       const stalker = powerOf('ec_sh_hollowhorn_stalker');
       expect(powerOf('fernback_elk')).toBeLessThan(stalker);
       let d = setup({ active: 'enemy', enemy: { spirits: ['ec_sh_hollowhorn_stalker'] }, player: { life: stalker, spirits: ['fernback_elk', 'token_sprout'] } });
@@ -629,6 +629,23 @@ describe('AI combat model (v0.2 keywords)', () => {
     expect(clash(unit(3, 3, { overgrow: true, twin: true }), unit(1, 1)).excess).toBe(2 + 3);
   });
 
+  it('models the default Rake with Everlasting blockers in no kill set (R-K7, K1-03)', () => {
+    // A 4/4 into an Everlasting 3/3 (cost 2) and a 2/2 (cost 1): the 2/2 falls, not a wasted 4 on the 3/3.
+    const ever = unit(3, 3, { ever: true, cost: 2 });
+    const newt = unit(2, 2, { cost: 1 });
+    expect(modelRake(4, [3, 2], [ever, newt], false)).toEqual({ split: [0, 4], toPlayer: 0 });
+    expect(thicketClash(unit(4, 4), [ever, newt]).blockersDie).toEqual([false, true]);
+    // Overgrow: the Everlasting blocker takes its lethal only when the player gets the rest.
+    expect(modelRake(6, [3, 2], [ever, newt], true)).toEqual({ split: [3, 2], toPlayer: 1 });
+    expect(modelRake(5, [3, 2], [ever, newt], true)).toEqual({ split: [0, 5], toPlayer: 0 });
+    // The leftover goes on it only when no survivor without Nettle can take it; before a Nettle survivor (K103-R2).
+    expect(modelRake(1, [3, 4], [ever, unit(0, 4, { cost: 1 })], false)).toEqual({ split: [0, 1], toPlayer: 0 });
+    expect(modelRake(1, [3, 4], [ever, unit(0, 4, { cost: 1, thorns: true })], false)).toEqual({ split: [1, 0], toPlayer: 0 });
+    expect(modelRake(1, [3], [ever], false)).toEqual({ split: [1], toPlayer: 0 });
+    // A 3/1 into a Nettle 0/4 and an Everlasting 0/4: no prick, so the 3/1 lives.
+    expect(thicketClash(unit(3, 1), [unit(0, 4, { cost: 1, thorns: true }), unit(0, 4, { cost: 3, ever: true })]).attackerDies).toBe(false);
+  });
+
   it('guaranteed damage counts Shears twice and Phantom/Looming past blockers that cannot block them', () => {
     const wall = { air: false, t: 5, p: 1 };
     expect(guaranteedDamage([{ p: 2, drift: false, overgrow: false }], [wall])).toBe(0);
@@ -639,6 +656,15 @@ describe('AI combat model (v0.2 keywords)', () => {
     expect(guaranteedDamage([{ p: 6, drift: false, overgrow: false }, { p: 1, drift: false, overgrow: false }], [wall])).toBe(1);
   });
 });
+
+/**
+ * Headroom on CI (where CI is set) for the single-decision bounds that GitHub's runners measured
+ * near or over 250 ms. The AI reads no clock, so the work is the same on every machine; the
+ * runners are slower and noisier than the quiet 4-core machine the bounds were set on (on the
+ * slow runs, the seeded fuzz's p99 was about 2x that machine's). Local runs keep 250 ms; the
+ * engine benches get 3x on CI (fuzz.abilities.test.ts).
+ */
+const CI_SLACK = process.env.CI ? 2 : 1;
 
 describe('AI performance', () => {
   it('stays under 250 ms per decision on a huge board (15 v 15 spirits, 10-card hand)', () => {
@@ -695,7 +721,8 @@ describe('AI performance', () => {
     const b = applyAction(c, { type: 'declareAttackers', player: 'enemy', attackers });
     if (b.phase === 'declareBlockers') for (const style of STYLES) times.push(timed(b, 'player', style));
     console.log(`[ai perf] huge v0.2 board decisions: ${times.map((t) => t.toFixed(1)).join(', ')} ms`);
-    for (const t of times) expect(t).toBeLessThan(250);
+    // About 70-95 ms here; 127-261 ms on CI (the attack plan, aggro, is the slowest).
+    for (const t of times) expect(t).toBeLessThan(250 * CI_SLACK);
   });
 });
 
@@ -804,7 +831,10 @@ describe('AI self-play fuzz', () => {
         `actions per duel ${(totalActions / N).toFixed(1)} (most ${maxActions}); sims per decision ${(sims / times.length).toFixed(1)}`,
     );
     expect(median).toBeLessThan(30);
-    expect(max).toBeLessThan(250);
+    // The slowest decision is a main-1 combat check on a crowded board (duel 83: 61 v 25
+    // spirits, 136 sims), about 135-160 ms here. On CI this max was 218-388 ms on the commits
+    // up to a353c46, against 170-210 ms here (CI_SLACK above).
+    expect(max).toBeLessThan(250 * CI_SLACK);
     // Plan 2.5 / 8.4: every action either seat sends (pass and choice answers included) stays within 130 per duel.
     expect(totalActions / N).toBeLessThanOrEqual(130);
     expect(aiFaults.count).toBe(faults0);

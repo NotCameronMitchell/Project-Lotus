@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { initGameDb, OPPONENTS } from '../data';
 import { getCardDef } from '../engine';
 import type { OpponentTier, PlayerId } from '../engine';
-import { metricsLines, rowTimeLines, type DuelMetrics } from './metrics';
+import { metricsLines, rowTimeLines, turnSpread, turnSpreadLine, type DuelMetrics } from './metrics';
 import { playDuel } from './selfplay';
 
 const REPS = Math.max(1, Number(process.env.SIM_REPS ?? 4));
@@ -50,6 +50,8 @@ describe('balance simulation', () => {
     const actionTypes: Record<string, number> = {};
     const bud: Record<string, number> = {};
     let capped = 0;
+    // Turns of every scored duel, for the spread (P6b review).
+    const turnList: number[] = [];
     // The 4.5 / round-2 counters of every scored duel (metrics.ts).
     const metrics: DuelMetrics[] = [];
     const t0 = performance.now();
@@ -74,6 +76,7 @@ describe('balance simulation', () => {
             continue;
           }
           turns += res.turns;
+          turnList.push(res.turns);
           metrics.push(res.metrics);
           allRows.push(...res.decisionRows);
           for (const t of res.decisionMs) {
@@ -142,6 +145,7 @@ describe('balance simulation', () => {
     lines.push(...metricsLines(metrics, allTimes));
     lines.push(...rowLines);
     lines.push(`endings: ${Object.entries(endings).map(([k, v]) => `${k} ${v} (${pct(v, duels).trim()})`).join(', ')}`);
+    lines.push(turnSpreadLine('turns per duel (scored duels)', turnSpread(turnList)));
     lines.push(`by AI style: ${[...styleStats.entries()].map(([k, v]) => `${k} ${pct(v.w, v.g).trim()}`).join(', ')}`);
     lines.push('');
     lines.push('opponent                tier    style     life  win%   avg turns');
@@ -209,6 +213,8 @@ describe('balance simulation', () => {
 
     expect(duels).toBe(opps.length * (opps.length - 1) * REPS);
     expect(capped / duels).toBeLessThanOrEqual(0.01);
+    // The turn cap (R-T7) is a forced ending too: held to the same bound (P6b review).
+    expect((endings.turnCap ?? 0) / duels).toBeLessThanOrEqual(0.01);
     // From P3 on (plan 8.1): real cards never reach the valve.
     expect(bud.triggerFaded ?? 0).toBe(0);
     // Plan 2.5 / 8.3 (WP-07): self-play stays within 130 actions and 4 ms per decision, abilities

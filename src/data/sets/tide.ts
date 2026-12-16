@@ -102,7 +102,7 @@ export const TIDE_SET: CardDef[] = [
     cost: cost(3, TI, TI),
     rarity: 'uncommon',
     power: 4,
-    toughness: 4,
+    toughness: 3, // WP-09: was 4 (the Tide spread, 8.4 and K15)
     keywords: ['drift', 'ward'],
     glyph: '🦈',
     flavor: 'It swims through the fog as easily as through the deep, and no net has ever held it.',

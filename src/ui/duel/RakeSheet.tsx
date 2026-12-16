@@ -1,6 +1,6 @@
 /**
  * The Rake sheet (plan 5.6, R-K6–R-K8): how one of your attackers splits its damage among its
- * Thicket. Opened from the `Rake` chip at your Brink, shown only when `rakeMatters`; it never
+ * Thicket. Opened from the `Rake` chip at your Brink, shown only when `rakeOpen`; it never
  * opens on its own.
  *
  * - One row per blocker: "needs N" (lethal, R-K4) and the 🌵 Nettle warning; tap a row to add

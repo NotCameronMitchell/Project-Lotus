@@ -575,7 +575,7 @@ describe('1.4 the Bud', () => {
     expect(top(s).offeringPaid).toHaveLength(1);
     expect(ofType(s, 'offered')).toEqual([{ type: 'offered', uid: top(s).offeringPaid![0], defId: 'sprout', owner: 'player' }]);
     expect(types(s).slice(0, 3)).toEqual(['cast', 'budAdded', 'offered']);
-    expect(logs(s)).toContain('You offer up Sprout.');
+    expect(logs(s)).toContain('You offer up Greenling.');
     // Nipped: the offering stays paid.
     s = cast(s, 'enemy', 'snip', budRef(top(s).id));
     s = passAll(s);
@@ -601,7 +601,7 @@ describe('1.4 the Bud', () => {
     s = cast(s, 'player', 'moss_bear');
     const bear = s.players.player.spirits[0];
     expect(bear.uid).not.toBe(handUid);
-    expect(ofType(s, 'spiritArrived')).toEqual([{ type: 'spiritArrived', player: 'player', uid: bear.uid, defId: 'moss_bear', fromUid: handUid }]);
+    expect(ofType(s, 'spiritArrived')).toEqual([{ type: 'spiritArrived', player: 'player', uid: bear.uid, defId: 'moss_bear', fromUid: handUid, offMain: false }]);
     expect(bear).toMatchObject({ permPower: 1, permToughness: 1, arrivedThisTurn: true });
     expect(types(s).indexOf('unfurled')).toBeLessThan(types(s).indexOf('spiritArrived'));
   });
@@ -1208,6 +1208,31 @@ describe('1.11 Windsown spirits (R-W1, R-W3)', () => {
     expect(s.players.player.spirits[0]).toMatchObject({ defId: 'ambusher', arrivedThisTurn: true });
     s = applyAction(s, { type: 'endTurn', player: 'enemy' }, { assumePass: 'both' });
     expect(s.players.player.spirits[0].arrivedThisTurn).toBe(false);
+  });
+
+  // WP-14 (WP14-RBH-1): the arrival carries R-W3's exact test, so the UI's "Blown in!" needs no guess.
+  const arrival = (s: DuelState) => ofType(s, 'spiritArrived').map((e) => [e.defId, e.offMain]);
+
+  it("stamps an arrival in its owner's main phase as on-main", () => {
+    const s = cast(duel({ active: 'player', phase: 'main1', player: { hand: ['ambusher'] } }), 'player', 'ambusher', undefined, { assumePass: 'both' });
+    expect(arrival(s)).toEqual([['ambusher', false]]);
+  });
+
+  it("stamps an arrival on the opponent's turn as off-main", () => {
+    let s = duel({ active: 'enemy', enemy: { spirits: ['pebble'] }, player: { hand: ['ambusher'] } });
+    s = applyAction(s, { type: 'goToCombat', player: 'enemy' }, { assumePass: 'both' });
+    s = applyAction(s, { type: 'declareAttackers', player: 'enemy', attackers: [sp(s, 'enemy', 'pebble')] }, { assumePass: 'enemy' });
+    s = cast(s, 'player', 'ambusher', undefined, { assumePass: 'enemy' });
+    expect(arrival(s)).toEqual([['ambusher', true]]);
+  });
+
+  it("stamps an arrival in its owner's Dawn say (phase main1, resume 'draw') as off-main", () => {
+    // The human's Dawn Lily gives a Dawn say; Wide awake wakes them in it, before the draw.
+    let s = duel({ active: 'enemy', turn: 4, player: { spirits: ['dawn_lily'], hand: ['ambusher'] } });
+    s = applyAction(s, { type: 'endTurn', player: 'enemy' }, { stops: { ...WIDE, tillDawn: true } });
+    expect([s.active, s.phase, s.resume]).toEqual(['player', 'main1', 'draw']);
+    s = cast(s, 'player', 'ambusher', undefined, { stops: WIDE });
+    expect(arrival(s)).toEqual([['ambusher', true]]);
   });
 });
 

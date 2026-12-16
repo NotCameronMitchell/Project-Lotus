@@ -369,3 +369,51 @@ export function proxyTotals(ps: readonly ProxyMetrics[]): { wakesPerRound: numbe
     sheetsPerDuel: done.reduce((x, p) => x + p.orderSheets, 0) / Math.max(1, done.length),
   };
 }
+
+/** Duels at least this long count toward the long tail (P6b review: 50 and 70 turns, against TURN_CAP 80). */
+export const LONG_DUEL_TURNS = [50, 70] as const;
+
+export interface TurnSpread {
+  n: number;
+  avg: number;
+  p50: number;
+  p90: number;
+  p95: number;
+  p99: number;
+  max: number;
+  /** Share of duels with at least 50 / 70 turns (LONG_DUEL_TURNS). */
+  atLeast50: number;
+  atLeast70: number;
+}
+
+/**
+ * The spread of duel lengths in turns (both sims; P6b review). The average alone hid a tail
+ * of 50-80-turn duels that the 40-card decks brought, some ending at the turn-80 cap (R-T7).
+ * Percentiles are nearest-rank on the sorted list (index floor(n × q)), as the sims' other ones.
+ */
+export function turnSpread(turns: readonly number[]): TurnSpread {
+  const t = [...turns].sort((a, b) => a - b);
+  const n = t.length;
+  const at = (q: number): number => (n ? t[Math.min(n - 1, Math.floor(n * q))] : 0);
+  const share = (k: number): number => (n ? t.filter((x) => x >= k).length / n : 0);
+  return {
+    n,
+    avg: n ? t.reduce((a, b) => a + b, 0) / n : 0,
+    p50: at(0.5),
+    p90: at(0.9),
+    p95: at(0.95),
+    p99: at(0.99),
+    max: n ? t[n - 1] : 0,
+    atLeast50: share(LONG_DUEL_TURNS[0]),
+    atLeast70: share(LONG_DUEL_TURNS[1]),
+  };
+}
+
+/** One report line for `turnSpread`. */
+export function turnSpreadLine(label: string, x: TurnSpread): string {
+  const p = (v: number) => `${(100 * v).toFixed(1)}%`;
+  return (
+    `${label}: avg ${x.avg.toFixed(2)}, p50 ${x.p50}, p90 ${x.p90}, p95 ${x.p95}, p99 ${x.p99}, max ${x.max} | ` +
+    `>= ${LONG_DUEL_TURNS[0]} turns ${p(x.atLeast50)}, >= ${LONG_DUEL_TURNS[1]} turns ${p(x.atLeast70)} (${x.n} duels)`
+  );
+}

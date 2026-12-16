@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { applyAction, assumedAnswer, getCardDef as getDef, validateAction, whoMustAct } from '../../engine';
+import { applyAction, assumedAnswer, getCardDef as getDef, getCastableCards as engineCastable, getPlayableShrines as engineShrines, validateAction, whoMustAct } from '../../engine';
 import type { Action, BudItem, DuelState, GameEvent } from '../../engine';
 import { build, uidIn, useTestDb } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
@@ -10,6 +10,10 @@ import {
   decideDrop,
   dragTargets,
   energyShortfall,
+  enemyNameRowCrowded,
+  enemyStatsCrowded,
+  getCastableCards,
+  getPlayableShrines,
   groupShrines,
   incomingDamage,
   mulliganDrawCount,
@@ -72,6 +76,23 @@ describe('mulliganDrawCount', () => {
     expect(mulliganDrawCount(s)).toBe(6);
     s.players.player.mulligans = 2;
     expect(mulliganDrawCount(s)).toBe(5);
+  });
+});
+
+describe('castable queries (PF-01)', () => {
+  it('match the engine and are worked out once per duel state', () => {
+    const s = setup({ player: { hand: ['ember_imp', 'moss_bear', 'shrine_bloom'], shrines: ['shrine_ember', 'shrine_ember'] } });
+    expect([...getCastableCards(s, 'player')]).toEqual(engineCastable(s, 'player'));
+    expect([...getPlayableShrines(s, 'player')]).toEqual(engineShrines(s, 'player'));
+    expect(getCastableCards(s, 'player')).toBe(getCastableCards(s, 'player'));
+    expect(getPlayableShrines(s, 'player')).toBe(getPlayableShrines(s, 'player'));
+    expect(getCastableCards(s, 'enemy')).not.toBe(getCastableCards(s, 'player'));
+    // A new state (after any action) asks the engine again.
+    const bloom = uidIn(s, 'player', 'hand', 'shrine_bloom');
+    const next = applyAction(s, { type: 'playShrine', player: 'player', uid: bloom });
+    expect(getPlayableShrines(next, 'player')).toEqual([]);
+    expect(getCastableCards(next, 'player')).not.toBe(getCastableCards(s, 'player'));
+    expect([...getCastableCards(next, 'player')]).toEqual(engineCastable(next, 'player'));
   });
 });
 
@@ -945,5 +966,41 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
         for (const r of [declined, cant]) expect(r.events.some((e) => e.type === 'nipped')).toBe(true);
       });
     });
+  });
+});
+
+describe('enemyStatsCrowded (WP-21: the Till dawn pill drops its label beside a wide opponent chip)', () => {
+  const side = (hand: number, deck: number, fallen: number, extra: Partial<{ pool: Array<'bloom' | 'any'>; extraTurns: number }> = {}) => {
+    const cards = (n: number) => Array.from({ length: n }, (_, i) => ({ uid: `c${i}`, defId: 'shrine_tide', owner: 'enemy' as const }));
+    return { hand: cards(hand), deck: cards(deck), graveyard: cards(fallen), pool: extra.pool ?? [], extraTurns: extra.extraTurns ?? 0 };
+  };
+
+  it('four digits or fewer keep the label (the 24-card decks before WP-21 rarely went past it)', () => {
+    expect(enemyStatsCrowded(side(7, 17, 0))).toBe(false);
+    expect(enemyStatsCrowded(side(5, 9, 9))).toBe(false);
+    expect(enemyStatsCrowded(side(3, 12, 8))).toBe(false);
+  });
+
+  it('five or six digits (a 40-card deck mid-duel) drop it', () => {
+    expect(enemyStatsCrowded(side(7, 18, 10))).toBe(true);
+    expect(enemyStatsCrowded(side(10, 33, 25))).toBe(true);
+    expect(enemyStatsCrowded(side(0, 18, 10))).toBe(true);
+  });
+
+  it('floating energy or an extra turn (one more chip on the row) drop it too', () => {
+    expect(enemyStatsCrowded(side(2, 9, 1, { pool: ['bloom'] }))).toBe(true);
+    expect(enemyStatsCrowded(side(2, 9, 1, { extraTurns: 1 }))).toBe(true);
+  });
+});
+
+describe('enemyNameRowCrowded (WP14-PHONE-06: an elite or boss name row with a relic)', () => {
+  it('an elite or a boss with a relic drops the Till dawn label', () => {
+    expect(enemyNameRowCrowded('elite', ['orchard_blessing'])).toBe(true);
+    expect(enemyNameRowCrowded('boss', ['deepwater_mirror'])).toBe(true);
+  });
+
+  it('a normal opponent, or one without relics, keeps it', () => {
+    expect(enemyNameRowCrowded('normal', ['orchard_blessing'])).toBe(false);
+    expect(enemyNameRowCrowded('elite', [])).toBe(false);
   });
 });

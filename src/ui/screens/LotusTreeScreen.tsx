@@ -5,6 +5,7 @@ import type { MetaState } from '../../engine';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
 import { TopBar } from '../components/TopBar';
+import { metaMoment } from './parts/moments';
 import './screens.css';
 
 function LevelPips({ level, max }: { level: number; max: number }) {
@@ -47,7 +48,10 @@ function UpgradeNode({ def, meta }: { def: UpgradeDef; meta: MetaState }) {
             size="sm"
             block
             disabled={!affordable}
-            onClick={() => actions.buyUpgrade(def.id)}
+            onClick={() => {
+              metaMoment('tree.grow');
+              actions.buyUpgrade(def.id);
+            }}
             data-testid={`buy-${def.id}`}
             aria-label={`${level === 0 ? 'Grow' : 'Grow further'}: ${def.name} for ${cost} petals`}
           >

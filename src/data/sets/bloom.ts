@@ -6,7 +6,7 @@ import { BL, cost, fx, on, tgt, spirit, rite, talisman } from '../builders';
  *
  * Bloom is being toned down this release, so these cards are costed fairly
  * (at or under the stat curve). Their strength is synergy rather than raw
- * stats: Sprout token makers, "whenever another spirit arrives" payoffs
+ * stats: Greenling token makers, "whenever another spirit arrives" payoffs
  * (allyArrive), shrine ramp and temporary energy (addEnergy), and Canopy.
  * Weaknesses kept on purpose: no removal, no card draw, no evasion.
  */

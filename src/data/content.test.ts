@@ -16,7 +16,12 @@ import { describeAbility } from './text';
 import { on, fx, talisman as mkTalisman } from './builders';
 import { effectsSpeed, isHarmful, isWindsownCard, riteSpeed, usesGroup } from './speed';
 import { SMALL_HOURS_SET } from './sets/budding';
+import { UNLOCKS, UPGRADES } from '../run/meta';
 import V02_CARD_IDS from './fixtures/v02-card-ids.json';
+import PRE_WP21_DECKS_JSON from './fixtures/opponent-decks-pre-wp21.json';
+
+/** The opponent decks before WP-21 grew them to 40 cards (frozen). */
+const PRE_WP21_DECKS = PRE_WP21_DECKS_JSON as { about: string; decks: Record<string, Record<string, number>> };
 
 /*
  * The data tests of plan 3.5 (WP-04): rite speed, the Windsown keyword, the Spur
@@ -101,8 +106,16 @@ const RENAMED: Record<string, string> = {
   st_gatelion_guardian: 'A Snarl Carved in Rock',
   ec_mu_gloomfeather_owlet: 'One Soft Question',
 };
+/**
+ * Renamed at the Drop 1 close (0b.7's release clearance): these v0.2 names were exact Magic card
+ * names (Orchard Warden, Sprout). Ids stay, so saves load.
+ */
+const CLEARANCE_RENAMED: Record<string, string> = {
+  orchard_warden: 'The Pear-Minder',
+  token_sprout: 'Greenling',
+};
 /** New or renamed cards: the names 0b's rules 3–6 apply to. */
-const NEW_OR_RENAMED = CARDS.filter((c) => c.id in RENAMED || SMALL_HOURS_IDS.has(c.id));
+const NEW_OR_RENAMED = CARDS.filter((c) => c.id in RENAMED || c.id in CLEARANCE_RENAMED || SMALL_HOURS_IDS.has(c.id));
 
 // ---------------------------------------------------------------------------
 // Ids and names (plan 0b, 3.1)
@@ -118,6 +131,23 @@ describe('ids and renames', () => {
   it('applies the 51 card renames of 0b', () => {
     expect(Object.keys(RENAMED)).toHaveLength(51);
     for (const [id, name] of Object.entries(RENAMED)) expect(card(id).name, id).toBe(name);
+  });
+
+  it('the release clearance renames (0b.7): no player-visible name equals a Magic card it hit', () => {
+    for (const [id, name] of Object.entries(CLEARANCE_RENAMED)) expect(card(id).name, id).toBe(name);
+    expect(UPGRADES.find((u) => u.id === 'wandering_eye')?.name).toBe('Seed Swap');
+    // The exact Scryfall hits of the Drop 1 clearance, and the token's old name in rules text.
+    const hits = ['orchard warden', 'sprout', 'wandering eye'];
+    const names = [
+      ...CARDS.map((c) => c.name),
+      ...RELICS.map((r) => r.name),
+      ...OPPONENTS.flatMap((o) => [o.name, o.title]),
+      ...UPGRADES.map((u) => u.name),
+      ...UNLOCKS.map((u) => u.name),
+    ];
+    for (const n of names) expect(hits, n).not.toContain(n.toLowerCase());
+    for (const c of CARDS) expect(describeCard(c).join(' '), c.id).not.toMatch(/\bSprout token/);
+    for (const r of RELICS) expect(r.text, r.id).not.toMatch(/\bSprout token/);
   });
 
   it('the follow-up text edits of 0b: no "unfurl" in flavour, no sleep word on a spirit', () => {
@@ -590,7 +620,7 @@ describe('lengths and uniqueness (0b.5, 3.5)', () => {
       expect(KEYWORD_INFO[k].name.length, k).toBeLessThanOrEqual(12);
       expect(KEYWORD_INFO[k].text.length, k).toBeLessThanOrEqual(120);
     }
-    expect(NEW_OR_RENAMED).toHaveLength(51 + 17);
+    expect(NEW_OR_RENAMED).toHaveLength(51 + 17 + 2);
     for (const c of NEW_OR_RENAMED) expect(c.name.length, c.name).toBeLessThanOrEqual(24);
   });
 
@@ -682,7 +712,9 @@ describe('rule 0b.6: distinct within our own content', () => {
     const tokenNames = CARDS.filter((c) => c.token).map((c) => c.name.toLowerCase());
     for (const c of NEW_OR_RENAMED) {
       const n = c.name.toLowerCase();
-      for (const t of [...RESERVED_TERMS, ...tokenNames, 'petal']) expect(n.includes(t), `${c.name} contains "${t}"`).toBe(false);
+      // A renamed token is checked against the other token names.
+      const others = tokenNames.filter((t) => t !== n);
+      for (const t of [...RESERVED_TERMS, ...others, 'petal']) expect(n.includes(t), `${c.name} contains "${t}"`).toBe(false);
     }
   });
 
@@ -768,7 +800,8 @@ describe('opponent decks (plan 3.4)', () => {
     expect(count(opp('old_ruo').deck, 'ripple_mote')).toBe(2);
     expect(count(opp('old_ruo').deck, 'bd_what_the_heron_asks')).toBe(1);
     expect(count(opp('murkwhisper').deck, 'ripple_mote')).toBe(0);
-    expect(count(opp('murkwhisper').deck, 'bd_silt_settles_over_it')).toBe(1);
+    // WP-09 took Murkwhisper's second Silt (P6b review's option): the swap holds, with a copy more.
+    expect(count(opp('murkwhisper').deck, 'bd_silt_settles_over_it')).toBeGreaterThanOrEqual(1);
     const ferry = opp('pale_ferryman').deck;
     expect(count(ferry, 'ti_wavecrest_seal') + count(ferry, 'nightshade_stalker')).toBe(0);
     expect(count(ferry, 'bd_before_it_opens') + count(ferry, 'bd_silt_settles_over_it')).toBe(2);
@@ -778,18 +811,77 @@ describe('opponent decks (plan 3.4)', () => {
     expect(count(sov, 'bd_before_it_opens') + count(sov, 'bd_mouth_of_the_koi')).toBe(2);
   });
 
-  it('deck sizes and shrine counts are unchanged from v0.2', () => {
-    const v02: Record<string, [number, number]> = {
-      sprig: [24, 10], old_ruo: [24, 10], ashlet: [23, 11], gloam: [24, 10], brother_cairn: [24, 10],
-      lady_nenuphar: [26, 11], murkwhisper: [24, 11], cindergrave: [24, 10], warden_thistle: [25, 11], ozul: [25, 9],
-      pale_ferryman: [26, 10], grandmother_hollyhock: [26, 11], lady_sootveil: [26, 10], vesperine: [28, 11],
-      sunken_sovereign: [27, 11], stone_abbot: [27, 10],
+  it('deck sizes and shrine counts: 40-card decks since WP-21 (v0.2 had 23-28 cards, 9-11 shrines)', () => {
+    const sizes: Record<string, [number, number]> = {
+      sprig: [40, 16], old_ruo: [40, 17], ashlet: [40, 16], gloam: [40, 17], brother_cairn: [40, 17],
+      lady_nenuphar: [40, 17], murkwhisper: [40, 17], cindergrave: [40, 17], warden_thistle: [40, 16], ozul: [40, 16],
+      pale_ferryman: [40, 17], grandmother_hollyhock: [40, 17], lady_sootveil: [40, 17], vesperine: [41, 17],
+      sunken_sovereign: [41, 17], stone_abbot: [41, 17],
     };
-    expect(OPPONENTS.map((o) => o.id).sort()).toEqual(Object.keys(v02).sort());
+    expect(OPPONENTS.map((o) => o.id).sort()).toEqual(Object.keys(sizes).sort());
     for (const o of OPPONENTS) {
       const shrines = o.deck.filter((id) => card(id).type === 'shrine').length;
-      expect([o.deck.length, shrines], o.id).toEqual(v02[o.id]);
+      expect([o.deck.length, shrines], o.id).toEqual(sizes[o.id]);
     }
+  });
+
+  it('each deck keeps its identity: every pre-WP-21 card stays with at least as many copies, and each element keeps its share of the shrines', () => {
+    const pre = PRE_WP21_DECKS.decks;
+    expect(Object.keys(pre).sort()).toEqual(OPPONENTS.map((o) => o.id).sort());
+    for (const o of OPPONENTS) {
+      for (const [id, n] of Object.entries(pre[o.id])) expect(count(o.deck, id), `${o.id}: ${id}`).toBeGreaterThanOrEqual(n);
+      // Two-element decks: the basic-shrine split stays within one shrine of the old proportion.
+      if (o.elements.length === 2) {
+        const [a, b] = o.elements.map((e) => `shrine_${e}`);
+        const oldShare = pre[o.id][a] / (pre[o.id][a] + pre[o.id][b]);
+        const basics = count(o.deck, a) + count(o.deck, b);
+        expect(Math.abs(count(o.deck, a) - oldShare * basics), o.id).toBeLessThanOrEqual(1);
+      }
+      // Dual shrines scale up with the deck (never fewer, at most 3).
+      const duals = o.deck.filter((id) => card(id).type === 'shrine' && !card(id).basic);
+      const oldDuals = Object.entries(pre[o.id]).filter(([id]) => card(id).type === 'shrine' && !card(id).basic).reduce((s, [, n]) => s + n, 0);
+      expect(duals.length, o.id).toBeGreaterThanOrEqual(oldDuals);
+      expect(duals.length, o.id).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('the starter decks (Sprig, Ashlet) stay Handsown-heavy: no Windsown card was added, and their Windsown share did not grow', () => {
+    for (const id of ['sprig', 'ashlet']) {
+      const o = opp(id);
+      const pre = PRE_WP21_DECKS.decks[id];
+      const ws = (ids: string[]) => ids.filter((x) => isWindsownCard(card(x)));
+      const spellsOf = (ids: string[]) => ids.filter((x) => card(x).type !== 'shrine');
+      const preIds = Object.entries(pre).flatMap(([x, n]) => Array.from({ length: n }, () => x));
+      for (const x of new Set(ws(o.deck))) expect(pre[x], `${id}: ${x} is a new Windsown card`).toBeGreaterThan(0);
+      expect(ws(o.deck).length / spellsOf(o.deck).length, id).toBeLessThanOrEqual(ws(preIds).length / spellsOf(preIds).length + 1e-9);
+    }
+  });
+
+  it('every deck keeps its Small Hours cards (plan 3.4), may scale their copies up, and gained none but the 3.4 Spur picks', () => {
+    // WP-21's "copies scale up" applies to them too (P6b review: at one copy in 40 the Nip
+    // showcase of Old Ruo and Murkwhisper came up 40% less often); WP-09 may take a second copy.
+    // The 3.4 Spur picks (WP-09): one Spur card each for Hollyhock, Sootveil and the Abbot.
+    const SPUR_PICKS: Record<string, string> = {
+      grandmother_hollyhock: 'bd_where_the_bees_winter',
+      lady_sootveil: 'bd_the_wick_trimmer',
+      stone_abbot: 'bd_the_bridge_sitter',
+    };
+    for (const o of OPPONENTS) {
+      const pre = PRE_WP21_DECKS.decks[o.id];
+      for (const [x, n] of Object.entries(pre)) if (SMALL_HOURS_IDS.has(x)) expect(count(o.deck, x), `${o.id}: ${x}`).toBeGreaterThanOrEqual(n);
+      for (const x of new Set(o.deck.filter((id) => SMALL_HOURS_IDS.has(id)))) {
+        if (SPUR_PICKS[o.id] === x) expect(count(o.deck, x), `${o.id}: ${x}`).toBe(1);
+        else expect(pre[x] ?? 0, `${o.id}: ${x} is a new Small Hours card`).toBeGreaterThan(0);
+      }
+    }
+    // The four 3.4 swaps are still in place.
+    const has = (id: string, card: string) => expect(opp(id).deck, `${id}: ${card}`).toContain(card);
+    has('old_ruo', 'bd_what_the_heron_asks');
+    has('murkwhisper', 'bd_silt_settles_over_it');
+    has('pale_ferryman', 'bd_before_it_opens');
+    has('pale_ferryman', 'bd_silt_settles_over_it');
+    has('sunken_sovereign', 'bd_before_it_opens');
+    has('sunken_sovereign', 'bd_mouth_of_the_koi');
   });
 
   it('every elite and boss deck holds at least 2 Windsown cards (rites or keyword spirits)', () => {

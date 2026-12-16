@@ -49,16 +49,20 @@ export const MAX_RESPONSE_CANDIDATES = 6;
 export function limitsFor(state: DuelState): Limits {
   const n = state.players.player.spirits.length + state.players.enemy.spirits.length;
   const f = Math.min(1, 14 / Math.max(1, n));
+  // WP-09: past 48 spirits (token floods in long stalls) the floors shrink too, as every
+  // simulated action costs more there; one decision stays under 8.4's 250 ms.
+  const crowd = Math.min(1, 48 / Math.max(1, n));
+  const floor = (x: number): number => Math.round(x * crowd);
   return {
-    mainBudget: Math.max(80, Math.round(260 * f)),
+    mainBudget: Math.max(floor(80), Math.round(260 * f)),
     attackEvals: Math.max(8, Math.round(36 * f)),
-    attackBudget: Math.max(150, Math.round(600 * f)),
+    attackBudget: Math.max(floor(150), Math.round(600 * f)),
     verify: n > 24 ? 2 : 4,
     crack: n > 24 ? 1 : n > 16 ? 2 : 3,
-    blockBudget: Math.max(35, Math.round(80 * f)),
+    blockBudget: Math.max(floor(35), Math.round(80 * f)),
     rescore: Math.max(2, Math.round(8 * f)),
     gainEvals: Math.max(5, Math.round(10 * f)),
-    responseBudget: Math.max(30, Math.round(90 * f)),
+    responseBudget: Math.max(floor(30), Math.round(90 * f)),
     orderBudget: ORDER_BUDGET,
     stakeBudget: STAKE_BUDGET,
     aimBudget: AIM_BUDGET,

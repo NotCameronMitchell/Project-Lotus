@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { withPress } from '../feel/press';
 import { useStore } from '../store';
 
 export interface TopBarProps {
@@ -21,7 +22,7 @@ export function TopBar({ title, onBack, backLabel = 'Back', petals, right, class
     <header class={`topbar ${cls ?? ''}`}>
       <div class="topbar-side topbar-left">
         {onBack && (
-          <button type="button" class="icon-btn topbar-back" aria-label={backLabel} title={backLabel} onClick={onBack} data-testid="topbar-back">
+          <button type="button" class="icon-btn topbar-back" aria-label={backLabel} title={backLabel} onClick={withPress(onBack, { sound: 'ui.back' })} data-testid="topbar-back">
             <span aria-hidden="true">‹</span>
           </button>
         )}

@@ -5,7 +5,7 @@
  *   npm run build && npm run smoke
  *
  * Serves the built app (dist/) with `vite preview` on a free port, then plays it
- * through real taps: Settings (fast animations) → New run → 14 Sowing picks →
+ * through real taps: Settings (fast animations) → New run → 23 Sowing picks →
  * The Moonpath → duels played by a simple tap-bot (shrine, affordable casts with
  * targets, attack with everything, no blocks, end turn) → Continue → Harvest
  * (card, relic if offered, continue) → another duel. A reload mid-duel must
@@ -54,6 +54,10 @@
  * through `enemyAction`, Unfurl), Slip in on the enemy's turn, a Spur with a
  * target, Till dawn, Light sleep, the auto-end ring and the decision-beat scene.
  *
+ * PF-01 (WP-15): a throttled perf trace (`SMOKE_SCENES=perf` alone): the same AI-vs-AI duel
+ * with the AI in the worker and in-thread, then a run's first duel at 4× CPU throttle for 10
+ * turns with no long task over 100 ms and the AI's decision times logged (scenes.mjs).
+ *
  * Layout: this runner; scripts/smoke/common.mjs (paths, server, page helpers),
  * run.mjs (the meta screens), duel.mjs (the duel bots), scenes.mjs (the scenes).
  *
@@ -84,7 +88,7 @@ import {
   waitForHttp,
 } from './smoke/common.mjs';
 import { Smoke, webkitHaptics } from './smoke/run.mjs';
-import { Scenes } from './smoke/scenes.mjs';
+import { IOS_TICKS, Scenes } from './smoke/scenes.mjs';
 
 const ONLY = process.env.SMOKE_ONLY ?? '';
 
@@ -104,6 +108,22 @@ function phoneContext(browser, [vw, vh]) {
     userAgent:
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
   });
+}
+
+/**
+ * WP-10 (6.11): an iPhone on iOS 18 as far as the haptics can tell (its user agent and the switch
+ * control, `IOS_TICKS`), in Chromium, since WebKit is not installed here.
+ */
+async function iosContext(browser, [vw, vh]) {
+  const context = await browser.newContext({
+    viewport: { width: vw, height: vh },
+    deviceScaleFactor: 3,
+    isMobile: true,
+    hasTouch: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  });
+  await context.addInitScript(IOS_TICKS);
+  return context;
 }
 
 /** Plan 8.3 (WP-06): the production bundle holds no `__lotusDev` (the dev hooks are smoke-only). */
@@ -211,6 +231,42 @@ async function main() {
         const scenes = new Scenes(page, sceneUrl, viewport);
         await Promise.race([
           scenes.run().catch(async (err) => {
+            await scenes.failureReport();
+            throw err;
+          }),
+          timeout,
+        ]);
+        await context.close();
+      }
+      const only = (process.env.SMOKE_SCENES ?? '').split(',').filter(Boolean);
+      if (only.length === 0 || only.includes('perf')) {
+        // PF-01 / 2.5: the throttled perf trace, in a fresh page of its own.
+        const viewport = [390, 844];
+        const context = await phoneContext(browser, viewport);
+        const page = await context.newPage();
+        page.setDefaultTimeout(30_000);
+        const scenes = new Scenes(page, sceneUrl, viewport);
+        scenes.tag = 'perf-390x844';
+        scenes.shotPrefix = 'perf-';
+        await Promise.race([
+          scenes.perfTrace().catch(async (err) => {
+            await scenes.failureReport();
+            throw err;
+          }),
+          timeout,
+        ]);
+        await context.close();
+      }
+      if (only.length === 0 || only.includes('iosTicks')) {
+        const viewport = [390, 844];
+        const context = await iosContext(browser, viewport);
+        const page = await context.newPage();
+        page.setDefaultTimeout(20_000);
+        const scenes = new Scenes(page, sceneUrl, viewport);
+        scenes.tag = 'ios-390x844';
+        scenes.shotPrefix = 'scene-ios-';
+        await Promise.race([
+          scenes.iosChoiceTicks().catch(async (err) => {
             await scenes.failureReport();
             throw err;
           }),

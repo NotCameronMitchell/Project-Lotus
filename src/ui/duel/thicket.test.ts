@@ -29,6 +29,7 @@ import {
   rakeStart,
   shownBlocks,
   tapForBlock,
+  dragForBlock,
   thicketChip,
   toggleAttacker,
 } from './thicket';
@@ -137,6 +138,30 @@ describe('Thickets (5.6, R-K1/R-K2)', () => {
     expect(ok.error).toBeUndefined();
     const bad = tapForBlock(s, tapForBlock(s, ok.plan, pup, true).plan, heron, false);
     expect(bad.plan.blocks).toEqual(ok.plan.blocks);
+  });
+
+  it('drag-to-join (P4-PROD-07): a spirit dragged onto an attacker pairs, joins its Thicket, moves, or refuses with the reason', () => {
+    const s = enemyAttacks(
+      { player: { spirits: ['moss_bear', 'tall_willow', 'cinder_pup'] }, enemy: { spirits: ['big_oak', 'mist_heron'] } },
+      ['big_oak', 'mist_heron'],
+    );
+    const [bear, willow, pup] = ['moss_bear', 'tall_willow', 'cinder_pup'].map((d) => uidIn(s, 'player', 'spirits', d));
+    const [oak, heron] = ['big_oak', 'mist_heron'].map((d) => uidIn(s, 'enemy', 'spirits', d));
+    let p = dragForBlock(s, EMPTY_BLOCK_PLAN, bear, oak).plan;
+    expect(p.blocks).toEqual({ [bear]: oak });
+    // A second spirit dragged onto the same attacker joins the Thicket (as two taps would).
+    p = dragForBlock(s, p, willow, oak).plan;
+    expect(p.blocks).toEqual({ [bear]: oak, [willow]: oak });
+    expect(thicketChip(s, p.blocks, oak)?.text).toBe('Thicket ×2 · 5 vs 7');
+    // Dropped on the attacker it already blocks: no change (a tap would unassign it).
+    expect(dragForBlock(s, p, bear, oak).plan.blocks).toEqual(p.blocks);
+    // Dragged onto another attacker: it moves there.
+    p = dragForBlock(s, p, willow, heron).plan;
+    expect(p.blocks).toEqual({ [bear]: oak, [willow]: heron });
+    // An illegal pairing keeps the plan and gives the reason.
+    const bad = dragForBlock(s, p, pup, heron);
+    expect(bad.error).toBe('Needs Drift or Canopy to block it.');
+    expect(bad.plan).toBe(p);
   });
 
   it('tapping an assigned blocker unassigns it; the declared blocks show at Brink for either side', () => {
@@ -305,6 +330,66 @@ describe('the Rake sheet (5.6, R-K6–R-K8)', () => {
     expect(rakeModel(s, boar, split)).toMatchObject({ toPlayer: 2, left: 0, valid: true });
     // Clearing a blocker below lethal clears the player row too.
     expect(rakeClear(split, pebble)).toEqual({ blockers: { [pup]: 2 }, toPlayer: 0 });
+  });
+
+  it('a split you stored keeps the chip while it is still valid, even when the Rake no longer matters (K103-R1)', () => {
+    const s = youAttack({ player: { hand: ['zap'], spirits: ['thorn_boar'] }, enemy: { spirits: ['cinder_pup', 'pebble'] } }, ['thorn_boar'], [
+      ['cinder_pup', 0, 'thorn_boar'],
+      ['pebble', 0, 'thorn_boar'],
+    ]);
+    const boar = uidIn(s, 'player', 'spirits', 'thorn_boar');
+    const pup = uidIn(s, 'enemy', 'spirits', 'cinder_pup');
+    const pebble = uidIn(s, 'enemy', 'spirits', 'pebble');
+    expect(rakeAttackers(s)).toEqual([]);
+    // Pup 1 and Pebble 4 (only the Pebble falls): stored, so the chip stays to see and change it.
+    const t = applyAction(s, rakeAction(boar, { blockers: { [pup]: 1, [pebble]: 4 }, toPlayer: 0 }));
+    expect(rakeAttackers(t)).toEqual([boar]);
+    expect(rakeStart(t, boar)).toEqual({ blockers: { [pup]: 1, [pebble]: 4 }, toPlayer: 0 });
+  });
+
+  it('Everlasting blockers (K1-03): Auto and the Glimpse kill what can fall, and the chip reads R-K6 without them', () => {
+    // Your Big Oak (5) into his Ever Golem (Everlasting, cost 3), Moss Bear (3), Cinder Pup (2) and Pebble (1).
+    const s = youAttack(
+      { player: { hand: ['zap'], spirits: ['big_oak'] }, enemy: { spirits: ['ever_golem', 'moss_bear', 'cinder_pup', 'pebble'] } },
+      ['big_oak'],
+      [
+        ['ever_golem', 0, 'big_oak'],
+        ['moss_bear', 0, 'big_oak'],
+        ['cinder_pup', 0, 'big_oak'],
+        ['pebble', 0, 'big_oak'],
+      ],
+    );
+    const oak = uidIn(s, 'player', 'spirits', 'big_oak');
+    const [golem, bear, pup, pebble] = ['ever_golem', 'moss_bear', 'cinder_pup', 'pebble'].map((id) => uidIn(s, 'enemy', 'spirits', id));
+    expect([s.phase, s.priority]).toEqual(['brink', 'player']);
+    // 5 < 3 + 2 + 1 (the Golem left out): the Rake matters.
+    expect(rakeAttackers(s)).toEqual([oak]);
+    // The sheet starts on the default: the Bear and the Pup fall; nothing is wasted on the Golem.
+    const auto = { blockers: { [golem]: 0, [bear]: 3, [pup]: 2, [pebble]: 0 }, toPlayer: 0 };
+    expect(rakeStart(s, oak)).toEqual(auto);
+    // A split of yours on the Golem, then Auto (the sheet's reset): back to the default.
+    let split = { blockers: {}, toPlayer: 0 };
+    for (let i = 0; i < 5; i++) split = rakeAdd(s, oak, split, golem);
+    const chosen = applyAction(s, rakeAction(oak, split));
+    expect(rakeStart(chosen, oak).blockers[golem]).toBe(5);
+    expect(rakeStart({ ...chosen, combat: { ...chosen.combat!, rake: {} } }, oak)).toEqual(auto);
+    // The Glimpse shows the same: 🥀 on the Bear and the Pup, no mark on the Golem or the Pebble.
+    const g = glimpseFor(s)!;
+    expect([bear, pup].map((u) => glimpseMarkText(g.marks[u]))).toEqual(['🥀', '🥀']);
+    expect(g.marks[golem]).toBeUndefined();
+    expect(g.marks[pebble]).toBeUndefined();
+  });
+
+  it('Everlasting in your Thicket (K1-03): the Glimpse shows his default Rake killing your other blocker', () => {
+    // His Cinder Pup (2) attacks; you plan your Ever Golem (cost 3) and Pebble on it.
+    const s = enemyAttacks({ player: { spirits: ['ever_golem', 'pebble'] }, enemy: { spirits: ['cinder_pup'] } }, ['cinder_pup']);
+    const golem = uidIn(s, 'player', 'spirits', 'ever_golem');
+    const pebble = uidIn(s, 'player', 'spirits', 'pebble');
+    const pup = uidIn(s, 'enemy', 'spirits', 'cinder_pup');
+    const g = glimpseFor(s, { [golem]: pup, [pebble]: pup })!;
+    expect(glimpseMarkText(g.marks[pebble])).toBe('🥀');
+    expect(g.marks[golem]).toBeUndefined();
+    expect(glimpseMarkText(g.marks[pup])).toBe('🥀');
   });
 
   it('no chip on their turn, between the blows, or outside Brink', () => {

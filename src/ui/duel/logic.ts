@@ -20,10 +20,10 @@ import {
   isWindsown,
   spurOptions,
   getCardDef,
-  getCastableCards,
+  getCastableCards as engineCastableCards,
   getEnergy,
   getEnergySources,
-  getPlayableShrines,
+  getPlayableShrines as enginePlayableShrines,
   getRelicDef,
   getSpiritView,
   getValidTargets,
@@ -32,7 +32,7 @@ import {
   validateAction,
   whoMustAct,
 } from '../../engine';
-import type { Action, BudItem, BudRow, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, ShrineInPlay, SpurOption, TargetRef, TriggerKind } from '../../engine';
+import type { Action, BudItem, BudRow, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, PlayerState, ShrineInPlay, SpurOption, TargetRef, TriggerKind } from '../../engine';
 import {
   BUTTON,
   HINT,
@@ -150,6 +150,26 @@ export interface ShrineGroup {
   /** A representative card def id (for details). */
   defId: string;
   uids: string[];
+}
+
+/**
+ * WP-21: with 40-card decks the opponent chip often needs 5 digits (hand 7, deck 18, Fallen
+ * pile 10), and at 390 the labelled Till dawn pill then leaves the recent plays no room. The
+ * pill drops its label (as it always does at 360) when the chip needs 5 or more digits, or
+ * when floating energy or an extra turn adds a chip to the row.
+ */
+export function enemyStatsCrowded(ps: Pick<PlayerState, 'hand' | 'deck' | 'graveyard' | 'pool' | 'extraTurns'>): boolean {
+  const digits = [ps.hand.length, ps.deck.length, ps.graveyard.length].reduce((n, v) => n + String(v).length, 0);
+  return digits >= 5 || ps.pool.length > 0 || ps.extraTurns > 0;
+}
+
+/**
+ * WP14-PHONE-06: an elite's or a boss's name row also holds the tier tag, a relic chip and the
+ * energy pips; beside the labelled Till dawn pill (390) the name kept about 15 px. The pill
+ * drops its label there too, so the name keeps a few letters before its ellipsis.
+ */
+export function enemyNameRowCrowded(tier: string, relics: readonly string[]): boolean {
+  return tier !== 'normal' && relics.length > 0;
 }
 
 /** Group shrines in play by the element(s) they produce: basics in wheel order, then duals. */
@@ -287,6 +307,30 @@ export function shortfallText(s: EnergyShortfall | null): string | null {
   if (parts.length === 0) return 'Not enough energy';
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
   return `Need ${list}`;
+}
+
+/**
+ * PF-01: the engine's castable/playable queries, remembered per duel state. Engine states
+ * are immutable (every action returns a new one), and a render asks the same question for
+ * every hand card (`handLook` → `checkPlay`), the bar and the End-turn ring: without this a
+ * 9-card hand ran the full castable scan ~20 times in one render at the throttled tier.
+ */
+type PlayQueries = Partial<Record<PlayerId, { castable?: readonly string[]; shrines?: readonly string[] }>>;
+const playQueries = new WeakMap<DuelState, PlayQueries>();
+function queriesOf(state: DuelState, player: PlayerId): { castable?: readonly string[]; shrines?: readonly string[] } {
+  let byPlayer = playQueries.get(state);
+  if (!byPlayer) playQueries.set(state, (byPlayer = {}));
+  return (byPlayer[player] ??= {});
+}
+/** `getCastableCards`, remembered for this state (don't mutate the result). */
+export function getCastableCards(state: DuelState, player: PlayerId): readonly string[] {
+  const q = queriesOf(state, player);
+  return (q.castable ??= engineCastableCards(state, player));
+}
+/** `getPlayableShrines`, remembered for this state (don't mutate the result). */
+export function getPlayableShrines(state: DuelState, player: PlayerId): readonly string[] {
+  const q = queriesOf(state, player);
+  return (q.shrines ??= enginePlayableShrines(state, player));
 }
 
 /** Can the player play this hand card now, and if not, why (player-facing text)? */
@@ -689,6 +733,8 @@ export interface BarButton {
 export interface BarModel {
   title: string;
   hint: string;
+  /** A shorter hint, shown instead when the title takes two lines and `hint` would be cut. */
+  hintShort?: string;
   tone: 'mine' | 'theirs' | 'alert' | 'target';
   primary: BarButton;
   secondary?: BarButton | null;
@@ -705,10 +751,30 @@ export interface BarInput {
   enemyName: string;
   /** Slip in is set (5.8). */
   slipIn: boolean;
+  /**
+   * Till dawn is set (5.8, R-P8): no pauses until your Dawn, so Slip in is not offered (the
+   * engine never wakes you under Till dawn; tap the pill again to cancel it).
+   */
+  tillDawn?: boolean;
   /** Attackers pre-selected in main1 (FC-05): the primary reads `Attack ×N`. */
   planned?: number;
   /** The Brink hint: the Glimpse summary (5.2), from the screen. */
   glimpse?: string | null;
+  /**
+   * Whether you hold an option on their turn (`holdsOption`), when the screen has worked it out
+   * after paint (PF-01); left out, it is worked out here.
+   */
+  option?: boolean;
+}
+
+/**
+ * AF-08/AF-09: the duel has ended, but its last blow and the finisher are still playing. Until
+ * the result card shows, the bar keeps the moment before the end (`model` is the bar of the
+ * last state without a winner, or the staged one): its title, no hint, and a disabled `Wait`.
+ * No "Victory!" or "Defeat" and no Continue while the blow has not landed on screen.
+ */
+export function finishPendingBar(model: BarModel): BarModel {
+  return { ...model, hint: '', thinking: false, primary: { action: 'wait', label: BUTTON.wait, disabled: true }, secondary: null };
 }
 
 /** The day-track dot of a phase (FC-13); trigger-only says light the nearest dot. */
@@ -770,7 +836,7 @@ function momentTitle(s: DuelState, enemyName: string): string | null {
  * your say, the enemy acting (its turn, a decision beat, its blocks) and your quiet main.
  * Attack and block modes and the drag overlays are added by the screen.
  */
-export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = null }: BarInput): BarModel {
+export function barModel({ state: s, enemyName, slipIn, tillDawn = false, planned = 0, glimpse = null, option: knownOption }: BarInput): BarModel {
   const dot = dayDot(s);
   const wait = (label: string = BUTTON.wait): BarButton => ({ action: 'wait', label, disabled: true });
   if (s.winner || s.phase === 'ended') {
@@ -825,6 +891,7 @@ export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = n
       return {
         title: buddingTitle(top.name, uiLabel(top.targetLabel, enemyName)),
         hint,
+        ...(hint === HINT.budding ? { hintShort: HINT.buddingShort } : {}),
         tone: top.controller === 'enemy' ? 'alert' : 'mine',
         primary,
         dayDot: dot,
@@ -857,17 +924,21 @@ export function barModel({ state: s, enemyName, slipIn, planned = 0, glimpse = n
         dayDot: dot,
       };
     }
-    // Their turn. Slip in when you hold an option (a one-shot stop, 5.8).
-    const option = holdsOption(s);
-    const primary: BarButton = slipIn
-      ? { action: 'slipIn', label: BUTTON.slipIn, pressed: true }
-      : option
-        ? { action: 'slipIn', label: BUTTON.slipIn }
-        : { ...wait(BUTTON.enemyTurn), fastForward: true };
+    // Their turn. Slip in when you hold an option (a one-shot stop, 5.8); under Till dawn
+    // nothing wakes you, so it isn't offered (WP14-PHONE-01) and the hint says why.
+    const option = !tillDawn && (knownOption ?? holdsOption(s));
+    const primary: BarButton =
+      slipIn && !tillDawn
+        ? { action: 'slipIn', label: BUTTON.slipIn, pressed: true }
+        : option
+          ? { action: 'slipIn', label: BUTTON.slipIn }
+          : { ...wait(BUTTON.enemyTurn), fastForward: true };
     const atSay = s.priority === 'enemy' || !!choice;
+    // K25: Slip in explains itself in place while it is offered and not pressed (0b reminder).
+    const idle = s.phase === 'declareAttackers' ? HINT.choosingAttackers : option ? HINT.slipInOffer : HINT.casting;
     return {
       title: momentTitle(s, enemyName) ?? theirTurn(enemyName),
-      hint: slipIn ? HINT.slipInSet : atSay ? considers(enemyName) : s.phase === 'declareAttackers' ? HINT.choosingAttackers : HINT.casting,
+      hint: tillDawn ? HINT.tillDawnSet : slipIn ? HINT.slipInSet : atSay ? considers(enemyName) : idle,
       tone: 'theirs',
       primary,
       thinking: true,

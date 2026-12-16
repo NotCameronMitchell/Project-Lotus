@@ -47,13 +47,40 @@ const hasOvergrow = (s: DuelState, attacker: string): boolean => {
   return !!a && hasKeyword(a, getCardDef(a.defId), 'overgrow');
 };
 
-/** R-K6: the attacker has two or more current blockers and can't kill them all. */
+/**
+ * Can `blocker` fall to combat damage right now? Not with Everlasting (R-K7 as ruled for K1-03):
+ * the default Rake leaves it out of every kill set and R-K6 out of its lethal sum.
+ */
+const killable = (s: DuelState, blocker: string): boolean => {
+  const b = findSpirit(s, blocker);
+  return !!b && !hasKeyword(b, getCardDef(b.defId), 'everlasting');
+};
+
+/**
+ * R-K6: the attacker has two or more current blockers and its power is above 0 and below the
+ * sum of the lethal amounts of those without Everlasting, so the split decides which of them
+ * fall. With 0 power there is nothing to split (K103-R3).
+ */
 export function rakeMatters(s: DuelState, attacker: string): boolean {
   const blockers = currentBlockers(s, attacker);
   if (blockers.length < 2) return false;
+  const power = attackerPower(s, attacker);
+  if (power <= 0) return false;
   let sum = 0;
-  for (const b of blockers) sum += lethalFor(s, b, attacker);
-  return attackerPower(s, attacker) < sum;
+  for (const b of blockers) if (killable(s, b)) sum += lethalFor(s, b, attacker);
+  return power < sum;
+}
+
+/**
+ * The `Rake` chip and the Rake stop (R-K6, R-A4): `rakeMatters`, or the attacker's controller
+ * has a manual split stored that is still valid against two or more current blockers. Something
+ * cast at Brink (an Everlasting grant, say) can make the stored split stale while `rakeMatters`
+ * turns false; the chip and the stop then stay, so the split can still be seen and changed.
+ */
+export function rakeOpen(s: DuelState, attacker: string): boolean {
+  if (rakeMatters(s, attacker)) return true;
+  const split = s.combat?.rake[attacker];
+  return !!split && currentBlockers(s, attacker).length >= 2 && validRake(s, attacker, split);
 }
 
 interface BlockerInfo {
@@ -63,26 +90,29 @@ interface BlockerInfo {
   lethal: number;
   cost: number;
   nettle: boolean;
+  /** Has Everlasting now (when damage is dealt): never in a kill set (R-K7). */
+  ever: boolean;
 }
 
-/** Exact subset search up to this many blockers (2^8 = 256 subsets); greedy by cost beyond (R-K7). */
+/** Exact subset search up to this many killable blockers (2^8 = 256 subsets); greedy by cost beyond (R-K7). */
 const EXACT_LIMIT = 8;
 
 /**
- * The best set of blockers to kill (R-K7 steps 1–2): among the subsets whose total lethal fits
- * the power, the highest total card cost, then more blockers killed, then fewer Nettle blockers
- * touched, then battlefield order (the earliest blockers). Returns indexes into `info`.
+ * The best set of blockers to kill (R-K7 steps 1–2) among `info` (the killable blockers, in
+ * battlefield order): among the subsets whose total lethal fits the power, the highest total
+ * card cost, then more blockers killed, then fewer Nettle blockers touched, then battlefield
+ * order (the earliest blockers). Returns positions in `info`, ascending.
  */
 function bestKillSet(info: readonly BlockerInfo[], power: number): number[] {
   const n = info.length;
   if (n > EXACT_LIMIT) {
-    const order = info.slice().sort((a, b) => b.cost - a.cost || Number(a.nettle) - Number(b.nettle) || a.i - b.i);
+    const order = info.map((_, k) => k).sort((x, y) => info[y].cost - info[x].cost || Number(info[x].nettle) - Number(info[y].nettle) || x - y);
     const out: number[] = [];
     let left = power;
-    for (const b of order) {
-      if (b.lethal <= left) {
-        out.push(b.i);
-        left -= b.lethal;
+    for (const k of order) {
+      if (info[k].lethal <= left) {
+        out.push(k);
+        left -= info[k].lethal;
       }
     }
     return out.sort((x, y) => x - y);
@@ -127,11 +157,19 @@ function earlier(a: readonly number[], b: readonly number[]): boolean {
 }
 
 /**
- * The default Rake (R-K7), deterministic: lethal to the best kill set, then the leftover to the
- * defending player if Overgrow allows (every blocker has lethal), else on a blocker that is
- * already dying (non-Nettle first), else on the highest-cost survivor that isn't Nettle, else on
- * the highest-cost survivor. With no current blocker, all of the power goes to the player when
- * the attacker is unblocked or has Overgrow (R-K3), otherwise nowhere.
+ * The default Rake (R-K7), deterministic. A blocker with Everlasting now (when damage is dealt)
+ * can't be killed, so it is in no kill set (K1-03). Lethal goes to the best kill set among the
+ * other blockers, then the leftover:
+ * - to the defending player if Overgrow allows: every other blocker is in the kill set and the
+ *   leftover is more than the Everlasting blockers' lethal, which each of them takes first (R-K4);
+ * - else on a blocker that is already dying (non-Nettle first);
+ * - else on the highest-cost survivor with neither Everlasting nor Nettle;
+ * - else on the highest-cost non-Nettle Everlasting blocker;
+ * - else (every blocker left would prick) on the highest-cost Nettle survivor, then the
+ *   highest-cost Nettle Everlasting blocker. A leftover never pricks the attacker when a
+ *   blocker without Nettle can take it (close, K103-R2).
+ * With no current blocker, all of the power goes to the player when the attacker is unblocked
+ * or has Overgrow (R-K3), otherwise nowhere.
  */
 export function defaultRake(s: DuelState, attacker: string): RakeSplit {
   const power = attackerPower(s, attacker);
@@ -149,27 +187,37 @@ export function defaultRake(s: DuelState, attacker: string): RakeSplit {
       lethal: lethalFor(s, uid, attacker),
       cost: Math.max(0, def.cost.generic) + def.cost.pips.length,
       nettle: hasKeyword(sp, def, 'thorns'),
+      ever: hasKeyword(sp, def, 'everlasting'),
     };
   });
   const split: Record<string, number> = {};
   for (const b of info) split[b.uid] = 0;
-  const kill = bestKillSet(info, power);
+  const mortal = info.filter((b) => !b.ever);
+  const ever = info.filter((b) => b.ever);
+  const kill = bestKillSet(mortal, power).map((k) => mortal[k]);
   let left = power;
-  for (const k of kill) {
-    split[info[k].uid] = info[k].lethal;
-    left -= info[k].lethal;
+  for (const b of kill) {
+    split[b.uid] = b.lethal;
+    left -= b.lethal;
   }
   let toPlayer = 0;
   if (left > 0) {
-    const dying = new Set(kill);
-    const survivors = info.filter((b) => !dying.has(b.i)).sort((a, b) => b.cost - a.cost || a.i - b.i);
-    if (survivors.length === 0 && hasOvergrow(s, attacker)) toPlayer = left;
-    else {
+    const everLethal = ever.reduce((n, b) => n + b.lethal, 0);
+    if (kill.length === mortal.length && left > everLethal && hasOvergrow(s, attacker)) {
+      for (const b of ever) split[b.uid] = b.lethal;
+      toPlayer = left - everLethal;
+    } else {
+      const dying = new Set(kill);
+      const byCost = (a: BlockerInfo, b: BlockerInfo) => b.cost - a.cost || a.i - b.i;
+      const survivors = mortal.filter((b) => !dying.has(b)).sort(byCost);
+      const lasting = ever.slice().sort(byCost);
       const pick =
-        kill.map((k) => info[k]).find((b) => !b.nettle) ??
-        (kill.length > 0 ? info[kill[0]] : undefined) ??
+        kill.find((b) => !b.nettle) ??
+        kill[0] ??
         survivors.find((b) => !b.nettle) ??
-        survivors[0];
+        lasting.find((b) => !b.nettle) ??
+        survivors[0] ??
+        lasting[0];
       split[pick.uid] += left;
     }
   }

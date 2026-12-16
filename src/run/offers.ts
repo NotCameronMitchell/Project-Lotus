@@ -20,10 +20,15 @@ export const MYTHIC_MAX_COPIES = 1;
 export function copyLimit(def: CardDef): number {
   return def.rarity === 'mythic' ? MYTHIC_MAX_COPIES : MAX_COPIES;
 }
-/** Picks in the opening draft (14: the spell count of the hand-built opponent decks). */
-export const DRAFT_PICKS = 14;
-/** Picks (0-based index) before this one are uniform across elements. */
-const OPEN_DRAFT_PICKS = 2;
+/**
+ * Picks in the opening draft: 23 spells, which with 17 attuned shrines make a
+ * 40-card deck, the size of a real draft deck and of the hand-built opponent
+ * decks (WP-21). Saves keep their own `draft.totalPicks`, so a Sowing saved
+ * before the change (14) finishes at its own count.
+ */
+export const DRAFT_PICKS = 23;
+/** Picks (0-based index) before this one are uniform across elements (scaled with DRAFT_PICKS: 2 of 14 → 3 of 23). */
+export const OPEN_DRAFT_PICKS = 3;
 
 export const DRAFT_RARITY: RarityWeights = { common: 60, uncommon: 28, rare: 10, mythic: 2 };
 export const REWARD_RARITY: Record<OpponentTier, RarityWeights> = {
@@ -175,6 +180,15 @@ export function generateOffer(rng: Rng, pool: CardDef[], opts: OfferOptions): st
   return offer.map((c) => c.id);
 }
 
+/**
+ * The elements the Sowing offer at pick `pickIndex` (0-based) leans toward: none for the
+ * uniform opening picks (`OPEN_DRAFT_PICKS`), then the deck's two main elements. The
+ * Sowing screen's "leaning" hint reads this too, so it never claims a lean the offer lacks.
+ */
+export function draftLean(run: RunState, pickIndex: number): Element[] {
+  return pickIndex < OPEN_DRAFT_PICKS ? [] : deckElements(run).slice(0, 2);
+}
+
 /** Draft offer for pick `pickIndex` (0-based). */
 export function draftOffer(
   run: RunState,
@@ -184,7 +198,7 @@ export function draftOffer(
   avoid: readonly string[] = [],
 ): string[] {
   const size = offerSize(meta);
-  const top = pickIndex < OPEN_DRAFT_PICKS ? [] : deckElements(run).slice(0, 2);
+  const top = draftLean(run, pickIndex);
   return generateOffer(rng, offerableCards(run, meta, avoid, size), {
     size,
     rarity: DRAFT_RARITY,

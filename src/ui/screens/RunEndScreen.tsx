@@ -1,4 +1,5 @@
 import type { JSX } from 'preact';
+import { useEffect } from 'preact/hooks';
 import { deckElements, fullDeck, petalMultiplier } from '../../run';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
@@ -7,13 +8,29 @@ import { LotusEmblem } from '../components/LotusEmblem';
 import { RelicChip } from '../components/RelicChip';
 import { GauntletMini, lookupOpponent } from './parts/GauntletPath';
 import { plural, unlockDef } from './parts/deckInfo';
+import { canGrowAfterBanking } from './parts/growth';
+import { metaMomentOnce } from './parts/moments';
+import { useHideUnlockToast } from './parts/useHarvest';
 import './screens.css';
 
 /** End of a run (stage victory/defeat): result, progress, petals, unlocks, Return home. */
 export function RunEndScreen() {
   const run = useStore((s) => s.run);
-  const banked = useStore((s) => s.meta.petals);
+  const meta = useStore((s) => s.meta);
+  const banked = meta.petals;
+  // This screen lists the run's unlocks: no unlock toast on top of it (FC-16).
+  useHideUnlockToast();
+  // The petals bank and the unlocks land (SH-05 moments): once per run end, so a
+  // second visit (Home and back before Finish) stays quiet.
+  useEffect(() => {
+    if (!run) return;
+    const key = `${run.seed}:${run.stage}:${run.position}:${run.duelsWon}`;
+    if (run.petalsEarned > 0) metaMomentOnce('petals.count', key);
+    if (run.newUnlocks.length > 0) metaMomentOnce('unlock', key);
+  }, []);
   if (!run) return <div class="screen" />;
+  // FC-17: after banking, can the Lotus Tree grow? Then a second way out: straight to it.
+  const canGrow = canGrowAfterBanking(meta, run.petalsEarned);
 
   const won = run.stage === 'victory';
   const slot = run.gauntlet[run.position];
@@ -112,7 +129,7 @@ export function RunEndScreen() {
         )}
       </div>
 
-      <div class="screen-footer">
+      <div class="screen-footer stack-sm">
         <Button
           variant="primary"
           size="lg"
@@ -124,6 +141,21 @@ export function RunEndScreen() {
         >
           Return home
         </Button>
+        {canGrow > 0 && (
+          <Button
+            variant="secondary"
+            block
+            icon="🌳"
+            sub={`${canGrow} can grow`}
+            onClick={() => {
+              actions.finishRun();
+              actions.navigate('tree');
+            }}
+            data-testid="run-grow-tree"
+          >
+            Grow the Lotus Tree
+          </Button>
+        )}
       </div>
     </div>
   );

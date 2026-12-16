@@ -11,6 +11,8 @@ import { elementClasses } from '../components/elements';
 import { ShrineWarning } from './parts/AttunementPanel';
 import { GauntletPath, lookupOpponent } from './parts/GauntletPath';
 import { TIER_INFO, plural } from './parts/deckInfo';
+import { loadPlantedSeed, savePlantedSeed, showPlanted } from './parts/deckStrip';
+import { Planted } from './parts/Planted';
 import './screens.css';
 
 function OpponentCard({
@@ -40,7 +42,8 @@ function OpponentCard({
   const tier = TIER_INFO[opponent.tier];
   return (
     <article class={`foe tier-${opponent.tier}`} data-testid={preview ? undefined : 'next-opponent'}>
-      <div class={`foe-portrait ${elementClasses(opponent.elements)}`} aria-hidden="true">
+      {/* The next opponent's portrait is the ladder hero: it morphs into the duel's opening hand (AF-11). */}
+      <div class={`foe-portrait ${elementClasses(opponent.elements)}${preview ? '' : ' is-hero'}`} aria-hidden="true">
         <span class="foe-glyph">{opponent.glyph}</span>
       </div>
       <div class="foe-body">
@@ -101,8 +104,22 @@ export function LadderScreen() {
   const run = useStore((s) => s.run);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
+  const [plantedSeen, setPlantedSeen] = useState(() => loadPlantedSeed());
 
   if (!run) return <div class="screen" />;
+  // Once per run, straight after the Sowing: the garden planted (FC-22).
+  if (showPlanted(run, plantedSeen)) {
+    return (
+      <Planted
+        run={run}
+        onWalk={() => {
+          savePlantedSeed(run.seed);
+          setPlantedSeen(run.seed);
+        }}
+        onHome={() => actions.navigate('home')}
+      />
+    );
+  }
   const slot = run.gauntlet[run.position];
   const opponent = slot ? lookupOpponent(slot.opponentId) : undefined;
   const deckSize = fullDeck(run).length;
@@ -161,7 +178,7 @@ export function LadderScreen() {
               <span class="tiny muted">None yet — beat an elite to choose one.</span>
             )}
           </div>
-          <ShrineWarning run={run} onClick={() => actions.openDeck()} />
+          <ShrineWarning run={run} onClick={() => actions.openDeck('shrines')} />
         </section>
 
         <section aria-label="The Moonpath">

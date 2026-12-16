@@ -13,6 +13,8 @@ import type { Action, DuelState, Element, MetaState, RunState, StopPolicy } from
 import * as R from '../run';
 import type { RunSummary } from '../run';
 import { noteSays, recordSays } from './duel/pacing';
+import { emptyTally, freshTally, readSavedTally, savedTallyText, TALLY_KEY, tallyAction } from './duel/tally';
+import type { DuelTally } from './duel/tally';
 
 export type Screen = 'home' | 'run' | 'tree' | 'codex' | 'settings' | 'deck';
 
@@ -35,7 +37,12 @@ export interface AppState {
    * `applyAction`.
    */
   stops: DuelStops;
+  /** The deck view's tab when it opens (`openDeck`): the ladder's shrine chip opens Shrines. */
+  deckTab: DeckTab;
 }
+
+/** The deck view's two tabs. */
+export type DeckTab = 'cards' | 'shrines';
 
 /** Slip in and Till dawn (plan 5.8). */
 export interface DuelStops {
@@ -110,7 +117,7 @@ function initialState(): AppState {
   }
   seen = readSaved();
   installCrossWindowSync();
-  return { meta, run, screen: restoreScreen(run), summary: null, toast: null, syncRev: 0, stops: NO_STOPS };
+  return { meta, run, screen: restoreScreen(run), summary: null, toast: null, syncRev: 0, stops: NO_STOPS, deckTab: 'cards' };
 }
 
 // ---------------------------------------------------------------------------
@@ -271,6 +278,7 @@ export function devLoadDuel(duel: DuelState, opponentId?: string): void {
   const gauntlet = opponentId
     ? run.gauntlet.map((g, i) => (i === run.position ? { ...g, opponentId } : g))
     : run.gauntlet;
+  devStartTally(duel);
   setState({ run: { ...run, gauntlet, duel }, screen: 'run', stops: NO_STOPS, toast: null, syncRev: s.syncRev + 1 });
 }
 
@@ -369,6 +377,64 @@ function bankRun(run: RunState, meta: MetaState): MetaState {
 // Actions (screens rely on these exact names)
 // ---------------------------------------------------------------------------
 
+/**
+ * AF-09: the current duel's result card numbers (turns come from the duel itself), tallied
+ * from every applied action. A tally belongs to the chain of states it was built from. It is
+ * kept across a reload in a UI record (`TALLY_KEY`, with the fingerprint of the state it was
+ * tallied up to; P5-PROD-04); a duel state that matches neither starts afresh, and is marked
+ * partial unless the duel is at its start (the result card then leaves the counts out).
+ */
+let duelTally: DuelTally = emptyTally();
+let tallyHead: DuelState | null = null;
+
+function tallyStorage(): Storage | null {
+  try {
+    return (globalThis as { localStorage?: Storage }).localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The tally of the duel whose latest state is `duel` (a fresh one for any other duel). */
+export function getDuelTally(duel: DuelState | null | undefined): DuelTally {
+  if (!duel) return emptyTally();
+  if (duel === tallyHead) return duelTally;
+  let raw: string | null = null;
+  try {
+    raw = tallyStorage()?.getItem(TALLY_KEY) ?? null;
+  } catch {
+    raw = null;
+  }
+  const saved = readSavedTally(raw, duel);
+  if (saved) {
+    duelTally = saved;
+    tallyHead = duel;
+    return saved;
+  }
+  return freshTally(duel);
+}
+
+/** Smoke builds (a fixture loaded by the dev hooks): its duel's tally starts here, whole. */
+export function devStartTally(duel: DuelState): void {
+  duelTally = emptyTally();
+  tallyHead = duel;
+}
+
+function noteTally(prev: DuelState, next: DuelState): void {
+  try {
+    duelTally = tallyAction(getDuelTally(prev), prev, next);
+    tallyHead = next;
+  } catch (err) {
+    console.error('[lotus] duel tally failed', err);
+    return;
+  }
+  try {
+    tallyStorage()?.setItem(TALLY_KEY, savedTallyText(next, duelTally));
+  } catch {
+    // A full or blocked storage only loses the counts after a reload.
+  }
+}
+
 export const actions = {
   /** Start a new run at a Thorn level. An existing run is abandoned (its petals are banked). */
   newRun(difficulty = 0): void {
@@ -409,9 +475,9 @@ export const actions = {
     if (s.screen !== screen) setState({ screen });
   },
 
-  /** Show the deck overlay (needs a run). */
-  openDeck(): void {
-    if (getState().run) setState({ screen: 'deck' });
+  /** Show the deck overlay (needs a run), on its Cards tab or (the shrine chip) its Shrines tab. */
+  openDeck(tab: DeckTab = 'cards'): void {
+    if (getState().run) setState({ screen: 'deck', deckTab: tab });
   },
 
   /** Close the deck overlay and return to the run. */
@@ -461,6 +527,7 @@ export const actions = {
       const says = recordSays();
       const nextDuel = applyAction(duel, action, { stops: stopPolicy(s), onSay: says.onSay });
       noteSays(nextDuel, says.marks);
+      noteTally(duel, nextDuel);
       const stops = stopsAfter(s.stops, duel, nextDuel);
       setState(stops === s.stops ? { run: R.updateDuel(run, nextDuel) } : { run: R.updateDuel(run, nextDuel), stops });
       return nextDuel;
@@ -476,6 +543,8 @@ export const actions = {
     const s = getState();
     const duel = s.run?.duel;
     if (on && (!duel || duel.active !== 'enemy' || duel.winner)) return;
+    // Till dawn means no pauses until your Dawn (R-P8): Slip in can't promise one (WP14-PHONE-01).
+    if (on && s.stops.tillDawn) return;
     if (s.stops.slipIn === on) return;
     setState({ stops: { ...s.stops, slipIn: on } });
   },
@@ -542,6 +611,11 @@ export const actions = {
 
   setAttunementMode(mode: 'auto' | 'manual'): void {
     withRun('Attune', (run) => R.setAttunementMode(run, mode));
+  },
+
+  /** Auto mode: attune again to today's rule (a run saved before the rule changed; `canReattune`). */
+  reattune(): void {
+    withRun('Attune', (run) => R.attune(run));
   },
 
   /** End the run (victory/defeat screen): bank petals, clear the save, show the summary on Home. */

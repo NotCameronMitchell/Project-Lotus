@@ -13,8 +13,8 @@
  * the defender's modelled blocks and the combat through the engine, then
  * scoring the resulting board. Always takes guaranteed lethal.
  */
-import { canAttack, canBlock, couldBlock, findSpirit, getSpiritView, opponentOf } from '../engine';
-import type { Action, DuelState, PlayerId } from '../engine';
+import { canAttack, canBlock, couldBlock, findSpirit, findTalisman, getCardDef, getSpiritView, opponentOf, spurOptions } from '../engine';
+import type { Action, DuelState, Keyword, PlayerId } from '../engine';
 import { TRICK_RISK } from './limits';
 import {
   readyEnergy,
@@ -29,7 +29,7 @@ import {
   type EvalCtx,
   type Weights,
 } from './eval';
-import { Budget, sim } from './sim';
+import { Budget, sim, simMeter } from './sim';
 
 /** Combat-relevant snapshot of a spirit (current stats, including this-turn buffs and damage). */
 export interface Unit {
@@ -107,28 +107,36 @@ export interface ThicketClash {
 const RAKE_EXACT = 8;
 
 /**
- * The model of the engine's default Rake (R-K7) on units: the subset of blockers whose total
- * lethal fits the attacker's power with the highest total card cost (ties: more killed, fewer
- * Nettle blockers, earlier in the list) gets lethal; the rest goes to the player if Overgrow
- * allows (every blocker got lethal), else onto a dying blocker (non-Nettle first), else onto
- * the costliest survivor (non-Nettle first). Returns the damage per blocker and to the player.
+ * The model of the engine's default Rake (R-K7) on units. Everlasting blockers can't be killed,
+ * so they are in no kill set (K1-03). Among the others, the subset whose total lethal fits the
+ * attacker's power with the highest total card cost (ties: more killed, fewer Nettle blockers,
+ * earlier in the list) gets lethal; the rest goes to the player if Overgrow allows (every other
+ * blocker got lethal, and more is left than the Everlasting blockers' lethal, which they take
+ * first), else onto a dying blocker (non-Nettle first), else onto the costliest survivor with
+ * neither Everlasting nor Nettle, else the costliest non-Nettle Everlasting blocker, else the
+ * costliest Nettle survivor, then the costliest Nettle Everlasting blocker (K103-R2). Returns the
+ * damage per blocker and to the player.
  */
 export function modelRake(power: number, lethal: readonly number[], blockers: readonly Unit[], overgrow: boolean): { split: number[]; toPlayer: number } {
   const n = blockers.length;
   const split = new Array<number>(n).fill(0);
   if (power <= 0 || n === 0) return { split, toPlayer: 0 };
   const cost = (i: number) => blockers[i].cost ?? 0;
+  const mortal = blockers.map((_, i) => i).filter((i) => !blockers[i].ever);
+  const ever = blockers.map((_, i) => i).filter((i) => blockers[i].ever);
+  const m = mortal.length;
   let chosen: number[] = [];
-  if (n <= RAKE_EXACT) {
+  if (m <= RAKE_EXACT) {
     let bestKey: number[] | null = null;
-    for (let mask = 0; mask < 1 << n; mask++) {
+    for (let mask = 0; mask < 1 << m; mask++) {
       let need = 0;
       let c = 0;
       let k = 0;
       let thorns = 0;
       const idx: number[] = [];
-      for (let i = 0; i < n; i++) {
-        if (!(mask & (1 << i))) continue;
+      for (let j = 0; j < m; j++) {
+        if (!(mask & (1 << j))) continue;
+        const i = mortal[j];
         need += lethal[i];
         c += cost(i);
         k++;
@@ -156,7 +164,7 @@ export function modelRake(power: number, lethal: readonly number[], blockers: re
     }
   } else {
     let left = power;
-    const order = blockers.map((_, i) => i).sort((x, y) => cost(y) - cost(x) || x - y);
+    const order = mortal.slice().sort((x, y) => cost(y) - cost(x) || Number(blockers[x].thorns) - Number(blockers[y].thorns) || x - y);
     for (const i of order) {
       if (lethal[i] <= left) {
         chosen.push(i);
@@ -171,12 +179,18 @@ export function modelRake(power: number, lethal: readonly number[], blockers: re
   }
   let toPlayer = 0;
   if (left > 0) {
-    if (overgrow && chosen.length === n) toPlayer = left;
-    else {
+    const everLethal = ever.reduce((t, i) => t + lethal[i], 0);
+    if (overgrow && chosen.length === m && left > everLethal) {
+      for (const i of ever) split[i] = lethal[i];
+      toPlayer = left - everLethal;
+    } else {
+      const byNettleThenCost = (x: number, y: number) => Number(blockers[x].thorns) - Number(blockers[y].thorns) || cost(y) - cost(x) || x - y;
       const dying = chosen.slice().sort((x, y) => Number(blockers[x].thorns) - Number(blockers[y].thorns) || x - y)[0];
-      const survivors = blockers.map((_, i) => i).filter((i) => !chosen.includes(i));
-      const pick =
-        dying ?? survivors.sort((x, y) => Number(blockers[x].thorns) - Number(blockers[y].thorns) || cost(y) - cost(x) || x - y)[0];
+      const survivors = mortal.filter((i) => !chosen.includes(i)).sort(byNettleThenCost);
+      const lasting = ever.slice().sort(byNettleThenCost);
+      // A survivor without Nettle, then an Everlasting blocker without Nettle, then the Nettle ones (K103-R2).
+      const calm = (i: number) => !blockers[i].thorns;
+      const pick = dying ?? survivors.find(calm) ?? lasting.find(calm) ?? survivors[0] ?? lasting[0];
       if (pick !== undefined) split[pick] += left;
     }
   }
@@ -247,6 +261,197 @@ export function thicketClash(a: Unit, bs: readonly Unit[]): ThicketClash {
 export function clash(a: Unit, b: Unit): Clash {
   const r = thicketClash(a, [b]);
   return { attackerDies: r.attackerDies, blockerDies: r.blockersDie[0], excess: r.excess };
+}
+
+// ---------------------------------------------------------------------------
+// Public combat tricks (WP-14, K1-02)
+// ---------------------------------------------------------------------------
+
+/** Keyword grants that change a fight's outcome (and never a block's legality). */
+const TRICK_GRANTS: ReadonlySet<Keyword> = new Set<Keyword>(['everlasting', 'quickstrike', 'twinstrike', 'venom', 'overgrow', 'thorns']);
+
+/**
+ * A usable Spur that changes a fight: every effect a buff, or a combat keyword grant, on its
+ * target (or on its own spirit). Spurs, readiness and energy are public, so the AI may plan
+ * around them (unlike hidden Windsown cards, plan 4.4).
+ */
+export interface CombatTrick {
+  uid: string;
+  index: number;
+  dp: number;
+  dt: number;
+  grants: Keyword[];
+  /** Helps its own side (a pump or a grant) rather than shrinking an enemy. */
+  helpful: boolean;
+  /** The spirits it may change. */
+  targets: ReadonlySet<string>;
+}
+
+/** At most this many tricks of one side are weighed per combat (K1-02: a cap for the budget). */
+const MAX_TRICKS = 2;
+
+/**
+ * `side`'s ready Spurs with combat effects whose cost it can pay from ready energy now:
+ * public information only (permanents, readiness and energy; never a hand).
+ */
+export function publicCombatTricks(state: DuelState, side: PlayerId): CombatTrick[] {
+  const out: CombatTrick[] = [];
+  const seen = new Set<string>();
+  for (const o of spurOptions(state, side)) {
+    const perm = findSpirit(state, o.uid) ?? findTalisman(state, o.uid);
+    if (!perm) continue;
+    const ab = getCardDef(perm.defId).abilities?.[o.index];
+    if (!ab || ab.kind !== 'spur' || ab.effects.length === 0) continue;
+    let dp = 0;
+    let dt = 0;
+    const grants: Keyword[] = [];
+    let to: string | null = null;
+    let ok = true;
+    for (const e of ab.effects) {
+      const eto: string | null = 'to' in e ? (e.to ?? null) : null;
+      if (eto !== 'target' && eto !== 'self') ok = false;
+      else if (to !== null && to !== eto) ok = false;
+      else if (e.kind === 'buff') {
+        dp += e.power;
+        dt += e.toughness;
+      } else if (e.kind === 'grantKeyword' && TRICK_GRANTS.has(e.keyword)) grants.push(e.keyword);
+      else ok = false;
+      if (!ok) break;
+      to = eto;
+    }
+    if (!ok || (dp === 0 && dt === 0 && grants.length === 0)) continue;
+    const helpful = dp >= 0 && dt >= 0;
+    if (!helpful && (dp > 0 || dt > 0 || grants.length > 0)) continue;
+    const targets = new Set<string>(to === 'self' ? [o.uid] : o.targets.flatMap((t) => (t.kind === 'spirit' ? [t.uid] : [])));
+    if (targets.size === 0) continue;
+    // Copies of one Spur on one card do the same thing: weigh one.
+    const key = `${perm.defId}:${o.index}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ uid: o.uid, index: o.index, dp, dt, grants, helpful, targets });
+    if (out.length >= MAX_TRICKS) break;
+  }
+  return out;
+}
+
+/** A unit as a trick leaves it. */
+function tricked(u: Unit, tr: CombatTrick): Unit {
+  const twin = u.twin || tr.grants.includes('twinstrike');
+  const p = Math.max(0, u.p + tr.dp);
+  return {
+    ...u,
+    p,
+    t: u.t + tr.dt,
+    twin,
+    quick: (u.quick || tr.grants.includes('quickstrike')) && !twin,
+    ever: u.ever || tr.grants.includes('everlasting'),
+    venom: u.venom || tr.grants.includes('venom'),
+    overgrow: u.overgrow || tr.grants.includes('overgrow'),
+    thorns: u.thorns || tr.grants.includes('thorns'),
+    hit: twin ? 2 * p : p,
+  };
+}
+
+/** The state with a trick's effect on `target` (its cost is not paid: only the fight is scored). */
+function withTrick(state: DuelState, tr: CombatTrick, target: string): DuelState | null {
+  const sp = findSpirit(state, target);
+  if (!sp) return null;
+  const ps = state.players[sp.owner];
+  const spirits = ps.spirits.map((x) =>
+    x.uid === target ? { ...x, tempPower: x.tempPower + tr.dp, tempToughness: x.tempToughness + tr.dt, tempKeywords: [...x.tempKeywords, ...tr.grants] } : x,
+  );
+  return { ...state, players: { ...state.players, [sp.owner]: { ...ps, spirits } } };
+}
+
+/** Value the trick user (`user`) gains from a fight's outcome change: kills made and losses saved. */
+function fightSwing(a: Unit, team: readonly Unit[], before: ThicketClash, after: ThicketClash, userAttacks: boolean): number {
+  let g = 0;
+  const aSign = userAttacks ? 1 : -1;
+  if (before.attackerDies && !after.attackerDies) g += aSign * a.value;
+  if (!before.attackerDies && after.attackerDies) g -= aSign * a.value;
+  team.forEach((b, i) => {
+    if (before.blockersDie[i] && !after.blockersDie[i]) g -= aSign * b.value;
+    if (!before.blockersDie[i] && after.blockersDie[i]) g += aSign * b.value;
+  });
+  return g;
+}
+
+/**
+ * The defender's best public trick against these attackers (K1-02): a block it makes good,
+ * from the modelled blocks with one blocker (re)assigned, and the trick's target. Null when
+ * no trick turns a block into a kill.
+ */
+function defenderTrick(setup: BlockSetup, tricks: readonly CombatTrick[], blocks: Record<string, string>): { blocks: Record<string, string>; trick: CombatTrick; target: string } | null {
+  const by = blockersByAttacker(setup, blocks);
+  let best: { blocks: Record<string, string>; trick: CombatTrick; target: string } | null = null;
+  let bestG = 0;
+  for (const tr of tricks) {
+    for (const a of setup.attackers) {
+      const team0 = (by.get(a.uid) ?? []).slice();
+      for (const b of setup.blockers) {
+        if (!setup.can.get(b.uid)!.has(a.uid)) continue;
+        const target = tr.helpful ? b.uid : a.uid;
+        if (!tr.targets.has(target)) continue;
+        const team = team0.some((x) => x.uid === b.uid) ? team0 : [...team0, b];
+        const before = thicketClash(a, team);
+        const after = tr.helpful ? thicketClash(a, team.map((x) => (x.uid === b.uid ? tricked(x, tr) : x))) : thicketClash(tricked(a, tr), team);
+        if (!after.attackerDies) continue;
+        // A new block counts its own cost too: before the trick, b wasn't in this fight.
+        let g = fightSwing(a, team, before, after, false);
+        if (!team0.some((x) => x.uid === b.uid)) g = (before.attackerDies ? 0 : a.value) - team.reduce((n, x, i) => n + (after.blockersDie[i] ? x.value : 0), 0);
+        if (g > bestG + 1e-9) {
+          bestG = g;
+          const next: Record<string, string> = {};
+          for (const [k, x] of Object.entries(blocks)) if (k !== b.uid) next[k] = x;
+          next[b.uid] = a.uid;
+          best = { blocks: next, trick: tr, target };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * The attacker's best public trick at Brink against these blocks (K1-02): a pump on one of
+ * its attackers or a shrink on a blocker. Null when none changes a fight in its favour.
+ */
+function attackerTrick(setup: BlockSetup, tricks: readonly CombatTrick[], blocks: Record<string, string>): { trick: CombatTrick; target: string } | null {
+  const by = blockersByAttacker(setup, blocks);
+  let best: { trick: CombatTrick; target: string } | null = null;
+  let bestG = 0;
+  for (const tr of tricks) {
+    for (const a of setup.attackers) {
+      const team = by.get(a.uid);
+      if (!team) {
+        // Unblocked: a pump only adds face damage, which counts near a kill (the sim decides).
+        if (tr.helpful && tr.dp > 0 && tr.targets.has(a.uid) && tr.dp > bestG) {
+          bestG = tr.dp;
+          best = { trick: tr, target: a.uid };
+        }
+        continue;
+      }
+      const before = thicketClash(a, team);
+      if (tr.helpful) {
+        if (!tr.targets.has(a.uid)) continue;
+        const g = fightSwing(a, team, before, thicketClash(tricked(a, tr), team), true);
+        if (g > bestG + 1e-9) {
+          bestG = g;
+          best = { trick: tr, target: a.uid };
+        }
+      } else {
+        for (const b of team) {
+          if (!tr.targets.has(b.uid)) continue;
+          const g = fightSwing(a, team, before, thicketClash(a, team.map((x) => (x.uid === b.uid ? tricked(x, tr) : x))), true);
+          if (g > bestG + 1e-9) {
+            bestG = g;
+            best = { trick: tr, target: b.uid };
+          }
+        }
+      }
+    }
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------------------
@@ -326,36 +531,49 @@ export function rescueBlocks(setup: BlockSetup, threshold: number): Record<strin
     list.sort((x, y) => x.dmg - y.dmg || y.val - x.val);
     return list;
   });
-  const used = new Set<string>();
-  const cur: Record<string, string> = {};
+  // The search runs on plain arrays (it can visit RESCUE_NODES nodes per call): each option as
+  // its blocker's index in setup.blockers, `used` per blocker index, and `pick[i]` the blocker
+  // index attacker i has on the current path (-1: unblocked). The order of visits, the node
+  // count and the result are those of a search on uid strings.
+  const blockerAt = new Map(setup.blockers.map((b, k) => [b.uid, k]));
+  const optB = options.map((list) => list.map((o) => blockerAt.get(o.b.uid)!));
+  const optDmg = options.map((list) => list.map((o) => o.dmg));
+  const optVal = options.map((list) => list.map((o) => o.val));
+  const used = new Uint8Array(setup.blockers.length);
+  const pick = new Int32Array(atk.length).fill(-1);
   let best: Record<string, string> = {};
   let bestDmg = Infinity;
   let bestVal = -Infinity;
   let nodes = 0;
-  const survives = () => bestDmg < threshold;
   const go = (i: number, dmg: number, val: number): void => {
     if (++nodes > RESCUE_NODES) return;
     // Damage only grows: prune hopeless branches.
-    if (survives() ? dmg >= threshold : dmg > bestDmg) return;
+    const survives = bestDmg < threshold;
+    if (survives ? dmg >= threshold : dmg > bestDmg) return;
     if (i === atk.length) {
-      const better = dmg < threshold ? !survives() || val > bestVal : dmg < bestDmg || (dmg === bestDmg && val > bestVal);
+      const better = dmg < threshold ? !survives || val > bestVal : dmg < bestDmg || (dmg === bestDmg && val > bestVal);
       if (better) {
-        best = { ...cur };
+        // Keys in attacker order: the order in which the path set them.
+        best = {};
+        for (let j = 0; j < atk.length; j++) if (pick[j] >= 0) best[setup.blockers[pick[j]].uid] = atk[j].uid;
         bestDmg = dmg;
         bestVal = val;
       }
       return;
     }
-    const a = atk[i];
-    for (const o of options[i]) {
-      if (used.has(o.b.uid)) continue;
-      used.add(o.b.uid);
-      cur[o.b.uid] = a.uid;
-      go(i + 1, dmg + o.dmg, val + o.val);
-      delete cur[o.b.uid];
-      used.delete(o.b.uid);
+    const ob = optB[i];
+    const od = optDmg[i];
+    const ov = optVal[i];
+    for (let j = 0; j < ob.length; j++) {
+      const b = ob[j];
+      if (used[b]) continue;
+      used[b] = 1;
+      pick[i] = b;
+      go(i + 1, dmg + od[j], val + ov[j]);
+      pick[i] = -1;
+      used[b] = 0;
     }
-    go(i + 1, dmg + a.hit, val);
+    go(i + 1, dmg + atk[i].hit, val);
   };
   go(0, 0, 0);
   return best;
@@ -459,6 +677,8 @@ export function chooseBlocks(state: DuelState, me: PlayerId, ctx: EvalCtx, budge
   const tried = new Map<string, number>();
   let best: Record<string, string> = {};
   let bestV = -Infinity;
+  // The attacker's public Spurs (K1-02): each block set also faces its best one at Brink.
+  const tricks = publicCombatTricks(state, opponentOf(me));
   const consider = (b: Record<string, string>): number => {
     const key = blocksKey(b);
     const known = tried.get(key);
@@ -466,6 +686,12 @@ export function chooseBlocks(state: DuelState, me: PlayerId, ctx: EvalCtx, budge
     if (budget.exhausted && tried.size > 0) return -Infinity;
     const s = sim(state, { type: 'declareBlockers', player: me, blocks: b }, budget);
     let v = s ? evaluate(s, ctx) : -Infinity;
+    if (s && tricks.length > 0 && !(s.phase === 'ended' && s.winner !== me)) {
+      const t = attackerTrick(setup, tricks, b);
+      const st = t ? withTrick(state, t.trick, t.target) : null;
+      const s3 = st ? sim(st, { type: 'declareBlockers', player: me, blocks: b }, budget) : null;
+      if (s3) v = Math.min(v, evaluate(s3, ctx));
+    }
     // Every loss scores the same; prefer the one with the most life left, so the
     // local search can climb through losing states toward a survivable block.
     if (s && s.phase === 'ended' && s.winner !== me) v += 0.01 * s.players[me].life;
@@ -633,6 +859,8 @@ export function planAttack(
   let evals = 0;
   const defW = STYLE_WEIGHTS.midrange;
   const trickEnergy = state.players[opp].hand.length > 0 ? readyEnergy(state, opp) : 0;
+  // The defender's public Spurs (K1-02): each attack also faces the block its best one makes good.
+  const tricks = publicCombatTricks(state, opp);
 
   const run = (set: readonly string[]): number => {
     const sorted = set.slice().sort((x, y) => order.get(x)! - order.get(y)!);
@@ -647,12 +875,22 @@ export function planAttack(
     if (s1) {
       let s2: DuelState | null = s1;
       let close = 0;
+      let blocks: Record<string, string> | null = null;
+      let setup: BlockSetup | null = null;
       if (s1.phase === 'declareBlockers') {
-        const blocks = modelBlocks(s1, opp, defW);
+        // modelBlocks, with the setup kept for the trick check below.
+        setup = blockSetup(s1, opp);
+        blocks = heuristicBlocks(setup, defW, { trades: true });
         close = closeTrades(s1, blocks);
         s2 = sim(s1, { type: 'declareBlockers', player: opp, blocks }, budget) ?? sim(s1, { type: 'declareBlockers', player: opp, blocks: {} }, budget);
       }
       if (s2) v = evaluate(s2, ctx);
+      if (s2 && blocks && setup && tricks.length > 0 && !(s2.phase === 'ended' && s2.winner === me)) {
+        const t = defenderTrick(setup, tricks, blocks);
+        const st = t ? withTrick(s1, t.trick, t.target) : null;
+        const s3 = st && t ? sim(st, { type: 'declareBlockers', player: opp, blocks: t.blocks }, budget) : null;
+        if (s3) v = Math.min(v, evaluate(s3, ctx));
+      }
       // Playing around tricks (plan 4.4): each energy they leave ready is a small risk per
       // attacker in a close trade, while they hold cards (counts and energy are public).
       if (s2 && s2.phase !== 'ended' && close > 0 && trickEnergy > 0) v -= TRICK_RISK * trickEnergy * close;
@@ -832,6 +1070,81 @@ function afterCrackBack(state: DuelState, attackers: string[], ctx: EvalCtx, bud
     if (!s3) return evaluate(s1, ctx);
   }
   return evaluate(s3, ctx);
+}
+
+// ---------------------------------------------------------------------------
+// The attack plan memo (WP-09, sim wall time)
+// ---------------------------------------------------------------------------
+
+/**
+ * The full-size attack plan of the last main-1 combat check (`decideMain`), kept for the
+ * `declareAttackers` decision that follows it. That decision used to plan the same attack again
+ * on the same state: about a fifth of all AI time in self-play. It is a pure memo: the plan is
+ * reused only when every input is the same (the state's fingerprint, the side, the style, the
+ * known hand and the limits), so the AI chooses exactly what it chose before. Any difference
+ * (the opponent cast something at Rustle, a card was drawn) misses and plans afresh. One entry,
+ * so it holds no history; a worker or a sim process each have their own.
+ */
+let planMemo: { key: string; plan: AttackPlan; sims: number } | null = null;
+
+/** Hits and misses of the memo (tests and sims read them; no decision does). */
+export const planMemoStats = { hits: 0, misses: 0 };
+
+/** Everything `planAttack` reads, as one string: the state without its events and log (they are output, never read). */
+function planKey(state: DuelState, ctx: EvalCtx, budget: number, maxEvals: number, verifyCount: number, crackCheck: number): string {
+  const st = JSON.stringify(state, (k, v) => (k === 'events' || k === 'log' ? undefined : v));
+  return `${ctx.me}|${ctx.style}|${[...ctx.knownHand].sort().join(',')}|${budget}|${maxEvals}|${verifyCount}|${crackCheck}|${st}`;
+}
+
+/**
+ * `planAttack` with a fresh budget of `budget` sims, through the one-entry memo. Use it only
+ * where the inputs repeat: the main-1 combat check and the attack decision right after it.
+ */
+export function planAttackMemo(
+  state: DuelState,
+  ctx: EvalCtx,
+  budget: number,
+  maxEvals: number,
+  verifyCount: number,
+  crackCheck: number,
+): AttackPlan {
+  const key = planKey(state, ctx, budget, maxEvals, verifyCount, crackCheck);
+  if (planMemo && planMemo.key === key) {
+    planMemoStats.hits++;
+    // The decision trace still counts the sims the plan took (plan 4.5): the same position
+    // gives the same answer and the same sim count, whichever call made the plan.
+    simMeter.calls += planMemo.sims;
+    const p = planMemo.plan;
+    return { attackers: p.attackers.slice(), value: p.value, baseline: p.baseline };
+  }
+  planMemoStats.misses++;
+  const before = simMeter.calls;
+  const plan = planAttack(state, ctx, new Budget(budget), maxEvals, verifyCount, crackCheck);
+  planMemo = { key, plan: { attackers: plan.attackers.slice(), value: plan.value, baseline: plan.baseline }, sims: simMeter.calls - before };
+  return plan;
+}
+
+/** Forget the memo (tests). */
+export function clearPlanMemo(): void {
+  planMemo = null;
+}
+
+/**
+ * The main-1 combat check: `planAttackFromMain` at full size, through the memo, so the
+ * `declareAttackers` decision that follows finds the same plan (same limits, so both agree).
+ */
+export function planAttackFromMainMemo(
+  state: DuelState,
+  ctx: EvalCtx,
+  budget: number,
+  maxEvals: number,
+  verifyCount: number,
+  crackCheck: number,
+): AttackPlan | null {
+  if (state.phase !== 'main1' || state.active !== ctx.me) return null;
+  const s = sim(state, { type: 'goToCombat', player: ctx.me } as Action);
+  if (!s) return null;
+  return planAttackMemo(s, ctx, budget, maxEvals, verifyCount, crackCheck);
 }
 
 /** Plan an attack from a main1 state (simulates goToCombat first). */

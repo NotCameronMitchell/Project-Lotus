@@ -496,6 +496,42 @@ function summarize(state: DuelState, p: PlayerId): SideSummary {
   return out;
 }
 
+/** Draws from an empty deck until wilting kills: the k-th such draw costs `wiltCount + k` life. */
+export function wiltDraws(life: number, wiltCount: number): number {
+  let n = 0;
+  let lost = 0;
+  while (lost < life && n < 60) {
+    n++;
+    lost += wiltCount + n;
+  }
+  return n;
+}
+
+/** Dawn draws until wilting kills this side, the cards left in its deck included. */
+export const wiltClock = (ps: PlayerState): number => ps.deck.length + wiltDraws(ps.life, ps.wiltCount);
+
+/**
+ * The wilt race (WP-14, K1-04), from `me`'s side, once either deck is empty: +1 if the
+ * opponent wilts to death first, -1 if I do, 0 while both decks hold cards. The inactive
+ * side draws next (the active side drew at its Dawn), so it loses a tie.
+ */
+export function wiltRace(state: DuelState, me: PlayerId): -1 | 0 | 1 {
+  const mine = state.players[me];
+  const theirs = state.players[opponentOf(me)];
+  if (mine.deck.length > 0 && theirs.deck.length > 0) return 0;
+  const cm = wiltClock(mine);
+  const co = wiltClock(theirs);
+  const iDrawFirst = state.active !== me;
+  return (iDrawFirst ? cm <= co : cm < co) ? -1 : 1;
+}
+
+/**
+ * Weight per life point in the wilt race: the side that wilts first can only win by damage,
+ * so each point of the opponent's life costs it this much more; the side that wilts last only
+ * needs to survive, so each point of its own life is worth this much more.
+ */
+export const RACE_WEIGHT = 2;
+
 /** Weight of the attack an extra turn gives (it is certain to come, unlike a crack-back threat). */
 const EXTRA_TURN_PRESS = 0.7;
 
@@ -552,6 +588,10 @@ export function evaluate(state: DuelState, ctx: EvalCtx): number {
   // Wilting looms when the deck runs out.
   if (mine.deck.length < 3) v -= (3 - mine.deck.length) * 0.8;
   if (theirs.deck.length < 3) v += (3 - theirs.deck.length) * 0.8;
+  // ...and once a deck is empty, the wilt clocks decide who must press (K1-04).
+  const race = wiltRace(state, me);
+  if (race < 0) v -= RACE_WEIGHT * w.oppLife * Math.max(0, theirs.life);
+  else if (race > 0) v += RACE_WEIGHT * w.myLife * Math.max(0, mine.life);
 
   const myLifeScaled = (life: number) => w.myLife * lifeScore(life);
   const oppLifeScaled = (life: number) => w.oppLife * oppLifeScore(life);

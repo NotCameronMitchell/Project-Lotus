@@ -12,6 +12,7 @@ import {
   glimpseCombat,
   lethalFor,
   rakeMatters,
+  rakeOpen,
   REASONS,
   validateAction,
   validRake,
@@ -59,6 +60,23 @@ const X: CardDef[] = [
     effects: [{ kind: 'damage', amount: 2, to: 'randomEnemySpirit' }],
     glyph: '✦',
   },
+  // A Windsown Everlasting gift, to make a blocker unkillable at Brink.
+  {
+    id: 'x_ever_gift',
+    name: 'X ever gift',
+    type: 'rite',
+    speed: 'windsown',
+    elements: ['stone'],
+    cost: { generic: 0, pips: ['stone'] },
+    rarity: 'common',
+    effects: [{ kind: 'grantKeyword', keyword: 'everlasting', to: 'target', duration: 'turn' }],
+    target: { side: 'friendly', kinds: ['spirit'] },
+    glyph: '✦',
+  },
+  // A 3/1 attacker and two 0/4 walls, one Nettle (cost 1) and one Everlasting (cost 3) (K103-R2).
+  { id: 'x_glass', name: 'X glass', type: 'spirit', elements: [], cost: { generic: 1, pips: [] }, rarity: 'common', power: 3, toughness: 1, glyph: '✿' },
+  { id: 'x_nettle_wall', name: 'X nettle wall', type: 'spirit', elements: [], cost: { generic: 1, pips: [] }, rarity: 'common', power: 0, toughness: 4, keywords: ['thorns'], glyph: '✿' },
+  { id: 'x_ever_wall', name: 'X ever wall', type: 'spirit', elements: [], cost: { generic: 3, pips: [] }, rarity: 'common', power: 0, toughness: 4, keywords: ['everlasting'], glyph: '✿' },
   // Costly plain spirits for the cost rule (R-K7).
   { id: 'x_cost3', name: 'X cost3', type: 'spirit', elements: [], cost: { generic: 3, pips: [] }, rarity: 'common', power: 1, toughness: 2, glyph: '✿' },
   { id: 'x_cost3n', name: 'X cost3n', type: 'spirit', elements: [], cost: { generic: 3, pips: [] }, rarity: 'common', power: 1, toughness: 2, keywords: ['thorns'], glyph: '✿' },
@@ -375,6 +393,26 @@ describe('R-K6: rakeMatters', () => {
     t = thicket('blight_vine', ['big_oak', 'big_oak']);
     expect(rakeMatters(t.s, t.a)).toBe(false); // Blightsting: 1 + 1 ≤ 3
   });
+
+  it('leaves blockers with Everlasting out of the sum: they can never be killed (K1-03)', () => {
+    let t = thicket('cinder_pup', ['pebble', 'ever_golem']);
+    expect(rakeMatters(t.s, t.a)).toBe(false); // 1 ≤ 2: the Pebble dies whatever the split
+    t = thicket('cinder_pup', ['moss_bear', 'pebble', 'ever_golem']);
+    expect(rakeMatters(t.s, t.a)).toBe(true); // 3 + 1 > 2
+    t = thicket('big_oak', ['ever_golem', 'ever_golem']);
+    expect(rakeMatters(t.s, t.a)).toBe(false);
+  });
+
+  it('a 0-power attacker has nothing to split: no chip and no Rake stop (K103-R3)', () => {
+    // Dawn Lily (0/2) blocked by two Pebbles: 0 < 1 + 1, but there is no damage to place.
+    const t = thicket('dawn_lily', ['pebble', 'pebble']);
+    expect(rakeMatters(t.s, t.a)).toBe(false);
+    expect(defaultRake(t.s, t.a)).toEqual({ blockers: { [t.bs[0]]: 0, [t.bs[1]]: 0 }, toPlayer: 0 });
+    let s = duel({ player: { spirits: ['dawn_lily'] }, enemy: { spirits: ['pebble', 'pebble'] } });
+    const a = sp(s, 'player', 'dawn_lily');
+    s = toBrink(s, [a], Object.fromEntries(s.players.enemy.spirits.map((x) => [x.uid, a])), { stops: LIGHT });
+    expect(s.phase).toBe('main2');
+  });
 });
 
 describe('R-K7: defaultRake', () => {
@@ -412,6 +450,51 @@ describe('R-K7: defaultRake', () => {
     // Nobody dies, all Nettle: the costliest survivor.
     t = thicket('pebble', ['thorn_hedge', 'x_cost3n']);
     expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1 });
+  });
+
+  it('Everlasting (K1-03): in no kill set; the leftover goes on it only when no blocker without Everlasting or Nettle can take it', () => {
+    // Power 2 vs Ever Golem (cost 3, lethal 2) and a Pebble: the Golem can't fall, so the Pebble dies.
+    let t = thicket('cinder_pup', ['ever_golem', 'pebble']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 2 });
+    let end = passAll(t.s);
+    expect(alive(end, 'enemy')).toEqual(['ever_golem']);
+    expect(dmg(end, t.bs[0])).toBe(0);
+    // Everlasting granted this turn counts the same: it is read when damage is dealt.
+    t = thicket('cinder_pup', [{ defId: 'x_cost3', tempKeywords: ['everlasting'] }, 'pebble']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 2 });
+    // Nobody can die: the leftover goes on a survivor without Everlasting or Nettle,
+    t = thicket('pebble', ['ever_golem', 'stone_wall']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1 });
+    // else on a non-Nettle Everlasting blocker before a Nettle survivor: no needless prick (K103-R2),
+    t = thicket('pebble', ['ever_golem', 'thorn_hedge']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 1, [t.bs[1]]: 0 });
+    // else on the Nettle survivor before a Nettle Everlasting blocker.
+    t = thicket('pebble', [{ defId: 'thorn_hedge', tempKeywords: ['everlasting'] }, 'thorn_hedge']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1 });
+    // Only Everlasting blockers: the costliest, then battlefield order.
+    t = thicket('pebble', ['ever_moth', 'ever_golem', 'ever_golem']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1, [t.bs[2]]: 0 });
+  });
+
+  it('a 3/1 into a Nettle wall and an Everlasting wall: the 3 goes on the Everlasting one and the 3/1 lives (K103-R2)', () => {
+    const t = thicket('x_glass', ['x_nettle_wall', 'x_ever_wall']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 3 });
+    const end = passAll(t.s);
+    expect(alive(end, 'player')).toEqual(['x_glass']);
+    expect(alive(end, 'enemy')).toEqual(['x_nettle_wall', 'x_ever_wall']);
+  });
+
+  it('Everlasting with Overgrow: it takes its lethal only on the way to the player (R-K4, K1-03)', () => {
+    // 5 vs Ever Golem (2) and a Pebble (1): the Pebble dies, the Golem takes 2, the player 2.
+    let t = thicket('thorn_boar', ['ever_golem', 'pebble']);
+    expect(defaultRake(t.s, t.a)).toEqual({ blockers: { [t.bs[0]]: 2, [t.bs[1]]: 1 }, toPlayer: 2 });
+    expect(passAll(t.s).players.enemy.life).toBe(18);
+    // 5 vs Ever Golem (2) and a Moss Bear (3): nothing can reach the player, so nothing goes on the Golem.
+    t = thicket('thorn_boar', ['ever_golem', 'moss_bear']);
+    expect(defaultRake(t.s, t.a)).toEqual({ blockers: { [t.bs[0]]: 0, [t.bs[1]]: 5 }, toPlayer: 0 });
+    const end = passAll(t.s);
+    expect(end.players.enemy.life).toBe(20);
+    expect(alive(end, 'enemy')).toEqual(['ever_golem']);
   });
 
   it('more than 8 blockers: greedy by cost', () => {
@@ -487,6 +570,35 @@ describe('R-A4: the Rake stop', () => {
     let t = duel({ player: { spirits: ['big_oak'] }, enemy: { spirits: ['moss_bear', 'pebble'] } });
     const b = sp(t, 'player', 'big_oak');
     t = toBrink(t, [b], Object.fromEntries(t.players.enemy.spirits.map((x) => [x.uid, b])), { stops: LIGHT });
+    expect(t.phase).toBe('main2');
+  });
+
+  it('a stored split stays open after an Everlasting grant makes it stale, so Light sleep stops you again (K103-R1)', () => {
+    // Moss Bear (3) into two 1/2 cost-3 blockers (x, y): lethal 2 + 2 > 3. You hold nothing.
+    const opts = { stops: LIGHT };
+    let s = duel({ player: { spirits: ['moss_bear'], hand: [] }, enemy: { spirits: ['x_cost3', 'x_cost3'], hand: ['x_ever_gift'] } });
+    const a = sp(s, 'player', 'moss_bear');
+    const [x, y] = s.players.enemy.spirits.map((q) => q.uid);
+    s = toBrink(s, [a], { [x]: a, [y]: a }, opts);
+    expect([s.phase, s.priority]).toEqual(['brink', 'player']);
+    // You kill x (2) and put 1 on y, then pass.
+    s = applyAction(s, rake(s, a, { [x]: 2, [y]: 1 }), opts);
+    s = applyAction(s, { type: 'pass', player: 'player' }, opts);
+    expect(s.priority).toBe('enemy');
+    // The enemy makes x Everlasting: the stored split now kills nothing, and the split no longer "matters".
+    s = cast(s, 'enemy', 'x_ever_gift', spiritRef(x), opts);
+    expect([s.phase, s.priority, s.bud.length], 'stopped again after the grant').toEqual(['brink', 'player', 0]);
+    expect(rakeMatters(s, a)).toBe(false);
+    expect(rakeOpen(s, a)).toBe(true);
+    expect(s.combat!.rake[a]).toEqual({ blockers: { [x]: 2, [y]: 1 }, toPlayer: 0 });
+    // You re-split: all 3 on y, which falls.
+    s = applyAction(s, rake(s, a, { [x]: 0, [y]: 3 }), opts);
+    s = passAll(s, opts);
+    expect(s.players.enemy.spirits.map((q) => q.uid)).toEqual([x]);
+    // Without a stored split, the same board passes Brink by (the default already kills y).
+    let t = duel({ player: { spirits: ['moss_bear'], hand: [] }, enemy: { spirits: [{ defId: 'x_cost3', tempKeywords: ['everlasting'] }, 'x_cost3'] } });
+    const b = sp(t, 'player', 'moss_bear');
+    t = toBrink(t, [b], Object.fromEntries(t.players.enemy.spirits.map((q) => [q.uid, b])), opts);
     expect(t.phase).toBe('main2');
   });
 });

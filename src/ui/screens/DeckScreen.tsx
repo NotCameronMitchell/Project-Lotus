@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { deckElements, fullDeck } from '../../run';
-import { actions, useStore } from '../store';
+import { actions, getState, useStore } from '../store';
+import type { DeckTab } from '../store';
 import { Button, IconButton } from '../components/Button';
 import { ElementBadge } from '../components/ElementBadge';
 import { RelicChip } from '../components/RelicChip';
@@ -12,12 +13,11 @@ import { Segmented } from './parts/Segmented';
 import { basicShrines, draftedShrines, groupDeck, splitByType, sumCounts } from './parts/deckInfo';
 import './screens.css';
 
-type DeckTab = 'cards' | 'shrines';
-
 /** Deck overlay: the full deck grouped by type, the energy curve and shrine attunement. */
 export function DeckScreen() {
   const run = useStore((s) => s.run);
-  const [tab, setTab] = useState<DeckTab>('cards');
+  // The tab `openDeck` asked for (the ladder's shrine chip opens Shrines).
+  const [tab, setTab] = useState<DeckTab>(() => getState().deckTab);
   const [view, setView] = useState<'list' | 'cards'>('list');
 
   if (!run) {

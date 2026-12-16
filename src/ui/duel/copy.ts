@@ -48,7 +48,10 @@ export const BUTTON = {
   dontStake: "Don't stake",
   split: 'Split',
   play: 'Play',
+  playShrine: 'Play shrine',
   close: 'Close',
+  /** The held-energy chip (0b). */
+  tailwind: 'Tailwind',
   /** The Rake sheet (5.6): restore `defaultRake`, and send the split. */
   auto: 'Auto',
   confirm: 'Confirm',
@@ -116,11 +119,16 @@ export const HINT = {
   duskTheirs: 'Your Spurs ready again at Dawn',
   /** The Budding reminder (0b): it hasn't happened yet. */
   budding: 'Slip in, or Unfurl to let it happen',
+  /** The same under a two-line title, where the whole one would be cut (WP14-PHONE-03). */
+  buddingShort: 'Slip in or Unfurl',
   choosingAttackers: 'Choosing attackers…',
   casting: 'Casting…',
   /** Slip in pressed (5.8). */
   slipInSet: "You'll get the next chance to act.",
-  tillDawnSet: 'No pauses until your Dawn',
+  /** Slip in offered and not pressed (K25, 0b's Slip in reminder, in place). */
+  slipInOffer: 'Tap Slip in to pause at your next chance',
+  /** Till dawn on, through the enemy's turn (5.8; WP14-PHONE-01/02). */
+  tillDawnSet: 'Till dawn: no pauses until your Dawn',
   tapReady: 'Tap ready spirits',
   noAttacker: 'No spirit can attack',
   /** The block hint (5.2, LR-22): two lines where needed, never cut. */
@@ -159,6 +167,9 @@ export const playableHint = (n: number): string => `${n} card${n === 1 ? '' : 's
 export const readyHint = (n: number): string => `${n} card${n === 1 ? '' : 's'} ready to cast`;
 /** "Old Ruo is beaten". */
 export const beatenHint = (enemy: string): string => `${enemy} is beaten`;
+
+/** AF-09: the petals a win earns, on the result card: 🪷 is petals (0b); 🌸 is Bloom. */
+export const resultPetals = (n: number): string => `+${n} 🪷`;
 /** "Cinder Arrow: tap a target". */
 export const tapATarget = (name: string): string => `${name}: tap a target`;
 /** "Release to cast Cinder Arrow". */
@@ -208,10 +219,12 @@ export const STATIC = {
   budEmpty: 'Nothing is budding.',
   /** The Spur reminder (0b), in the Spur popover. */
   spurReminder: 'Exhausts this card. The effect buds, can be nipped, and still happens if this card leaves.',
-  /** The Slip in reminder (0b), on the Slip in button. */
+  /** The Slip in reminder (0b): the phase bar's hint while Slip in is offered (`HINT.slipInOffer`, K25). */
   slipInReminder: 'On their turn, tap Slip in to pause at your next chance.',
-  /** The Till dawn reminder (0b). */
+  /** The Till dawn reminder (0b): a long press on the pill shows it (K25, WP14-PHONE-02). */
   tillDawnReminder: 'No pauses until your next Dawn. You still choose blocks, and anything only you can decide.',
+  /** The Tailwind reminder (0b), shown when the Tailwind chip is tapped (K25, WP14-PHONE-02). */
+  tailwindReminder: "Ready energy you're holding that can carry a Windsown card or Spur in.",
 } as const;
 
 /** Bud sheet title and row labels. */
@@ -320,6 +333,8 @@ export const SHORT = {
   notAttacking: 'That spirit is not attacking.',
   /** Re-aim (5.4c): a tap away from the glowing targets. */
   pickGlowing: 'Tap a glowing target.',
+  /** The hand preview's Play sub-line when the card needs a target (0b.5: a sub, not a long label). */
+  chooseTarget: 'choose target',
 } as const;
 
 // ---------------------------------------------------------------------------

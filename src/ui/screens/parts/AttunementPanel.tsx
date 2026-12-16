@@ -1,10 +1,11 @@
 import { ELEMENTS, ELEMENT_INFO, tryGetCardDef } from '../../../engine';
 import type { Element, RunState } from '../../../engine';
-import { isEnergyTalisman, shrineTarget } from '../../../run';
+import { canReattune, isEnergyTalisman, shrineTarget } from '../../../run';
 import { actions } from '../../store';
+import { Button } from '../../components/Button';
 import { ElementBadge } from '../../components/ElementBadge';
 import { showCardDetail } from '../../components/CardDetailSheet';
-import { basicShrines, draftedShrines, groupDeck, pipCounts, plural, zeroByElement } from './deckInfo';
+import { basicShrines, draftedShrines, groupDeck, pipCounts, plural, shrineRuleText, zeroByElement } from './deckInfo';
 import { Segmented } from './Segmented';
 
 /** Stacked share bar (one segment per element, proportional to `values`). */
@@ -103,6 +104,13 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
             </span>
           )}
         </div>
+        {!locked && canReattune(run) && (
+          // Auto, yet off the rule (a run saved before the rule changed): Auto is already
+          // chosen, so tapping it does nothing; this attunes in one tap.
+          <Button variant="secondary" size="sm" onClick={() => actions.reattune()} data-testid="attune-now">
+            Attune to {target}
+          </Button>
+        )}
       </div>
 
       <div class="attune-rows">
@@ -172,21 +180,20 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
         <ShareBar label="Pips" values={pips} />
         <ShareBar label="Shrines" values={shrineShare} />
       </div>
-      <p class="tiny faint">
-        About 3 shrines for every 4 other cards (at least 10). Dual shrines count toward it; energy talismans are
-        extra energy on top.
+      <p class="tiny faint" data-testid="attune-rule">
+        {shrineRuleText()}
       </p>
     </section>
   );
 }
 
-/** Small "⚠ shrines off" chip for other screens (null when the count matches). */
+/** Small "⚠ shrines off" chip for other screens (null when the count matches); it opens the Shrines tab. */
 export function ShrineWarning({ run, onClick }: { run: RunState; onClick?: () => void }) {
   const total = basicShrines(run) + draftedShrines(run).length;
   const target = shrineTarget(run);
   if (total === target) return null;
   return (
-    <button type="button" class="chip chip-warn" onClick={onClick}>
+    <button type="button" class="chip chip-warn" onClick={onClick} data-testid="shrine-warning">
       ⚠ {total} shrines · deck wants {target}
     </button>
   );

@@ -16,6 +16,8 @@
  * - Till dawn: he casts at your spirit while you hold an answer; no wake, no alert,
  *   no haptic; the "While you slept" recap shows at your Dawn and goes about 5 s later,
  *   though you play a shrine meanwhile (P3-PROD-01).
+ * - Big decks (WP-21): a six-digit opponent chip (10 / 33 / 25), his recent plays and the Till
+ *   dawn pill (its label dropped) share the stats row uncut, the pill still 44 px.
  * - Light sleep: holding no Windsown card, no stop at Rustle, Brink or Dusk.
  * - Auto-end (FC-11): the ring shows; any tap cancels it; untouched it ends the turn.
  * - Decision beat (5.3): you end your turn while he has ready energy, once holding a
@@ -51,7 +53,7 @@
  * - Trigger-only say: under Wide awake, Pillar Sage's dawn ability at your Dawn: "Dawn ·
  *   before the draw", `Unfurl`.
  * - Ability rows: his Someone Brought Matches (its row wraps to two lines at 360, the
- *   ribbon ≥ 12 px, the ability reminder), then Elder Solcinder fells your three Sprouts:
+ *   ribbon ≥ 12 px, the ability reminder), then Elder Solcinder fells your three Greenlings:
  *   one "×3" recall row and no order sheet.
  *
  *
@@ -91,19 +93,28 @@ export class Scenes extends DuelBots(SmokeBase) {
     // Fast animations (beats are never shortened by it); auto-end off except in its own scene.
     await page.evaluate(() => window.__lotus.store.actions.setSettings({ fastAnimations: true, autoEnd: false }));
     log(`scenes at ${this.tag}`);
+    await page.evaluate(() => window.__lotusDev.resetCues());
     const only = (process.env.SMOKE_SCENES ?? '').split(',').filter(Boolean);
     const scenes = [
       'bud',
       'slipIn',
       'spur',
       'talismanGem',
+      // fix-p6
+      'compactGems',
       'tillDawn',
+      // WP-21
+      'bigDecks',
+      // WP-14
+      'eliteBar',
       'lightSleep',
       'autoEnd',
       'endTurnArm',
       'decisionBeat',
       'longTitle',
       'blockBar',
+      // P6 gate
+      'blockSpur',
       // WP-08
       'thicket',
       'rake',
@@ -117,6 +128,12 @@ export class Scenes extends DuelBots(SmokeBase) {
       'rustleConfirm',
       'thicketEdge',
       'blockLines',
+      // WP-10
+      'combatMotion',
+      'cueTour',
+      'dragLinks',
+      // WP-15
+      'readability',
     ];
     for (const name of scenes) {
       if (only.length && !only.includes(name)) continue;
@@ -128,6 +145,15 @@ export class Scenes extends DuelBots(SmokeBase) {
         a.resetStops?.();
       });
     }
+    // SH-02 (WP-10): every duel cue of 6.10 fired in the scripted duels (the dev hooks count them).
+    await this.settle();
+    const cueCounts = await page.evaluate(() => ({ ids: window.__lotusDev.cueIds, n: window.__lotusDev.cues(), batches: window.__lotusDev.abilityBatches() }));
+    log(`  ${this.tag} cues: ${cueCounts.ids.map((id) => `${id} ${cueCounts.n[id] ?? 0}`).join(', ')}`);
+    if (only.length === 0) {
+      const missing = cueCounts.ids.filter((id) => !(cueCounts.n[id] > 0));
+      if (missing.length) fail(`${this.tag}: these duel cues of 6.10 never fired in the scenes: ${missing.join(', ')}`);
+      log(`  ${this.tag} cue count: all ${cueCounts.ids.length} duel cues of 6.10 fired; bud.ability ${cueCounts.n['bud.ability']}× for ${cueCounts.batches} ability batches`);
+    }
     const pacing = await page.evaluate(() => ({ ...window.__lotusDev.pacing }));
     log(`  ${this.tag}: ${pacing.decisions} AI decisions, ${pacing.overruns} overran their beat (max compute ${pacing.maxComputeMs} ms)`);
     if (pacing.overruns > 0) log(`  note: ${pacing.overruns} AI decisions overran a beat (a perf bug to look at, not a pacing failure)`);
@@ -136,8 +162,41 @@ export class Scenes extends DuelBots(SmokeBase) {
 
   // ---- helpers ---------------------------------------------------------------
 
+  /**
+   * Close V1: no Thicket (its blocker fan or its chip) covers a spirit's name. The chip hangs
+   * below its tile; it used to hide "Bison" in "Scorchhorn Bison".
+   */
+  async thicketsOverNames() {
+    return this.page.evaluate(() => {
+      const hit = (a, b) => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+      const names = [...document.querySelectorAll('[data-testid="spirit-name"]')].map((n) => ({ text: n.textContent, r: n.getBoundingClientRect() }));
+      const out = [];
+      for (const part of document.querySelectorAll('[data-testid="thicket-chip"], .thicket-fan-card, .thicket-fan-more')) {
+        const r = part.getBoundingClientRect();
+        for (const n of names) {
+          if (hit(r, n.r)) out.push(`${part.className} (${Math.round(r.top)}–${Math.round(r.bottom)}) over "${n.text}" (${Math.round(n.r.top)}–${Math.round(n.r.bottom)})`);
+        }
+      }
+      return out;
+    });
+  }
+
+  /**
+   * Wait (up to `ms`) until the duel's effects timeline has played (`data-settled`), so the
+   * cues still pending from the last moment fire before the next fixture replaces the duel.
+   */
+  async settle(ms = 6_000) {
+    await this.page
+      .waitForFunction(() => {
+        const root = document.querySelector('[data-testid="duel-screen"]');
+        return !root || root.dataset.settled === 'true';
+      }, null, { timeout: ms, polling: 50 })
+      .catch(() => {});
+  }
+
   async load(name, opts = {}) {
     const { page } = this;
+    await this.settle();
     await page.evaluate(([n, o]) => window.__lotusDev.loadFixture(n, o), [name, opts]);
     await this.byTestId('duel-screen').waitFor();
     await page.waitForFunction(() => {
@@ -232,12 +291,16 @@ export class Scenes extends DuelBots(SmokeBase) {
       }),
     );
     const arrow = (await this.duel()).players.player.hand.find((c) => c.defId === 'cinder_arrow').uid;
-    // P3-PROD-04: your own cast never covers the phase bar (sampled every frame for 6 s).
+    // P3-PROD-04: your own cast never covers the phase bar (sampled every frame for 6 s). Each
+    // frame is read in the task after it, so what it painted is measured: the spotlight measures
+    // its band in that frame's own callbacks (PF-01), which may run after this one. Until then it
+    // waits hidden (a render task can land between the mount and that frame).
     await page.evaluate(() => {
       const rec = (window.__ownCast = { seen: false, over: 0 });
       const t0 = performance.now();
-      const tick = () => {
-        const spot = document.querySelector('[data-testid="own-cast"]')?.getBoundingClientRect();
+      const read = () => {
+        const el = document.querySelector('[data-testid="own-cast"]');
+        const spot = el && getComputedStyle(el).visibility !== 'hidden' ? el.getBoundingClientRect() : null;
         const bar = document.querySelector('[data-testid="phase-bar"]')?.getBoundingClientRect();
         if (spot && bar && spot.width > 0) {
           rec.seen = true;
@@ -245,6 +308,9 @@ export class Scenes extends DuelBots(SmokeBase) {
           const y = Math.min(spot.bottom, bar.bottom) - Math.max(spot.top, bar.top);
           if (x > 0 && y > 0) rec.over = Math.max(rec.over, Math.round(y));
         }
+      };
+      const tick = () => {
+        setTimeout(read, 0);
         if (performance.now() - t0 < 6_000) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
@@ -268,6 +334,55 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (!own.seen) fail(`${this.tag}: your Cinder Arrow was cast with no "You cast" spotlight`);
     if (own.over > 2) fail(`${this.tag}: your "You cast" spotlight covers the phase bar by ${own.over} px`);
     await this.checkDuelBars(`the Bud scene, budding, at ${this.tag}`);
+    // Close V3: his cast over his empty half hides "Old Ruo has no spirits yet" (it showed in the
+    // gap between the card and its caption), and the Nip's mark on the Bud chip leaves its label
+    // ("Bud", the glyph, "×2") clear (it sat on "Bud", and hid the glyph at 360×640).
+    await page.waitForSelector('[data-testid="target-line"] circle', { timeout: 5_000 });
+    const clash = await page.evaluate(() => {
+      const out = [];
+      const spot = document.querySelector('[data-testid="enemy-cast"]');
+      const empty = document.querySelector('[data-testid="field-enemy"] .field-empty');
+      if (spot && empty && getComputedStyle(empty).visibility !== 'hidden' && getComputedStyle(empty).display !== 'none') {
+        out.push(`"${empty.textContent}" shows under his cast`);
+      }
+      const chip = document.querySelector('[data-testid="bud-chip"]');
+      // The label's ink: the word and the count as text, the glyph as its box.
+      const boxes = [];
+      for (const el of chip.querySelectorAll('.bud-chip-word, .bud-chip-count')) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        for (const r of range.getClientRects()) if (r.width > 0) boxes.push({ what: el.textContent, r });
+      }
+      const icon = chip.querySelector('.bud-icon');
+      if (icon) boxes.push({ what: 'the bud glyph', r: icon.getBoundingClientRect() });
+      const inside = (x, y, pad) => boxes.find((b) => x > b.r.left - pad && x < b.r.right + pad && y > b.r.top - pad && y < b.r.bottom + pad);
+      for (const svg of document.querySelectorAll('[data-testid="target-line"]')) {
+        const c = svg.querySelector('circle');
+        const l = svg.querySelector('line');
+        const cx = +c.getAttribute('cx');
+        const cy = +c.getAttribute('cy');
+        const rr = +c.getAttribute('r') + 1.25;
+        // The ring (its stroke included): nowhere near the label.
+        for (const b of boxes) {
+          const nx = Math.max(b.r.left, Math.min(cx, b.r.right));
+          const ny = Math.max(b.r.top, Math.min(cy, b.r.bottom));
+          if (Math.hypot(cx - nx, cy - ny) < rr) out.push(`the Nip's ring at ${Math.round(cx)},${Math.round(cy)} sits on "${b.what}"`);
+        }
+        // The dashed line: sampled along its length.
+        const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((k) => +l.getAttribute(k));
+        for (let i = 0; i <= 60; i++) {
+          const x = x1 + ((x2 - x1) * i) / 60;
+          const y = y1 + ((y2 - y1) * i) / 60;
+          const b = inside(x, y, 1.25);
+          if (b) {
+            out.push(`the Nip's line crosses "${b.what}" at ${Math.round(x)},${Math.round(y)}`);
+            break;
+          }
+        }
+      }
+      return out;
+    });
+    if (clash.length) fail(`${this.tag}: ${clash.join('; ')}`);
     await this.shot('bud-slips-in');
     // The Bud sheet lists both, top first.
     await this.tap(this.byTestId('bud-chip'));
@@ -295,6 +410,15 @@ export class Scenes extends DuelBots(SmokeBase) {
     const slip = this.byTestId('slip-in');
     await slip.waitFor();
     if ((await slip.getAttribute('data-label')) !== 'Slip in') fail(`${this.tag}: the enemy-turn primary is not "Slip in"`);
+    // K25 (WP14-PHONE-02): while Slip in is offered, the bar's hint says what it does.
+    const offer = await this.phaseText();
+    if (!/Tap Slip in to pause at your next chance/.test(offer.hint) || offer.hintCut) fail(`${this.tag}: beside Slip in the hint reads "${offer.hint}"${offer.hintCut ? ' (cut)' : ''}`);
+    // ...and the Tailwind chip (his turn, Ember Flick in hand) explains itself on a tap.
+    const tailwind = page.locator('[data-testid="energy-total"][data-tailwind="true"]');
+    if (!(await this.visible(tailwind))) fail(`${this.tag}: no Tailwind chip on his turn with Ember Flick and its energy`);
+    const twBox = await tailwind.boundingBox();
+    await this.tap(tailwind);
+    await this.waitDuel(() => /can carry a Windsown card or Spur in/.test(document.querySelector('.toast')?.textContent ?? ''), null, 3_000, 'the Tailwind reminder after a tap');
     await this.controlReady(slip);
     await this.tap(slip);
     await this.waitDuel(() => document.querySelector('[data-testid="duel-screen"]').dataset.slipIn === 'true', null, 5_000, 'Slip in set');
@@ -321,7 +445,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.unfurlAll('Ember Flick');
     const after = await this.duel();
     if (!after.players.player.graveyard.some((c) => c.defId === 'ember_flick')) fail(`${this.tag}: Ember Flick did not unfurl on his turn`);
-    log(`  ${this.tag} Slip in: woken at ${d.phase} on his turn, Ember Flick cast and unfurled`);
+    log(`  ${this.tag} Slip in: "${offer.hint}" while offered, the Tailwind chip (${Math.round(twBox.width)}×${Math.round(twBox.height)} px) explains itself on a tap; woken at ${d.phase} on his turn, Ember Flick cast and unfurled`);
   }
 
   /** A Spur with a target (5.7): the gem, its popover, Spur, a target, Unfurl. */
@@ -336,6 +460,19 @@ export class Scenes extends DuelBots(SmokeBase) {
     const box = await gem.boundingBox();
     if (!box || box.width < 43.5 || box.height < 43.5) fail(`${this.tag}: the Spur gem is ${box?.width}×${box?.height} px (44 px wanted)`);
     if ((await gem.getAttribute('data-state')) !== 'ready') fail(`${this.tag}: the Spur gem is not ready`);
+    // WP14-PHONE-07: under a two-line name (one row of full-size tiles) the gem's face clears the
+    // name's second line instead of covering 11 px of it.
+    const nameGap = await page.evaluate((u) => {
+      const tile = document.querySelector(`[data-testid="spirit"][data-uid="${u}"]`);
+      const lines = [...tile.querySelectorAll('.spirit-name-line')];
+      const face = tile.querySelector('.spur-gem-face');
+      if (lines.length < 2 || !face || tile.closest('.field-row.is-wrapped')) return null;
+      const text = document.createRange();
+      text.selectNodeContents(lines[lines.length - 1]);
+      const ink = text.getBoundingClientRect();
+      return { lines: lines.length, overlap: Math.round((ink.bottom - face.getBoundingClientRect().top) * 10) / 10 };
+    }, bees);
+    if (nameGap && nameGap.overlap > 3) fail(`${this.tag}: the Spur gem covers ${nameGap.overlap} px of its tile's name (${nameGap.lines} lines)`);
     await this.tap(gem);
     await this.byTestId('spur-popover').waitFor();
     await this.shot('spur-popover');
@@ -348,7 +485,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.unfurlAll('the Spur');
     const s = (await this.duel()).players.player.spirits.find((x) => x.uid === swan);
     if (s.tempPower !== 1 || s.tempToughness !== 1) fail(`${this.tag}: the Spur gave ${s.tempPower}/${s.tempToughness}, expected +1/+1`);
-    log(`  ${this.tag} Spur: gem → popover → Spur → target → Unfurl: +1/+1`);
+    log(`  ${this.tag} Spur: gem → popover → Spur → target → Unfurl: +1/+1${nameGap ? `; the gem's face ${nameGap.overlap > 0 ? `overlaps the name's last line by ${nameGap.overlap} px` : `clears the name by ${-nameGap.overlap} px`}` : ' (no two-line name in one row)'}`);
   }
 
   /**
@@ -385,6 +522,45 @@ export class Scenes extends DuelBots(SmokeBase) {
     log(`  ${this.tag} talisman gems: chips keep ${withGem.map((x) => `${x.free}`).join('/')} px to tap beside 44 px gems`);
   }
 
+  /**
+   * fix-p6: Spur gems on compact tiles. Chrome's touch adjustment hands a tap to the innermost
+   * element with a tap handler near the finger; the gem sat inside the tile's handler, and on a
+   * compact tile its 44 px pad starts a few px below the tile's middle, so the 360 tap-bot's taps
+   * opened Spur popovers instead of choosing attackers. In the declaration, a tap on each tile's
+   * middle chooses it (all ten, no popover); a tap on a gem still opens its Spur.
+   */
+  async compactGemsScene() {
+    const { page } = this;
+    await this.load('compactGems');
+    const field = this.byTestId('field-player');
+    await field.locator('[data-testid="spur-gem"]').first().waitFor();
+    const layout = await field.getAttribute('data-layout');
+    const uids = await field.locator('[data-testid="spirit"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-uid')));
+    const gap = await field.evaluate((f) => {
+      const gem = f.querySelector('[data-testid="spur-gem"]');
+      const tile = gem.closest('[data-testid="spirit"]').getBoundingClientRect();
+      return Math.round(gem.getBoundingClientRect().top - (tile.top + tile.height / 2));
+    });
+    if (uids.length !== 10) fail(`${this.tag}: expected 10 spirits on your field, saw ${uids.length}`);
+    const { duel } = await this.info();
+    await this.goToCombat(duel);
+    await page.locator('.duel-screen.is-choosing-attack').waitFor({ timeout: 15_000 });
+    for (const uid of uids) {
+      await this.tap(field.locator(`[data-testid="spirit"][data-uid="${uid}"]`));
+      if (await this.visible(this.byTestId('spur-popover'))) {
+        fail(`${this.tag}: a tap on the middle of a tile (layout ${layout}, its gem ${gap} px below the middle) opened the Spur popover instead of choosing the attacker`);
+      }
+    }
+    const chosen = await field.locator('[data-testid="spirit"].is-attacking').count();
+    if (chosen !== uids.length) fail(`${this.tag}: tapping all ${uids.length} tiles chose ${chosen} attackers (layout ${layout})`);
+    await this.tap(field.locator('[data-testid="spur-gem"]').first());
+    await this.byTestId('spur-popover').waitFor({ timeout: 5_000 });
+    await this.shot('compact-gems');
+    await this.tap(this.byTestId('spur-popover').locator('button', { hasText: 'Close' }));
+    await this.byTestId('spur-popover').waitFor({ state: 'detached', timeout: 5_000 });
+    log(`  ${this.tag} compact gems: layout ${layout}, a gem ${gap} px below its tile's middle; ${chosen} of ${uids.length} tiles chosen by a tap on the middle, the gem opens its Spur`);
+  }
+
   /** Till dawn (5.8, R-P8): no wake, no alert, no haptic through his turn. */
   async tillDawnScene() {
     const { page } = this;
@@ -400,9 +576,21 @@ export class Scenes extends DuelBots(SmokeBase) {
     await pill.waitFor();
     const box = await pill.boundingBox();
     if (!box || box.height < 43.5 || box.width < 43.5) fail(`${this.tag}: the Till dawn pill is ${box?.width}×${box?.height} px`);
+    // K25 (WP14-PHONE-02): a long press shows its 0b reminder (touch never shows `title`) and
+    // leaves Till dawn off.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(650);
+    await page.mouse.up();
+    await this.waitDuel(() => /No pauses until your next Dawn/.test(document.querySelector('.toast')?.textContent ?? ''), null, 3_000, 'the Till dawn reminder after a long press');
+    if ((await pill.getAttribute('aria-pressed')) !== 'false') fail(`${this.tag}: a long press on the Till dawn pill also set it`);
     await this.tap(pill);
     await this.waitDuel(() => document.querySelector('[data-testid="duel-screen"]').dataset.tillDawn === 'true', null, 5_000, 'Till dawn set');
     if ((await pill.getAttribute('aria-pressed')) !== 'true') fail(`${this.tag}: Till dawn does not show as pressed`);
+    // ...and once set, the bar says so (no Slip in beside it: it could not wake you).
+    const set = await this.phaseText();
+    if (!/Till dawn: no pauses until your Dawn/.test(set.hint) || set.hintCut) fail(`${this.tag}: with Till dawn set the hint reads "${set.hint}"${set.hintCut ? ' (cut)' : ''}`);
+    if (await this.visible(this.byTestId('slip-in'))) fail(`${this.tag}: Slip in is still offered under Till dawn`);
     await this.shot('till-dawn-set');
     await page.evaluate(() => window.__lotusDev.holdEnemy(false));
     await this.waitDuel(
@@ -420,6 +608,17 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (wakes.saysOnTheirTurn || wakes.alerts || wakes.buzzes) fail(`${this.tag}: Till dawn still woke you: ${JSON.stringify(wakes)}`);
     await this.waitDuel(() => !document.querySelector('[data-testid="duel-screen"]').dataset.tillDawn, null, 5_000, 'Till dawn to clear at your Dawn');
     await this.waitDuel(() => !!window.__seen['slept-recap'], null, 5_000, 'the "While you slept" recap');
+    // WP14-PHONE-04: a one- or two-line toast over the enemy bar (not a half-width column of 3-5 lines).
+    const recap = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="slept-recap"]');
+      if (!el) return null;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+      const r = el.getBoundingClientRect();
+      return { lines: tops.size, width: Math.round(r.width), height: Math.round(r.height), text: el.textContent };
+    });
+    if (recap && recap.lines > 2) fail(`${this.tag}: the "While you slept" recap takes ${recap.lines} lines (${recap.width}×${recap.height} px): "${recap.text}"`);
     await this.shot('till-dawn-recap');
     // P3-PROD-01: the recap goes about 5 s after it shows, even while you act (a shrine here).
     const shrine = (await this.duel()).players.player.hand.find((c) => c.defId === 'shrine_ember');
@@ -429,7 +628,109 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.waitDuel(() => !document.querySelector('[data-testid="slept-recap"]'), null, 9_000, 'the recap to hide about 5 s after your Dawn');
     const shownMs = Math.round(await page.evaluate(() => performance.now() - window.__seen['slept-recap']));
     if (shownMs < 4_500 || shownMs > 6_500) fail(`${this.tag}: the recap showed for ${shownMs} ms (about 5000 wanted)`);
-    log(`  ${this.tag} Till dawn: his rite at your spirit, no wake / alert / haptic, recap shown for ${shownMs} ms though you played a shrine`);
+    log(`  ${this.tag} Till dawn: his rite at your spirit, no wake / alert / haptic, recap shown for ${shownMs} ms though you played a shrine${recap ? ` (${recap.lines} line${recap.lines === 1 ? '' : 's'}, ${recap.width} px wide)` : ''}`);
+  }
+
+  /**
+   * Big decks (WP-21): his turn with 40-card-deck counts. After his scripted Cinder Arrow the
+   * opponent chip reads 10 / 33 / 25 (six digits) beside his recent plays and the Till dawn pill,
+   * which drops its label for the room (`enemyStatsCrowded`): nothing on the stats row is cut,
+   * the three sit side by side, and the pill keeps its 44 px.
+   */
+  async bigDecksScene() {
+    const { page } = this;
+    await this.load('bigDecks', { hold: true });
+    await page.evaluate(() => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => {
+        const arrow = s.players.enemy.hand.find((c) => c.defId === 'cinder_arrow');
+        const swan = s.players.player.spirits[0];
+        return arrow && swan ? { type: 'cast', player: 'enemy', uid: arrow.uid, target: { kind: 'spirit', uid: swan.uid } } : null;
+      });
+      dev.holdEnemy(false);
+    });
+    // Hold him again as soon as the arrow shows in his recent plays (still his turn).
+    await this.waitDuel(
+      () => {
+        const shown = !!document.querySelector('[data-testid="recent-plays"]');
+        if (shown) window.__lotusDev.holdEnemy(true);
+        return shown;
+      },
+      null,
+      15_000,
+      'his Cinder Arrow in his recent plays',
+    );
+    await this.settle();
+    await this.checkDuelBars(`big decks at ${this.tag}`);
+    const row = await page.evaluate(() => {
+      const box = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 };
+      };
+      const pill = document.querySelector('[data-testid="till-dawn"]');
+      const label = pill?.querySelector('.till-dawn-label');
+      return {
+        chipLabel: document.querySelector('[data-testid="opponent-chip"]')?.getAttribute('aria-label') ?? '',
+        chip: box(document.querySelector('[data-testid="opponent-chip"]')),
+        plays: box(document.querySelector('[data-testid="recent-plays"]')),
+        pill: box(pill),
+        compact: !!pill?.classList.contains('is-compact'),
+        labelShown: !!label && label.getBoundingClientRect().width > 0,
+      };
+    });
+    if (!/10 in hand, 33 in deck, 2\d in the Fallen pile/.test(row.chipLabel)) fail(`${this.tag}: the opponent chip reads "${row.chipLabel}" (10 / 33 / 25+ wanted)`);
+    if (!row.chip || !row.plays || !row.pill) fail(`${this.tag}: big decks: chip, recent plays or Till dawn pill missing: ${JSON.stringify(row)}`);
+    if (!row.compact || row.labelShown) fail(`${this.tag}: big decks: the Till dawn pill keeps its label beside a six-digit chip`);
+    if (row.pill.width < 43.5 || row.pill.height < 43.5) fail(`${this.tag}: big decks: the Till dawn pill is ${row.pill.width}×${row.pill.height} px`);
+    if (row.plays.width < 21) fail(`${this.tag}: big decks: his recent plays are ${row.plays.width} px wide (one play, 21 px, wanted)`);
+    if (row.chip.right > row.plays.left + 0.5 || row.plays.right > row.pill.left + 0.5) fail(`${this.tag}: big decks: the stats row overlaps: ${JSON.stringify(row)}`);
+    await this.shot('big-decks-bar');
+    await page.evaluate(() => window.__lotusDev.holdEnemy(false));
+    log(`  ${this.tag} big decks: chip ${row.chip.width} px (10 / 33 / 25), recent plays ${row.plays.width} px, Till dawn ${row.pill.width} px without its label`);
+  }
+
+  /**
+   * WP14-PHONE-06: elite and boss bars. On his turn the name row holds his name, the Elite or
+   * Boss tag, his relic chip and his energy pips, with the Till dawn pill beside them: the bar
+   * lint passes (nothing cut, 44 px pads), the relic chip keeps its 28 px and its pad stays on
+   * screen, and the name ellipsizes first but still shows a few letters.
+   */
+  async eliteBarScene() {
+    const { page } = this;
+    const seen = [];
+    for (const [fixture, opponentId, tier] of [
+      ['eliteBar', 'grandmother_hollyhock', 'Elite'],
+      ['bossBar', 'sunken_sovereign', 'Boss'],
+    ]) {
+      await this.load(fixture, { hold: true, opponentId });
+      await this.byTestId('till-dawn').waitFor();
+      await this.settle();
+      await this.checkDuelBars(`the ${tier.toLowerCase()} bar at ${this.tag}`);
+      const bar = await page.evaluate(() => {
+        const root = document.querySelector('.enemy-bar');
+        const name = root.querySelector('.bar-name');
+        const relic = root.querySelector('.enemy-relics .relic-compact');
+        const r = relic?.getBoundingClientRect();
+        const pad = relic ? getComputedStyle(relic, '::after') : null;
+        return {
+          name: name?.textContent ?? '',
+          nameW: name ? Math.round(name.getBoundingClientRect().width) : 0,
+          tag: root.querySelector('.tier-tag')?.textContent ?? '',
+          relic: r ? { w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, padTop: Math.round((r.top + parseFloat(pad.top)) * 10) / 10 } : null,
+          pips: !!root.querySelector('[data-testid="enemy-energy"]'),
+        };
+      });
+      if (bar.tag !== tier) fail(`${this.tag}: the ${fixture} bar shows the tag "${bar.tag}" (${tier} wanted)`);
+      if (!bar.relic) fail(`${this.tag}: the ${fixture} bar shows no relic chip`);
+      if (bar.relic.w < 27.5 || bar.relic.h < 27.5) fail(`${this.tag}: the ${tier.toLowerCase()}'s relic chip is squeezed to ${bar.relic.w}×${bar.relic.h} px`);
+      if (bar.relic.padTop < -0.5) fail(`${this.tag}: the ${tier.toLowerCase()}'s relic pad starts ${bar.relic.padTop} px above the screen`);
+      if (bar.nameW < 40) fail(`${this.tag}: "${bar.name}" shows in ${bar.nameW} px beside the ${tier} tag and relic`);
+      await this.shot(`${fixture}-bar`);
+      seen.push(`${bar.name} (${tier}): name ${bar.nameW} px, relic ${bar.relic.w}×${bar.relic.h} px (pad from y ${bar.relic.padTop}), pips ${bar.pips ? 'shown' : 'none'}`);
+    }
+    await page.evaluate(() => window.__lotusDev.holdEnemy(false));
+    log(`  ${this.tag} elite and boss bars: ${seen.join('; ')}`);
   }
 
   /** Light sleep (R-A3): no stop at Rustle, Brink or Dusk without a castable Windsown card. */
@@ -643,6 +944,64 @@ export class Scenes extends DuelBots(SmokeBase) {
     log(`  ${this.tag} block bar: "${t.title}" whole, the how-to whole ("${t.hint}", ${t.infoWidth} px), one block confirmed`);
   }
 
+  /**
+   * The P6 gate (5.7, R-P2): a Spur in your block step. The gems used to hide while you chose
+   * attackers or blocks, so a Spur the AI-guided bot picked there had nothing to tap. His Swan
+   * attacks; Where the Bees Winter's gem shows; its Spur gives your Swan +1/+1; back in the block
+   * step, your Swan blocks his.
+   */
+  async blockSpurScene() {
+    const { page } = this;
+    await this.load('blockSpur', { hold: true });
+    await this.enemyAttacks();
+    const d0 = await this.duel();
+    const bees = d0.players.player.spirits.find((s) => s.defId === 'bd_where_the_bees_winter').uid;
+    const swan = d0.players.player.spirits.find((s) => s.defId === 'mistveil_swan').uid;
+    const attacker = d0.combat.attackers[0];
+    const gem = page.locator(`[data-testid="spirit"][data-uid="${bees}"] [data-testid="spur-gem"]`);
+    try {
+      await gem.waitFor({ timeout: 5_000 });
+    } catch {
+      fail(`${this.tag}: no Spur gem on Where the Bees Winter while you choose blocks`);
+    }
+    if ((await gem.getAttribute('data-state')) !== 'ready') fail(`${this.tag}: the block step's Spur gem is not ready`);
+    await this.checkDuelBars(`the block step with a Spur gem at ${this.tag}`);
+    await this.shot('block-spur-gem');
+    await this.tap(gem);
+    await this.byTestId('spur-popover').waitFor();
+    await this.tap(this.byTestId('spur-use'));
+    await page.locator('.duel-screen.is-targeting').waitFor();
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${swan}"].is-target`));
+    await this.waitDuel(
+      (u) => {
+        const d = window.__lotusDev.getDuel();
+        return d.bud.length > 0 || d.players.player.spirits.some((x) => x.uid === u && x.tempPower > 0);
+      },
+      swan,
+      10_000,
+      'the Spur on the Bud',
+    );
+    await this.unfurlAll('the block step\'s Spur');
+    await page.locator('.duel-screen.is-blocking').waitFor({ timeout: 10_000 });
+    const s = (await this.duel()).players.player.spirits.find((x) => x.uid === swan);
+    if (s.tempPower !== 1 || s.tempToughness !== 1) fail(`${this.tag}: the block step's Spur gave ${s.tempPower}/${s.tempToughness}, expected +1/+1`);
+    // Back in the block step: your Swan blocks his, then Confirm blocks.
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${attacker}"]`));
+    await this.tap(page.locator(`[data-testid="spirit"][data-uid="${swan}"]`));
+    await this.waitDuel(() => !document.querySelector('[data-testid="no-blocks"]'), null, 5_000, 'the block to be set');
+    const confirm = this.byTestId('confirm-blocks');
+    const { duel } = await this.info();
+    await this.controlReady(confirm);
+    await this.tapControl(confirm, duel, 'Confirm blocks');
+    await this.waitDuel(() => window.__lotusDev.getDuel().phase === 'main2', null, 15_000, 'the combat to end');
+    // Blocked: your life is untouched and his 2/1 Swan fell to your 3/2 one.
+    const d1 = await this.duel();
+    if (d1.players.player.life !== d0.players.player.life || d1.players.enemy.spirits.some((x) => x.uid === attacker)) {
+      fail(`${this.tag}: after the block-step Spur the block did not hold (your life ${d0.players.player.life} → ${d1.players.player.life}, his Swan ${d1.players.enemy.spirits.some((x) => x.uid === attacker) ? 'still there' : 'fell'})`);
+    }
+    log(`  ${this.tag} block-step Spur: the gem shows while you choose blocks → Spur → +1/+1 → the block step again → one block confirmed`);
+  }
+
   /** Plan 5.2 (P2-PROD-4's checklist, the P3 gate): a long Budding title never cuts the card name. */
   async longTitleScene() {
     const { page } = this;
@@ -655,11 +1014,14 @@ export class Scenes extends DuelBots(SmokeBase) {
       ['bd_the_bell_that_says_wait', 'enemy', 'card'],
       ['sparkcaller_imp', 'enemy', 'trigger'],
       ['everbud_sapling', 'player', 'spur'],
+      // The P6b gate (360 smoke, turn 46): with its target this title fitted two lines only at
+      // 11 px, under LR-01's 12 px floor. The font stops at 12 px and the target is dropped.
+      ['shrinegate_golem', 'enemy', 'spur', 'ec_st_bellringer_sparrow', 0],
     ];
     const sizes = [];
-    for (const [defId, side, kind] of cases) {
+    for (const [defId, side, kind, victimId = 'ec_sh_countess_of_the_unlit_hall', spurIndex = 1] of cases) {
       const cardName = await page.evaluate(
-        ([id, who, k]) => {
+        ([id, who, k, victimDef, spurAt]) => {
           const dev = window.__lotusDev;
           const s = structuredClone(dev.loadFixture('tillDawn', { hold: true }));
           // A Spur here aims at a spirit of its own side; the rest at the other side's.
@@ -667,13 +1029,13 @@ export class Scenes extends DuelBots(SmokeBase) {
           s.active = who;
           s.phase = 'main1';
           const tmpl = s.players.player.spirits[0];
-          s.players[victim].spirits.push({ ...structuredClone(tmpl), uid: 'u9001', defId: 'ec_sh_countess_of_the_unlit_hall', owner: victim });
+          s.players[victim].spirits.push({ ...structuredClone(tmpl), uid: 'u9001', defId: victimDef, owner: victim });
           if (k !== 'card') s.players[who].spirits.push({ ...structuredClone(tmpl), uid: 'u9004', defId: id, owner: who });
           const source =
             k === 'trigger'
               ? { kind: 'trigger', on: 'arrive', uid: 'u9004', defId: id }
               : k === 'spur'
-                ? { kind: 'spur', uid: 'u9004', defId: id, index: 1 }
+                ? { kind: 'spur', uid: 'u9004', defId: id, index: spurAt }
                 : { kind: 'card', card: { uid: 'u9003', defId: id, owner: who } };
           s.bud = [{ id: 'b9002', batch: 'b9002', controller: who, source, target: { kind: 'spirit', uid: 'u9001' } }];
           s.priority = who === 'player' ? 'enemy' : 'player';
@@ -682,7 +1044,7 @@ export class Scenes extends DuelBots(SmokeBase) {
           dev.loadFixture(s, { hold: true });
           return window.__lotus.engine?.getCardDef ? window.__lotus.engine.getCardDef(id).name : null;
         },
-        [defId, side, kind],
+        [defId, side, kind, victimId, spurIndex],
       );
       const name = cardName && (kind === 'trigger' ? `${cardName}'s ability` : kind === 'spur' ? `${cardName}'s Spur` : cardName);
       await this.waitDuel(
@@ -723,8 +1085,13 @@ export class Scenes extends DuelBots(SmokeBase) {
           px: parseFloat(getComputedStyle(el).fontSize),
         };
       });
+      // WP14-PHONE-03: the hint under the Budding title is never cut (its short form under two lines).
+      const hint = await this.phaseText();
+      if (hint.hintCut) fail(`${this.tag}: the hint under "${r.title}" is cut: "${hint.hint}"`);
       if (name && !r.name.endsWith(name)) fail(`${this.tag}: the Budding title "${r.title}" does not carry ${name}`);
       if (r.clamped || !r.nameWhole) fail(`${this.tag}: the Budding title cuts the card name: "${r.title}" (${r.px} px, target ${r.targetShown ? 'shown' : 'dropped'})`);
+      // LR-01: the title never shrinks under the 12 px floor (the P6b gate: 11 px at 360).
+      if (r.px < 12) fail(`${this.tag}: the Budding title "${r.title}" shrank to ${r.px} px, under the 12 px floor (target ${r.targetShown ? 'shown' : 'dropped'})`);
       sizes.push(`${kind === 'card' ? '' : `${kind} `}${r.px}px${r.targetShown ? '' : ' (no target)'}`);
     }
     await this.shot('long-title');
@@ -959,6 +1326,19 @@ export class Scenes extends DuelBots(SmokeBase) {
     const toast = (await page.locator('.toast').innerText()).trim();
     if (!/Needs Drift or Canopy to block it/.test(toast)) fail(`${this.tag}: the illegal join says "${toast}"`);
     if (!(await page.locator(`[data-uid="${swan}"] .fx-refuse`).count())) fail(`${this.tag}: the illegal join did not shake the Swan`);
+    // Close V4: the reason sits over his bar, not over the board's spirits (it hid his attackers'
+    // ⚔ badges at 360×640), and taps go through it.
+    const toastBox = await page.evaluate(() => {
+      const t = document.querySelector('.toast');
+      const r = t.getBoundingClientRect();
+      const hit = (b) => r.left < b.right - 0.5 && r.right > b.left + 0.5 && r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5;
+      const under = [...document.querySelectorAll('[data-testid="spirit"], [data-testid="pair-badge"]')]
+        .filter((el) => hit(el.getBoundingClientRect()))
+        .map((el) => el.dataset.uid ?? el.textContent);
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), under, taps: getComputedStyle(t).pointerEvents };
+    });
+    if (toastBox.under.length) fail(`${this.tag}: the reason toast (${toastBox.top}–${toastBox.bottom}) covers ${toastBox.under.join(', ')}`);
+    if (toastBox.taps !== 'none') fail(`${this.tag}: the reason toast in the duel catches taps (pointer-events ${toastBox.taps})`);
     await this.tap(this.tile(sage)); // drop the pending blocker
     // The Thicket: two blockers on the Bison.
     await this.tap(this.tile(saguaro));
@@ -972,6 +1352,10 @@ export class Scenes extends DuelBots(SmokeBase) {
     const fan = await page.locator(`[data-uid="${bison}"] .thicket-fan-card`).count();
     if (fan !== 2) fail(`${this.tag}: the Thicket fans ${fan} blockers, expected 2`);
     // The Glimpse (FC-02): marks inside the tiles, at least 12 px; your life −2 (the Swan).
+    // PF-01: it is worked out after the frame that changed the blocks has painted.
+    await page
+      .waitForFunction((b) => [...document.querySelectorAll(`[data-uid="${b}"] [data-testid="glimpse-mark"]`)].some((m) => m.textContent === '🥀'), bison, { timeout: 3_000 })
+      .catch(() => {});
     const marks = await page.evaluate(() =>
       [...document.querySelectorAll('[data-testid="glimpse-mark"]')].map((m) => {
         const t = m.closest('[data-testid="spirit"]').getBoundingClientRect();
@@ -1005,6 +1389,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       }).length,
     );
     if (badges) fail(`${this.tag}: ${badges} pair badges sit outside their tiles (LR-10)`);
+    const named = await this.thicketsOverNames();
+    if (named.length) fail(`${this.tag}: a Thicket covers a spirit's name: ${named.join('; ')}`);
     await this.checkSurface('[data-testid="field-enemy"], [data-testid="field-player"]', `the Thicket at ${this.tag}`);
     await this.shot('thicket');
     // Unassign the Stalker (a tap), then join it again.
@@ -1057,6 +1443,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     const rakeChip = this.byTestId('rake-chip');
     await rakeChip.waitFor({ timeout: 5_000 });
     await this.checkDuelBars(`Brink with the Rake chip at ${this.tag}`);
+    const rakeNamed = await this.thicketsOverNames();
+    if (rakeNamed.length) fail(`${this.tag}: the Thicket on your Wyrm covers a name: ${rakeNamed.join('; ')}`);
     await this.shot('rake-brink');
     await this.controlReady(rakeChip);
     await this.tap(rakeChip);
@@ -1299,6 +1687,19 @@ export class Scenes extends DuelBots(SmokeBase) {
       if (geo.titleShown) fail(`${this.tag}: the phase bar's title shows under the stake prompt`);
       if (geo.pips !== 2 || geo.outlined < 1) fail(`${this.tag}: the payment preview shows ${geo.pips} pips and ${geo.outlined} outlined sources`);
       if (geo.pay !== 'Stake 2' || geo.decline !== "Don't stake") fail(`${this.tag}: the answers read "${geo.pay}" / "${geo.decline}"`);
+      // Close V2: the card is opaque; the tile under it (his Pillar Sage) used to show through.
+      const see = await page.evaluate(() => {
+        const cs = getComputedStyle(document.querySelector('[data-testid="stake-prompt"]'));
+        const alphas = (s) => [...s.matchAll(/rgba?\(([^)]*)\)/g)].map((m) => {
+          const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+          return parts.length === 4 ? parseFloat(parts[3]) : 1;
+        });
+        const image = cs.backgroundImage === 'none' ? [] : alphas(cs.backgroundImage);
+        const color = alphas(cs.backgroundColor)[0] ?? 0;
+        const opaque = color === 1 || (image.length > 0 && image.every((a) => a === 1));
+        return { opaque, opacity: parseFloat(cs.opacity), image: cs.backgroundImage, color: cs.backgroundColor };
+      });
+      if (!see.opaque || see.opacity < 1) fail(`${this.tag}: the stake prompt is see-through (opacity ${see.opacity}, background ${see.image} / ${see.color})`);
       await this.checkSurface('[data-testid="stake-prompt"]', `the stake prompt at ${this.tag}`);
       await this.shot(`stake-${pay ? 'pay' : 'decline'}`);
       const { duel } = await this.info();
@@ -1405,7 +1806,7 @@ export class Scenes extends DuelBots(SmokeBase) {
   /**
    * Ability rows (5.4a, 5.12): under Wide awake, his Someone Brought Matches arrives (its
    * ability row wraps to two lines at 360, the ribbon ≥ 12 px, the ability reminder), then his
-   * Elder Solcinder fells your three Sprouts: one "×3" recall row, and no order sheet.
+   * Elder Solcinder fells your three Greenlings: one "×3" recall row, and no order sheet.
    */
   async abilityRowsScene() {
     const { page } = this;
@@ -1456,7 +1857,9 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.shot('ability-row');
     await this.tap(this.byTestId('sheet-close'));
     await page.locator('.overlay').waitFor({ state: 'detached' });
-    // Then Elder Solcinder: its arrival fells your three Sprouts; three recalls bud as one row.
+    // Then Elder Solcinder: its arrival fells your three Greenlings; three recalls bud as one row.
+    await this.settle();
+    const before = await page.evaluate(() => ({ cues: window.__lotusDev.cues()['bud.ability'] ?? 0, batches: window.__lotusDev.abilityBatches() }));
     await page.evaluate(() =>
       window.__lotusDev.enemyAction((s) => {
         const elder = s.players.enemy.hand.find((c) => c.defId === 'elder_solcinder');
@@ -1476,7 +1879,13 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('sheet-close'));
     await page.locator('.overlay').waitFor({ state: 'detached' });
     if (await page.evaluate(() => !!window.__appeared?.['order-sheet'])) fail(`${this.tag}: an order sheet opened for identical copies`);
-    log(`  ${this.tag} ability rows: "${r.text}" (${r.twoLines ? 'two lines' : 'one line'}, ribbon ${r.ribbonPx} px), "×3" recall row, no order sheet`);
+    // SH-02 (6.10): bud.ability plays once per batch: the three recalls ask for it once.
+    await this.settle();
+    const after = await page.evaluate(() => ({ cues: window.__lotusDev.cues()['bud.ability'] ?? 0, batches: window.__lotusDev.abilityBatches() }));
+    const asked = after.cues - before.cues;
+    const batches = after.batches - before.batches;
+    if (batches < 2 || asked !== batches) fail(`${this.tag}: bud.ability played ${asked}× for ${batches} ability batches (his arrival, then your three recalls as one batch)`);
+    log(`  ${this.tag} ability rows: "${r.text}" (${r.twoLines ? 'two lines' : 'one line'}, ribbon ${r.ribbonPx} px), "×3" recall row, no order sheet; bud.ability ${asked}× for ${batches} batches`);
   }
   // ---- P4 fixes ----------------------------------------------------------------------
 
@@ -1597,6 +2006,30 @@ export class Scenes extends DuelBots(SmokeBase) {
       if (t.left < 0 || t.right > t.vw) fail(`${this.tag}: a Thicket chip runs past the screen (${t.left}–${t.right} of ${t.vw}, layout ${layout})`);
       if (!t.under) fail(`${this.tag}: a Thicket chip slid away from its tile (${JSON.stringify(t)})`);
     }
+    // WP14-PHONE-05: each chip is painted over the row's other tiles along its whole width (a
+    // chip wider than its tile, slid in from the edge, used to hide its "vs 6" under the next tile).
+    const hidden = await page.evaluate(() => {
+      const style = document.createElement('style');
+      style.textContent = '.thicket, .thicket * { pointer-events: auto !important; }';
+      document.head.appendChild(style);
+      const out = [];
+      for (const chip of document.querySelectorAll('[data-testid="thicket-chip"]')) {
+        const r = chip.getBoundingClientRect();
+        const y = r.top + r.height / 2;
+        for (let x = r.left + 2; x <= r.right - 2; x += 3) {
+          const hit = document.elementFromPoint(x, y);
+          if (!hit || !hit.closest('.thicket')) {
+            out.push(`${chip.getAttribute('data-text')} at x ${Math.round(x)}: ${hit ? hit.className || hit.tagName : 'nothing'}`);
+            break;
+          }
+        }
+      }
+      style.remove();
+      return out;
+    });
+    if (hidden.length) fail(`${this.tag}: a Thicket chip is painted under another tile: ${hidden.join('; ')}`);
+    const edgeNamed = await this.thicketsOverNames();
+    if (edgeNamed.length) fail(`${this.tag}: a Thicket at the row's end covers a name: ${edgeNamed.join('; ')}`);
     const over = await this.horizontalOverflow();
     if (over.page > 0 || over.screen > 0) fail(`${this.tag}: the duel scrolls sideways with Thickets at the row's ends (${JSON.stringify(over)})`);
     await this.checkDuelBars(`Thickets at a row's ends at ${this.tag}`);
@@ -1657,4 +2090,865 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.shot('block-lines');
     log(`  ${this.tag} block lines (layouts ${rows.layouts.join('/')}): ${pairs.length} lines, each end on its own attacker and blocker`);
   }
+
+  // ---- WP-10 (duel motion and sound) ----------------------------------------------------
+
+  /**
+   * AF-01, AF-02, 6.8: Scorchhorn Bison (5) and Wildfire Wyrm (6) attack his empty board. The step
+   * plays as one beat: both tiles wind up and lunge at his portrait (`translate` animations), the
+   * board shakes (11 damage), one combined "-11" pops below his portrait inside the screen, and his
+   * life rolls down to 9. Then the same under calm motion: no travel and no shake, the number still
+   * shows.
+   */
+  async combatMotionScene() {
+    const { page } = this;
+    const seen = {};
+    for (const calm of [false, true]) {
+      await page.evaluate((c) => window.__lotus.store.actions.setSettings({ calmMotion: c ? 'on' : 'system' }), calm);
+      await this.load('combatMotion', { hold: true });
+      const tiles = await page.evaluate(() => window.__lotusDev.getDuel().players.player.spirits.map((x) => x.uid));
+      for (const uid of tiles) {
+        await this.tap(this.tile(uid));
+        await this.waitDuel((u) => !!document.querySelector(`[data-uid="${u}"].is-planned`), uid, 5_000, 'a planned attacker');
+      }
+      // Sample every frame: tile travel (WAAPI `translate`), the shake (the rows' `translate`), the life numbers, his life.
+      await page.evaluate(() => {
+        const rec = (window.__motion = { travel: 0, shake: 0, nums: [], lives: [] });
+        const t0 = performance.now();
+        const moved = (v) => !!v && v !== 'none' && !/^0(px)?( 0(px)?)?$/.test(v.trim());
+        const tick = () => {
+          for (const a of document.getAnimations()) {
+            const el = a.effect?.target;
+            if (!el?.matches?.('[data-testid="spirit"]') || typeof a.effect.getKeyframes !== 'function') continue;
+            if (a.effect.getKeyframes().some((k) => moved(k.translate))) rec.travel++;
+          }
+          for (const f of document.querySelectorAll('.board > .field, .board > .talisman-row')) if (moved(f.style.translate)) rec.shake++;
+          for (const n of document.querySelectorAll('[data-testid="life-num"]')) {
+            const r = n.getBoundingClientRect();
+            if (r.width > 0) rec.nums.push({ text: n.textContent.trim(), player: n.dataset.player, l: r.left, r: r.right, t: r.top, b: r.bottom, px: parseFloat(getComputedStyle(n.firstElementChild ?? n).fontSize) });
+          }
+          const life = document.querySelector('[data-testid="enemy-life"]')?.textContent.replace(/\D+/g, '');
+          if (life && rec.lives[rec.lives.length - 1] !== life) rec.lives.push(life);
+          if (performance.now() - t0 < 15_000) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        window.__lotusDev.holdEnemy(false);
+      });
+      const { duel } = await this.info();
+      const attack = this.byTestId('main-action');
+      await this.controlReady(attack);
+      await this.tapControl(attack, duel, 'Attack ×2');
+      await this.waitDuel(() => window.__lotusDev.getDuel().players.enemy.life === 9, null, 20_000, 'the attack to land (his life 9)');
+      await this.settle();
+      await this.checkDuelBars(`combat motion${calm ? ' (calm)' : ''} at ${this.tag}`);
+      const rec = await page.evaluate(() => window.__motion);
+      const shownLife = await page.evaluate(() => document.querySelector('[data-testid="enemy-life"]')?.textContent.replace(/\D+/g, ''));
+      if (shownLife !== '9') fail(`${this.tag}: his life counter shows ${shownLife} after the hit, expected 9 (rolled: ${rec.lives.join(' → ')})`);
+      const vw = this.viewport[0];
+      const vh = this.viewport[1];
+      const texts = [...new Set(rec.nums.map((n) => `${n.player} ${n.text}`))];
+      if (texts.length !== 1 || texts[0] !== 'enemy -11') fail(`${this.tag}: the step's life numbers were ${JSON.stringify(texts)}, expected one "-11" for Old Ruo (AF-02)`);
+      const out = rec.nums.find((n) => n.l < 0 || n.r > vw || n.t < 0 || n.b > vh);
+      if (out) fail(`${this.tag}: the life number ran off the screen (${Math.round(out.l)}–${Math.round(out.r)} × ${Math.round(out.t)}–${Math.round(out.b)})`);
+      const small = rec.nums.find((n) => n.px < 12);
+      if (small) fail(`${this.tag}: the life number is ${small.px} px`);
+      if (calm) {
+        if (rec.travel > 0 || rec.shake > 0) fail(`${this.tag}: calm motion still moved the board (${rec.travel} travel frames, ${rec.shake} shake frames)`);
+      } else {
+        if (rec.travel === 0) fail(`${this.tag}: the attackers never wound up or lunged (AF-01)`);
+        if (rec.shake === 0) fail(`${this.tag}: 11 damage at once did not shake the board (6.8)`);
+        if (rec.lives.length < 3) fail(`${this.tag}: his life jumped ${rec.lives.join(' → ')} instead of rolling (AF-02)`);
+      }
+      seen[calm ? 'calm' : 'normal'] = rec;
+      await this.shot(`combat-motion${calm ? '-calm' : ''}`);
+    }
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ calmMotion: 'system' }));
+    const n = seen.normal;
+    log(
+      `  ${this.tag} combat motion: ${n.travel} lunge frames, ${n.shake} shake frames, "-11" under his portrait, life ${n.lives[0]} → ${n.lives[n.lives.length - 1]} in ${n.lives.length - 1} steps; ` +
+        `calm: ${seen.calm.travel} travel and ${seen.calm.shake} shake frames`,
+    );
+    await this.shakeResizeCheck();
+  }
+
+  /**
+   * The shake turns the fields a fraction of a degree. A field that resizes mid-shake (the phase
+   * bar's hint changes as the damage lands) must still size its tiles for its layout box, not for
+   * the wider box of its turned outline: else the tiles stay a few px too big and the last one
+   * pokes past the screen's edge until the next resize.
+   */
+  async shakeResizeCheck() {
+    const { page } = this;
+    const [vw, vh] = this.viewport;
+    await this.load('thicketEdge');
+    const sizes = () =>
+      page.evaluate(() =>
+        ['player', 'enemy'].map((o) =>
+          [...document.querySelectorAll(`[data-testid="field-${o}"] [data-testid="spirit"]`)].map((t) => t.style.getPropertyValue('--sw')).join(','),
+        ),
+      );
+    const resized = async (turn) => {
+      await page.evaluate((r) => document.querySelectorAll('.board > .field').forEach((f) => (f.style.rotate = r)), turn);
+      await page.setViewportSize({ width: vw, height: vh - 44 });
+      await page.waitForTimeout(300);
+      await page.evaluate(() => document.querySelectorAll('.board > .field').forEach((f) => f.style.removeProperty('rotate')));
+      await page.waitForTimeout(400);
+      const out = await sizes();
+      await page.setViewportSize({ width: vw, height: vh });
+      await page.waitForTimeout(400);
+      return out;
+    };
+    const still = await resized('0deg');
+    const shaken = await resized('0.6deg');
+    if (still.join('|') !== shaken.join('|')) {
+      fail(`${this.tag}: a field resized mid-shake sized its tiles for its turned outline (${shaken.join(' / ')} instead of ${still.join(' / ')})`);
+    }
+    await this.checkDuelBars(`shake resize at ${this.tag}`);
+    log(`  ${this.tag} a field resized mid-shake keeps its tile size (${still[0].split(',')[0]})`);
+  }
+
+  /**
+   * SH-02 (6.10): the cue tour. The scenes before it play most of the duel cues; this one plays the
+   * rest through the real controls: a dragged shrine (card.lift, card.flick, shrine.play), Morning
+   * Nectar (energy.gain), Blackpetal Kiss at his Sage (debuff), Kilnstrike Blessing (heal), a Kiss
+   * that drops when his Receding Wave takes its only target (bud.drop), Second Moonrise (extraTurn)
+   * and The Great Returning (wheel), an empty-deck Dawn (wilt), a win and a loss (duel.win,
+   * duel.lose). The win also checks AF-08 and AF-09: his life shows 0, never below; the result card
+   * shows its numbers; one Continue only.
+   */
+  async cueTourScene() {
+    const { page } = this;
+    const hand = async (defId) => (await this.duel()).players.player.hand.find((c) => c.defId === defId)?.uid;
+    const settleBud = async (what) => {
+      await this.unfurlAll(what);
+      await this.unstaged();
+    };
+
+    // Casts.
+    await this.load('tourCast');
+    const shrine = await hand('shrine_bloom');
+    const dragged = await this.dragCard(shrine, null, 'touch');
+    if (dragged !== 'played') fail(`${this.tag}: the shrine could not be dragged out (${dragged})`);
+    await this.waitDuel(() => window.__lotusDev.getDuel().players.player.shrines.length === 6, null, 10_000, 'the dragged shrine');
+    await this.tapPlay(await hand('bl_morning_nectar'), null);
+    await settleBud('Morning Nectar');
+    const sage = await this.spiritUid('enemy', 'pillar_sage');
+    await this.tapPlay(await hand('ec_sh_blackpetal_kiss'), { kind: 'spirit', uid: sage });
+    await settleBud('Blackpetal Kiss');
+    await this.tapPlay(await hand('ec_mu_kilnstrike_blessing'), { kind: 'player', player: 'enemy' });
+    await settleBud('Kilnstrike Blessing');
+    await this.waitDuel(() => window.__lotusDev.getDuel().players.player.life === 17, null, 10_000, 'the Blessing to heal you to 17');
+
+    // A drop.
+    await this.load('tourDrop', { hold: true });
+    const swan = await this.spiritUid('enemy', 'mistveil_swan');
+    await page.evaluate((target) => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => {
+        const wave = s.players.enemy.hand.find((c) => c.defId === 'receding_wave');
+        return wave && s.bud.length === 1 ? { type: 'cast', player: 'enemy', uid: wave.uid, target: { kind: 'spirit', uid: target } } : null;
+      });
+      dev.holdEnemy(false);
+    }, swan);
+    await this.tapPlay(await hand('ec_sh_blackpetal_kiss'), { kind: 'spirit', uid: swan });
+    // He answers with the Wave; holding nothing, you let it unfurl (in his action), and the Kiss drops.
+    await this.waitDuel(
+      () => {
+        const d = window.__lotusDev.getDuel();
+        return d.players.player.graveyard.some((c) => c.defId === 'ec_sh_blackpetal_kiss') || (d.bud.length === 2 && d.priority === 'player');
+      },
+      null,
+      15_000,
+      'his Receding Wave',
+    );
+    await settleBud('his Wave and your Kiss');
+    const dropped = await page.evaluate(() => window.__lotusDev.getDuel().players.player.graveyard.some((c) => c.defId === 'ec_sh_blackpetal_kiss'));
+    if (!dropped) fail(`${this.tag}: the Kiss did not drop into your Fallen pile`);
+
+    // Big moments.
+    await this.load('tourTurns');
+    await this.tapPlay(await hand('pr_second_moonrise'), null);
+    await settleBud('Second Moonrise');
+    await this.tapPlay(await hand('pr_the_great_returning'), null);
+    await settleBud('The Great Returning');
+    await this.waitDuel(() => window.__lotusDev.getDuel().players.player.extraTurns === 1, null, 10_000, 'the extra turn');
+
+    // Wilt: his main 2 ends; your Dawn draws from an empty deck.
+    await this.load('tourWilt');
+    await this.waitDuel(() => window.__lotusDev.getDuel().players.player.wiltCount > 0, null, 20_000, 'your wilt at Dawn');
+
+    // A win: his life shows 0 (AF-08), the result card (AF-09), one Continue.
+    await this.load('tourWin');
+    // P5-PROD-01: every frame until the result card shows: no "Victory!" and no Continue while
+    // the blow and the finisher still play (the bar keeps the moment before, with a Wait).
+    await page.evaluate(() => {
+      const rec = (window.__finishFrames = []);
+      const shown = (el) => !!el && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== 'hidden';
+      const t0 = performance.now();
+      const tick = () => {
+        const over = !!document.querySelector('.gameover-overlay');
+        rec.push({
+          t: Math.round(performance.now() - t0),
+          title: document.querySelector('[data-testid="phase-title"]')?.textContent.trim() ?? '',
+          cont: [...document.querySelectorAll('button')].filter((b) => /^\s*Continue\s*$/.test(b.textContent) && shown(b)).length,
+          life: document.querySelector('[data-testid="enemy-life"]')?.textContent.replace(/[^\d-]+/g, '') ?? '',
+          over,
+        });
+        if (!over && performance.now() - t0 < 25_000) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await this.tapPlay(await hand('cinder_arrow'), { kind: 'player', player: 'enemy' });
+    await this.waitDuel(() => window.__lotusDev.getDuel().winner === 'player', null, 15_000, 'the win');
+    await this.byTestId('duel-result').waitFor({ timeout: 15_000 });
+    await this.settle();
+    const frames = await page.evaluate(() => window.__finishFrames);
+    const early = frames.filter((f) => !f.over && (/Victory|Defeat/.test(f.title) || f.cont > 0));
+    if (early.length > 0) {
+      fail(`${this.tag}: before the result card, ${early.length} frames show "${early[0].title}" with ${early[0].cont} Continue at his life ${early[0].life} (t=${early[0].t} ms; AF-08: no Victory and no Continue before the blow lands)`);
+    }
+    const rolled = frames.filter((f) => !f.over).map((f) => f.life);
+    if (rolled[rolled.length - 1] !== '0') fail(`${this.tag}: his life showed "${rolled[rolled.length - 1]}" when the result card opened (AF-09: the blow lands first)`);
+    const end = await page.evaluate(() => {
+      const shown = (el) => !!el && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== 'hidden';
+      const conts = [...document.querySelectorAll('button')].filter((b) => /^\s*Continue\s*$/.test(b.textContent) && shown(b));
+      return {
+        engine: window.__lotusDev.getDuel().players.enemy.life,
+        shown: document.querySelector('[data-testid="enemy-life"]')?.textContent.replace(/[^\d-]+/g, ''),
+        continues: conts.length,
+        result: document.querySelector('[data-testid="duel-result"]')?.innerText.replace(/\s+/g, ' ').trim(),
+      };
+    });
+    if (end.shown !== '0') fail(`${this.tag}: at ${end.engine} life his counter shows "${end.shown}", expected 0 (AF-08)`);
+    if (end.continues !== 1) fail(`${this.tag}: ${end.continues} Continue buttons show with the result card (AF-08: one)`);
+    if (!/Turns/.test(end.result ?? '') || !/Damage dealt 3/.test(end.result ?? '') || !/Cards played 1/.test(end.result ?? '') || !/Best play Cinder Arrow/.test(end.result ?? '')) {
+      fail(`${this.tag}: the result card reads "${end.result}" (AF-09: turns, damage dealt, cards played, best play)`);
+    }
+    // 0b: petals are 🪷 (🌸 is Bloom).
+    if (/Petals/.test(end.result ?? '') && !/Petals \+\d+ 🪷/.test(end.result ?? '')) fail(`${this.tag}: the result card's petals read "${end.result}" (0b: 🪷)`);
+    await this.checkDuelText(`the result card at ${this.tag}`);
+    await this.shot('result-card');
+
+    // A loss.
+    await this.load('tourLose', { hold: true });
+    await page.evaluate(() => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => {
+        const arrow = s.players.enemy.hand.find((c) => c.defId === 'cinder_arrow');
+        return arrow ? { type: 'cast', player: 'enemy', uid: arrow.uid, target: { kind: 'player', player: 'player' } } : null;
+      });
+      dev.holdEnemy(false);
+    });
+    await this.waitDuel(() => window.__lotusDev.getDuel().winner === 'enemy', null, 20_000, 'the loss');
+    await this.byTestId('duel-continue').waitFor({ timeout: 15_000 });
+    await this.settle();
+    log(
+      `  ${this.tag} cue tour: drag, energy, debuff, heal, drop, extra turn, wheel, wilt, win ("${end.result}", life shown ${end.shown} at ${end.engine}, ${end.continues} Continue; ` +
+        `${frames.length} frames to the card, none with Victory or Continue) and loss`,
+    );
+  }
+
+  /**
+   * A real touch drag (CDP touch events) from the centre of `from` to the centre of `to`. The
+   * finger rests on the target before it lifts, as a drop does (the target lights first): a
+   * release at full speed makes Chromium's gesture detector start a fling, and the next touch
+   * that stops it gets no click (tap suppression), so a tap soon after would be lost to the
+   * browser, not to the app.
+   */
+  /**
+   * WP-15's readability pass on one board (the `readability` fixture: an 11-card hand, a bowed
+   * spirit, one just arrived, twins, talismans, energy of three elements), then Old Ruo's
+   * scripted turn:
+   * - LR-02: the hand fans (compressed at 360), each strip's name tab ≥ 12 px and its pips
+   *   ≥ 14 px; a sideways thumb slide peeks the card under it (full name), release shows no
+   *   preview, and a rise of 28 px picks the peeked card up;
+   * - LR-04: the exhausted Swan bows (rotated) in colour; LR-06: the twins carry dots 1 and 2;
+   *   FC-20: the new spirit shimmers with a ≥ 16 px sleep glyph;
+   * - LR-08: the opponent chip (hand, deck, Fallen pile) opens the opponent sheet;
+   * - LR-09: three pip meters after the total;
+   * - AF-10: each turn banner plays inside the phase bar while its contents are hidden;
+   * - LR-07: his Tide Shrine's line on the one-line ticker, never two lines at once;
+   * - FC-10: his Swan in the recent-plays strip, which opens the log, whose card chips open cards.
+   * The bar, 12 px and 44 px lints run at each load (`checkDuelBars`).
+   */
+  async readabilityScene() {
+    const { page } = this;
+    await this.load('readability', { hold: true });
+    await page.waitForFunction(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.settled === 'true');
+    // LR-02: the fan and the strips.
+    const hand = await page.evaluate(() => {
+      const row = document.querySelector('.hand-row');
+      const tabs = [...document.querySelectorAll('[data-testid="hand-tab"]')].map((t) => {
+        const name = t.querySelector('[data-testid="hand-name"]');
+        const pips = [...t.querySelectorAll('.pip')].filter((p) => p.getBoundingClientRect().width > 0).map((p) => p.getBoundingClientRect().width);
+        return { strip: t.classList.contains('is-strip'), px: name ? parseFloat(getComputedStyle(name).fontSize) : 0, minPip: pips.length ? Math.min(...pips) : null };
+      });
+      // P6-PROD-04: the whole front card is read without a peek: its cost digits and P/T at 12 px or more.
+      const front = [...document.querySelectorAll('[data-testid="hand-card"]:not(.is-strip)')].flatMap((slot) =>
+        [...slot.querySelectorAll('.card-top .pip-generic, .card-pt-face')].map((el) => ({ text: el.textContent.trim(), px: parseFloat(getComputedStyle(el).fontSize) })),
+      );
+      return { fan: row?.dataset.fan, cards: document.querySelectorAll('[data-testid="hand-card"]').length, tabs, front };
+    });
+    if (hand.cards !== 11) fail(`${this.tag}: the readability hand shows ${hand.cards} cards, expected 11`);
+    if (hand.front.length < 2 || hand.front.some((f) => f.px < 12)) fail(`${this.tag}: the front hand card's cost and P/T read ${JSON.stringify(hand.front)} (12 px or more wanted)`);
+    if (!['fanned', 'compressed'].includes(hand.fan)) fail(`${this.tag}: 11 cards should fan, the hand is "${hand.fan}"`);
+    const strips = hand.tabs.filter((t) => t.strip);
+    if (strips.length < 8) fail(`${this.tag}: only ${strips.length} hand strips carry a name tab`);
+    for (const t of hand.tabs) {
+      if (t.px < 12) fail(`${this.tag}: a hand name tab is ${t.px} px (12 wanted)`);
+      if (t.strip && t.minPip !== null && t.minPip < 13.5) fail(`${this.tag}: a hand strip's cost pip is ${t.minPip.toFixed(1)} px (14 wanted)`);
+    }
+    await this.shot('readability');
+    // LR-02: the thumb-peek (a sideways touch slide), then release: no peek, no preview.
+    const first = await page.locator('[data-testid="hand-card"]').first().boundingBox();
+    const y = first.y + first.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, x, yy = y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: yy }] });
+    await touch('touchStart', first.x + 6);
+    for (let x = first.x + 6; x < first.x + 120; x += 8) {
+      await touch('touchMove', x);
+      await page.waitForTimeout(16);
+    }
+    await page.waitForTimeout(150);
+    const peek = await page.evaluate(() => {
+      const p = document.querySelector('[data-testid="hand-peek"]');
+      if (!p) return null;
+      const uid = p.dataset.uid;
+      const d = window.__lotusDev.getDuel();
+      const card = d.players.player.hand.find((c) => c.uid === uid);
+      const name = p.querySelector('[data-testid="hand-peek-name"]');
+      return { uid, defId: card?.defId, name: name?.textContent?.trim(), px: name ? parseFloat(getComputedStyle(name).fontSize) : 0 };
+    });
+    if (!peek) fail(`${this.tag}: a sideways slide along the hand showed no thumb-peek`);
+    await this.shot('hand-peek');
+    // A rise of 28 px picks the peeked card up (the drag ghost), then back down and release.
+    const peekX = first.x + 118;
+    for (let k = 1; k <= 6; k++) {
+      await touch('touchMove', peekX, y - k * 8);
+      await page.waitForTimeout(16);
+    }
+    const lifted = await page.evaluate(() => !!document.querySelector('[data-testid="drag-ghost"]'));
+    for (let k = 5; k >= 0; k--) {
+      await touch('touchMove', peekX, y - k * 8);
+      await page.waitForTimeout(16);
+    }
+    await page.waitForTimeout(140);
+    await touch('touchEnd', 0);
+    await page.waitForTimeout(400);
+    const after = await page.evaluate(() => ({
+      peek: !!document.querySelector('[data-testid="hand-peek"]'),
+      preview: !!document.querySelector('[data-testid="hand-preview"]'),
+      cards: document.querySelectorAll('[data-testid="hand-card"]').length,
+    }));
+    if (!lifted) fail(`${this.tag}: rising out of the thumb-peek did not pick the card up`);
+    if (after.peek || after.preview) fail(`${this.tag}: after the thumb-peek ${after.peek ? 'the peek stayed' : 'a preview opened'}`);
+    if (after.cards !== 11) fail(`${this.tag}: the hand holds ${after.cards} cards after a cancelled pick-up`);
+    if (!peek.name || /…$/.test(peek.name) || peek.px < 15) fail(`${this.tag}: the peek's name reads "${peek.name}" at ${peek.px} px (the full name, 15 px, wanted)`);
+    // LR-04, LR-06, FC-20 on the field.
+    const field = await page.evaluate(() => {
+      const f = document.querySelector('[data-testid="field-player"]');
+      const ex = f.querySelector('[data-testid="spirit"].is-exhausted .spirit-body');
+      const exCs = ex ? getComputedStyle(ex) : null;
+      const m = exCs ? new DOMMatrixReadOnly(exCs.transform === 'none' ? undefined : exCs.transform) : null;
+      const sleepy = f.querySelector('[data-testid="spirit-sleepy"]');
+      return {
+        bowDeg: m ? Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI) : null,
+        filter: exCs?.filter ?? '',
+        dups: [...f.querySelectorAll('[data-testid="spirit-dup"]')].map((x) => x.textContent.trim()).sort(),
+        settle: !!f.querySelector('[data-testid="spirit-settle"]'),
+        sleepyPx: sleepy ? parseFloat(getComputedStyle(sleepy).fontSize) : 0,
+      };
+    });
+    if (field.bowDeg === null || Math.abs(field.bowDeg) < 4) fail(`${this.tag}: the exhausted Swan does not bow (rotation ${field.bowDeg}°)`);
+    if (/grayscale|saturate\(0(\.[0-4])?\)/.test(field.filter)) fail(`${this.tag}: the exhausted Swan loses its colour (${field.filter})`);
+    if (field.dups.join(',') !== '1,2') fail(`${this.tag}: the twin Pillar Sages carry dots ${JSON.stringify(field.dups)}, expected 1 and 2`);
+    if (!field.settle || field.sleepyPx < 16) fail(`${this.tag}: the new spirit's shimmer ${field.settle ? 'shows' : 'is missing'}, its sleep glyph is ${field.sleepyPx} px`);
+    // LR-06 (P6-PROD-01): the five tiles' names break only between words (checkDuelBars lints
+    // every load); here Pale Lantern-Drinker takes a third line to show whole, the Swan and the
+    // Sages show whole, and only Widowmother of the Hollow (an 11-letter word wider than a 12 px
+    // line) is cut, its first line the whole word.
+    const names = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="field-player"] [data-testid="spirit"] [data-testid="spirit-name"]')].map((n) => ({
+        lines: [...n.querySelectorAll('.spirit-name-line')].map((l) => l.textContent),
+        cut: n.classList.contains('is-cut'),
+        clipped: n.scrollHeight > n.clientHeight + 1,
+        px: parseFloat(getComputedStyle(n).fontSize),
+      })),
+    );
+    const pale = names.find((n) => n.lines.join(' ').startsWith('Pale'));
+    if (!pale || pale.cut || pale.lines.join('|') !== 'Pale|Lantern-|Drinker') fail(`${this.tag}: Pale Lantern-Drinker's name shows ${JSON.stringify(pale)} (three whole lines wanted)`);
+    const cutNames = names.filter((n) => n.cut).map((n) => n.lines.join(' '));
+    if (cutNames.length > 1 || (cutNames.length === 1 && !cutNames[0].startsWith('Widowmother '))) fail(`${this.tag}: cut tile names ${JSON.stringify(cutNames)} (only Widowmother of the Hollow expected)`);
+    if (names.some((n) => n.clipped || n.px < 12)) fail(`${this.tag}: a tile name is clipped or under 12 px: ${JSON.stringify(names)}`);
+    // LR-09: the total, then three pip meters.
+    const energy = await page.evaluate(() => {
+      const row = document.querySelector('[data-testid="player-shrines"]');
+      return {
+        firstIsTotal: row?.firstElementChild?.getAttribute('data-testid') === 'energy-total',
+        meters: [...row.querySelectorAll('[data-testid="energy-meter"]')].map((m) => `${m.dataset.meter}:${m.dataset.ready}/${m.querySelectorAll('.energy-pip').length}`),
+        minPip: Math.min(...[...row.querySelectorAll('.energy-pip')].map((p) => p.getBoundingClientRect().width)),
+      };
+    });
+    if (!energy.firstIsTotal) fail(`${this.tag}: the energy row does not start with the total`);
+    if (energy.meters.length !== 3) fail(`${this.tag}: the energy row shows meters ${JSON.stringify(energy.meters)}, expected tide, shade and ember`);
+    if (energy.minPip < 10.5) fail(`${this.tag}: an energy pip is ${energy.minPip.toFixed(1)} px`);
+    // LR-08: the opponent chip opens the opponent sheet.
+    await this.tap(this.byTestId('opponent-chip'));
+    await this.byTestId('sheet-close').waitFor({ timeout: 5_000 });
+    const sheetTitle = await page.locator('.sheet-title, .sheet h2').first().innerText().catch(() => '');
+    if (!/Old Ruo/.test(sheetTitle)) fail(`${this.tag}: the opponent chip opened "${sheetTitle}", not Old Ruo's sheet`);
+    await this.tap(this.byTestId('sheet-close'));
+    await page.locator('.overlay').waitFor({ state: 'detached' });
+    // His turn, scripted: the Tide Shrine, a Swan, then End turn; Till dawn sleeps through it.
+    await page.evaluate(() => {
+      const rec = (window.__wp15 = { bannerInBar: 0, bannerOutside: 0, hiddenUnder: 0, shownUnder: 0, samples: [], ticker: [], tickerMax: 0 });
+      const t0 = performance.now();
+      const tick = () => {
+        const b = document.querySelector('[data-testid="turn-banner"], [data-testid="extra-turn-banner"]');
+        if (b) {
+          if (b.closest('[data-testid="phase-bar"]')) rec.bannerInBar++;
+          else rec.bannerOutside++;
+          // An opaque banner over contents still showing (the 150 ms crossfade puts them at
+          // about 1 - the banner's opacity).
+          const bOp = parseFloat(getComputedStyle(b).opacity);
+          if (bOp > 0.95) {
+            const info = document.querySelector('.phase-info');
+            const is = info ? getComputedStyle(info) : null;
+            if (!is || is.visibility === 'hidden' || parseFloat(is.opacity) < 0.1) rec.hiddenUnder++;
+            else {
+              rec.shownUnder++;
+              if (rec.samples.length < 6) rec.samples.push(`${b.dataset.testid} ${bOp.toFixed(2)} over ${parseFloat(is.opacity).toFixed(2)} at ${Math.round(performance.now() - t0)} ms`);
+            }
+          }
+        }
+        const lines = document.querySelectorAll('[data-testid="ticker-line"]');
+        rec.tickerMax = Math.max(rec.tickerMax, lines.length);
+        for (const l of lines) {
+          const t = l.textContent.trim();
+          if (!rec.ticker.includes(t)) rec.ticker.push(t);
+        }
+        if (performance.now() - t0 < 20_000 && !rec.stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      // His decisions, one entry per decision point: the Tide Shrine, a Swan, End turn in a
+      // main phase (no attack), pass with the say anywhere else. Leftovers are cleared below.
+      const did = { shrine: false, swan: false };
+      const turn = (st) => {
+        const free = st.active === 'enemy' && (st.phase === 'main1' || st.phase === 'main2') && st.bud.length === 0 && st.choices.length === 0;
+        if (!free) return { type: 'pass', player: 'enemy' };
+        const card = (defId) => st.players.enemy.hand.find((c) => c.defId === defId);
+        if (!did.shrine && card('shrine_tide')) {
+          did.shrine = true;
+          return { type: 'playShrine', player: 'enemy', uid: card('shrine_tide').uid };
+        }
+        if (!did.swan && card('mistveil_swan')) {
+          did.swan = true;
+          return { type: 'cast', player: 'enemy', uid: card('mistveil_swan').uid };
+        }
+        return { type: 'endTurn', player: 'enemy' };
+      };
+      for (let i = 0; i < 16; i++) window.__lotusDev.enemyAction(turn);
+      window.__lotusDev.holdEnemy(false);
+    });
+    const endBtn = page.locator('.phase-bar button[data-label="End turn"]').first();
+    await this.controlReady(endBtn);
+    await this.tap(endBtn);
+    const armed = page.locator('.phase-bar button.is-armed').first();
+    if (await armed.isVisible().catch(() => false)) {
+      await this.controlReady(armed);
+      await this.tap(armed);
+    }
+    await this.waitDuel(() => window.__lotusDev.getDuel().active === 'enemy', null, 8_000, 'his turn');
+    await page.evaluate(() => {
+      if (!window.__lotus.store.getState().stops.tillDawn) window.__lotus.store.actions.tillDawn();
+    });
+    await this.waitDuel(
+      () => {
+        const d = window.__lotusDev.getDuel();
+        return d.active === 'player' && (d.phase === 'main1' || d.phase === 'main2');
+      },
+      null,
+      30_000,
+      'your next turn after his scripted one',
+    );
+    await this.settle();
+    const rec = await page.evaluate(() => {
+      window.__lotusDev.clearEnemyScript();
+      window.__wp15.stop = true;
+      return window.__wp15;
+    });
+    if (rec.bannerOutside > 0 || rec.bannerInBar === 0) fail(`${this.tag}: turn banners: ${rec.bannerInBar} frames in the phase bar, ${rec.bannerOutside} outside it (AF-10)`);
+    if (rec.shownUnder > 0) fail(`${this.tag}: the phase bar's contents showed under a turn banner for ${rec.shownUnder} frames (AF-10): ${rec.samples.join('; ')}`);
+    if (!rec.ticker.some((t) => /plays Tide Shrine/.test(t))) fail(`${this.tag}: the ticker never showed his Tide Shrine (saw ${JSON.stringify(rec.ticker)})`);
+    if (rec.tickerMax > 1) fail(`${this.tag}: the ticker showed ${rec.tickerMax} lines at once (LR-07: one)`);
+    // FC-10: his Swan in the recent plays; the strip opens the log; a card chip opens the card.
+    const plays = await page.evaluate(() => [...document.querySelectorAll('[data-testid="recent-play"]')].map((p) => `${p.dataset.def}:${p.dataset.status}`));
+    if (plays[0] !== 'mistveil_swan:played') fail(`${this.tag}: the recent-plays strip shows ${JSON.stringify(plays)}, expected his Swan first`);
+    await this.checkDuelBars(`readability after his turn at ${this.tag}`);
+    await this.shot('readability-recent');
+    await this.tap(this.byTestId('recent-plays'));
+    await this.byTestId('duel-log').waitFor({ timeout: 5_000 });
+    const logView = await page.evaluate(() => ({
+      chips: [...document.querySelectorAll('[data-testid="log-chip"]')].map((c) => c.textContent.trim()),
+      actors: document.querySelectorAll('.log-actor').length,
+    }));
+    if (!logView.chips.includes('Mistveil Swan')) fail(`${this.tag}: the log has no Mistveil Swan chip (chips: ${JSON.stringify(logView.chips.slice(-6))})`);
+    if (logView.actors === 0) fail(`${this.tag}: the log lines carry no actor icons`);
+    await this.checkDuelTargets(`the duel log at ${this.tag}`);
+    await this.shot('log-chips');
+    await this.tap(page.locator('[data-testid="log-chip"]', { hasText: 'Mistveil Swan' }).last());
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="sheet-close"]').length >= 2 || !!document.querySelector('.card-detail, [data-testid="card-detail"]'), null, { timeout: 5_000 });
+    while ((await page.locator('[data-testid="sheet-close"]').count()) > 0) {
+      await this.tap(page.locator('[data-testid="sheet-close"]').last());
+      await page.waitForTimeout(250);
+    }
+    await page.locator('.overlay').waitFor({ state: 'detached' });
+    await page.evaluate(() => window.__lotus.store.actions.resetStops?.());
+    log(
+      `  ${this.tag} readability: fan ${hand.fan}, ${strips.length} strips (tabs ≥ ${Math.min(...hand.tabs.map((t) => t.px))} px), peek "${peek.name}", pick-up on a rise; ` +
+        `bow ${field.bowDeg}°, dots ${field.dups.join('/')}, sleep glyph ${field.sleepyPx} px; meters ${energy.meters.join(' ')}; ` +
+        `banners in the bar (${rec.hiddenUnder} frames over hidden contents), ticker ${JSON.stringify(rec.ticker)}, recent ${plays.join(',')}, log chips ${logView.chips.length}`,
+    );
+  }
+
+  async touchDrag(from, to) {
+    const a = await from.boundingBox();
+    const b = await to.boundingBox();
+    if (!a || !b) fail(`${this.tag}: a drag end is not on screen`);
+    const start = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+    const end = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    const cdp = await this.touchSession();
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] : [] });
+    await touch('touchStart', start);
+    let line = false;
+    for (let i = 1; i <= 12; i++) {
+      const k = i / 12;
+      await touch('touchMove', { x: start.x + (end.x - start.x) * k, y: start.y + (end.y - start.y) * k });
+      await this.page.waitForTimeout(16);
+      if (i === 8) line = await this.visible(this.byTestId('drag-link'));
+    }
+    for (let i = 0; i < 4; i++) {
+      await touch('touchMove', end);
+      await this.page.waitForTimeout(30);
+    }
+    await touch('touchEnd', null);
+    return line;
+  }
+
+  /**
+   * P4-PROD-07: the drag paths of 5.6 and 5.4c. On his attack you drag Needlecrown Saguaro onto his
+   * Bison, then Hollowhorn Stalker onto it too ("Thicket ×2 · 5 vs 6"), and drop Pillar Sage on the
+   * Swan (refused with its reason). Then, in the re-aim, you drag from the Bud chip onto a glowing
+   * target and The Gleaner's ability takes it.
+   */
+  async dragLinksScene() {
+    const { page } = this;
+    await this.load('thicket', { hold: true });
+    await this.enemyAttacks();
+    const bison = await this.spiritUid('enemy', 'em_scorchhorn_bison');
+    const swan = await this.spiritUid('enemy', 'mistveil_swan');
+    const saguaro = await this.spiritUid('player', 'ec_bl_needlecrown_saguaro');
+    const stalker = await this.spiritUid('player', 'ec_sh_hollowhorn_stalker');
+    const sage = await this.spiritUid('player', 'pillar_sage');
+    await page.locator('.duel-screen.is-blocking').waitFor({ timeout: 15_000 });
+    await this.unstaged();
+    let lines = 0;
+    for (const b of [saguaro, stalker]) if (await this.touchDrag(this.tile(b), this.tile(bison))) lines++;
+    const chip = page.locator(`[data-uid="${bison}"] [data-testid="thicket-chip"]`);
+    await chip.waitFor({ timeout: 5_000 });
+    const chipText = await chip.getAttribute('data-text');
+    if (chipText !== 'Thicket ×2 · 5 vs 6') fail(`${this.tag}: after two drags onto the Bison the Thicket chip reads "${chipText}"`);
+    if (lines !== 2) fail(`${this.tag}: the drag line showed in ${lines} of 2 drags`);
+    if (await this.visible(page.locator('.card-detail'))) fail(`${this.tag}: a drag opened a card's details`);
+    await this.touchDrag(this.tile(sage), this.tile(swan));
+    await this.waitDuel(() => !!document.querySelector('.toast'), null, 5_000, 'the reason Pillar Sage cannot block the Swan');
+    const toast = (await page.locator('.toast').innerText()).trim();
+    if (!/Needs Drift or Canopy to block it/.test(toast)) fail(`${this.tag}: the refused drag says "${toast}"`);
+    if (await page.locator(`[data-uid="${sage}"] .pair-badge.pair-blocker`).count()) fail(`${this.tag}: the refused drag paired the Sage anyway`);
+    // A tap right after a drag is a tap: only the drag's own click is swallowed (a touch drag
+    // leaves none, so a blanket swallow would eat the next tap instead).
+    await this.tap(this.tile(sage));
+    await this.waitDuel((u) => !!document.querySelector(`[data-testid="spirit"][data-uid="${u}"].is-selected`), sage, 3_000, 'a tap right after a drag to pick the Sage');
+    await this.shot('drag-thicket');
+
+    // Re-aim by dragging from the Bud chip.
+    await this.load('reaim', { hold: true });
+    await page.evaluate(() => {
+      window.__lotusDev.enemyAction((s) => {
+        const wave = s.players.enemy.hand.find((c) => c.defId === 'receding_wave');
+        const sw = s.players.enemy.spirits.find((x) => x.defId === 'mistveil_swan');
+        return s.bud.length && wave && sw ? { type: 'cast', player: 'enemy', uid: wave.uid, target: { kind: 'spirit', uid: sw.uid } } : null;
+      });
+      window.__lotusDev.holdEnemy(false);
+    });
+    const d0 = await this.duel();
+    const gleaner = d0.players.player.hand.find((c) => c.defId === 'hollow_reaper').uid;
+    const swan2 = d0.players.enemy.spirits.find((x) => x.defId === 'mistveil_swan').uid;
+    await this.tapPlay(gleaner, { kind: 'spirit', uid: swan2 });
+    await this.unfurlUntil((d) => d.choices[0]?.kind === 'aim', 'the re-aim');
+    await this.byTestId('aim-banner').waitFor();
+    const target = page.locator('[data-testid="spirit"].is-target').first();
+    const pick = await target.getAttribute('data-uid');
+    const line = await this.touchDrag(this.byTestId('bud-chip'), target);
+    await this.waitDuel(() => !window.__lotusDev.getDuel().choices.length, null, 10_000, 'the re-aim to be answered by the drag');
+    if (await this.visible(page.locator('.bud-sheet'))) fail(`${this.tag}: the drag from the Bud chip opened the Bud sheet`);
+    await this.waitDuel((u) => !window.__lotusDev.getDuel().players.enemy.spirits.some((x) => x.uid === u), pick, 15_000, 'the dragged-to target to fall');
+    if (!line) fail(`${this.tag}: no drag line from the Bud chip`);
+    log(`  ${this.tag} drag links: two drags made "${chipText}", a refused drag said "${toast}", a tap right after it picked the Sage, a drag from the Bud chip re-aimed`);
+  }
+
+  /**
+   * 6.11 (WP-10): on iOS the round-2 choice buttons tick inside the tap. Run in a Chromium context
+   * that looks like iOS 18 (its user agent, and the `switch` control the iOS path needs), so the
+   * haptics take the iOS path: each tick toggles the hidden switch. The init script (`IOS_TICKS`)
+   * records each toggle and whether a trusted tap was being dispatched then. The order sheet's
+   * `Let them bud`, `Stake 2`, `Don't stake` and a re-aim target must each tick inside their tap;
+   * no tick may fall outside a gesture (iOS would drop it).
+   */
+  async iosChoiceTicks() {
+    const { page } = this;
+    await page.goto(this.url, { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__lotusDev && !!window.__lotus?.store, null, { timeout: 20_000 });
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ fastAnimations: true, autoEnd: false, haptics: true }));
+    log(`iOS haptics (an iOS 18 user agent in Chromium) at ${this.tag}`);
+    for (const name of ['order', 'stake', 'reaim']) {
+      await this[`${name}Scene`]();
+      await page.evaluate(() => {
+        const a = window.__lotus.store.actions;
+        a.setSettings({ wake: 'light' });
+        a.resetStops?.();
+      });
+    }
+    await this.settle();
+    const ticks = await page.evaluate(() => window.__iosTicks);
+    const inside = (what) => ticks.filter((t) => t.inside && what(t.tap ?? ''));
+    const has = (id) => (x) => x.split('<').includes(id);
+    const want = [
+      ['order-confirm', has('order-confirm')],
+      ['stake-pay', has('stake-pay')],
+      ['stake-decline', has('stake-decline')],
+      ['a re-aim target', (x) => has('spirit')(x) || has('enemy-portrait')(x) || has('player-portrait')(x) || has('bud-fan-item')(x)],
+    ];
+    for (const [label, match] of want) if (inside(match).length === 0) fail(`${this.tag}: no haptic tick inside the tap on ${label} (iOS path; ticks: ${JSON.stringify(ticks.slice(-12))})`);
+    const outside = ticks.filter((t) => !t.inside);
+    if (outside.length) fail(`${this.tag}: ${outside.length} haptic ticks outside a gesture on the iOS path (iOS drops them): ${JSON.stringify(outside.slice(0, 6))}`);
+    log(`  iOS haptics: ${ticks.length} ticks, all inside taps (${[...new Set(ticks.map((t) => (t.tap ?? '').split('<')[0]))].join(', ')})`);
+  }
+
+  /**
+   * PF-01 and 2.5's UI budgets: the throttled perf trace. First, unthrottled, an AI-vs-AI duel
+   * through the duel screen's AI client, in the worker and then with workers off: the in-thread
+   * fallback must play the same duel. Then a real run's first duel, from the ladder, at 4× CPU
+   * throttle (CDP), played by the simple tap-bot for 10 turns: no long task over 100 ms on the
+   * main thread (a PerformanceObserver for `longtask`, from the ladder tap on), every enemy
+   * decision answered by the worker, and the AI's times logged at decision beats (p99 ≤ 250 ms)
+   * and at its free steps (p95 ≤ 300 ms). The DOM-wide lints are off in it (they would time
+   * themselves). `SMOKE_PERF_RATE` changes the throttle (default 4).
+   */
+  async perfTrace() {
+    const { page } = this;
+    const rate = Number(process.env.SMOKE_PERF_RATE ?? 4) || 4;
+    const turns = Number(process.env.SMOKE_PERF_TURNS ?? 10) || 10;
+    await page.addInitScript(() => {
+      window.__longTasks = [];
+      try {
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) window.__longTasks.push({ at: Math.round(e.startTime), ms: Math.round(e.duration), name: e.name });
+        }).observe({ type: 'longtask', buffered: true });
+      } catch {
+        window.__longTasks = null;
+      }
+    });
+    await page.goto(this.url, { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__lotusDev && !!window.__lotus?.store, null, { timeout: 20_000 });
+    log(`perf trace at ${this.tag} (${rate}× CPU throttle, ${turns} turns)`);
+    if ((await page.evaluate(() => window.__longTasks)) === null) fail('the perf trace needs the Long Tasks API (PerformanceObserver "longtask")');
+
+    // PF-01: the same duel with the AI in the worker and in-thread (unthrottled: a check of play, not time).
+    const same = await page.evaluate(() => window.__lotusDev.aiSameDuel(20261215));
+    if (!same.ended) fail(`the AI-vs-AI check duel did not end in ${same.actions} actions`);
+    if (same.viaWorker < same.actions) fail(`only ${same.viaWorker} of ${same.actions} AI decisions ran in the worker (stats ${JSON.stringify(await page.evaluate(() => window.__lotusDev.ai()))})`);
+    if (same.worker !== same.thread) fail(`the in-thread AI played another duel than the worker (${same.worker} vs ${same.thread})`);
+    log(`  the same duel in the worker and in-thread: ${same.actions} actions (fingerprint ${same.worker}), ${same.viaWorker} in the worker, ${same.viaThread} in-thread`);
+
+    // A real run up to its first duel's ladder (the Sowing by the store: it is not what is timed).
+    await page.evaluate(() => {
+      const L = window.__lotus;
+      L.store.actions.setSettings({ fastAnimations: true, autoEnd: false });
+      L.store.actions.newRun(0);
+      for (let i = 0; i < 60; i++) {
+        const r = L.store.getState().run;
+        if (!r || r.stage !== 'draft') break;
+        L.store.actions.draftPick(r.draft.offer[0]);
+      }
+    });
+    // The session's first gesture starts its audio (feel/audio.ts): on Home in real play, never
+    // inside a duel's first tap, so it happens here, before the trace.
+    await page.mouse.click(1, 1);
+    await page.waitForTimeout(300);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    const t0 = Date.now();
+    try {
+      await page.evaluate(() => {
+        window.__lotusDev.resetPacing();
+        window.__longTasks.length = 0;
+        window.__perfAi0 = window.__lotusDev.ai();
+        // What changed when (a long task's report names the duel moment before it).
+        window.__perfMoments = [];
+        let last = null;
+        window.__lotus.store.subscribe(() => {
+          const d = window.__lotus.store.getState().run?.duel;
+          if (!d || d === last) return;
+          last = d;
+          const ev = [...new Set((d.events ?? []).map((e) => e.type))].slice(0, 6).join('+');
+          window.__perfMoments.push({ at: Math.round(performance.now()), what: `T${d.turn} ${d.phase}${d.priority ? ` say:${d.priority}` : ''} ${ev}` });
+        });
+      });
+      this.perfMode = true;
+      this.calmChecked.add('the duel');
+      this.reloadTested = true;
+      const ladder = this.byTestId('begin-duel-ladder');
+      if (await ladder.isVisible().catch(() => false)) await this.tap(ladder);
+      else await page.evaluate(() => window.__lotus.store.actions.startDuel());
+      const end = await this.playDuelUI({ untilTurn: turns });
+      await this.settle(15_000);
+      // The AI's decision times in the worker: an AI-vs-AI duel, every decision timed (the UI
+      // duel's own decisions are logged too, but it may meet few decision beats). RR-05 (WP-14):
+      // CDP's CPU throttle on the page's session does not slow a dedicated worker, so the worker
+      // figures are unthrottled; the in-thread figures are the throttled ones to quote.
+      // Elite and boss decks (the AI's heaviest positions), then the same in-thread: the main
+      // thread is throttled for certain, so that is the conservative figure for a slow phone.
+      const MATCHUPS = [
+        [424242, 'stone_abbot', 'sunken_sovereign'],
+        [77, 'vesperine', 'lady_sootveil'],
+        [5, 'ozul', 'grandmother_hollyhock'],
+      ];
+      // WP-21: how many decision beats a duel holds swings with its seed (2 to 30 in these
+      // matchups), so the bench plays the matchups again on the next seeds until it has timed
+      // MIN_BEATS of them (at most 4 rounds). Deterministic: the worker and in-thread runs play
+      // the same duels.
+      const MIN_BEATS = 20;
+      const benchAll = async () => {
+        const out = { beat: [], step: [], via: new Set(), duels: 0 };
+        for (let round = 0; round < 4 && (round === 0 || out.beat.length < MIN_BEATS); round++) {
+          for (const [seed, a, b] of MATCHUPS) {
+            const r = await page.evaluate((x) => window.__lotusDev.aiTimes(...x), [seed + round, a, b]);
+            out.beat.push(...r.beat);
+            out.step.push(...r.step);
+            r.via.forEach((v) => out.via.add(v));
+            out.duels++;
+          }
+        }
+        return { ...out, via: [...out.via] };
+      };
+      // The UI duel's figures first (the timing duels below are not part of it).
+      const res = await page.evaluate(() => {
+        const ai0 = window.__perfAi0;
+        const ai = window.__lotusDev.ai();
+        const p = window.__lotusDev.pacing;
+        return {
+          longTasks: window.__longTasks.slice(),
+          beatMs: p.beatMs.slice(),
+          stepMs: p.stepMs.slice(),
+          overruns: p.overruns,
+          dropped: p.dropped,
+          moments: window.__perfMoments.slice(),
+          worker: ai.worker - ai0.worker,
+          thread: ai.thread - ai0.thread,
+          usesWorker: ai.usesWorker,
+        };
+      });
+      const bench = await benchAll();
+      await page.evaluate(() => window.__lotusDev.aiWorker(false));
+      const benchThread = await benchAll().finally(() => page.evaluate(() => window.__lotusDev.aiWorker(true)));
+      const pct = (list, q) => {
+        if (!list.length) return 0;
+        const sorted = [...list].sort((a, b) => a - b);
+        return sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
+      };
+      const fmt = (list) => (list.length ? `p50 ${pct(list, 0.5)}, p95 ${pct(list, 0.95)}, p99 ${pct(list, 0.99)}, max ${Math.max(...list)} ms` : 'none');
+      const long = res.longTasks.filter((t) => t.ms > 50);
+      log(`  ${end}: ${Math.round((Date.now() - t0) / 1000)} s at ${rate}×; long tasks (> 50 ms): ${long.length ? long.map((t) => t.ms).join(', ') : 'none'}`);
+      log(`  AI decision times at decision beats (${res.beatMs.length}): ${fmt(res.beatMs)}`);
+      log(`  AI decision times at its free steps (${res.stepMs.length}): ${fmt(res.stepMs)}`);
+      log(`  AI: ${res.worker} decisions in the worker, ${res.thread} in-thread, ${res.dropped} stale replies dropped, ${res.overruns} beats overrun`);
+      log(`  AI-vs-AI (worker, unthrottled: the page's ${rate}× throttle does not reach a worker) (${bench.via.join('/')}, ${bench.duels} duels): decision beats (${bench.beat.length}) ${fmt(bench.beat)}; free steps (${bench.step.length}) ${fmt(bench.step)}`);
+      log(`  the same in-thread at ${rate}× (throttled; the figures to quote) (${benchThread.via.join('/')}): decision beats ${fmt(benchThread.beat)}; free steps ${fmt(benchThread.step)}`);
+      const over = res.longTasks.filter((t) => t.ms > 100);
+      if (over.length) {
+        const before = (t) => res.moments.filter((m) => m.at <= t.at + t.ms).slice(-2).map((m) => `${m.what} @${m.at}`).join(' → ');
+        fail(`${over.length} long tasks over 100 ms in the ${rate}× throttled duel (2.5): ${over.map((t) => `${t.ms} ms at ${t.at} (after ${before(t)})`).join('; ')}`);
+      }
+      if (!res.usesWorker || res.worker === 0 || res.thread > 0) fail(`the enemy's decisions did not all run in the worker (${res.worker} worker, ${res.thread} in-thread)`);
+      if (!bench.via.every((v) => v === 'worker')) fail(`the AI-vs-AI timing duel did not run in the worker (${bench.via.join('/')})`);
+      if (!benchThread.via.every((v) => v === 'thread')) fail(`the in-thread timing duels did not run in-thread (${benchThread.via.join('/')})`);
+      const beats = [...res.beatMs, ...bench.beat];
+      const steps = [...res.stepMs, ...bench.step];
+      if (beats.length < MIN_BEATS) fail(`only ${beats.length} AI decisions at decision beats were timed (${bench.duels} timing duels)`);
+      for (const [what, b, st] of [['in the worker', beats, steps], ['in-thread', benchThread.beat, benchThread.step]]) {
+        if (pct(b, 0.99) > 250) fail(`AI decisions at decision beats ${what}: p99 ${pct(b, 0.99)} ms at ${rate}× (budget 250 ms, 2.5)`);
+        if (pct(st, 0.95) > 300) fail(`AI decisions at free steps ${what}: p95 ${pct(st, 0.95)} ms at ${rate}× (budget 300 ms, 2.5)`);
+      }
+      log(
+        `  AI decision times: decision beats p99 ${pct(beats, 0.99)} ms in the worker (unthrottled), ${pct(benchThread.beat, 0.99)} ms in-thread at ${rate}× (budget 250); ` +
+          `free steps p95 ${pct(steps, 0.95)} / ${pct(benchThread.step, 0.95)} ms (budget 300)`,
+      );
+    } finally {
+      this.perfMode = false;
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+    }
+    this.checkErrors();
+  }
 }
+
+/**
+ * The init script of the iOS haptics check (`iosChoiceTicks`): an iOS 18 switch control, and a
+ * record of each tick (a click on the hidden switch's label) with the trusted tap being dispatched
+ * at that moment, if any.
+ */
+export const IOS_TICKS = () => {
+  Object.defineProperty(HTMLInputElement.prototype, 'switch', {
+    configurable: true,
+    get() {
+      return this.hasAttribute('switch');
+    },
+    set(v) {
+      if (v) this.setAttribute('switch', '');
+      else this.removeAttribute('switch');
+    },
+  });
+  window.__iosTicks = [];
+  let tap = null;
+  // The test ids from the tapped element up (the nearest first): "spirit-pt<spirit<field-enemy<…".
+  const testid = (el) => {
+    const ids = [];
+    for (let x = el; x && x !== document.body; x = x.parentElement) if (x.dataset?.testid) ids.push(x.dataset.testid);
+    return ids.join('<') || (el?.tagName ?? '?');
+  };
+  for (const type of ['pointerup', 'click', 'touchend']) {
+    window.addEventListener(
+      type,
+      (e) => {
+        if (!e.isTrusted) return;
+        const mine = { type, what: testid(e.target) };
+        tap = mine;
+        setTimeout(() => {
+          if (tap === mine) tap = null;
+        }, 0);
+      },
+      true,
+    );
+    window.addEventListener(type, (e) => {
+      if (e.isTrusted) tap = null;
+    });
+  }
+  window.addEventListener(
+    'click',
+    (e) => {
+      if (e.isTrusted || !(e.target instanceof HTMLLabelElement) || e.target.dataset.testid !== 'haptic-switch') return;
+      window.__iosTicks.push({ inside: !!tap, tap: tap?.what ?? null, on: tap?.type ?? null });
+    },
+    true,
+  );
+};

@@ -16,6 +16,8 @@
  * set (6.8).
  */
 
+import { noteBuzz } from './state';
+
 /** Vibration patterns in ms (6.11). */
 export const HAPTIC_PATTERNS = {
   light: 10,
@@ -298,6 +300,7 @@ export const haptics = new Haptics(browserHapticHost);
 
 /** Play a named pattern (silent when the Haptics setting is off). */
 export function buzz(name: HapticPattern): boolean {
+  noteBuzz();
   return haptics.buzz(name).played;
 }
 

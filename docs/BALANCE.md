@@ -1,4 +1,388 @@
-# Project Lotus balance notes (v0.2)
+# Project Lotus balance notes
+
+This file has two parts:
+- **v0.3 (Drop 1)**: the WP-09 balance pass on the round-2 rules and 40-card decks, with R1's release check (the final full sim and the back-to-back wall-time measure). Final for v0.3.0.
+- **v0.2 balance notes (history)**: the v0.2 pass, kept as written.
+
+# v0.3 (Drop 1): the WP-09 balance pass
+
+## Summary
+
+- **Starting point.** The pass started from the P7 branch with WP-14's engine and AI fixes merged (commit `0863bb7`). That content had the 40-card decks of WP-21: a 23-pick Sowing plus 17 attuned shrines, and opponent decks of 38–42 cards. Deck size and Sowing length are fixed (user decision H) and were not used as levers.
+- **What the baseline missed.** The full sim (48 seeds, all unlocks) missed four 8.4 rows:
+  - the pair-average run win was **20.6%** (target 30–45%);
+  - the worst pair (shade+ember) was **6.3%**, below half the mean;
+  - duels averaged **24.74 turns**, with 0.7% ending at the turn cap;
+  - the sim took **1.82×** v0.2's wall time per duel-turn.
+- **After the pass, every 8.4 row holds** in the full sim:
+  - pair-average run win **34.6%**;
+  - every element within **5.0 pp** of the mean;
+  - worst pair **25.0%**, against half the mean, 17.3%;
+  - first elite **61.6%**;
+  - max cast lift **+16.2**;
+  - **22.72 turns** per duel, with **0.28%** turn-cap endings;
+  - **92.5 actions** and **2.34 ms** per decision;
+  - **1.42×** v0.2's wall time per duel-turn, measured back to back with v0.2 at the release check (R1, RR-01; raw 1.71×). WP-09's own figure against an older v0.2 timing was 1.41×.
+- **The release check (R1)** reran the full sim on the release content: every balance figure was the same as WP-09's "After" column, so no re-tune pass was needed (see [The release check](#the-release-check-r1)).
+- The run sim now fails on any 8.4 miss again (see [Strict checks](#strict-checks)).
+- **The main dial was opponent life**, as in v0.2. With 40-card decks the bosses and two elites (Ozul, and Grandmother Hollyhock's stall deck) were far too strong, and the wall decks dragged duels out:
+  - Sprig, Brother Cairn, Warden Thistle, Grandmother Hollyhock and the Stone Abbot traded walls and heals for attackers (K2);
+  - the bosses lost 3 to 9 life.
+- **Card changes:** 14 stat or cost changes, listed under [Card changes](#card-changes):
+  - five of Tide's strongest cards were nerfed (K15);
+  - Shade and Ember got small buffs;
+  - Crimson Offering costs 1 less (K10).
+- **AI changes:**
+  - The attack decision reuses the plan from the main phase's combat check (a pure memo). Attack decisions in the round-robin dropped from 6.31 to 0.11 ms on average.
+  - The AI's search budgets shrink on boards of more than 48 spirits. This keeps the Node fuzz under the 250 ms bound (K21).
+- **One measure needs an engine change.** Over every run duel, the player seat gets **0.38** order sheets per duel. That count is reported, not judged: 8.4's row is the AI-proxy count, which is **0.19**. Lowering the all-duel count needs R-G8 (b) widened (K20). That is an engine change; it was handed to WP-14 and then left for Drop 2 (see [Hand-offs](#hand-offs)).
+
+## 8.4 targets: before → after
+
+"Before" is the full sim at `0863bb7`. "After" is the full sim of the final content (`npm run sim`: 48 seeds × 15 plans, all unlocks, a midrange AI in the player seat). R1's release run of the same content printed every balance figure unchanged; its timing rows are in the last column's notes and in [The release check](#the-release-check-r1).
+
+The run sim plays 720 runs. The round-robin plays 960 duels. Unless a row says otherwise, numbers are the run sim's.
+
+| Metric | Target | Before | After | Met |
+|---|---|---|---|---|
+| Pair-average run win | 30–45% | 20.6% | **34.6%** (all 15 plans: 36.9%) | yes |
+| Element spread (pair average vs mean) | within ±6 pp | bloom +0.7, tide **+5.4**, shade −2.4, ember **−4.5**, stone +0.7 | bloom +3.4, tide **+5.0**, shade −3.9, ember −3.3, stone −1.3 | yes |
+| Worst pair | ≥ half the mean | shade+ember **6.3%** (half the mean: 10.3%) | shade+ember **25.0%** (half the mean: 17.3%) | yes |
+| First elite win | ≥ 45% | 51.6% | **61.6%** | yes |
+| Max single-card lift (cast, n ≥ 60) | ≤ +20 pp | +17.3 Moonwake Tidemother | **+16.2** Lamp-Bound Bargainer (n = 69) | yes |
+| Capped duels | ≤ 0.5% | action cap 0; turn-cap endings 33 of 4640 (**0.7%**) | action cap 0; turn-cap endings **14 of 4950 (0.28%)** | yes |
+| Average turns per duel | ≤ 24 | **24.74** (p90 48, 9.5% of 50+ turns) | **22.72** (p90 42, 7.1% of 50+ turns); round-robin 23.31 → 20.96 | yes |
+| AI-proxy wakes under Light sleep | ≤ 1.0 per round | 0.286 | **0.265** | yes |
+| …of which enemy-ability wakes | ≤ 0.15 per round | 0.005 | **0.007** | yes |
+| Order sheets per duel, human seat (AI-proxy) | ≤ 0.3, p90 ≤ 1 | 0.17, p90 0 | **0.19, p90 1** | yes |
+| Stake prompts per duel against Old Ruo (AI-proxy) | ≤ 0.5 | 0.00 (37 duels) | **0.00** (32 duels); AI Stake pay rate 100% (1 asked) | yes |
+| Self-play actions per duel | ≤ 130 | 102.7 (round-robin 93.3) | **92.5** (round-robin 81.6) | yes |
+| Self-play ms per decision | ≤ 4 | 3.13 (round-robin 3.22) | **2.34** (round-robin 2.55); R1's release run 2.56 (round-robin 2.72) | yes |
+| AI decision time, Node, 7v7 (`ai.test.ts`) | p95 ≤ 100 ms, any ≤ 250 ms | p95 30–52 ms, max 44–94 ms over 3 runs | **p95 43–46 ms, max 82–87 ms** over 4 runs; seeded fuzz max 174 ms | yes |
+| The 200-per-turn valve | never reached | 0 (most in one turn: 46) | **0** (most in one turn: 26) | yes |
+| Sim wall time, judged per duel-turn | ≤ 1.5× v0.2 | 1.82× (raw 2.26×) | **1.41×** (raw 1.70×); R1 back to back with v0.2 (RR-01): **1.42×** (raw 1.71×) | yes |
+
+## Measurement notes
+
+### Wall time is judged per duel-turn
+
+The user ruled that 8.4's wall-time row is judged per duel-turn. The 40-card decks (decision H) make duels longer, so the raw time partly measures deck size, not cost. The measure is the wall time of `npm run sim` divided by every duel turn it plays, against v0.2's same ratio. The raw ratio is reported beside it. Every other 8.4 row is judged as written.
+
+- **v0.2**, measured on this machine at the v0.2 commit:
+  - wall time 187.8 s;
+  - 116,173 duel turns (run sim 98,605 + round-robin 17,568);
+  - **1.617 ms per duel-turn**.
+- **Before** (`0863bb7`):
+  - wall time 424.7 s;
+  - 144,100 turns (run 114,794 + AI-proxy replays 6,928 + round-robin 22,378);
+  - **2.947 ms**, which is **1.82×** v0.2. Without the proxy replays it is 3.096 ms, 1.91×.
+  - Raw ratio 2.26×.
+- **After**:
+  - wall time 319.1 s;
+  - 139,565 turns (run 112,449 + AI-proxy replays 6,994 + round-robin 20,122);
+  - **2.286 ms**, which is **1.41×** v0.2. Without the proxy replays it is 2.407 ms, 1.49×.
+  - Raw ratio 1.70×.
+- **Sources of the figures:**
+  - The run sim prints its duel turns and its own ms per duel-turn on the line `duel turns played`.
+  - Round-robin turns are its 960 duels times its average turns.
+- **R1, back to back (RR-01).** At the release check v0.2 and v0.3 ran one after the other on one machine: v0.2 1.749 ms per duel-turn, v0.3 2.483 ms, **1.42×** (raw 1.71×). That is the release figure; see [The release check](#the-release-check-r1).
+- **Noise.** Wall time moves with machine load. A rerun of the final content, which gave identical balance numbers, took 312.0 s: 1.38× per duel-turn, raw 1.66×. A full sim of near-identical content took 299.5 s: 1.35×. Read the figure to about ±0.1×.
+
+### Order sheets: the AI-proxy count and the all-duel count
+
+8.4's row is the AI-proxy measure: the `order` choices the player seat gets after R-G8's skip, in the AI-proxy pass. That pass samples seeds 0–2 of every plan, 309 duels. It is hard-checked at ≤ 0.3 per duel with p90 ≤ 1. The result is 0.19, p90 1.
+
+WP-21 also added an all-duel figure: the player seat's order sheets over every run duel. That figure is 0.44 → **0.38** per duel, above 0.3.
+
+- **The gap comes from the sample, not the stops.** The same 309 duels, played by the run without stops, also give 0.19 per duel (the report's line "the same N duels as the run played them").
+- **The sheets come from R-G8 (b).** Its `independentFree` test does not treat an arrival as order-free when allyArrive watchers or group grants are present, or when the batch's energy elements differ.
+- **The top sources** (1,900 sheets in 4,950 duels):
+  - Pillar Sage's Dawn heal with Watchtower Golem's Dawn summon: 196;
+  - Dewtrail Snail with another arrival watcher: 127 in five of the top eight pairs;
+  - Bellringer Sparrow with Terrace Mason: 35.
+- **No WP-09 lever brings the all-duel count under 0.3.** Content-only levers would mean cutting draftable cards, and the order threshold only affects the AI's own seat.
+- **The plan's lever is K20:** widen R-G8 (b), each new effect proven order-free by the oracle test. That is an engine change, handed to WP-14. The sim prints the all-duel count as a reported line and never fails on it.
+
+### Sample size
+
+48 seeds give about ±5.9 pp of noise per plan and ±2.9 per element (one standard error). Two examples:
+- **shade+ember** was 25.0% here. At 96 seeds, an earlier content state with the same Shade and Ember cards gave 25.0% for shade+ember, 24.0% for shade+stone and 32.3% for ember+stone. The 48-seed worst pair is noise-low, not a real gap.
+- **Tide** at +5.0 pp is inside the band. Its noise is about half the remaining margin.
+
+## The levers
+
+### Opponents (life and decks)
+
+Opponent life is the main difficulty dial. The test ranges in `data.test.ts` are now:
+- normal 8–18;
+- elite 9–21;
+- boss 14–30.
+
+The decks keep their sizes (38–42) and shrine counts. Every pre-WP-21 card count still holds, and the 3.4 swaps are in place.
+
+| Opponent | Tier | Life | Opponent win rate | Average turns | Duels of 50+ turns | Turn-cap endings |
+|---|---|---|---|---|---|---|
+| Sprig | normal | 13 → 13 | 14.7% → 15.6% | 28.9 → 27.2 | 15.2% → 11.2% | 0 → 0 |
+| Old Ruo | normal | 12 → 11 | 16.5% → 10.4% | 18.9 → 18.0 | 0.2% → 0.0% | 0 → 0 |
+| Ashlet | normal | 10 → 8 | 30.0% → 22.8% | 16.2 → 15.9 | 0.3% → 0.3% | 0 → 0 |
+| Gloam | normal | 12 → 12 | 16.0% → 15.9% | 22.5 → 22.0 | 5.9% → 5.2% | 0 → 0 |
+| Brother Cairn | normal | 14 → 8 | 21.5% → 17.2% | 37.1 → 30.8 | 27.3% → 19.3% | 17 → 3 |
+| Lady Nenuphar | normal | 13 → 13 | 14.4% → 15.2% | 17.3 → 17.0 | 0.8% → 0.7% | 0 → 0 |
+| Murkwhisper | normal | 15 → 13 | 27.4% → 18.7% | 21.9 → 19.2 | 3.0% → 2.5% | 0 → 0 |
+| Cindergrave | normal | 14 → 13 | 20.2% → 18.1% | 16.9 → 17.3 | 0.4% → 0.8% | 0 → 0 |
+| Warden Thistle | normal | 16 → 14 | 15.4% → 12.0% | 28.8 → 27.8 | 16.8% → 15.6% | 0 → 0 |
+| Ozul | elite | 13 → 9 | 44.0% → 35.0% | 18.5 → 17.8 | 4.1% → 3.3% | 0 → 0 |
+| The Pale Ferryman | elite | 17 → 16 | 29.4% → 23.8% | 26.9 → 25.3 | 0.5% → 0.0% | 0 → 0 |
+| Grandmother Hollyhock | elite | 14 → 9 | 50.5% → 38.1% | 34.5 → 29.5 | 23.8% → 17.8% | 6 → 1 |
+| Lady Sootveil | elite | 16 → 15 | 25.7% → 27.5% | 18.6 → 17.9 | 2.1% → 1.1% | 0 → 0 |
+| Vesperine | boss | 18 → 15 | 42.3% → 31.8% | 17.1 → 16.6 | 0.0% → 0.0% | 0 → 0 |
+| The Sunken Sovereign | boss | 23 → 14 | 65.3% → 33.6% | 20.1 → 18.9 | 0.0% → 0.0% | 0 → 0 |
+| The Stone Abbot | boss | 24 → 15 | 51.4% → 29.3% | 38.0 → 31.8 | 25.7% → 21.1% | 10 → 10 |
+
+Deck changes. Each is one-for-one, with sizes and shrines unchanged, and each carries a `WP-09` comment in `src/data/opponents.ts`.
+
+- **Sprig:**
+  - Knotwood ×2 and Pathfinder Hedgehog in place of a Barkclad Ox, a Sap Surge and the Dewtrail Snail (duel length).
+  - Life stays 13. At 12 the UI test of the worker hand-off gets too short a duel (see [Hand-offs](#hand-offs)).
+- **Ashlet:** a third Kindle Newt in place of a second Cinder Arrow, for the early-slot player win rate.
+- **Brother Cairn** (the worst stall in the baseline: 27% of its duels ran 50+ turns, with 17 turn-cap endings):
+  - one fewer Shrinegate Golem, Stonehide Buffalo, Granite Tortoise, Lantern Monk, Bellringer Sparrow and Bedrock Ward;
+  - Hillshrine Bear out;
+  - in: a third Ledgehorn Goat, Twin-Palm Hare, Twice-Raised Lantern ×2 and Pebblefist Initiate ×3;
+  - life 14 → 8.
+- **Murkwhisper:** the second Silt Settles Over It, in place of WP-21's Inkshroud Squid. This is the hand-off's optional second Silt. The Squid was the top opponent card in the baseline (+13.0 when cast).
+- **Warden Thistle:** Ledgehorn Goat and Knotwood in place of a Granite Tortoise and a Barkclad Ox.
+- **Grandmother Hollyhock:**
+  - one fewer Dewtrail Snail and Barkclad Ox;
+  - in: Where the Bees Winter (the 3.4 Spur pick) and Knotwood.
+- **Lady Sootveil:** The Wick-Trimmer (the 3.4 Spur pick) in place of a third Sparkcaller Imp.
+- **The Sunken Sovereign:**
+  - one Mirrorlake Sovereign and one Ancient Lilyback out. Stone and Shade lost most of their duels to this boss: before the change it won 65% of all its duels.
+  - in: Fogfeather Dove and Dewmoss Sprite.
+- **The Stone Abbot:**
+  - one fewer Stonehide Buffalo, Granite Tortoise and Peakwarden Colossus;
+  - in: The Bridge-Sitter (the 3.4 Spur pick), Scorchhorn Bison and Cinderpelt Leopard.
+- **Not used:**
+  - A second What the Heron Asks for Old Ruo: the card is cast in 1.7% of its deck's duels, so a second copy would change little.
+  - The Bell Left Unrung in a Shade deck: abilities did not prove too strong (enemy-ability wakes 0.007 per round, Nips on abilities 21 in all 4,950 duels).
+
+### Card changes
+
+Each change carries a `// WP-09: was …` comment in its set file. No names or rules text changed.
+
+The table gives cast lift (n) / seen lift, as percentage points of player duel win rate over the plan × slot expectation.
+
+| Card | Change | Why | Before | After |
+|---|---|---|---|---|
+| Tidecrown Serpent | power 5 → 4 | Tide spread (K15) | +6.0 (71) / +10.6 | +10.8 (60) / +12.7 |
+| Moonpool Reverie | cost +1 (1 generic and a Tide pip → 2 generic and a Tide pip) | Tide spread (K15) | +0.7 (91) / +2.4 | +8.1 (47) / +7.5 |
+| Leaps-the-Falls (`skyfin_koi`) | toughness 3 → 2 | Tide spread (K15) | +1.5 (163) / +2.0 | +1.2 (105) / −0.0 |
+| Foamborn Pilgrim | power 2 → 1 | Tide spread (K15) | +9.7 (86) / +8.8 | +7.4 (39) / +7.5 |
+| The Fish That Got Away (`ti_hazefin_shark`) | toughness 4 → 3 | Tide spread (K15) | +10.5 (192) / +6.7 | +5.5 (138) / +1.7 |
+| One Bite, No Hurry (`ec_sh_hollowtongue_adder`) | toughness 3 → 4 | Shade spread | +6.6 (221) / +6.0 | +5.3 (288) / +4.2 |
+| Gloamfen Leech | power 2 → 3 | Shade spread | +4.0 (299) / +2.8 | +5.0 (352) / +4.6 |
+| Hushed Pilferer | toughness 1 → 2 | Shade spread | −11.5 (70) / −11.5 | +2.7 (109) / +3.0 |
+| Hushwing Owl | toughness 2 → 3 | Shade spread | +4.1 (68) / +0.3 | +9.4 (115) / +6.7 |
+| Dusk Debt-Collector | toughness 2 → 3 | Shade spread | +3.5 (240) / +2.4 | +2.2 (294) / +1.3 |
+| Crimson Offering | cost −1 (1 generic and a Shade pip → a Shade pip alone) | K10: its seen lift fell more than 8 pp | +10.9 (63) / +0.3 | +4.7 (113) / −4.5 |
+| Forked Flare | cost −1 (2 generic and an Ember pip → 1 generic and an Ember pip) | Ember spread | −5.2 (166) / −4.3 | +5.2 (304) / +3.1 |
+| Hearthbrood Salamander | power 2 → 3 | Ember spread | −2.5 (128) / −3.9 | −0.1 (175) / −1.3 |
+| Ashcloak Zealot | power 1 → 2 | Ember spread | −2.4 (132) / −1.9 | −1.6 (152) / −1.0 |
+
+Notes on the table:
+- Tide's after-lifts stay positive because a weaker Tide card still sits in Tide's strongest decks. What moved is Tide's share of wins: +5.4 → +5.0 against a mean that rose 14 points.
+- Two other candidates were rejected because tests pin them:
+  - Duskwing Bat's toughness: a run storage test relies on its 1 toughness.
+  - A 2/2 Salamander: it would have been strictly worse than Sparkink Octopus. The Salamander is a 3/1 instead.
+
+### AI changes (`src/ai/**`, K21)
+
+- **Attack-plan memo** (`combat.ts`, `index.ts`, with tests in `memo.test.ts`):
+  - The main phase's combat check plans the attack to decide whether to hold back. The attack decision then reuses that plan when the state, seat, style, known hand and parameters are unchanged.
+  - The memo is pure: same inputs, same plan. `memo.test.ts` checks that duels play out the same with the memo cleared before every decision.
+  - Attack decisions fell from 6.31 to 0.11 ms on average in the round-robin.
+- **Crowded-board floors** (`limits.ts`):
+  - Past 48 spirits on the board (token floods in long stalls), the search budgets' minimums shrink in proportion.
+  - After the deck changes, one decision in `ai.test.ts`'s seeded fuzz took 254 ms on a token-flooded board, against its 250 ms bound. With the floors the fuzz peaks at about 174 ms (178 ms at the baseline).
+  - Boards of up to 48 spirits keep their budgets.
+- **Not changed:** margins, Stake margins and the order threshold.
+  - The AI pays its Stake in the one case it is asked (100%).
+  - Stake prompts against Old Ruo are 0.00.
+  - The enemy seat's order sheets fell 0.28 → 0.08 per duel with the deck changes alone.
+
+### Sim report additions (`src/run/balance.sim.ts`)
+
+- The player seat's order sheets by source cards (K20).
+- The AI-proxy's sampled duels as the run played them, for the two order-sheet measures.
+- Normal opponents by element, next to the existing elite and boss tables.
+- The worst pair's player win rate by opponent.
+- Duel turns played and ms per duel-turn (the wall-time row).
+- The strict 8.4 checks.
+
+### Strict checks
+
+8.4 is judged on the full sim with its default options (48 seeds, every plan, all unlocks, a midrange player seat). There, any 8.4 miss fails the run sim. `BAL_STRICT=0` prints the misses without failing, for exploratory full runs. The rows:
+
+- average turns ≤ 24;
+- turn-cap endings ≤ 0.5%;
+- action-capped duels ≤ 0.5%;
+- actions per duel ≤ 130;
+- ms per decision ≤ 4;
+- AI-proxy order sheets p90 ≤ 1;
+- Stake prompts against Old Ruo ≤ 0.5;
+- pair average 30–45%;
+- each element within ±6 pp;
+- worst pair ≥ half the mean;
+- first elite ≥ 45%;
+- max cast lift ≤ +20 pp at n ≥ 60.
+
+Other checks:
+
+- **Every mode, as before WP-09:**
+  - no AI faults;
+  - the valve never reached;
+  - capped duels and turn-cap endings ≤ 1%;
+  - AI-proxy wakes ≤ 1.0 and enemy-ability wakes ≤ 0.15 per round;
+  - AI-proxy order sheets ≤ 0.3 per duel.
+- **Other runs** (the quick sim, `BAL_SEEDS`, `BAL_PLANS`, `BAL_UNLOCKS=none`, another `BAL_STYLE`): 8.4 misses are printed, not failed. Smaller samples and other player styles are not what 8.4 measures. The default quick sim still fails outside WP-07's 22–50% pair band. At the final content it passes, with turn-cap endings at 0.4% and a pair average of 35.8%.
+- **Reported, never failed:** the all-duel order-sheet count (K20).
+
+## Plan risks: the levers used
+
+| Risk | Measured | Lever used |
+|---|---|---|
+| **K2** duel length | 24.74 → 22.72 turns per duel; turn-cap endings 0.7% → 0.28%; 50+ turn duels 9.5% → 7.1% | **Opponent life lowered** for 13 of the 16 opponents, by 1 to 9. The biggest cuts went to the bosses and the stall decks. Walls and heals were swapped for attackers in four decks (Cairn, Thistle, Hollyhock, the Abbot) and in Sprig. Windsown spirit costs and the Overgrow cards' rarity were **not** needed. |
+| **K10** offerings at cast | Feed the Bonfire seen −3.6 → −5.5 (cast +4.0 → +3.2); Moongate Bargain seen +3.5 → −0.5. Neither fell more than 8 pp. Crimson Offering, the same kind of offering, fell from +0.3 to −14.0 seen at one point in the pass. | **Crimson Offering cost −1** (its generic part 1 → 0). After: seen −4.5, cast +4.7. No change to Feed the Bonfire or Moongate Bargain. |
+| **K14** Riteflare surges | Riteflare spirits, cast lift after: Skyscorch Dragon +7.7 (was +12.2), Cinderstep Adept +8.3, the other five −1.9 to +1.0 | **None needed.** No Riteflare spirit is near +20. |
+| **K15** Tide's 7 new cards | Tide +5.4 → +5.0 pp against the mean. Tide's new Nips are below zero (What the Heron Asks −10.2 seen, Lost Among the Reeds −13.2, Before It Opens −15.5), so they are not what carries Tide. | **Stat nerfs** on Tide's five strongest older cards (see the card table), not the Nips' draft weight: lowering the weight of below-zero cards would make Tide stronger, not weaker. |
+| **K16** free Spurs | Seen lift after: Where the Bees Winter −0.2 (70 casts), She Knows the Ford −4.0, The Bridge-Sitter −1.5. The Wick-Trimmer −0.7. Spurs per duel 0.96 → 0.78. | **None needed.** The "Spur 1:" lever changes rules text, which WP-09 doesn't own. It was not needed. |
+| **K19** more pauses | AI-proxy wakes 0.286 → 0.265 per round, enemy-ability wakes 0.005 → 0.007 | **None needed.** The harm row stays as it is. |
+| **K20** order sheets | AI-proxy 0.17 → 0.19 (p90 1), the 8.4 row. All-duel 0.44 → 0.38. | **Engine hand-off:** widen R-G8 (b) (WP-14, with the order oracle). See [Order sheets](#order-sheets-the-ai-proxy-count-and-the-all-duel-count). |
+| **K21** AI cost | ms per decision 3.13 → 2.34; actions 102.7 → 92.5; round-robin attack decisions 6.31 → 0.11 ms; seeded fuzz max 178 ms (baseline), 254 ms (mid-pass) → 174 ms | **The attack-plan memo and the crowded-board floors.** Margins and budgets for normal boards are unchanged. |
+
+**K1-01** (Spurs used too often): Spurs per duel were 1.17 before WP-14's fix, 0.96 at the WP-09 baseline and **0.78** after this pass. By element: bloom 0.11, colorless 0.12, ember 0.14, shade 0.14, stone 0.19, tide 0.07.
+
+## Round-2 report fields: before → after (run sim)
+
+| Field | Before | After |
+|---|---|---|
+| Ability items per duel | 14.39 | 11.79 |
+| Ability moments per duel | 14.32 | 11.73 |
+| Trigger-only says per duel: Dawn draw / blocks / between blows / main 2 / cleanup | 2.15 / 0.29 / 0.12 / 1.12 / 0.00 | 1.74 / 0.24 / 0.13 / 1.14 / 0.00 |
+| Largest batch; most abilities in one turn | 36; 46 | 23; 26 |
+| Choices per duel, player seat: order / aim / stake | 0.44 / 0.00 / 0.00 (sheets p90 1, max 28) | 0.38 / 0.00 / 0.00 (sheets p90 1, max 31) |
+| Choices per duel, enemy seat: order / aim / stake | 0.28 / 0.00 / 0.00 | 0.08 / 0.00 / 0.00 |
+| The AI's Stake pay rate | 100% (1 asked) | 100% (1 asked) |
+| Nips per duel; Nips that hit an ability | 0.07; 21 in all | 0.07; 21 in all |
+| Casts per duel: Windsown / Handsown | 5.84 / 16.77 | 5.30 / 15.92 |
+| Passes and choice answers per duel | 13.01 and 0.72 | 9.92 and 0.47 |
+| Thicket rate (blocked attackers) | 10.8% | 11.0% |
+
+The round-robin: ability items 10.15 → 7.52 per duel, Nips 0.12 → 0.14, player-seat order sheets 0.17 → 0.05, actions 93.3 → 81.6, and no Stakes asked of the AI.
+
+## Run tables: before → after
+
+### By element
+
+| Element | Pair run win | vs the mean | Mono run win | First elite (pairs) | Boss (pairs) |
+|---|---|---|---|---|---|
+| Bloom | 21.4% → 38.0% | +0.7 → +3.4 | 33.3% → 62.5% | 51.0% → 60.2% | 42.7% → 63.5% |
+| Tide | 26.0% → 39.6% | +5.4 → +5.0 | 16.7% → 31.3% | 45.2% → 61.8% | 63.3% → 73.1% |
+| Shade | 18.2% → 30.7% | −2.4 → −3.9 | 18.8% → 29.2% | 51.6% → 58.2% | 47.9% → 66.3% |
+| Ember | 16.1% → 31.3% | −4.5 → −3.3 | 16.7% → 37.5% | 48.8% → 56.6% | 41.9% → 70.6% |
+| Stone | 21.4% → 33.3% | +0.7 → −1.3 | 25.0% → 47.9% | 56.4% → 63.2% | 42.7% → 57.7% |
+| Mean | 20.6% → 34.6% | | | | |
+
+Mono-bloom at 62.5% is high. Mono plans are reported, not targeted (8.4 judges pairs). At 48 seeds a mono plan's noise is about ±7 pp. The mean seen lift of Bloom's mono-element cards is +1.8, against a range of +1.0 to +2.4 for the other elements, so no single Bloom card stands out.
+
+### By plan
+
+| Plan | Run win | Duels won (of 8) |
+|---|---|---|
+| bloom+tide | 20.8% → 47.9% | 4.69 → 6.00 |
+| bloom+shade | 25.0% → 37.5% | 4.50 → 5.58 |
+| bloom+ember | 18.8% → 33.3% | 4.73 → 5.35 |
+| bloom+stone | 20.8% → 33.3% | 5.04 → 6.00 |
+| tide+shade | 22.9% → 33.3% | 4.50 → 4.81 |
+| tide+ember | 27.1% → 35.4% | 4.63 → 4.85 |
+| tide+stone | 33.3% → 41.7% | 5.00 → 5.65 |
+| shade+ember | 6.3% → 25.0% | 4.13 → 4.75 |
+| shade+stone | 18.8% → 27.1% | 4.94 → 5.19 |
+| ember+stone | 12.5% → 31.3% | 4.50 → 5.15 |
+| mono-bloom | 33.3% → 62.5% | 5.27 → 6.52 |
+| mono-tide | 16.7% → 31.3% | 4.71 → 5.40 |
+| mono-shade | 18.8% → 29.2% | 4.52 → 4.75 |
+| mono-ember | 16.7% → 37.5% | 4.46 → 5.19 |
+| mono-stone | 25.0% → 47.9% | 5.15 → 5.81 |
+| ALL | 21.1% → 36.9% | 4.72 → 5.40 |
+
+### By gauntlet slot (all plans, all attempts)
+
+| | d1 | d2 | d3 | First elite | d5 | d6 | Second elite | Boss |
+|---|---|---|---|---|---|---|---|---|
+| Player duel win | 85.0% → 87.1% | 79.5% → 82.2% | 78.0% → 81.4% | 51.6% → 61.6% | 82.8% → 84.6% | 79.1% → 83.8% | 74.4% → 77.3% | 46.5% → 68.4% |
+
+The first duel's player win rate is 87.1%. WP-21's hand-off asked for at least 80% at depth 1.
+
+### Card lift after
+
+- Top cast lifts (n ≥ 60):
+  - Lamp-Bound Bargainer +16.2 (69);
+  - Withering Matron +15.5;
+  - Barrowcat Sentinel +15.4;
+  - Elder Solcinder +14.7;
+  - Kilnstrike Blessing +14.2.
+- Moonwake Tidemother, the baseline's top card, fell from +17.3 to +12.9.
+- Cast lift favours expensive cards: a long-enough duel to cast them was already going well. Seen lift is the less biased measure, and no card's seen lift is above +12.7 (Tidecrown Serpent).
+
+## Hand-offs
+
+1. **K20, R-G8 (b) widening (WP-14, engine).**
+   - The all-duel order-sheet count is 0.38 per duel. The top source is Pillar Sage's Dawn heal with Watchtower Golem's Dawn summon (196 of 1,900 sheets). The rest are mostly arrival watchers (Dewtrail Snail, Bellringer Sparrow with Terrace Mason).
+   - Widening `independentFree` for (a) a heal or a draw next to a summon with no allyArrive watcher whose effect reads life or hand, and (b) arrivals whose watchers' effects are independent would cut most of them. Each change needs the order oracle's proof.
+   - 8.4's AI-proxy row (0.19) holds without it.
+2. **Engine cost (WP-14).**
+   - `computeStats` is O(n²) in `runStateChecks`; `getCardDef` is about 15% of self time in self-play profiles.
+   - Not needed for 8.4 (1.42× per duel-turn back to back at R1). It is the largest remaining cost.
+3. **A fragile UI test (WP-14, `src/ui`).**
+   - `aiClient.test.ts` ("worker, in-thread, and a worker that fails halfway play the same duel") plays Sprig against Ashlet at seed 4244 and needs a duel of more than 40 actions.
+   - Changing Sprig's life to 12, or Ashlet's deck, made that duel 32–38 actions long and failed the test. Sprig's life (13) and Ashlet's deck order are held where the test passes.
+   - The test should pick its seed (or its decks) for duel length itself, so balance changes can't break it.
+   - **Closed (R1 rulings).** The test now takes the first seed from 4242 whose duel, played in-thread, runs past 40 decisions (4242 itself: 58 decisions after K1-03). Sprig's life and Ashlet's deck are no longer held for it.
+4. **K1-03** (the Everlasting Rake exploit). **Closed (R1 rulings, `81f2230`):** the main session chose option A, so the default Rake never counts a blocker with Everlasting as killable (R-K6, R-K7). RR-01 and RR-03 are ruled too (plan 2.5, 8.4 and 9.2).
+   - Neither sim moved. After the change, `BAL_QUICK=1 npm run sim` printed the same numbers as at the P7 gate, line for line apart from timings, and the full sim (`npm run sim`, strict) printed every "After" figure above unchanged: 34.6% pair average, 25.0% worst pair, 61.6% first elite, +16.2 max cast lift, 22.72 turns, 14 turn-cap endings (0.28%), 92.5 actions, AI-proxy 0.265 wakes and 0.19 order sheets. So the case K1-03 fixes (a Thicket where the old cost rule chose an Everlasting blocker over one that could fall) changed no sim duel, as WP-14 found in its 104-duel run. No re-tune was needed.
+   - That full sim's wall time was 324.8 s for 139,565 duel turns (run 112,449 + AI-proxy replays 6,994 + round-robin 20,122): 2.327 ms per duel-turn, **1.44×** v0.2's 1.617 ms, raw 1.73×. It was not run back to back with v0.2; that measure is R1's (RR-01).
+5. **K20 and the `computeStats` cost (items 1 and 2)** are left for Drop 2 by the main session's ruling, unless R1's back-to-back wall-time measure fails. Then the `computeStats` cost is the first lever (behaviour unchanged, every test and the fuzz green). **R1: the measure passed (1.42×), so both go to Drop 2.**
+
+## The release check (R1)
+
+R1 reran the full sim on the release content (commit `30f7730` plus the release's doc edits, before the version bump; the bump changes no behaviour) and measured the wall time back to back with v0.2, as ruling RR-01 asks.
+
+- **Balance: no change.** `npm run sim` (strict) passed and printed every balance figure of the "After" column: 34.6% pair average (all 15 plans 36.9%), the element spread bloom +3.4, tide +5.0, shade −3.9, ember −3.3, stone −1.3, worst pair shade+ember 25.0% (half the mean 17.3%), first elite 61.6%, max cast lift +16.2 (Lamp-Bound Bargainer, n = 69), 22.72 turns (p90 42), 14 turn-cap endings of 4,950 (0.28%), 92.5 actions, AI-proxy 0.265 wakes per round (0.007 enemy-ability), 0.19 order sheets (p90 1), 0.00 Stake prompts against Old Ruo (32 duels), valve 0 (most in one turn 26), 0 AI faults. The round-robin: 960 duels, 20.96 turns, 81.6 actions, 0 capped. No re-tune pass was needed.
+- **Timing.** Self-play ms per decision: 2.56 in the run sim (p99 40.2) and 2.72 in the round-robin, both under 4. Timings move with machine load; the balance figures do not.
+
+**Wall time, back to back (RR-01).** One machine (4 cores), each sim alone, v0.2 first, then v0.3 straight after:
+
+| | Commit | Wall time (`npm run sim`) | Duel turns played | ms per duel-turn |
+|---|---|---|---|---|
+| v0.2 | `b79775a` (a scratch copy, `node_modules` linked) | 203.2 s | 116,173 (run 98,605 + round-robin 17,568) | **1.749** |
+| v0.3 | release content | 346.5 s | 139,565 (run 112,449 + AI-proxy replays 6,994 + round-robin 20,122) | **2.483** |
+| Ratio | | raw **1.71×** | | **1.42×** (target ≤ 1.5×) |
+
+Without the AI-proxy replays (which v0.2 does not have), v0.3 is 2.614 ms per duel-turn, 1.49×. Against WP-09's older v0.2 timing (1.617 ms, not back to back) it would be 1.54×; RR-01 judges the back-to-back pair, which is what this row records. The `computeStats` lever was not needed.
+
+## How to rerun (v0.3)
+
+```sh
+npm run sim                                  # both sims, 48 seeds: about 5–6 min on 4 cores
+BAL_STRICT=0 npm run sim                     # print 8.4 misses without failing the full sim
+BAL_QUICK=1 npm run sim                      # quick mode (12 seeds), WP-07's 22–50% pair band
+BAL_JSON=/path/after.json npm run sim        # also write the aggregated numbers as JSON
+```
+
+The other `BAL_*` options are as in the v0.2 table below. With `BAL_QUICK`, `BAL_SEEDS`, `BAL_PLANS`, `BAL_UNLOCKS` or `BAL_STYLE` set, 8.4's rows are printed but not judged (see [Strict checks](#strict-checks)).
+
+# v0.2 balance notes (history)
 
 This document covers the balance pass after the Echoes expansion landed. The starting complaint was that Bloom (green) was "disgustingly overpowered". The pass measures the whole game with a run-level simulation. It then tunes cards and opponents against explicit targets and records what changed and why.
 
@@ -349,11 +733,11 @@ Stats are power/toughness. Costs are total energy. The rules text is generated b
 | old_grove_graft | cost 2 → 3 | +5.7 (263) → +3.6 (117) | Permanent +2/+2 for 2 energy was a very strong rate. It was also a top opponent card for Hollyhock and Nenuphar. |
 | sap_surge | unchanged | +0.3 (718) → -1.9 (856) | Data showed no outlier. It is a this-turn trick, and the AI under-uses those (see concerns). |
 | taproot_call | loses "Gain 2 life" | -0.5 (372) → -0.4 (297) | No outlier at the start. After the other Bloom trims it drifted to about +4 seen. The extra life was the requested target, so it is now a pure ramp rite. |
-| hundredfold_bloom | cost 5 → 6; the buff now resolves before the summon | +7.8 (159) → +5.9 (53) | The two new Sprouts also got the permanent +1/+1, so it was a wide anthem plus two 2/2s for 5. Now it makes two 1/1s and costs 6. |
+| hundredfold_bloom | cost 5 → 6; the buff now resolves before the summon | +7.8 (159) → +5.9 (53) | The two new Greenlings also got the permanent +1/+1, so it was a wide anthem plus two 2/2s for 5. Now it makes two 1/1s and costs 6. |
 | ancient_lilyback | 6/6 → 5/5 | +8.3 (747) → +1.8 (719) | A 6/6 Canopy plus 3 life for 6 was far above the stat curve. |
 | blossom_matriarch | 3/3 → 2/3 | +9.8 (596) → +3.0 (604) | An anthem on a 3-power body in a token-heavy element. It had one of the highest seen lifts among Bloom rares. |
 | everbud_sapling | 1/2 → 1/1 | +2.7 (682) → +1.1 (586) | It grows every dawn. It was only a mild outlier, but Bloom's lead was spread over many cards, so it took a small trim. |
-| orchard_warden | 3/4 → 2/3 | +7.6 (186) → +3.1 (238) | A Sprout every dawn on a sturdy body. Its lift was high at the start and still high after the first pass. |
+| orchard_warden | 3/4 → 2/3 | +7.6 (186) → +3.1 (238) | A Greenling every dawn on a sturdy body. Its lift was high at the start and still high after the first pass. |
 
 ### All card changes
 
@@ -365,13 +749,13 @@ Stats are power/toughness. Costs are total energy. The rules text is generated b
 | blossom_matriarch | Bloom | rare | 3/3 | 2/3 | +9.8 (596) → +3.0 (604) |
 | ec_bl_grovestride_palmwalker | Bloom | common | 5/5 | 4/5 | +6.4 (1116) → +0.1 (755) |
 | ec_bl_mossback_silverback | Bloom | common | 4/3 | 3/3 | +2.7 (1117) → +0.1 (751) |
-| ec_bl_mossmother_bison | Bloom | rare | 4/4; "On arrival: Gain 4 life. · On fall: Summon two 1/1 Bloom Sprout tokens." | 3/4; "On arrival: Gain 2 life. · On fall: Summon two 1/1 Bloom Sprout tokens." | +4.7 (508) → +0.8 (494) |
+| ec_bl_mossmother_bison | Bloom | rare | 4/4; "On arrival: Gain 4 life. · On fall: Summon two 1/1 Bloom Greenling tokens." | 3/4; "On arrival: Gain 2 life. · On fall: Summon two 1/1 Bloom Greenling tokens." | +4.7 (508) → +0.8 (494) |
 | ec_bl_prismplume_parrot | Bloom | uncommon | cost 1 | cost 2 | +4.3 (306) → +0.1 (116) |
 | elder_lotusheart | Bloom | rare | 6/6 | 5/5 | +11.3 (556) → +6.5 (730) |
 | everbud_sapling | Bloom | uncommon | 1/2 | 1/1 | +2.7 (682) → +1.1 (586) |
 | fernback_elk | Bloom | common | 3/4 | 2/4 | +4.1 (1464) → +0.5 (1470) |
 | gardenheart_vessel | Bloom | rare | 4/4 | 3/4 | +4.8 (366) → +1.6 (458) |
-| hundredfold_bloom | Bloom | rare | cost 5; "Summon two 1/1 Bloom Sprout tokens. Each spirit you control gets +1/+1 permanently." | cost 6; "Each spirit you control gets +1/+1 permanently. Summon two 1/1 Bloom Sprout tokens." | +7.8 (159) → +5.9 (53) |
+| hundredfold_bloom | Bloom | rare | cost 5; "Summon two 1/1 Bloom Greenling tokens. Each spirit you control gets +1/+1 permanently." | cost 6; "Each spirit you control gets +1/+1 permanently. Summon two 1/1 Bloom Greenling tokens." | +7.8 (159) → +5.9 (53) |
 | old_grove_graft | Bloom | uncommon | cost 2 | cost 3 | +5.7 (263) → +3.6 (117) |
 | taproot_call | Bloom | common | "Put a shrine from your deck into play exhausted. Gain 2 life." | "Put a shrine from your deck into play exhausted." | -0.5 (372) → -0.4 (297) |
 | mu_gravegarden_hare | Bloom/Shade | rare | 2/3 | 2/2 | +0.3 (233) → +2.9 (194) |
@@ -484,10 +868,10 @@ So the lower base life leaves room for the difficulty ladder. Elites now have ab
 ## Remaining concerns
 
 1. **The AI is a proxy for a human player.** Every target here is measured with the duel AI on both seats and a static-rating drafter.
-   - A human who drafts for synergy (Sprouts with anthems, rite payoffs) and does combat math will win more often. The base game may feel easy to experienced players.
+   - A human who drafts for synergy (Greenlings with anthems, rite payoffs) and does combat math will win more often. The base game may feel easy to experienced players.
    - Thorn levels are the intended answer: +2 enemy life per level, then +5 for elites and the boss, one fewer Rebirth, and so on.
    - The next check is a human playtest at Thorn 0.
-   - Bloom has the most synergy in the pool. If humans find it strong again, look first at Blossom Matriarch, Gardenheart Vessel and the Sprout makers.
+   - Bloom has the most synergy in the pool. If humans find it strong again, look first at Blossom Matriarch, Gardenheart Vessel and the Greenling makers.
 
 2. **AI weaknesses (reported only; AI code was out of scope for this pass).**
    - **This-turn pump rites play badly.** These are Sap Surge, Overnight Bamboo, Firepepper Tonic, Afterimage of Flame, Nightshade Anointing, Sunrise Charge and Bedrock Brace (formerly Bedrock Ward). Their seen lift is flat to negative (about −2 to −9).

@@ -1,5 +1,6 @@
 /** Bottom sheets used by the duel screen: log, menu, Fallen piles, opponent info. */
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { getGameDb } from '../../engine';
 import type { CardInstance, DuelState, LogEntry, OpponentDef } from '../../engine';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
@@ -11,6 +12,7 @@ import { Segmented } from '../screens/parts/Segmented';
 import { CALM_COPY, WAKE_COPY } from '../screens/SettingsScreen';
 import { MENU } from './copy';
 import { OpponentInfo } from './Overlays';
+import { duelCue } from './cues';
 
 const LOG_ICONS: Array<[RegExp, string]> = [
   [/\(Nettle\)\.$/, '🌵'],
@@ -29,8 +31,55 @@ export function logIcon(line: string): string | null {
   return null;
 }
 
+/** A log line split into text and card names (FC-10: card chips). */
+export type LogSegment = { text: string; defId?: string };
+
+let nameMatcher: { re: RegExp; byName: Map<string, string> } | null = null;
+
+/** One regex over every card name, longest first (so "Pillar Sage" wins over a shorter name). */
+function matcher(): { re: RegExp; byName: Map<string, string> } {
+  if (nameMatcher) return nameMatcher;
+  const byName = new Map<string, string>();
+  for (const def of Object.values(getGameDb().cards)) if (def.name && !byName.has(def.name)) byName.set(def.name, def.id);
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length);
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // A whole name: not inside a word, and followed by no letter but a possessive ("Pillar Sage's ability").
+  nameMatcher = { re: new RegExp(`(?<![\\w'])(${names.map(esc).join('|')})(?!\\w)(?!'(?!s\\b)\\w)`, 'g'), byName };
+  return nameMatcher;
+}
+
+/** FC-10: split a log line around the card names it mentions. Pure (given the card database). */
+export function logSegments(line: string): LogSegment[] {
+  const { re, byName } = matcher();
+  const out: LogSegment[] = [];
+  let at = 0;
+  re.lastIndex = 0;
+  for (let m = re.exec(line); m; m = re.exec(line)) {
+    if (m.index > at) out.push({ text: line.slice(at, m.index) });
+    out.push({ text: m[1], defId: byName.get(m[1]) });
+    at = m.index + m[1].length;
+  }
+  if (at < line.length) out.push({ text: line.slice(at) });
+  return out;
+}
+
+/** FC-10: who a log line is about: you (🪷), the opponent (their glyph), or neither. */
+export function logActor(line: string): 'player' | 'enemy' | null {
+  if (/^(You|Your)\b/.test(line)) return 'player';
+  if (/^Enemy\b/.test(line)) return 'enemy';
+  return null;
+}
+
 /** Duel log, grouped by turn, newest at the bottom (scrolled into view on open). */
-export function LogSheet({ open, log, onClose, enemyName, turn }: { open: boolean; log: LogEntry[]; onClose: () => void; enemyName: string; turn: number }) {
+export function LogSheet({ open, log, onClose, enemyName, enemyGlyph = '👤', turn }: {
+  open: boolean;
+  log: LogEntry[];
+  onClose: () => void;
+  enemyName: string;
+  /** The opponent's portrait glyph (the actor icon of their lines). */
+  enemyGlyph?: string;
+  turn: number;
+}) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (open) {
@@ -40,6 +89,8 @@ export function LogSheet({ open, log, onClose, enemyName, turn }: { open: boolea
     return undefined;
   }, [open, log.length]);
 
+  // Closed, the sheet draws nothing: build no lines (a long log costs every render, PF-01).
+  if (!open) return <Sheet open={false} onClose={onClose} />;
   const groups: Array<{ turn: number; lines: string[] }> = [];
   for (const e of log) {
     const g = groups[groups.length - 1];
@@ -58,14 +109,28 @@ export function LogSheet({ open, log, onClose, enemyName, turn }: { open: boolea
             <div class="log-turn-head">{g.turn === 0 ? 'Setup' : `Turn ${g.turn}`}</div>
             {g.lines.map((l, j) => {
               const icon = logIcon(l);
+              const actor = logActor(l);
               return (
-                <p key={j} class={`log-line ${/^(You|Your)\b/.test(l) ? 'is-mine' : /^Enemy\b/.test(l) ? 'is-theirs' : ''}`}>
+                <p key={j} class={`log-line ${actor === 'player' ? 'is-mine' : actor === 'enemy' ? 'is-theirs' : ''}`} data-testid="log-line">
+                  {actor && (
+                    <span class={`log-actor is-${actor}`} aria-hidden="true">
+                      {actor === 'player' ? '🪷' : enemyGlyph}
+                    </span>
+                  )}
                   {icon && (
                     <span class="log-icon" aria-hidden="true">
                       {icon}
                     </span>
                   )}
-                  {name(l)}
+                  {logSegments(name(l)).map((seg, k) =>
+                    seg.defId ? (
+                      <button key={k} type="button" class="log-chip" data-testid="log-chip" onClick={() => showCardDetail(seg.defId!)}>
+                        {seg.text}
+                      </button>
+                    ) : (
+                      seg.text
+                    ),
+                  )}
                 </p>
               );
             })}
@@ -86,7 +151,15 @@ function MenuToggle({ title, sub, checked, onChange, testId }: { title: string; 
           {sub && <span class="list-item-sub">{sub}</span>}
         </span>
         <span class="toggle">
-          <input type="checkbox" checked={checked} data-testid={testId} onChange={(e) => onChange((e.currentTarget as HTMLInputElement).checked)} />
+          <input
+            type="checkbox"
+            checked={checked}
+            data-testid={testId}
+            onChange={(e) => {
+              duelCue('ui.toggle');
+              onChange((e.currentTarget as HTMLInputElement).checked);
+            }}
+          />
           <span class="toggle-track" />
         </span>
       </span>

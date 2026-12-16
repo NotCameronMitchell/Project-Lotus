@@ -1,59 +1,74 @@
 # Project Lotus — Game Design Document
 
-> A mystic-garden roguelite card duel game for phones. You draft a deck of
-> spirits and rites, then fight through a gauntlet of duels where creatures
+> A mystic-garden roguelite card duel game for phones. You sow a deck of
+> spirits and rites, then walk the Moonpath: a run of duels where spirits
 > attack and block. Lose too often and the run ends; what you earn carries
 > into the next run.
 
-Status: **v0.2 — the expansion release**. v0.1 was the first playable; v0.2
-adds procedural card art, drag-to-play, a much larger card library (talismans,
-mythic "primal" cards, the Echoes set, nine new keywords) and a rebalance
-(see [BALANCE.md](BALANCE.md)). Everything here is original: element names,
-keywords, card names and rules terms are our own. The game belongs to the
-"duel card game" genre (resources, creatures that attack and block, one-shot
-spells) but does not reuse any existing game's cards, terms, art or symbols.
+Status: **v0.3.0 — the Bud (Drop 1)**. v0.1 was the first playable; v0.2 added
+procedural card art, drag-to-play, a much larger card library and a rebalance.
+v0.3.0 brings the Bud: played cards and abilities wait before they happen, so
+either player can answer. It also adds Windsown cards, Spurs, Nips, Thickets,
+the 17 cards of the **Small Hours** set, 40-card decks, sound and haptics, and
+renames six keywords, 51 cards and the meta screens (see the glossary,
+section 10). Balance is in [BALANCE.md](BALANCE.md). Drop 2 (v0.3.1) adds the
+new art, rarity frames and the Almanac rulebook; until then this document is
+the rules page that Settings links to.
+
+Everything here is original: element names, keywords, card names and rules
+terms are our own. The game belongs to the "duel card game" genre (resources,
+spirits that attack and block, one-shot rites) but does not reuse any existing
+game's cards, terms, art or symbols. Sections 3 to 10 are written in the
+game's own player-facing words and are checked by the originality test; names
+in `code` are internal identifiers.
 
 ---
 
 ## 1. Pillars
 
 1. **Duels that feel like a real card game.** Summon spirits, attack, block,
-   trade, race. Both sides play by the same rules; the AI plays real decks.
-2. **Every run is a new deck.** You start with nothing but shrines and draft
+   trade, race, and answer the other side's plays before they happen. Both
+   sides play by the same rules; the AI plays real decks.
+2. **Every run is a new deck.** You start with nothing but shrines and sow
    everything else. Five elements, many viable pairs.
 3. **Built for a phone.** Portrait, one thumb. Drag a card from the hand onto
    the board to play it, or tap it and press *Play*: every action works with
-   taps alone, so nothing depends on a precise drag. Runs of 15–25 minutes
-   that save after every action and resume instantly.
-4. **Always something to come back for.** Petals buy permanent upgrades; milestones
-   unlock new cards, relics and harder difficulty levels.
+   taps alone, so nothing depends on a precise drag. The game pauses only when
+   you hold a play that fits the moment. Runs save after every action and
+   resume instantly.
+4. **Always something to come back for.** Petals buy permanent upgrades;
+   milestones unlock new cards, relics and harder difficulty levels.
 
 ## 2. Platform & tech
 
 | Topic | Decision |
 |---|---|
-| Delivery | Installable web app (PWA): plays in the phone browser, "Add to Home Screen", works offline via a service worker |
+| Delivery | Installable web app (PWA): plays in the phone browser, "Add to Home Screen", works offline via a service worker, with an update toast when a new version waits |
 | Stack | TypeScript + Preact + Vite. No game engine. CSS for visuals and animation |
 | Art | Drawn in code, no image assets: every card gets a procedural SVG illustration (see 9.1) inside a CSS card frame |
+| Sound | Synthesized with Web Audio (no audio files); haptics through the iOS 18+ switch tick and Android vibration |
+| AI | Runs in a Web Worker, so its thinking never blocks a frame (with an in-thread fallback) |
 | Save | `localStorage` (meta progress + the in-progress run, saved after every action) |
 | Hosting | Static files, built with `base: './'` so any static host (e.g. GitHub Pages) works |
-| Tests | Vitest unit tests (engine, AI, run logic) + AI-vs-AI simulation (`npm run sim`) + a Playwright mobile smoke test |
+| Tests | Vitest unit tests (engine, AI, content, run logic, duel UI logic) + AI-vs-AI simulation (`npm run sim`) + Playwright mobile smoke tests at 390×844 and 360×640 |
 
-Target devices: phones 360–430 px wide in portrait. Must also be usable on a
-desktop browser (centered column, max width ~480 px).
+Target devices: phones 360–430 px wide in portrait, iPhone (iOS 18+) first.
+Must also be usable on a desktop browser (centered column, max width ~480 px).
+
+<!-- player-facing -->
 
 ## 3. The world: five elements
 
 The Lotus Garden is a spirit realm where five elemental currents meet. Each
-card belongs to one or two elements.
+card belongs to one or two elements, or to none (colorless).
 
-| Element | Glyph | Palette | Identity | Mechanical strengths |
+| Element | Glyph | Palette | Identity | Strengths |
 |---|---|---|---|---|
-| **Bloom** | 🌸 | pink → green | growth, renewal | sturdy spirits, permanent buffs, Sprout tokens, "another spirit arrives" payoffs, shrine ramp and extra energy, Canopy, Thorns, Perennial |
-| **Tide** | 🌊 | teal → blue | flow, trickery | card draw, rite payoffs ("after each rite you cast"), searching for rites, bounce, exhausting, Drift, Phantom, Veiled |
-| **Shade** | 🌑 | violet → black | decay, bargains | destroy effects, drain, Blightsting, sacrifice and "an ally falls" payoffs, recall, discard, paying life for power, Daunting |
-| **Ember** | 🔥 | orange → red | passion, speed | direct damage, Swift, Quickstrike, Twofold, Riteflare, cheap aggressive spirits, Overgrow |
-| **Stone** | 🪨 | sand → slate | endurance, order | high toughness, Rooted walls, Vigil, Veiled, Everlasting, Pebble tokens, team buffs, Lifebond, conditional removal |
+| **Bloom** | 🌸 | pink → green | growth, renewal | sturdy spirits, permanent buffs, Greenling tokens, "another spirit arrives" payoffs, shrine ramp and extra energy, Canopy, Nettle, Perennial |
+| **Tide** | 🌊 | teal → blue | flow, trickery | card draw, rite payoffs ("after each rite you cast"), searching for rites, bounce, exhausting, most of the Nips, Drift, Phantom, Veiled |
+| **Shade** | 🌑 | violet → black | decay, bargains | destroy effects, drain, Blightsting, offerings and "an ally falls" payoffs, recall, discard, paying life for power, Looming |
+| **Ember** | 🔥 | orange → red | passion, speed | direct damage, Swift, Whipcrack, Shears, Riteflare, cheap aggressive spirits, Overgrow |
+| **Stone** | 🪨 | sand → slate | endurance, order | high toughness, Rooted walls, Unbowed, Veiled, Everlasting, Pebble tokens, team buffs, Heartsap, conditional removal |
 
 Each element also keeps deliberate weaknesses (checked by the content tests):
 Bloom has no removal, card draw or evasion; Tide has small bodies and no
@@ -67,255 +82,430 @@ Bloom → Tide → Shade → Ember → Stone → Bloom.
 
 | Type | What it is |
 |---|---|
-| **Shrine** | Resource card. Play at most one per turn. Exhaust it to produce 1 energy of its element. Dual shrines produce either of two elements (they enter exhausted). There is one dual shrine for each of the ten element pairs. |
-| **Spirit** | A creature with **power / toughness**, keywords and triggered/static abilities. Stays on the battlefield until destroyed or returned. |
-| **Rite** | A one-shot effect, then goes to the Fallen pile (graveyard). Cast only during your own main phase. |
-| **Talisman** | A permanent object (new in v0.2, see 5.7). It stays on the battlefield for the rest of the duel; it can't attack, block or be damaged. Some exhaust for energy like a shrine, others have an anthem or triggered abilities. |
-| **Token** | A spirit created by an effect. Not a real card: it never goes to hand, deck or graveyard (it simply vanishes). |
+| **Shrine** | Resource card. Play at most one per turn, in your own main phase with nothing budding. Exhaust it for 1 energy of its element. Dual shrines make either of two elements and arrive exhausted; there is one for each of the ten element pairs. Playing a shrine never buds. |
+| **Spirit** | A being with **power / toughness**, keywords and abilities. It stays on the field until it falls or is returned. A normal spirit is cast in your own main phase with nothing budding; a spirit with the **Windsown** keyword can be cast whenever you have a say, even on the other player's turn or mid-combat. |
+| **Rite** | A one-shot effect; afterwards the card goes to its owner's **Fallen pile**. Every rite is either **Windsown** (cast it whenever you have a say: on either turn, mid-combat, or on top of the Bud) or **Handsown** (cast it only in your own main phase, while nothing is budding). The type line says which: "Windsown rite — Ember". |
+| **Talisman** | A permanent object. It stays on the field for the rest of the duel; it can't attack, block or be damaged. Some exhaust for energy like a shrine, others have a lasting bonus, an ability or a Spur. Cast like a normal spirit (main phase, nothing budding). |
+| **Token** | A spirit made by an effect. Not a real card: it never goes to the hand, the deck or the Fallen pile (it simply vanishes). Tokens have no abilities. |
 
-Rarities: **common**, **uncommon**, **rare** and **mythic**. Rarity sets draft
-frequency and, below mythic, complexity more than raw power. **Mythics** are
-the game-warping top tier: about 2% of card offers, and a deck may hold at most
-**one copy** of each (other cards: at most three).
+**Which rites are Windsown.** The quick, aimed plays: single-target tricks and
+removal, card draw, search, recall, drain, healing, life loss, damage to a
+player, offerings and every Nip. **Handsown** are the big plays that shape the
+game: extra turns, wheels, ramp, extra energy, discard, mythics, anything
+costing 5 or more, effects that hit a whole side (sweepers), token makers and
+team pumps. The rule reads the card's own data, with no exceptions: 62 rites
+are Windsown and 54 Handsown. Twelve spirits carry the Windsown keyword.
+
+Rarities: **common**, **uncommon**, **rare** and **mythic**. Rarity sets how
+often a card is offered and, below mythic, complexity more than raw power.
+**Mythics** are the game-warping top tier: about 2% of card offers, and a deck
+may hold at most **one copy** of each (other cards: at most three).
 
 ### Costs
-A cost is `generic` energy (any element) plus a list of element **pips**.
+A cost is generic energy (any element) plus a list of element **pips**.
 E.g. `2🔥🔥` = 2 generic + 2 Ember = 4 total. Paying a cost exhausts that many
-shrines; the game **auto-pays** with the best combination (it keeps flexible
-shrines untapped when possible), so the player never selects shrines by hand.
+shrines (or energy talismans, or uses floating energy); the game **pays for
+you** with the best combination, keeping flexible shrines ready when it can,
+so you never pick shrines by hand. On the other player's turn it keeps ready
+whatever your Windsown cards and Spurs still need. Costs are paid when a card
+buds and are never refunded, even if the card is nipped or drops.
 
 ## 5. Duel rules
 
+**In one paragraph.** Each turn runs Dawn → main → combat → main → Dusk. When
+you cast a card or use a Spur it doesn't happen at once: it closes into
+**the Bud**, a lotus bud floating over the field, and the other player gets a
+**say**: they may **slip in** a Windsown card or a Spur on top, or let it be.
+When both players let it be, the newest item **unfurls** (happens) first.
+Abilities that cards set off on their own bud the same way. Three short
+moments in each turn let either side act even when nothing is budding:
+**Rustle** (before attackers), **Brink** (after blocks) and **Dusk** (end of
+turn). The game only stops for you when you hold a play that fits the moment
+(5.11).
+
 ### 5.1 Setup
-- Each side has a deck (list of card ids), shuffled with a seeded RNG.
-- Life: player 20 (+ upgrades/relics); enemy life is set by the opponent.
-- The duel config says who goes first (the player, except some bosses).
+- Each side has a deck, shuffled from the duel's seed. Your deck is the one
+  you sowed (40 cards after a full Sowing); opponents play hand-built decks
+  of 40–41 cards.
+- Life: you start at 20 (+ upgrades and relics); the opponent's life is set by
+  the opponent.
+- The duel says who goes first (you, except against one boss).
 - Each side draws **7**. **Hand smoothing:** an opening hand is redrawn (up to
-  3 times, silently) until it holds between 2 and 5 shrines, when the deck makes
-  that possible. Applies to both sides.
-- **Mulligan** (player only, before the first turn): shuffle the hand back and
-  draw again. The first `freeMulligans` (base 1) redraw 7; each further
-  mulligan draws one fewer card. Max 3 mulligans. The enemy never mulligans.
+  3 times, silently) until it holds between 2 and 5 shrines, when the deck
+  makes that possible. This applies to both sides.
+- **Replant** (you only, before the first turn): shuffle your hand back and
+  draw anew. Your free replants (1, or 2 with Clear Water) draw 7; each one
+  after them draws one fewer card. At most 3 replants. The opponent never
+  replants.
 
-### 5.2 Turn structure
-1. **Dawn** — the active player refreshes (un-exhausts) their shrines and
-   spirits, clears "arrived this turn", resets their shrine drop, then
-   resolves *At Dawn* abilities and relic dawn effects, then **draws 1 card**
-   (the player who goes first skips the draw on turn 1). Talismans refresh
-   too; dawn triggers resolve for spirits (in battlefield order), then
-   talismans.
-2. **Main 1** — play up to **one shrine** per turn; cast any number of spirits,
-   rites and talismans you can pay for.
-3. **Combat** (optional) —
-   1. *Declare attackers*: the active player chooses any of their spirits that
-      are **ready** (not exhausted, not Rooted, and not arrived this turn unless
-      Swift). Attacking exhausts a spirit (unless Vigil). *When attacking*
-      abilities trigger.
-   2. *Declare blockers*: the defending player assigns each of their
-      non-exhausted spirits to block **at most one** attacker; each attacker can
-      be blocked by **at most one** spirit. A spirit with **Drift** can only be
-      blocked by spirits with Drift or Canopy.
-      **Phantom** spirits can't be blocked at all, and a **Daunting** spirit can
-      only be blocked by a spirit whose current power is at least its own. If
-      no legal block exists the block step is skipped.
-   3. *Damage* (simultaneous): a blocked attacker and its blocker deal damage
-      equal to their power to each other. An unblocked attacker deals its power
-      to the defending player. **Overgrow**: an attacker deals damage beyond what
-      is lethal to its blocker to the defending player. **Blightsting**: any damage it
-      deals to a spirit is lethal. **Lifebond**: its controller gains life equal
-      to the damage it deals. *On Strike* triggers when a spirit deals combat
-      damage to a player.
-      **Damage steps.** If any spirit in combat has **Quickstrike** or
-      **Twofold**, damage happens in two steps: first the Quickstrike and
-      Twofold spirits (attackers and blockers), then every spirit without
-      Quickstrike that is still in combat (so Twofold spirits deal damage
-      again). Who strikes in which step is fixed when damage begins. A blocked
-      attacker whose blocker is gone before its step deals no damage, unless it
-      has Overgrow (then all of it goes to the player).
-      **Thorns** (in each step, after the damage): every spirit that dealt
-      combat damage to a Thorns spirit takes 1 damage from it. This is not
-      combat damage (no strike triggers, no Thorns in return), but the Thorns
-      spirit's Blightsting and Lifebond apply.
-   4. Spirits with damage ≥ toughness (or venom-damaged) fall, except
-      **Everlasting** ones. **The game-over check happens here**, in each damage
-      step right after the damage, Thorns and Lifebond, and before any
-      *On Strike* / *On Fall* trigger resolves; then strike triggers resolve,
-      then fall triggers (with the normal check after each effect).
-4. **Main 2** — play cards again (shrine only if not yet played this turn).
-5. **End** — damage on all spirits is removed, "this turn" buffs expire, both
-   players' floating energy pools empty, and the turn passes. No hand-size
-   limit. If the active player has an **extra turn** queued, they take the next
-   turn instead (see 5.8).
+### 5.2 Turn structure and combat
 
-Power can't go below 0 for damage purposes. A spirit with toughness ≤ 0 falls.
+The table says what happens in each step and who gets the first say.
+
+| Step | What happens | First say |
+|---|---|---|
+| **Dawn** | Ready your shrines, spirits and talismans; spirits that arrived last turn are no longer new; your shrine drop resets. Your dawn abilities bud (a short say, "Dawn · before the draw", exists only while they wait). Then dawn relics, then **draw 1 card** (the player who goes first skips the draw on turn 1). | the player whose turn it is, only while abilities bud |
+| **Main 1** | Play up to **one shrine** per turn; cast anything you can pay for; use Spurs. Each card or Spur buds, and the other player gets a say before it unfurls. Handsown cards and normal spirits need an empty Bud. The other player gets no say in your main phase unless something buds. | you act freely |
+| **Rustle** | Tap `Attack` to go to combat: Rustle opens. "They're about to attack": the last chance to exhaust, bounce or remove a would-be attacker. | the defender |
+| **Attackers** | Choose attackers among your **ready** spirits (not exhausted, not Rooted, and not new this turn unless Swift). Attacking exhausts a spirit unless it is Unbowed. "When attacking" abilities bud ("Before blocks"). Choosing no attacker goes straight to Main 2. | you |
+| **Blocks** | The defender may first cast Windsown cards (a Windsown spirit cast now can block at once), then assigns each ready spirit to block **at most one** attacker. **Several spirits may block the same attacker together: a Thicket.** Each blocker must be able to block that attacker on its own (Drift, Looming, Phantom). When no block is possible and the defender holds nothing to cast there, the step is skipped. | the defender |
+| **Brink** | "Blocks are set": the last chance before blows land, with the **Glimpse** showing what will happen. Pumps, protection, removal and Nips. With a Thicket, the attacker's controller may set the **Rake** here. Brink opens even when nothing blocked, so you can pump an unblocked attacker. | the attacker, then the defender |
+| **Blows** | Combat damage, in one or two steps (below). After each step, Nettle pricks, strike abilities and fall abilities bud ("Between blows", "After blows"). | the player whose turn it is, only while abilities bud |
+| **Main 2** | Play cards again (a shrine only if you haven't played one this turn). | you act freely |
+| **Dusk** | Tap `End turn`: Dusk opens, the last chance to act this turn. Then the turn ends: damage on spirits is removed, "this turn" effects end, and both players' floating energy empties. Abilities that bud now get a short say ("After Dusk"). No hand-size limit. If you have an **extra turn** waiting, you take the next turn (5.10). | the player whose turn it isn't |
+
+**Says and windows.** Rustle, Brink and Dusk are **windows**: each closes when
+both players let it be in turn with nothing budding. Whenever something is
+budding, the two players take turns to answer:
+- After you add a card or Spur, the other player always gets a say before you
+  can add another: you can't add two in a row.
+- When both let it be in turn, the top item unfurls. Then the player whose
+  turn it is gets the next say, and so on until the Bud is empty.
+- When nobody holds a fitting play, a cast, its answers, its unfurl and the
+  abilities that follow play out in one smooth sequence: you see them happen
+  but are not asked.
+
+**Damage.** A blocked attacker deals its power to its blockers, split by the
+Rake; each blocker deals its full power to the attacker it blocks. An
+unblocked attacker deals its power to the defending player. Damage is
+simultaneous within a step. Power below 0 counts as 0.
+- **Damage steps.** If any spirit in combat has **Whipcrack** or **Shears**
+  when damage begins, there are two steps: first the Whipcrack and Shears
+  spirits (attackers and blockers), then every spirit without Whipcrack that
+  is still in combat (so Shears spirits deal damage again). Who strikes in
+  which step is fixed when damage begins. Between the steps a short say exists
+  only while abilities bud.
+- **Blocked stays blocked.** An attacker that was blocked deals no damage if
+  all its blockers are gone, unless it has **Overgrow** (then all of it goes
+  to the player). A spirit removed before damage deals and takes nothing.
+- **Overgrow:** damage reaches the defending player only once every blocker
+  has been assigned lethal damage (lethal = toughness minus damage already
+  marked, at least 1; 1 against **Blightsting**).
+- **Heartsap** heals its controller for the damage it deals; **Blightsting**
+  makes any damage it deals to a spirit lethal. Both are part of the blow
+  itself and never bud.
+- **Nettle:** each spirit that deals combat damage to a Nettle spirit gets
+  pricked once for that step. The prick is an ability of the Nettle spirit's
+  controller: it buds after the step and deals 1 damage when it unfurls (with
+  the Nettle spirit's Blightsting and Heartsap as they were at the blow), even
+  if the Nettle spirit has fallen meanwhile. Prick damage is not combat damage:
+  no strike ability, no prick in return. An attacker raking three Nettle
+  blockers gets three pricks.
+- Spirits with damage ≥ toughness (or Blightsting damage) fall, except
+  **Everlasting** ones. **The game-over check happens here**, in each damage
+  step right after the damage and before any ability of that step buds.
+- *On strike* abilities happen when a spirit deals combat damage to a player.
+
+**The Rake.** An attacker splits its damage freely among its current blockers;
+all of it must be assigned, in any order. The best split is set for you: it
+fells the most valuable blockers it can (by card cost), avoids Nettle
+blockers on ties, and puts leftover damage on a blocker that is already
+falling, then on a survivor. A blocker with **Everlasting** can't be felled,
+so the automatic split never counts it as a kill: it gets leftover damage only
+when no survivor without Nettle can take it, and with Overgrow it takes its
+lethal only on the way to the player. Leftover damage goes on a Nettle blocker
+only when every other blocker has Nettle too, so it never pricks your attacker
+for nothing. The `Rake` chip appears at your Brink when the
+split can change who falls, and stays while a split you set still stands; tap
+it to set your own (Overgrow's player row
+opens once every blocker has lethal). A Shears attacker splits again among its
+surviving blockers in the second step, always automatically. The Rake can't
+be set between blows.
+
+**Mid-combat changes.** Legality of a block is checked once, when it is
+declared: a later power or keyword change never undoes it. Exhausting a
+declared attacker or blocker changes nothing in combat; exhausting a spirit
+before blocks stops it from blocking. Damage uses current power and toughness,
+so a pump at Brink counts.
 
 ### 5.3 Winning, drawing from an empty deck
-- A player at **0 or less life loses**. If both hit 0 at the same moment, the
-  player (human) loses.
+- A player at **0 or less life loses**. If both hit 0 at the same moment, you
+  (the human) lose.
 - **Wilting:** drawing from an empty deck deals 1 damage, then 2, then 3… to
-  that player (per player counter). This ends stalled duels.
-- Safety valve: if turn 80 is reached the duel ends as a player loss.
+  that player (a count per player). This ends stalled duels.
+- Safety valve: reaching turn 80 ends the duel as your loss ("the garden
+  withers").
 
-### 5.4 Keywords (original)
+### 5.4 Keywords
 
-17 keywords. The first eight are from v0.1; Quickstrike and Veiled came with the
-v0.2 expansion and the last seven with the Echoes set. Keywords appear only on
-spirits (printed, or granted by an effect). Keyword names are our own: v0.2
-renamed five that matched another card game's keyword or card names (Veiled,
-Twofold, Riteflare, Blightsting and Daunting; the internal ids `ward`,
-`twinstrike`, `kindle`, `venom` and `dread` are unchanged, so saves still load).
+18 keywords. Keywords appear only on spirits (printed, or granted by an
+effect; Windsown is printed only). Keyword names are our own; v0.3 gave six of
+them livelier names (Twofold → **Shears**, Daunting → **Looming**,
+Quickstrike → **Whipcrack**, Vigil → **Unbowed**, Lifebond → **Heartsap**,
+Thorns → **Nettle**). Old saves load unchanged.
 
 | Keyword | Glyph | Rule |
 |---|---|---|
-| **Swift** | ⚡ | Can attack the turn it arrives. |
+| **Swift** | ⚡ | Can attack and Spur the turn it arrives. |
 | **Drift** | 🪶 | Can only be blocked by spirits with Drift or Canopy. |
 | **Canopy** | 🌳 | Can block spirits with Drift. |
-| **Rooted** | ⚓ | Can't attack. |
-| **Overgrow** | 🌿 | Excess combat damage to its blocker hits the defending player. |
+| **Rooted** | ⚓ | Can't attack. (It can block and Spur.) |
+| **Overgrow** | 🌿 | Excess combat damage to its blockers hits the defending player. |
 | **Blightsting** | ☠️ | Any damage it deals to a spirit destroys that spirit. |
-| **Lifebond** | 💗 | Damage it deals also heals its controller by that much. |
-| **Vigil** | 👁️ | Attacking doesn't exhaust it. |
-| **Quickstrike** | 🗡️ | Deals combat damage before spirits without Quickstrike. |
-| **Veiled** | 🛡️ | Can't be the target of your opponent's rites or abilities (your own may still target it). |
-| **Twofold** | ⚔️ | Deals combat damage twice: first with Quickstrike spirits, then again at the normal time. |
-| **Everlasting** | ♾️ | Can't be destroyed by damage, Blightsting or destroy effects. It still falls at toughness 0 or less, and can still be returned to hand or sacrificed. |
+| **Heartsap** | 💗 | Damage it deals also heals its controller by that much. |
+| **Unbowed** | 👁️ | Attacking doesn't exhaust it (so it can still Spur at Brink). |
+| **Whipcrack** | 🗡️ | Deals combat damage before spirits without Whipcrack. |
+| **Veiled** | 🛡️ | Can't be the target of your opponent's rites, Spurs or abilities. Checked again when they unfurl, so granting Veiled in answer makes them drop. It doesn't protect a spirit that is still budding. |
+| **Shears** | ⚔️ | Deals combat damage twice: first alongside Whipcrack spirits, then again at the normal time. |
+| **Everlasting** | ♾️ | Can't be destroyed by damage, Blightsting or destroy effects. It still falls at toughness 0 or less, and can still be returned to hand or offered up. |
 | **Phantom** | 👻 | Can't be blocked. |
-| **Daunting** | 😱 | Can't be blocked by spirits with less power. |
-| **Thorns** | 🌵 | Whenever a spirit deals combat damage to this, this deals 1 damage to that spirit. |
-| **Riteflare** | 🕯️ | After each rite you cast resolves, this gets +1/+1 this turn (so it does not save the spirit from that rite's own effects). |
-| **Perennial** | 🔁 | When this falls, return it to its owner's hand (after its fall triggers; only if it is still in the Fallen pile). Tokens just vanish. |
+| **Looming** | 😱 | Can't be blocked by spirits with less power (each blocker of a Thicket is checked). |
+| **Nettle** | 🌵 | Whenever a spirit deals combat damage to this, this deals 1 damage to that spirit. (The prick buds after the blow.) |
+| **Riteflare** | 🕯️ | After each rite you cast unfurls, this gets +1/+1 this turn. (The bonus buds as its own ability; never for a nipped or dropped rite.) |
+| **Perennial** | 🔁 | When this falls, return it to its owner's hand. (It buds; the card returns only if it is still in the Fallen pile.) |
+| **Windsown** | 🌬️ | You may cast this spirit whenever you could cast a Windsown rite. |
 
 Content rules keep keywords readable: no duplicates on one card, no Phantom
-with Drift or Daunting, no Twofold with Quickstrike, no Rooted with Phantom or
-Daunting, Daunting only on spirits with power, no Perennial tokens.
+with Drift or Looming, no Shears with Whipcrack, no Rooted with Phantom or
+Looming, Looming only on spirits with power, no Perennial tokens.
 
-### 5.5 Abilities & effects
-Spirit **triggers**: *On Arrival*, *On Fall*, *On Strike*, *On Attack*,
-*At Dawn* (start of its controller's turn), and three new in v0.2:
-- *After each rite you cast* (`riteCast`): queued after the rite has resolved
-  and gone to the Fallen pile. Your spirits go in battlefield order (each one's
-  Riteflare bonus, then its own triggers), talismans last. The watcher must still
-  be on the battlefield.
-- *Whenever another spirit arrives under your control* (`allyArrive`, tokens
-  included): queued as the spirit enters; spirits arriving together trigger
-  each other. Talismans don't count as arriving spirits.
-- *Whenever another spirit you control falls* (`allyFall`): watchers are
-  fixed before anything leaves, so spirits falling together see each other,
-  and the trigger resolves even if the watcher fell in the same batch.
+### 5.5 The Bud: casting, answering and unfurling
 
-Spirit **statics**: *Anthem* — "Other [element] spirits you control get +X/+Y".
-Talismans can have anthems ("[Element] spirits you control get +X/+Y") and the
-triggers *At Dawn*, *On Arrival*, *riteCast*, *allyArrive* and *allyFall*.
+**What buds.** Every cast card (rites, spirits, talismans), every Spur use, and
+every ability (5.6). **What never buds:** shrine plays, making energy, combat
+damage itself (with Heartsap and Blightsting), lasting bonuses, relic effects,
+readying, the draw, and the end of the turn.
 
-**Effects** (used by rites, triggers and relics) — data-driven so that the
-engine, the AI and the auto-generated rules text all read the same data:
-damage, heal, draw, discard (opponent, random), buff (+X/+Y this turn or
-permanently), grant keyword, destroy, bounce (return to owner's hand),
-exhaust, summon tokens, drain (opponent loses, you gain), lose life, ramp a
-shrine from the deck into play, recall (return a spirit from your Fallen pile
-to hand), and in v0.2:
+**Slip in.** Whenever you have a say, you may cast a Windsown card or use a
+Spur: it goes on top of the Bud and unfurls first. On the other player's turn,
+tap `Slip in` to be woken at your next chance.
+
+**Unfurl.** The Bud unfurls from the outside in: the newest item happens
+first. A spirit or talisman arrives when it unfurls (as a new object: anything
+that was aimed at it before it left play no longer finds it). A rite takes
+effect and goes to the Fallen pile.
+
+**Targets and drops.** Each card, Spur or ability has **at most one chosen
+target**, picked when it is cast or used (drag it onto the target, or tap
+one). Random picks (a random enemy spirit, a random discard) are made when it
+unfurls. When it unfurls, its target is checked again: if the target is gone
+or no longer legal (it left play, became Veiled against you, grew too strong
+for a "power 2 or less" limit…), it **drops** and does nothing at all, not
+even its untargeted parts ("Slack Tide drops: its target is gone."). A rite
+that drops still goes to the Fallen pile, and costs stay paid. A spirit always
+arrives; only its ability can drop. A rite with no legal target can't be
+cast; a spirit with no legal target can, and its arrival ability looks for a
+target again when it buds.
+
+**Nip.** A Nip cancels a budding card, Spur or ability: it never unfurls.
+- A nipped card goes to its owner's Fallen pile (where it can be recalled); a
+  nipped Spur or ability simply vanishes. Costs stay paid, and a nipped card
+  never happened: no arrival, no fall, no "after each rite" bonus.
+- Each Nip names what it can hit: "rite", "card" (rites, spirits and
+  talismans), "Spur" or "ability". Only **The Bell Left Unrung** can nip
+  abilities.
+- You can only nip the other player's items.
+
+**Stake N.** Some Nips cancel unless the caster **stakes N**: pays N energy to
+keep the item budding. When the enemy's Stake Nip unfurls against your item
+and you can pay, you are asked: "Stake 2 to keep Cinder Arrow budding?", with
+`Stake 2` and `Don't stake` and no default answer. If you can't pay, the item
+is simply nipped. The opponent decides its own Stakes ("Old Ruo stakes 2!").
+
+**Offerings.** A rite that offers up spirits ("Offer up your weakest spirit")
+makes its offering as you cast it: the offered spirits fall at once and their
+abilities bud above the rite. So a nipped rite still costs them. You need
+enough spirits to offer, or you can't cast it.
+
+**The Bud cap.** The Bud holds at most **12 cards and Spurs**. Abilities don't
+count and always bud.
+
+**Floating energy** from "add energy" effects lasts the whole turn, through
+every step and say, so you can spend it on Windsown cards, Spurs and Stakes
+in any later moment of the same turn. Both pools empty at the end of the turn.
+
+### 5.6 Abilities & effects
+
+An **ability** is something a card does on its own. Each starts with its
+label:
+- *On arrival* (when the spirit or talisman arrives), *On fall*, *On strike*
+  (combat damage to a player), *When attacking*, *At dawn* (start of its
+  controller's turn);
+- *After each rite you cast unfurls* (only for rites that really unfurled);
+- *Whenever another spirit arrives under your control* (tokens included);
+- *Whenever another spirit you control falls* (spirits falling together see
+  each other);
+- the keyword abilities Riteflare, Perennial and Nettle's prick.
+
+**Abilities bud.** Every ability buds like a card ("The Gleaner's ability
+buds."), so either player can slip in before it happens: protect the spirit it
+would hit, or nip it with The Bell Left Unrung. The Bud sheet shows it as the
+card's echo with its label ("Someone Brought Matches · On arrival → your Elk in
+the Bracken"). An ability unfurls even if its card has left play meanwhile;
+only its "this spirit" parts then do nothing.
+
+**Both sides at once.** When both players' abilities bud at the same moment,
+those of the player whose turn it isn't unfurl first.
+
+**"Which unfurls first?"** When two or more of your own abilities bud at the
+same moment and their order could change the result, a sheet asks for the
+order. It comes filled in with a sensible order (Perennial first, then
+summons, then team bonuses, then the rest, offerings last), so one tap on
+`Let them bud` accepts it; tap ↑ to move a row up. Identical copies collapse
+into one "×N" row that you can `Split`. The sheet never appears when the order
+can't matter (copies of the same ability, or abilities that only add life,
+energy, cards, bonuses or identical tokens); on drafted decks it comes about
+once in five duels.
+
+**Aiming abilities.** An arrival ability keeps the target you chose when you
+cast the spirit, as long as that target stays legal. If it is gone when the
+ability buds: with one legal target left, it is aimed there for you; with
+several, the banner "Its target is gone: choose another" asks you to tap one;
+with none, the ability "finds no target" and nothing of it happens (the spirit
+stays). The arriving spirit can never be its own target.
+
+**Lasting abilities.** *Anthem*: "Other [element] spirits you control get
++X/+Y". Talismans can have anthems ("[Element] spirits you control get
++X/+Y") and the abilities *At dawn*, *On arrival*, "after each rite" and the
+two "whenever a spirit…" kinds.
+
+**Effects** (used by rites, abilities, Spurs and relics), the same data driving
+the rules, the AI and the card text: damage, heal, draw, discard (opponent,
+random), buff (+X/+Y this turn or permanently), grant a keyword, destroy,
+bounce (return to its owner's hand), exhaust, summon tokens, drain (opponent
+loses, you gain), lose life, ramp a shrine from the deck into play, recall
+(return a spirit card from your Fallen pile to hand), and:
 - **add energy**: energy of one element, or of any element, into your floating
-  pool until the end of the turn (5.7);
-- **extra turn** (5.8);
+  pool until the end of the turn (5.9);
+- **extra turn** (5.10);
 - **wheel**: each player shuffles their hand and Fallen pile into their deck,
-  then draws N (the active player shuffles first; drawing from an empty deck
-  Wilts as usual);
-- **sacrifice** ("offer up"): your weakest spirit(s) fall, chosen
-  automatically: tokens first, then the lowest power + toughness, never the
-  spirit whose ability it is. An offering is a **cost**: a rite that offers up
-  N spirits can only be cast while you control at least N spirits, and an
-  ability (an arrival, a talisman's dawn) that can't make its offering does
-  nothing more. The rules text says "Offer up your weakest spirit (tokens
-  first)";
+  then draws N (the player whose turn it is shuffles first; drawing from an
+  empty deck Wilts as usual);
+- **offer up**: your weakest spirit(s) fall, chosen for you: tokens first, then
+  the lowest power + toughness, never the card's own target or the spirit
+  whose ability it is. Inside an ability (an arrival, a talisman's dawn), the
+  offering is made when the ability unfurls, and with nothing to offer the
+  ability does nothing more;
 - **search**: put a random card of a type (spirit, rite, talisman or shrine)
-  from your deck into your hand. The player never sees which card the enemy
-  found, only its type.
+  from your deck into your hand. You never see which card the enemy found,
+  only its type;
+- **nip** (5.5).
 
-Rules text is generated from this data (`src/data/text.ts`), so the card face
-always matches the engine. Repeated effects read as one sentence ("Put two
-shrines from your deck into play exhausted.", "Deal 2 damage to a random enemy
-spirit, twice.").
+Rules text is generated from this data, so the card face always matches the
+game. Repeated effects read as one sentence ("Put two shrines from your deck
+into play exhausted.", "Deal 2 damage to a random enemy spirit, twice.").
 
-Each card has **at most one chosen target**, picked when it is cast (rites and
-*On Arrival* spirits). A target spec says which side (enemy / friendly / any),
-which kinds (spirit / player) and optional limits (max power, exhausted only).
-A rite with no legal target can't be cast; a spirit with no legal target can
-still be cast and its whole arrival ability does nothing (every effect in it,
-including untargeted ones such as "You lose 3 life" or "Draw 2 cards").
-Spirits with **Veiled** are never legal targets for the opponent's cards.
+### 5.7 Spurs
 
-### 5.6 Relics
-Run-level passive powers held by the player (and used as boss passives).
-Examples: +3 starting life; start each duel with an extra shrine in play;
-your Ember spirits get +1/+0; heal 1 at each dawn; your first spirit each duel
-gets a permanent +1/+1; your damage rites deal +1; start each duel with a
-Sprout token; the enemy starts each duel with 3 less life.
+A **Spur** is an effect a spirit or talisman can use again and again.
+"Spur 1🔥: Deal 1 damage to target enemy spirit." means: whenever you have a
+say, exhaust this card and pay 1🔥 to use the effect. Some Spurs cost life
+instead ("Spur, lose 2 life: Draw a card."), and a bare "Spur:" costs only the
+exhaust.
+- The effect buds like a card: it can be nipped, and it still happens if its
+  card leaves play.
+- A card has at most one Spur, and using it always exhausts the card, so each
+  Spur works once per round. A life cost needs more life than it costs.
+- A spirit can't Spur the turn it arrives (💤) unless it has Swift; it readies
+  at your Dawn. Talismans can Spur the turn they arrive.
+- An attacking spirit is exhausted, so it can't Spur, unless it is Unbowed. A
+  blocker or an Unbowed attacker can Spur at Brink: it becomes exhausted but
+  stays in combat and still deals damage.
+- 16 cards have a Spur (six older cards gained one in v0.3, and ten are new).
 
-### 5.7 Talismans and the energy pool
-- **Talismans** are cast like spirits (main phase, any number, same target
-  rules) and enter ready. Casting one does not use your shrine drop and does
-  not count as casting a spirit (no first-spirit relic buff, no *allyArrive*).
-- A talisman with `produces` is an **energy talisman**: exhaust it for 1 energy
-  of one of its elements, exactly like a shrine. It refreshes at its owner's
-  dawn. "Fivefold Prism" makes energy of any element.
-- Talismans are never affected by spirit effects or selectors and never leave
-  play: board wipes, wheel and sacrifice don't touch them.
-- The **energy pool** holds floating energy from *add energy* effects. It is
+### 5.8 Relics
+Run-level passive powers held by you (and used as elite and boss passives). Relic
+effects never bud. Examples: +3 starting life; start each duel with an extra
+shrine in play; your Ember spirits get +1/+0; heal 1 at each dawn; your first
+spirit each duel gets a permanent +1/+1; your damage rites deal +1; start each
+duel with a Greenling token; the enemy starts each duel with 3 less life.
+
+### 5.9 Talismans and the energy pool
+- **Talismans** are cast like normal spirits (main phase, nothing budding, same
+  target rules) and arrive ready. Casting one does not use your shrine drop
+  and does not count as casting a spirit (no first-spirit relic bonus, no
+  "another spirit arrives" abilities).
+- A talisman that makes energy is an **energy talisman**: exhaust it for 1
+  energy of one of its elements, exactly like a shrine. It readies at its
+  owner's Dawn. "Fivefold Prism" makes energy of any element.
+- Talismans are never affected by spirit effects and never leave play: board
+  wipes, wheels and offerings don't touch them.
+- The **energy pool** holds floating energy from "add energy" effects. It is
   normally spent before shrines and talismans: element energy pays matching
-  pips (or generic), "any" energy pays any pip (or generic). Auto-pay plans the
+  pips (or generic), "any" energy pays any pip (or generic). Paying plans the
   pool and the ready shrines together, so it keeps a floating energy (and
   exhausts a ready shrine instead) when that keeps another card in hand
-  castable, and spends "any" energy on generic costs last. The pool
-  empties at the end of every turn. The duel screen shows it as chips
-  ("+1 ✨", "+1 🌸") next to the energy total.
+  castable. The pool empties at the end of every turn. The duel screen shows
+  it as chips ("+1 ✨", "+1 🌸") next to the energy total, and the **Tailwind**
+  chip shows the ready energy you are holding for Windsown plays.
 
-### 5.8 Extra turns
-An *extra turn* effect queues a turn for its controller. At the end of a turn,
-only the active player's queued extra turns are checked: the same player then
-takes a full new turn (dawn, draw, shrine drop). An extra turn gained during
-the opponent's turn is taken right after its owner's next turn. Turns therefore
-don't always alternate; the turn-80 safety cap still applies. The UI shows an
-"Extra turn!" banner and a ⏳+N chip in the phase bar.
+### 5.10 Extra turns
+An extra-turn effect queues a turn for its caster. At the end of a turn, only
+the queued extra turns of the player whose turn it was are checked: the same
+player then takes a full new turn (Dawn, draw, shrine drop). Extra-turn rites
+are Handsown, so you only ever gain one in your own main phase. Turns
+therefore don't always alternate; the turn-80 safety valve still applies. The
+duel shows an "Extra turn!" banner and a ⏳+N chip in the phase bar.
 
-## 6. The run: a gauntlet of duels
+### 5.11 Pauses: Light sleep, Wide awake, Till dawn and Slip in
+
+The game asks for your say only when it matters. When you hold no play that
+fits, every budding item unfurls on its own and play goes on.
+- **Light sleep** (the default): the game wakes you only when you hold a play
+  that fits this moment, and sleeps through the rest. It wakes you whenever
+  the enemy casts a card or uses a Spur (on either turn, including on top of
+  yours) and you hold a play, at every Brink where you hold a play, at
+  the enemy's Rustle if you hold a play that targets an enemy spirit, at the
+  enemy's Dusk if you hold a Windsown spirit, an untargeted Windsown rite or
+  a usable Spur, and once when an enemy ability that harms your spirits buds
+  and you hold a play that can protect them (or any enemy ability, if you
+  hold a Nip that can hit abilities). Your own abilities and harmless enemy
+  ones never wake you.
+- **Wide awake:** wake me at every moment I could cast or Spur anything (a
+  run of identical copies counts once).
+- **Slip in** (enemy turn, when you hold a play): wake me at my next chance,
+  once.
+- **Till dawn** (enemy turn): no pauses until your next Dawn. You still
+  choose blocks, and anything only you can decide (the order of your
+  abilities, a new target, a Stake).
+- At your Brink the game also stops for you when the Rake can change who
+  falls, or while a split you set still stands, even with nothing to cast.
+- The opponent's pace never gives its hand away: every moment where it could
+  answer shows "Old Ruo considers…" for the same fixed 0.3 s, whether or not
+  it holds anything.
+
+## 6. The run: the Moonpath
 
 ```
-New run ─▶ Opening draft (14 picks) ─▶ Duel 1 ─▶ Reward ─▶ Duel 2 ─▶ … ─▶ Duel 8 (boss) ─▶ Victory
-                                         │ loss
-                                         ▼
-                           spend a Rebirth and retry, or the run ends
+New run ─▶ Sowing (23 seeds) ─▶ Duel 1 ─▶ Harvest ─▶ Duel 2 ─▶ … ─▶ Duel 8 (boss) ─▶ Victory
+                                    │ loss
+                                    ▼
+                      spend a Rebirth and retry, or the run ends
 ```
 
-### 6.1 Opening draft
-- You start with **only shrines** — the shrine base is attuned automatically
-  (see 6.4) — and draft everything else.
-- **14 picks** (the spell count of the hand-built opponent decks), each
-  "choose 1 of 3" (4 with an upgrade). Rerolls of an offer
-  come from upgrades.
-- **Draft guidance:** picks 1–2 are random across all elements. After that,
-  offers are weighted toward your top two elements (≈ 70%), with at least one
-  card from one of them in every offer, and the rest open (so pivots stay
-  possible). Dual shrines for your elements appear as picks too. Colorless
-  cards (a few talismans, two mythics) fit any deck, so a top-element slot can
-  draw one too, at their share of the pool; the colorless mythics join the top
-  elements' mythics, so they are offered about as often as an element's.
-- Rarity weights: draft common 60 / uncommon 28 / rare 10 / mythic 2. Rewards
-  after a normal duel 55 / 32 / 11 / 2, after an elite 35 / 40 / 20 / 5.
+### 6.1 The Sowing
+- You start with **only shrines** — the shrine base is attuned for you
+  (see 6.4) — and sow everything else.
+- **23 seeds** (picks), each "choose 1 of 3" (4 with Wider Petals). With the
+  17 shrines that 6.4 attunes for 23 spells, the deck is **40 cards**, the
+  size of the hand-built opponent decks. **Reseeds** (from the Seed Swap
+  upgrade) replace an offer.
+- **Guidance:** seeds 1–3 are random across all elements. After that, offers
+  lean toward your top two elements (≈ 70%), with at least one card from one
+  of them in every offer, and the rest open (so pivots stay possible). Dual
+  shrines for your elements appear as seeds too. Colorless cards (a few
+  talismans, two mythics) fit any deck, so a top-element slot can offer one
+  too, at their share of the pool.
+- Rarity weights: Sowing common 60 / uncommon 28 / rare 10 / mythic 2.
+  Harvest after a normal duel 55 / 32 / 11 / 2, after an elite 35 / 40 / 20 / 5.
 - Copy limits: at most 3 copies of a card, 1 of a mythic. Cards at their limit
   are no longer offered.
+- When the Sowing ends, "Garden planted" shows your deck, then the Moonpath.
 
-### 6.2 The gauntlet
+### 6.2 The Moonpath
 8 duels: `normal, normal, normal, ELITE, normal, normal, ELITE, BOSS`.
-Opponents are drawn from pools per tier with themed, hand-built decks; later
-slots use stronger opponents. The first duel (slot 0) only draws the gentlest
-decks, since it is a new player's first fight. The gauntlet ladder is shown at all times, with
-the next opponent's name, elements and passive visible before you fight.
-Opponent life after the v0.2 rebalance: normal 10–16, elite 13–16, boss
-18–24 (plus Thorn bonuses); see [BALANCE.md](BALANCE.md).
+Opponents are drawn from pools per tier with themed, hand-built decks of
+40–41 cards (16–17 shrines, duals included, and 23–24 spells); later slots use
+stronger opponents. The first duel only draws the gentlest decks, since it is
+a new player's first fight. Every elite and boss deck holds at least two
+Windsown cards. The ladder is shown at all times, with the next opponent's
+name, elements and passive visible before you fight. Opponent life after the
+v0.3 rebalance: normal 8–14, elite 9–16, boss 14–15 (plus Thorn bonuses); see
+[BALANCE.md](BALANCE.md).
 
-### 6.3 Rewards between duels
-- After every win: **pick 1 of 3 cards** (or skip for +5 petals).
-- After an elite: also **pick 1 of 3 relics**. Each slot picks a rarity first
+### 6.3 Harvest between duels
+- After every win: **take 1 of 3 cards** (or skip it for +5 petals).
+- After an elite: also **take 1 of 3 relics**. Each slot picks a rarity first
   (common 60 / uncommon 30 / rare 10; 45 / 35 / 20 at the second elite), then
   an unowned relic of that rarity.
 - After duels 2, 4 and 6: you may **prune** (remove) one card from your deck.
@@ -323,13 +513,12 @@ Opponent life after the v0.2 rebalance: normal 10–16, elite 13–16, boss
   the difficulty bonus. Petals earned are kept even if the run is lost.
 
 ### 6.4 Shrine attunement
-- Basic shrines are not drafted; the deck's **shrine count** tracks your deck
-  size: `shrines = max(10, round(spells × 0.75))`. Spells are spirits, rites
-  and talismans that don't make energy. Dual shrines you drafted count toward
-  the shrine count, so auto-attune adds that many fewer basic shrines. Energy
-  talismans are **extra** energy sources on top of it: they neither raise the
-  shrine count nor replace a basic shrine, so drafting one is real ramp (an
-  energy source that doesn't use the shrine drop), not a costly shrine.
+- Basic shrines are not sown; the deck's **shrine count** tracks your deck
+  size: `max(16, round(spells × 0.75))`, so 23 spells get 17 shrines and a
+  pruned deck keeps at least 16. Spells are spirits, rites and talismans that
+  don't make energy. Dual shrines you took count toward the shrine count, so
+  attunement adds that many fewer basic shrines. Energy talismans are
+  **extra** energy sources on top of it.
 - **Auto-attune** splits basic shrines across your elements in proportion to
   the pips in your deck (every element with a pip gets at least 1). You can
   switch to manual and adjust counts with +/- in the deck screen at any time
@@ -343,21 +532,26 @@ Opponent life after the v0.2 rebalance: normal 10–16, elite 13–16, boss
 ## 7. Between runs (meta progression)
 
 **Petals** 🪷 are the persistent currency. They buy upgrades in the
-**Lotus Tree**:
+**Lotus Tree** (Home shows when it can grow):
 
 | Upgrade | Levels | Effect |
 |---|---|---|
 | Deep Roots | 3 | +2 starting life per level |
 | Second Bloom | 2 | +1 Rebirth per level |
-| Clear Water | 1 | +1 free mulligan |
-| Wandering Eye | 3 | +1 draft reroll per level (usable on any card offer) |
+| Clear Water | 1 | +1 free replant |
+| Seed Swap | 3 | +1 Reseed per level (usable on any card offer) |
 | Wider Petals | 1 | card offers show 4 choices instead of 3 |
-| Keepsake | 1 | when the opening draft ends, gain a random common relic that suits the deck (element-free or of its two main elements) |
+| Keepsake | 1 | when your opening Sowing ends, gain a random common relic that suits your deck |
 
-**Unlocks** are earned by milestones (win your first duel, beat an elite, beat
-the boss, win a run with each element, …). They add cards to the draft pool
-(per-element "seed packs" of extra cards), new relics, and **Thorn** difficulty
-levels; each level adds +20% petals and stacks:
+**Unlocks** are earned by these milestones:
+- win a second duel in one run while an element is one of your deck's two
+  main elements: that element's seed pack (extra cards in the Sowing and
+  Harvest offers);
+- beat an elite: the elder spirits;
+- beat a boss: the ancient relics;
+- win a run at Thorn N−1: **Thorn** N.
+
+Each **Thorn** difficulty level adds +20% petals, and they stack:
 
 | Thorn | Adds |
 |---|---|
@@ -367,84 +561,199 @@ levels; each level adds +20% petals and stacks:
 | 4 | enemy spirits get +1/+0 |
 | 5 | elites and the boss start each duel with an extra shrine in play |
 
-(An extra ready shrine is a full turn of tempo from turn 1: in AI-vs-AI run
-simulations it alone cut the run win rate several-fold, so it is the last step
-and only applies to elites and the boss.)
-
-Starting pool: most of the library is unlocked from the start (279 of 342
-draftable cards, all primal mythics included), so the first run is already
-fully playable with all five elements. The per-element seed packs add 9–10
-cards each, and *elder spirits* adds 15 big rare spirits.
+**The Herbarium** holds every card and relic you have found, pressed and
+filed, with filters by type, Windsown or Handsown, rarity, keyword, Spur and
+set (the 17 new cards are the set **Small Hours**). Most of the library is
+unlocked from the start (296 of 359 draftable cards, all mythics included), so
+the first run is already fully playable with all five elements. The seed packs
+add 9–10 cards each, and *elder spirits* adds 15 big rare spirits.
 
 ## 8. AI opponents
-- Heuristic, rules-complete AI that uses the same engine API as the player.
-  It values every v0.2 mechanic: talismans (cast whenever energy is spare),
-  floating energy (plays an energy card only with the follow-up it enables),
-  extra turns, wheels, sacrifice costs (paid with tokens first), Veiled and
-  Everlasting when targeting, and the two-step combat of Quickstrike,
-  Twofold and Thorns in its block/attack model.
+- A rules-complete AI that plays by the same rules as you, and only on what it
+  could know: it never reads your hand. It thinks in the background, so the
+  screen never freezes while it does.
 - **Main phase:** play the best shrine (the element its hand needs most), then
-  repeatedly cast the card with the highest evaluated value it can afford,
-  picking targets by simulating the result and scoring the board.
-- **Attacks:** attack with spirits that can't be blocked badly, all-in when the
-  damage is lethal through any possible blocks, hold back defenders when behind.
-- **Blocks:** block when the blocker survives or trades up; chump-block only to
-  prevent lethal damage.
-- Opponent definitions pick an AI style (aggro / midrange / control) which tunes
-  the scoring weights.
+  repeatedly cast the card with the highest value it can afford, picking
+  targets by trying the result and scoring the board. It keeps energy up for
+  Windsown plays and Spurs when that is worth more.
+- **Answers:** when it has a say, it compares letting the Bud unfurl with each
+  fitting answer: a Nip on a costly or lethal play, protection for a spirit
+  your removal aims at, removal or a pump at Brink, an ambush blocker. It never
+  stops for its own abilities or harmless ones of yours.
+- **Choices:** it orders its own simultaneous abilities, picks a new target for
+  an ability that lost its own, and decides whether to stake, all by fixed
+  rules on public facts.
+- **Attacks:** attack with spirits that can't be blocked badly (counting
+  Thickets and the Rake), all-in when the damage is lethal through any
+  possible blocks, hold back defenders when behind.
+- **Blocks:** block when the blocker survives or trades up, gang up in a
+  Thicket when that fells the attacker, chump-block only to prevent lethal
+  damage.
+- Each opponent has an AI style (aggro / midrange / control) that tunes the
+  scoring weights.
 
 ## 9. Mobile UX
 - **Portrait layout**, top to bottom: enemy bar (portrait, life, hand, deck,
-  shrines) → enemy battlefield → phase bar with the main action button →
-  your battlefield → your shrines → your bar (life, deck, fallen) → hand.
-- **Drag to play** (v0.2). Pick a hand card up by dragging it upward (at least
-  10 px, mostly vertical; sideways swipes still scroll the hand) and release it
-  above the hand:
+  shrines, the 🌙 Till dawn pill on their turn) → enemy field → the phase bar
+  (the Bud chip on the left, the title and hint, the main button on the
+  right) → your field → your shrines and talismans → your bar (life, deck,
+  Fallen pile, Tailwind) → hand.
+- **One button that means "go on".** It sits bottom right, at the thumb, and
+  its label names what happens next: `Unfurl`, `To arms` (close Rustle),
+  `To blows` (close Brink), `To dawn` (close Dusk), `End turn`, `Attack ×N`,
+  `Confirm blocks`, `Let them bud`. It ignores taps for a moment after it
+  changes, so a double tap never fires twice. A choice with two equal answers
+  (`Stake 2` · `Don't stake`) has no default.
+- **The phase bar says why play stopped:** "Your turn", "Old Ruo slips in!",
+  "Rustle · they're about to attack", "Brink · blocks are set", "Dusk · last
+  chance this turn", "Budding · Cinder Arrow → their Elk in the Bracken", with
+  hints such as "Dawn · before the draw", "Before blocks", "Between blows",
+  "After blows" and "After Dusk" when abilities bud. Card names are never cut;
+  long titles wrap.
+- **The Bud chip** (a closed bud and `×N`) appears while anything buds; its
+  ring is gold when yours is on top and violet when theirs is, and it pulses
+  when the enemy slips in. Tap it for **the Bud sheet**: every item, newest
+  first, with its owner, target and cost, the Bud reminder, and for abilities
+  their label ribbon and the reminder that abilities bud like cards.
+- **Drag to play.** Pick a hand card up by dragging it upward (at least 10 px,
+  mostly vertical; sideways swipes still scroll the hand) and release it above
+  the hand:
   - spirits, talismans, shrines and untargeted rites are played wherever they
-    are dropped; the field shows a "Release to place" drop zone and the phase
-    bar says what releasing will do;
+    are dropped; the field shows a "Release to place" zone;
   - targeted cards make their legal targets glow; dropping on one casts it
-    there, dropping anywhere else opens the normal targeting mode;
+    there, dropping anywhere else opens the normal target mode;
+  - a Nip dragged over the Bud fans out the budding items as targets;
   - a card you can't play snaps back with a short reason ("Need 1 more
-    energy", "Need 1 more Bloom");
-  - releasing over the hand cancels; so do the enemy's turn starting, the
-    window losing focus, or the duel ending.
-  It uses Pointer Events with pointer capture, so it works with touch and mouse.
-  The page doesn't scroll while a card is held, and a successful drop vibrates
-  briefly (10 ms) where supported.
-- **Tap to select, tap to act** still works everywhere. Tap a hand card to lift
-  it and show its full text with a *Play* button; if it needs a target, valid
-  targets glow and you tap one. Tap your spirits to toggle attackers; tap one of
-  yours then an attacker to assign a block. One big contextual button: *Attack*
-  / *Confirm attack* / *Confirm blocks* / *End turn*.
-- **Press-and-hold** (430 ms without moving, or the ⓘ button) on any card shows
-  full details and keyword explanations; a press-and-hold never starts a drag.
-- Each side has a **talisman row** (art, name, the energy it makes; exhausted
-  ones dimmed) above its shrines. Energy pool chips and the energy total sit
-  in the shrine row.
-- Enemy turns play out with short animated steps (cast card zooms to center,
-  attacks pulse, damage numbers float); a speed setting can halve delays.
-- Touch targets ≥ 44 px; text ≥ 12 px; safe-area insets respected; no hover-only
-  UI; works offline.
+    energy", "Handsown rites wait for your main phase, with nothing
+    budding.");
+  - releasing over the hand cancels; so does a choice of yours opening.
+  It works with touch and mouse. The page doesn't scroll while a card is held.
+- **Tap to select, tap to act** works everywhere. Tap a hand card to lift it
+  and show its full text with a *Play* button; if it needs a target, valid
+  targets glow and you tap one.
+- **What you can play glows.** When you have a say, castable Windsown cards
+  glow (🌬️ in the corner). Dim cards show why: 💧 not enough energy, ☀ main
+  phase only, ✋ not your say (Slip in), 🎯 no target, a closed bud for "Bud
+  full".
+- **Attacking:** in your main phase, tap ready spirits to plan attackers (gold
+  outline), then `Attack ×N`. A long press on `Attack` selects every able
+  attacker.
+- **Blocking:** tap a blocker, then an attacker; tap another blocker and the
+  same attacker to grow a **Thicket**. The attacker shows its blockers fanned
+  and a chip `Thicket ×2 · 5 vs 4` (power vs total toughness). Illegal joins
+  shake with a reason ("Needs Drift or Canopy to block it.").
+- **The Glimpse** shows, during blocks and at Brink, what the fight does if
+  nobody adds anything more: 🥀 falls, −N damage taken, ? left to chance, and
+  each player's life change. It updates live while you drag or aim a trick.
+- **The Rake sheet** opens from the `Rake` chip: per blocker "needs N" (🌵 on
+  Nettle blockers), tap a row to add 1 damage, press and hold to clear it,
+  `Auto` restores the best split, `Confirm` sets yours.
+- **Spurs:** a ✴️ gem on a spirit's bottom edge or a talisman chip shows the
+  Spur is usable now (greyed with 💤 while the spirit is new). Tap it for the
+  Spur's text and a `Spur` button.
+- **Your choices:** the "Which unfurls first?" sheet (↑ buttons, `Split` for
+  copies, `Let them bud`), the re-aim banner "Its target is gone: choose
+  another", and the stake prompt (a small card with the question, what the
+  Nip will do, and the energy it would spend). None of them can be dismissed
+  or times out, and none is chosen for you.
+- **The enemy turn** plays out in short steps: a cast card rises, holds large
+  in the centre (longer while you press it) and docks in the Bud chip, with a
+  dashed line to its target; attacks pulse; damage numbers float. Hold the
+  enemy-turn button to speed it up. Banners: "Old Ruo slips in!", "Blown in!"
+  (a Windsown spirit arrived on the wind, on the other player's turn or
+  mid-combat), "Old Ruo stakes 2!", "Cinder Arrow drops". At your Dawn,
+  **While you slept** sums up the turn you slept through ("While you slept:
+  Old Ruo cast Receding Wave, attacked with 2, you lost 3."); tap it for the
+  log.
+- **Press-and-hold** (or the ⓘ button) on any card shows its full details,
+  keyword and term reminders, and for offering rites the line "Offered as you
+  cast: a nipped rite still costs them."
+- **The duel menu** holds the turn number, the duel log, the wake setting and
+  the feel options, without leaving the duel.
+- **Settings:** *Feel* (sound and volume, music, haptics, calm motion, fast
+  animations), *Duel* (Wake me: Light sleep or Wide awake; Auto-end), *Data*
+  (export the save, reset progress), and this rules page.
+- **Sound and haptics.** Every play, blow and fall has its own synthesized
+  sound. Your own taps, drags and confirms get the iPhone's haptic tick
+  (iOS 18+); enemy moments get sound and a visual pulse instead, because an
+  iPhone allows haptics only during your own touch. Android phones vibrate.
+  Calm motion swaps travel for gentle fades and stops the shaking.
+- Touch targets ≥ 44 px; text ≥ 12 px (11 px on compact card faces);
+  safe-area insets respected; no hover-only UI; works offline, and a toast
+  offers `Refresh` when a new version is ready.
 
 ### 9.1 Procedural card art
 Every card has its own illustration, generated in code as an SVG
 (`src/ui/art/`) and cached as a data URL per card id. It depends only on the
 id, so a card always looks the same. A scene is layered from about 60 scenery
 pieces: sky and time of day, sun or moon, distant silhouettes, mid-ground
-scenery and ground in the element's palette (blended for multi-element
-cards), then the card's glyph as the subject with aura, rim light and shadow.
-Keywords add visual cues (drift wisps, Blightsting drips, Veiled shields, Everlasting
-rings, Phantom after-images, Thorns brambles, and so on); rares get light
-rays, mythics an aurora, sparkles and a foil sweep over the frame. Board and
-hand tiles use a tighter "portrait" crop. All 352 illustrations generate in
-about 100–200 ms in Chromium, about 10 KB each. The hidden gallery `?gallery`
-(modes `=sm|md|lg|art|portrait`, filters `&el=`, `&type=`, `&rarity=`,
-`&q=`) shows every card for visual review.
+scenery and ground in the element's palette (blended for two-element cards),
+then the card's glyph as the subject with aura, rim light and shadow.
+Keywords add visual cues (drift wisps, Blightsting drips, Veiled shields,
+Everlasting rings, Phantom after-images, Nettle brambles, and so on); rares get
+light rays, mythics an aurora, sparkles and a sweep of light over the frame.
+Board and hand tiles use a tighter "portrait" crop. The hidden gallery
+`?gallery` (modes `=sm|md|lg|art|portrait`, filters `&el=`, `&type=`,
+`&rarity=`, `&q=`) shows every card for visual review. Drop 2 (v0.3.1) relights
+every card and adds hand-drawn subjects.
 
-## 10. Content
+## 10. Glossary
 
-### 10.1 v0.1 (first playable)
+The game's own words, with the reminder each shows in play.
+
+| Term | Meaning |
+|---|---|
+| **the Bud** | Cast cards, Spurs and abilities wait in the Bud. When both players let it be, the newest unfurls first. The chip reads `Bud ×2`. |
+| **Budding** | Waiting in the Bud: it hasn't happened yet. Slip in, or Unfurl to let it happen. |
+| **ability** | Something a card does on its own (On arrival, At dawn, Whenever…). It buds like a card, so either player can slip in. |
+| **Unfurl** | Let everything budding unfurl, newest first. You're asked again only if something new buds that you can answer. |
+| **Slip in** | Cast a Windsown card or use a Spur while something is budding: yours goes on top and unfurls first. On their turn, tap Slip in to pause at your next chance. |
+| **a say** | Your turn to act or to let it be, in a window or while something buds. |
+| **Nip** | Cancel target budding card, Spur or ability: it never unfurls. A nipped card goes to its owner's Fallen pile. |
+| **Stake N** | Nip it unless its caster stakes N: they may pay N to keep it budding. You're asked when it's yours. |
+| **drops** | If the target of a rite, Spur or ability is gone or no longer legal when it unfurls, it drops and does nothing. |
+| **Windsown** | A rite you can cast whenever you have a say: on either turn, mid-combat, or on top of the Bud. As a spirit keyword: you may cast this spirit whenever you could cast a Windsown rite. 🌬️ |
+| **Handsown** | A rite you can cast only in your own main phase, while nothing is budding. |
+| **Spur** | "Spur 1🔥:" means: whenever you have a say, exhaust this card and pay 1🔥 to use the effect. ✴️ |
+| **Thicket** | Two or more of your spirits block one attacker together. Each must be able to block it on its own. |
+| **Rake** | How an attacker splits its damage across its Thicket. The best split is set for you; tap Rake to change it. |
+| **Glimpse** | Combat preview: 🥀 falls, −N damage taken, ? left to chance. |
+| **Rustle** | Before attackers: the last chance before attackers are chosen; the defender acts first. Closed by `To arms`. |
+| **Brink** | After blocks: the last chance before blows land; the attacker acts first, then the defender. Closed by `To blows`. |
+| **Dusk** | End of turn: the last chance to act this turn; the player whose turn it isn't acts first. Closed by `To dawn`. |
+| **Dawn** | The start of a turn: ready everything, dawn abilities, then draw. |
+| **Light sleep** | Default: the game wakes you only when you hold a play that fits this moment, and sleeps through the rest. |
+| **Wide awake** | Wake me at every moment I could cast or Spur anything. |
+| **Till dawn** | No pauses until your next Dawn. You still choose blocks, and anything only you can decide. 🌙 |
+| **Tailwind** | Ready energy you're holding that can carry a Windsown card or Spur in. |
+| **While you slept** | A one-line summary of what the enemy did on their turn, shown at your Dawn. |
+| **Blown in!** | A Windsown spirit just arrived on the wind: on the other player's turn or mid-combat. |
+| **"… slips in!"** | The enemy put a card or Spur on top of yours. |
+| **Which unfurls first?** | The sheet that asks the order of your own abilities when it could matter. The top one unfurls first. |
+| **the stake prompt** | "Stake 2 to keep Cinder Arrow budding?" — `Stake 2` or `Don't stake`. |
+| **Fallen pile** | Where fallen spirits, used rites and nipped cards go. |
+| **falls** | A spirit falls when its damage reaches its toughness, or when it is destroyed or offered up. 🥀 |
+| **exhausted / ready** | An exhausted card is bowed: it was used this round. Everything of yours readies at your Dawn. |
+| **arrives** | A spirit or talisman arrives when its card unfurls. A new spirit (💤) can't attack or Spur until your next turn, unless it is Swift. |
+| **offer up** | Your weakest spirit falls as part of a cost (tokens first). Offered as you cast: a nipped rite still costs them. |
+| **Wilting** | Drawing from an empty deck deals 1, then 2, then 3… damage. |
+| **Replant** | Shuffle your hand back and draw anew (one fewer card after your free replants). |
+| **Sowing** | Building your deck at the start of a run: 23 seeds, each one card of 3. |
+| **Reseed** | Replace a card offer (from the Seed Swap upgrade). |
+| **Harvest** | After a win: take one card, or skip it for petals; after an elite, also a relic; sometimes prune a card. |
+| **The Moonpath** | A run: eight duels from dusk to dawn. |
+| **Rebirth** | A second chance at a lost duel. With none left, the run ends. |
+| **Herbarium** | Every card and relic you've found, pressed and filed. |
+| **Lotus Tree** | Where petals buy permanent upgrades. |
+| **petals** 🪷 | The currency you keep between runs. |
+| **Thorn 1–5** | Difficulty levels; each adds +20% petals. |
+| **Small Hours** | The set of 17 cards new in v0.3: the quiet hours after midnight. |
+
+<!-- /player-facing -->
+
+## 11. Content
+
+### 11.1 v0.1 (first playable)
 - 5 elements × 12 cards (spirits + rites) in the base set, plus 3 unlockable
   cards per element, 5 basic shrines, 5 allied dual shrines, 5 tokens, the
   first two-element cards and 5 elder spirits.
@@ -452,68 +761,74 @@ about 100–200 ms in Chromium, about 10 KB each. The hidden gallery `?gallery`
   4 elite, 3 boss) with hand-built themed decks.
 - All 6 upgrades, ≥ 8 unlock milestones, Thorn 1–5.
 
-### 10.2 v0.2 additions
+### 11.2 v0.2 additions
 - **Expansion** (`src/data/sets/{bloom,tide,shade,ember,stone}.ts`): 20 cards
   per element (11 spirits, 7 rites, 2 talismans; one energy talisman each).
 - **Two-element set** (`multi.ts`): the five non-allied dual shrines (so all ten
   pairs have one) and 20 two-element cards, two per pair.
 - **Talismans** (`talismans.ts`): 12 talismans, three of them colorless.
-- **Primal mythics** (`primal.ts`, 14 cards): original cards that echo the
-  genre's legendary power cards: a free burst of three energy (*Starpetal
-  Offering*), five free energy talismans (one per element), draw three for
-  one energy, an extra turn (*Second Moonrise*), everyone starts their hand
-  over (*The Forgetting Sea*), plus one signature mythic per element.
+- **Primal mythics** (`primal.ts`, 14 cards): five free energy talismans (one
+  per element), three free energy at once (*Starpetal Offering*), draw three
+  for one energy, an extra turn (*Second Moonrise*), everyone starts their
+  hand over (*The Forgetting Sea*), plus one signature mythic per element.
 - **Echoes set** (`echoes_*.ts`, 101 cards): 17 cards per element and 16
-  two-element/colorless cards (8 common, 5 uncommon, 3 rare, 1 mythic per
-  element). It introduces the seven Echoes keywords (Twofold, Everlasting,
-  Phantom, Daunting, Thorns, Riteflare, Perennial) and the genre's staple effects in
-  the garden's own words (the one-energy dawn spirit, the cheap pump, team
-  overruns, tutors, board wipes, an unfellable titan).
-- **Rebalance**: Bloom was toned down, weak Ember and Stone cards buffed, and
-  opponent life and decks retuned against a run-level simulation. Details,
-  targets and every card change are in **[BALANCE.md](BALANCE.md)**.
+  two-element/colorless cards. It introduced seven keywords (now Shears,
+  Everlasting, Phantom, Looming, Nettle, Riteflare, Perennial).
+- **Rebalance**: see [BALANCE.md](BALANCE.md).
 
-### 10.3 Card counts (v0.2)
-352 cards in all: 342 draftable, plus 5 basic shrines and 5 tokens. 63
+### 11.3 v0.3.0 additions (Drop 1)
+- **Rules:** the Bud and its says, Windsown and Handsown rites (62 / 54), the
+  Windsown keyword on 12 spirits, Spurs on 16 cards, Nips and Stakes,
+  Thickets and the Rake, the windows Rustle, Brink and Dusk, and abilities on
+  the Bud with the order sheet and re-aiming.
+- **Small Hours** (`src/data/sets/budding.ts`, ids `bd_`, 17 cards, all
+  unlocked): seven Nips (four Tide, one Tide/Shade, one Shade, one Stone),
+  five Spur spirits and five Spur talismans.
+- **Renames:** six keywords and 51 cards (ids unchanged, so saves load), and
+  the meta labels Sowing, Reseed, Harvest, Herbarium, The Moonpath and
+  Replant.
+- **40-card decks:** a 23-seed Sowing and opponent decks of 40–41 cards.
+- **Feel:** synthesized sound and music, haptics, combat choreography, calm
+  motion, the update toast and offline play of every screen.
+- **Rebalance** for the new rules and deck size: see [BALANCE.md](BALANCE.md).
+
+### 11.4 Card counts (v0.3.0)
+369 cards in all: 359 draftable, plus 5 basic shrines and 5 tokens. 63
 draftable cards are gated behind unlocks (seed packs 9–10 per element, elder
-spirits 15).
+spirits 15). v0.2 had 352 (342 draftable); Small Hours adds 17: Bloom 2,
+Tide 6, Shade 3, Ember 2, Stone 3, Tide/Shade 1.
 
-| Group | Spirits | Rites | Talismans | Shrines | Common | Uncommon | Rare | Mythic | Total |
-|---|---|---|---|---|---|---|---|---|---|
-| Bloom | 35 | 17 | 3 | – | 24 | 17 | 11 | 3 | 55 |
-| Tide | 34 | 21 | 5 | – | 24 | 17 | 13 | 6 | 60 |
-| Shade | 31 | 21 | 5 | – | 24 | 18 | 12 | 3 | 57 |
-| Ember | 34 | 18 | 6 | – | 24 | 19 | 12 | 3 | 58 |
-| Stone | 35 | 17 | 5 | – | 24 | 18 | 12 | 3 | 57 |
-| Two-element | 22 | 14 | 1 | 10 | 7 | 29 | 11 | 0 | 47 |
-| Colorless | 1 | 1 | 6 | – | 2 | 2 | 2 | 2 | 8 |
-| **Total** | **192** | **109** | **31** | **10** | **129** | **120** | **73** | **20** | **342** |
-
-## 11. Code architecture
+## 12. Code architecture
 
 ```
 src/
-  engine/   rules engine — pure TypeScript, no DOM. types.ts is the shared contract
+  engine/   rules engine — pure TypeScript, no DOM. types.ts is the shared contract;
+            bud.ts (the Bud, says, windows, Spurs, Nips and Stakes), triggers.ts
+            (abilities on the Bud), rake.ts (Thickets, the Rake and the Glimpse)
   data/     card, token, relic and opponent definitions + rules-text generator
             (cards.ts: shrines, tokens, base set; sets/*.ts: expansion, talismans,
-            primal mythics, Echoes; builders.ts: card builders)
-  ai/       opponent AI (uses only the engine API) + opponent round-robin sim
-  run/      run state machine (draft, gauntlet, rewards, attunement) + meta progression & saves
-            + run-level balance sim (balance.sim.ts)
+            primal mythics, Echoes, Small Hours; speed.ts: rite speed)
+  ai/       opponent AI (main phase, answers and choices, combat) + round-robin sim
+  run/      run state machine (Sowing, Moonpath, Harvest, attunement) + meta progression
+            & saves + run-level balance sim (balance.sim.ts)
   ui/       Preact components and screens, CSS; ui/art/ procedural card art;
-            ui/duel/ the duel board, drag-to-play (drag.ts, DragLayer.tsx)
+            ui/duel/ the duel board, copy.ts (every duel string), the AI worker client;
+            ui/feel/ sound, music and haptics
   main.tsx  entry: registers the game database, mounts the app, registers the service worker
 public/     manifest, service worker, icons
-docs/       this document, BALANCE.md (balance pass notes)
+docs/       this document, BALANCE.md (balance notes), v0.3-PLAN.md (the v0.3 build plan)
 ```
 
 Key principles:
 - The engine is **deterministic** given a seed: `applyAction(state, action)`
   returns a new state, never mutates its input. That makes saves, AI
-  look-ahead and tests simple.
+  look-ahead and tests simple. Passes for a side that holds no option happen
+  inside the action (`autoAdvance`), so a cast, its answers and its unfurl
+  share one event batch and one save.
 - Card behaviour is **data**, not code, so one definition drives the engine,
   the AI's evaluation and the rules text shown on the card.
 - The UI never changes game state directly; it dispatches engine actions or
   calls run/meta functions.
-- Saves from v0.1 load in v0.2: duels without talismans, pool or extra turns
-  get empty defaults (`migrateDuel` in `run/storage.ts`).
+- Saves from v0.2 load in v0.3: a v1 duel is migrated losslessly to v2 (an
+  empty Bud, no choices, combat without a split; `migrateDuel` in
+  `run/storage.ts`), and renamed cards and keywords keep their ids.

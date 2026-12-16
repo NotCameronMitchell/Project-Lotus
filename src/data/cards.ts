@@ -79,7 +79,7 @@ export const DUAL_SHRINE_IDS: string[] = SHRINES.filter((s) => s.elements.length
 // ---------------------------------------------------------------------------
 
 const TOKENS: CardDef[] = [
-  token('token_sprout', 'Sprout', BL, [1, 1], '🌱', 'Small, green and absolutely certain of itself.'),
+  token('token_sprout', 'Greenling', BL, [1, 1], '🌱', 'Small, green and absolutely certain of itself.'),
   token('token_wisp', 'Wisp', TI, [1, 1], '🎐', 'A ripple that forgot to stay in the water.', ['drift']),
   token('token_husk', 'Husk', SH, [1, 1], '🦴', 'What is left when a spirit has nothing more to give.'),
   token('token_cinder', 'Cinder', EM, [1, 1], '🎇', 'Born in a spark, gone in a breath.', ['swift']),
@@ -320,7 +320,7 @@ const TIDE: CardDef[] = [
     cost: cost(3, TI),
     rarity: 'uncommon',
     power: 3,
-    toughness: 3,
+    toughness: 2, // WP-09: was 3 (the Tide spread, 8.4 and K15)
     keywords: ['drift'],
     glyph: '🎏',
     flavor: 'It leapt the waterfall so many times it forgot how to come down.',
@@ -343,7 +343,7 @@ const TIDE: CardDef[] = [
     name: 'Tidecrown Serpent',
     cost: cost(4, TI, TI),
     rarity: 'rare',
-    power: 5,
+    power: 4, // WP-09: was 5 (the Tide spread, 8.4 and K15)
     toughness: 5,
     keywords: ['drift'],
     abilities: [on('arrive', fx.draw(1))],
@@ -373,7 +373,7 @@ const TIDE: CardDef[] = [
   rite({
     id: 'moonpool_reverie',
     name: 'Moonpool Reverie',
-    cost: cost(1, TI),
+    cost: cost(2, TI), // WP-09: was cost(1, TI) (the Tide spread, 8.4 and K15)
     rarity: 'uncommon',
     effects: [fx.draw(2)],
     glyph: '🌙',
@@ -1005,7 +1005,7 @@ const DUO: CardDef[] = [
   }),
   spirit({
     id: 'orchard_warden',
-    name: 'Orchard Warden',
+    name: 'The Pear-Minder',
     cost: cost(2, ST, BL),
     rarity: 'rare',
     power: 2,

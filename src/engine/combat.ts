@@ -177,11 +177,11 @@ export function startDamage(ctx: Ctx): void {
   }
   if (first.size > 0) {
     c.second = inCombat.filter((uid) => !quick.has(uid));
-    if (afterStep(ctx, damageStep(ctx, (uid) => first.has(uid)), 'damage2')) return;
+    if (afterStep(ctx, damageStep(ctx, (uid) => first.has(uid), 1), 'damage2')) return;
     finishCombatDamage(ctx);
     return;
   }
-  if (afterStep(ctx, damageStep(ctx, () => true), 'main2')) return;
+  if (afterStep(ctx, damageStep(ctx, () => true, 1), 'main2')) return;
   enterMain2(ctx);
 }
 
@@ -197,7 +197,7 @@ export function finishCombatDamage(ctx: Ctx): void {
     return;
   }
   const second = new Set(c.second ?? []);
-  if (afterStep(ctx, damageStep(ctx, (uid) => second.has(uid)), 'main2')) return;
+  if (afterStep(ctx, damageStep(ctx, (uid) => second.has(uid), 2), 'main2')) return;
   enterMain2(ctx);
 }
 
@@ -234,11 +234,14 @@ type HeartsapTotals = Map<string, { owner: PlayerId; total: number; label: strin
  * 2. Nettle pricks are collected per hit (before deaths, so a lethal-damaged Nettle spirit still
  *    pricks), Heartsap totals per source, then state checks and the game-over check;
  * 3. the step's pricks, then its strike abilities, then the collected fall abilities bud.
+ * `step` is announced first with a `damageStep` event (step 2 of two-step damage is 2).
  * Returns the number of abilities put on the Bud.
  */
-function damageStep(ctx: Ctx, deals: (uid: string) => boolean): number {
+function damageStep(ctx: Ctx, deals: (uid: string) => boolean, step: 1 | 2): number {
   const st = ctx.state;
   const c = st.combat!;
+  // The UI plays each step as its own beat (AF-01); the step's hits follow this event.
+  ctx.emit({ type: 'damageStep', step });
   const defender = opponentOf(st.active);
   const blocked = new Set(c.blocked);
   // Snapshot stats before any damage of this step is dealt.

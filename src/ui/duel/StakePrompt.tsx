@@ -11,7 +11,8 @@
  * - the answers are the phase bar's `Stake 2` and `Don't stake` (its title hidden meanwhile);
  *   no default and no timeout.
  */
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
+import { useBeforePaint } from '../components/beforePaint';
 import type { JSX } from 'preact';
 import { getCardDef } from '../../engine';
 import { CardArt } from '../art/CardArt';
@@ -57,7 +58,7 @@ function anchorFor(model: StakeModel, height: number): { top: number; where: Sta
 export function StakePrompt({ model }: { model: StakeModel }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; where: StakeAnchor } | null>(null);
-  useLayoutEffect(() => {
+  useBeforePaint(() => {
     const measure = () => {
       // offsetHeight: the layout height, not scaled by the pop-in animation.
       const h = ref.current?.offsetHeight ?? 0;

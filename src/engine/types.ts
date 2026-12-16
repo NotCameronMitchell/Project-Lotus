@@ -597,9 +597,19 @@ export type GameEvent =
   /** Fires when the item buds (plan R-B6). */
   | { type: 'cast'; player: PlayerId; uid: string; defId: string; target?: TargetRef }
   /** `fromUid`: the hand uid, when the spirit arrived with a fresh uid (R-B4). */
-  | { type: 'spiritArrived'; player: PlayerId; uid: string; defId: string; fromUid?: string }
+  /**
+   * `offMain`: it arrived outside its owner's main phase, exactly R-W3's test
+   * `!(phase ∈ {main1, main2} && resume === null && active === owner)`, so the owner's Dawn say
+   * counts as outside (the UI's "Blown in!" banner, 5.3).
+   */
+  | { type: 'spiritArrived'; player: PlayerId; uid: string; defId: string; fromUid?: string; offMain?: boolean }
   | { type: 'attack'; player: PlayerId; attackers: string[] }
   | { type: 'block'; player: PlayerId; blocks: Record<string, string> }
+  /**
+   * A combat damage step begins (R-K4, R-K5); its hits follow as `damage` events. `step` 2 is
+   * the second step of two-step damage (Whipcrack or Shears in combat); one-step damage is 1.
+   */
+  | { type: 'damageStep'; step: 1 | 2 }
   | { type: 'damage'; target: TargetRef; amount: number; source?: string }
   | { type: 'heal'; target: TargetRef; amount: number }
   | { type: 'lifeLoss'; player: PlayerId; amount: number }
