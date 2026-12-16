@@ -909,9 +909,36 @@ export const DuelBots = (Base) =>
         const sel = page.locator('[data-testid="field-player"] [data-testid="spirit"].is-selectable');
         for (let i = 0; i < 20 && (await sel.count()) > 0; i++) await this.tap(sel.first());
       } else {
-        for (const uid of uids) await this.tap(page.locator(`[data-testid="field-player"] [data-testid="spirit"][data-uid="${uid}"]`));
-        const chosen = await page.locator(CHOSEN_ATTACKER).count();
-        if (chosen !== uids.length) fail(`selected ${chosen} attackers, expected ${uids.length}`);
+        const chosenUids = () => page.locator(CHOSEN_ATTACKER).evaluateAll((els) => els.map((el) => el.getAttribute('data-uid')));
+        const before = await chosenUids();
+        const toasts = [];
+        for (const uid of uids) {
+          await this.tap(page.locator(`[data-testid="field-player"] [data-testid="spirit"][data-uid="${uid}"]`));
+          const toast = await page.evaluate(() => document.querySelector('.toast')?.textContent ?? null);
+          if (toast && !toasts.includes(toast)) toasts.push(toast);
+        }
+        const chosen = await chosenUids();
+        if (chosen.length !== uids.length) {
+          // Say which tap went astray, for a failure that comes once in a long duel (fix-p6 saw
+          // one at 360 on turn 39 with 21 spirits on board and couldn't tell which).
+          const missing = uids.filter((u) => !chosen.includes(u));
+          const extra = chosen.filter((u) => !uids.includes(u));
+          const tiles = await page.evaluate(
+            (ids) =>
+              ids.map((u) => {
+                const el = document.querySelector(`[data-testid="field-player"] [data-testid="spirit"][data-uid="${u}"]`);
+                if (!el) return `${u} not on the field`;
+                const r = el.getBoundingClientRect();
+                const row = el.closest('.field-row');
+                return `${u} "${el.className.replace(/\s+/g, ' ').trim()}" at ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} (row scrollLeft ${row ? Math.round(row.scrollLeft) : '?'})`;
+              }),
+            [...missing, ...extra],
+          );
+          fail(
+            `selected ${chosen.length} attackers, expected ${uids.length}: missing [${missing.join(', ')}], extra [${extra.join(', ')}], ` +
+              `chosen before the taps [${before.join(', ')}], toasts ${JSON.stringify(toasts)}; ${tiles.join('; ')}`,
+          );
+        }
       }
       const { duel } = await this.info();
       const confirm = this.byTestId('confirm-attack');
