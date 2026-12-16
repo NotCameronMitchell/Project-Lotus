@@ -369,3 +369,36 @@ describe('fitTiles: the row switch has hysteresis (AF-07)', () => {
     expect(fitTiles(5, 390, 180, 2).rows).toBe(1);
   });
 });
+
+describe('"Blown in!" follows R-W3 exactly (WP-14, WP14-RBH-1)', () => {
+  const WIDE: StopPolicy = { wake: 'wide', slipIn: false, tillDawn: false };
+  const blownIn = (batch: FxBatch) => items<{ text: string }>(batch, 'callouts').filter((c) => c.text === 'Blown in!').length;
+  const castAmbusher = (s: DuelState, opts: { stops?: StopPolicy; assumePass?: 'enemy' | 'both' }): Step => {
+    const uid = s.players.player.hand.find((c) => c.defId === 'ambusher')!.uid;
+    return { prev: s, next: applyAction(s, { type: 'cast', player: 'player', uid }, opts) };
+  };
+
+  it("shows in the owner's Dawn say (phase main1, resume 'draw')", () => {
+    let s = duel({ active: 'enemy', turn: 4, player: { spirits: ['dawn_lily'], hand: ['ambusher'] } });
+    s = applyAction(s, { type: 'endTurn', player: 'enemy' }, { stops: { ...WIDE, tillDawn: true } });
+    expect([s.active, s.phase, s.resume]).toEqual(['player', 'main1', 'draw']);
+    const step = castAmbusher(s, { stops: WIDE });
+    expect(step.next.events.some((e) => e.type === 'spiritArrived')).toBe(true);
+    expect(blownIn(fxOf(step))).toBe(1);
+  });
+
+  it("doesn't show in the owner's own main 1", () => {
+    const step = castAmbusher(duel({ active: 'player', player: { hand: ['ambusher'] } }), { assumePass: 'both' });
+    expect(step.next.events.some((e) => e.type === 'spiritArrived')).toBe(true);
+    expect(blownIn(fxOf(step))).toBe(0);
+  });
+
+  it("shows on the opponent's turn", () => {
+    let s = duel({ active: 'enemy', enemy: { spirits: ['pebble'] }, player: { hand: ['ambusher'] } });
+    s = applyAction(s, { type: 'goToCombat', player: 'enemy' }, { assumePass: 'both' });
+    s = applyAction(s, { type: 'declareAttackers', player: 'enemy', attackers: [s.players.enemy.spirits[0].uid] }, { assumePass: 'enemy' });
+    const step = castAmbusher(s, { assumePass: 'enemy' });
+    expect(step.next.events.some((e) => e.type === 'spiritArrived')).toBe(true);
+    expect(blownIn(fxOf(step))).toBe(1);
+  });
+});

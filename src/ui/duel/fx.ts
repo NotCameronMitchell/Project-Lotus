@@ -17,7 +17,7 @@
  *   haptics of 6.11 that have no gesture of their own (Android only, `duelBuzz`).
  */
 import { copyKey, ELEMENT_INFO, getCardDef, getSpiritViews, isWindsown } from '../../engine';
-import type { BudItem, DuelState, GameEvent, Phase, PlayerId, SpiritView, TargetRef } from '../../engine';
+import type { BudItem, DuelState, GameEvent, PlayerId, SpiritView, TargetRef } from '../../engine';
 import { CALM_CROSSFADE_MS, DAMAGE_POP, hitRate } from '../feel';
 import type { HapticPattern } from '../feel';
 import { combatDamage, combatSteps, LETHAL_SLOW, planStep } from './choreo';
@@ -601,7 +601,6 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
   // public `couldAct` test), a pending considers beat and a pending block beat.
   const bud: BudItem[] = prev.bud.slice();
   let turnSeen = false;
-  let phaseNow: Phase = prev.phase;
   let considersPending = false;
   let blockBeatPending = false;
   const beats: Beat[] = [];
@@ -833,13 +832,9 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         t += ms(250);
         break;
       }
-      case 'windowOpened':
-        phaseNow = e.phase;
-        break;
       case 'turnStart': {
         turnSeen = true;
         sourceUid = null;
-        phaseNow = 'main1';
         const mine = e.player === 'player';
         // Same player again (not the first turn after the opening hands): an extra turn.
         const extra = prev.phase !== 'mulligan' && prev.active === e.player && prev.turn >= 1;
@@ -933,9 +928,9 @@ export function buildFx(prev: DuelState, next: DuelState, opts: FxOptions): FxBa
         add('marks', { id: nextId(), uid: e.uid, cls: 'arrive', delay: t }, ms(600));
         cues.push({ id: `card.land.${elOfDef(e.defId)}`, at: t });
         bump(t + ms(400));
-        // "Blown in!": a Windsown spirit arrives outside its owner's main phase (5.3).
-        const ownMain = (phaseNow === 'main1' || phaseNow === 'main2') && (turnSeen ? next.active : prev.active) === e.player;
-        if (!ownMain && isWindsown(getCardDef(e.defId))) callout(BANNER.blownIn, e.player === 'player' ? 'mine' : 'theirs');
+        // "Blown in!": a Windsown spirit arrives outside its owner's main phase (5.3). The engine
+        // stamps R-W3's exact test on the arrival (its owner's Dawn say counts as outside).
+        if (e.offMain && isWindsown(getCardDef(e.defId))) callout(BANNER.blownIn, e.player === 'player' ? 'mine' : 'theirs');
         break;
       }
       case 'shrinePlayed': {
