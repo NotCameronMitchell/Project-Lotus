@@ -57,15 +57,18 @@ const killable = (s: DuelState, blocker: string): boolean => {
 };
 
 /**
- * R-K6: the attacker has two or more current blockers and its power is below the sum of the
- * lethal amounts of those without Everlasting, so the split decides which of them fall.
+ * R-K6: the attacker has two or more current blockers and its power is above 0 and below the
+ * sum of the lethal amounts of those without Everlasting, so the split decides which of them
+ * fall. With 0 power there is nothing to split (K103-R3).
  */
 export function rakeMatters(s: DuelState, attacker: string): boolean {
   const blockers = currentBlockers(s, attacker);
   if (blockers.length < 2) return false;
+  const power = attackerPower(s, attacker);
+  if (power <= 0) return false;
   let sum = 0;
   for (const b of blockers) if (killable(s, b)) sum += lethalFor(s, b, attacker);
-  return attackerPower(s, attacker) < sum;
+  return power < sum;
 }
 
 /**

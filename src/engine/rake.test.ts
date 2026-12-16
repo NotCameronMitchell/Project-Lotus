@@ -402,6 +402,17 @@ describe('R-K6: rakeMatters', () => {
     t = thicket('big_oak', ['ever_golem', 'ever_golem']);
     expect(rakeMatters(t.s, t.a)).toBe(false);
   });
+
+  it('a 0-power attacker has nothing to split: no chip and no Rake stop (K103-R3)', () => {
+    // Dawn Lily (0/2) blocked by two Pebbles: 0 < 1 + 1, but there is no damage to place.
+    const t = thicket('dawn_lily', ['pebble', 'pebble']);
+    expect(rakeMatters(t.s, t.a)).toBe(false);
+    expect(defaultRake(t.s, t.a)).toEqual({ blockers: { [t.bs[0]]: 0, [t.bs[1]]: 0 }, toPlayer: 0 });
+    let s = duel({ player: { spirits: ['dawn_lily'] }, enemy: { spirits: ['pebble', 'pebble'] } });
+    const a = sp(s, 'player', 'dawn_lily');
+    s = toBrink(s, [a], Object.fromEntries(s.players.enemy.spirits.map((x) => [x.uid, a])), { stops: LIGHT });
+    expect(s.phase).toBe('main2');
+  });
 });
 
 describe('R-K7: defaultRake', () => {
