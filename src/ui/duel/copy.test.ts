@@ -38,6 +38,8 @@ const BANNED_UI_TEXT = new RegExp(
 );
 /** 0b.2: "Exhaust —" or "Exhaust:" as an ability label. */
 const EXHAUST_LABEL = /\bExhaust\s*[:—]/;
+/** Another game's card-type words: ours are spirit, rite, talisman and shrine (DOC-04). */
+const OTHER_CARD_TYPES = /\b(creatures?|planeswalkers?|enchantments?|artifacts?|sorcer(y|ies))\b/i;
 /** Sleep words describe the player only (0b): never a spirit sleeping. */
 const SPIRIT_SLEEPS = /\b(spirit|it|she|he|they) (sleeps?|slept)\b/i;
 
@@ -49,6 +51,7 @@ describe('the duel copy module (plan 5.9)', () => {
       expect(BANNED_UI_TEXT.test(s), s).toBe(false);
       expect(EXHAUST_LABEL.test(s), s).toBe(false);
       expect(SPIRIT_SLEEPS.test(s), s).toBe(false);
+      expect(OTHER_CARD_TYPES.test(s), s).toBe(false);
     }
   });
 
@@ -177,6 +180,7 @@ describe('docs/DESIGN.md, the rules page Settings links (RR-02)', () => {
         expect(BANNED_UI_TEXT.test(line), line).toBe(false);
         expect(EXHAUST_LABEL.test(line), line).toBe(false);
         expect(SPIRIT_SLEEPS.test(line), line).toBe(false);
+        expect(OTHER_CARD_TYPES.test(line), line).toBe(false);
       }
     }
   });
