@@ -6,10 +6,10 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initGameDb } from '../data';
-import { applyAction, canAttack, findSpirit, findTalisman, getCardDef, spurOptions, whoMustAct } from '../engine';
+import { applyAction, canAttack, defaultRake, findSpirit, findTalisman, getCardDef, spurOptions, whoMustAct } from '../engine';
 import type { Action, AiStyle, DuelState, PlayerId } from '../engine';
-import { build } from '../engine/testkit';
-import { publicCombatTricks } from './combat';
+import { build, uidIn } from '../engine/testkit';
+import { publicCombatTricks, thicketClash, unitOf } from './combat';
 import { wiltClock, wiltDraws, wiltRace } from './eval';
 import { chooseAiAction, chooseAiActionTraced } from './index';
 
@@ -139,6 +139,61 @@ describe("K1-02: attacks and blocks play around the other side's public Spurs", 
     expect(a.type).toBe('declareBlockers');
     if (a.type !== 'declareBlockers') return;
     expect(worstAfterSpur(f.state, f.who, a.blocks).thicketLostToSpur, JSON.stringify(a.blocks)).toBe(false);
+  });
+});
+
+describe('K1-03: the default Rake never wastes damage on an Everlasting blocker (R-K7, main-session ruling A)', () => {
+  /**
+   * The AI's Kilnborn Shaman (4/4) attacks; the human blocks with Paid in Advance (3/3, cost 2)
+   * and Ashfoot Newt (2/2, cost 1), then Spurs The Gong That Holds at Brink: Paid in Advance
+   * gains Everlasting this turn. The AI never sets a Rake, so the default Rake decides.
+   */
+  function gongThicket() {
+    const deck = Array.from({ length: 10 }, () => 'kindle_newt');
+    const s0 = build({
+      active: 'enemy',
+      phase: 'main1',
+      turn: 8,
+      enemy: { deck, life: 20, shrines: ['shrine_ember'], spirits: ['kilnborn_shaman'] },
+      player: {
+        deck,
+        life: 20,
+        shrines: Array.from({ length: 6 }, () => 'shrine_stone'),
+        spirits: ['pactbound_shadow', 'kindle_newt'],
+        // A second Gong keeps an option in the human's hand, so they hold a say at Brink once the first has unfurled.
+        talismans: ['bd_the_gong_that_holds', 'bd_the_gong_that_holds'],
+      },
+    });
+    const shaman = uidIn(s0, 'enemy', 'spirits', 'kilnborn_shaman');
+    const shadow = uidIn(s0, 'player', 'spirits', 'pactbound_shadow');
+    const newt = uidIn(s0, 'player', 'spirits', 'kindle_newt');
+    const gong = uidIn(s0, 'player', 'talismans', 'bd_the_gong_that_holds');
+    let x = applyAction(s0, { type: 'goToCombat', player: 'enemy' }, { assumePass: 'player' });
+    x = applyAction(x, { type: 'declareAttackers', player: 'enemy', attackers: [shaman] }, { assumePass: 'player' });
+    // The real flow for the enemy seat (no assumePass for it): it passes on its own at Brink.
+    x = applyAction(x, { type: 'declareBlockers', player: 'player', blocks: { [shadow]: shaman, [newt]: shaman } });
+    x = applyAction(x, { type: 'spur', player: 'player', uid: gong, index: 0, target: { kind: 'spirit', uid: shadow } });
+    return { x, shaman, shadow, newt };
+  }
+
+  it('kills the Newt instead of putting all 4 damage on Paid in Advance', () => {
+    let { x, shaman, shadow, newt } = gongThicket();
+    const trail: string[] = [];
+    for (let guard = 0; x.phase === 'brink' && x.priority === 'player' && guard < 6; guard++) {
+      if (x.bud.length === 0) {
+        trail.push(`default Rake ${JSON.stringify(defaultRake(x, shaman))}`);
+        // Paid in Advance has Everlasting now: no damage goes on it while the Newt can take it.
+        expect(defaultRake(x, shaman)).toEqual({ blockers: { [shadow]: 0, [newt]: 4 }, toPlayer: 0 });
+        // The AI's combat model splits the same way.
+        expect(thicketClash(unitOf(x, shaman), [unitOf(x, shadow), unitOf(x, newt)]).blockersDie).toEqual([false, true]);
+      }
+      x = applyAction(x, { type: 'pass', player: 'player' });
+    }
+    expect(trail.length, 'the Gong unfurled and the human held the say at Brink').toBeGreaterThan(0);
+    expect(findSpirit(x, newt), trail.join('\n')).toBeUndefined();
+    expect(findSpirit(x, shadow)).toBeDefined();
+    expect(findSpirit(x, shadow)!.damage).toBe(0);
+    expect(findSpirit(x, shaman)).toBeUndefined(); // 3 + 2 damage on a 4/4
   });
 });
 

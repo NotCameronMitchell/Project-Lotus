@@ -375,6 +375,15 @@ describe('R-K6: rakeMatters', () => {
     t = thicket('blight_vine', ['big_oak', 'big_oak']);
     expect(rakeMatters(t.s, t.a)).toBe(false); // Blightsting: 1 + 1 ≤ 3
   });
+
+  it('leaves blockers with Everlasting out of the sum: they can never be killed (K1-03)', () => {
+    let t = thicket('cinder_pup', ['pebble', 'ever_golem']);
+    expect(rakeMatters(t.s, t.a)).toBe(false); // 1 ≤ 2: the Pebble dies whatever the split
+    t = thicket('cinder_pup', ['moss_bear', 'pebble', 'ever_golem']);
+    expect(rakeMatters(t.s, t.a)).toBe(true); // 3 + 1 > 2
+    t = thicket('big_oak', ['ever_golem', 'ever_golem']);
+    expect(rakeMatters(t.s, t.a)).toBe(false);
+  });
 });
 
 describe('R-K7: defaultRake', () => {
@@ -412,6 +421,39 @@ describe('R-K7: defaultRake', () => {
     // Nobody dies, all Nettle: the costliest survivor.
     t = thicket('pebble', ['thorn_hedge', 'x_cost3n']);
     expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1 });
+  });
+
+  it('Everlasting (K1-03): in no kill set; the leftover goes on it only when no other blocker can take it', () => {
+    // Power 2 vs Ever Golem (cost 3, lethal 2) and a Pebble: the Golem can't fall, so the Pebble dies.
+    let t = thicket('cinder_pup', ['ever_golem', 'pebble']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 2 });
+    let end = passAll(t.s);
+    expect(alive(end, 'enemy')).toEqual(['ever_golem']);
+    expect(dmg(end, t.bs[0])).toBe(0);
+    // Everlasting granted this turn counts the same: it is read when damage is dealt.
+    t = thicket('cinder_pup', [{ defId: 'x_cost3', tempKeywords: ['everlasting'] }, 'pebble']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 2 });
+    // Nobody can die: the leftover goes on a survivor without Everlasting, Nettle or not.
+    t = thicket('pebble', ['ever_golem', 'stone_wall']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1 });
+    t = thicket('pebble', ['ever_golem', 'thorn_hedge']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1 });
+    // Only Everlasting blockers: the costliest, then battlefield order.
+    t = thicket('pebble', ['ever_moth', 'ever_golem', 'ever_golem']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1, [t.bs[2]]: 0 });
+  });
+
+  it('Everlasting with Overgrow: it takes its lethal only on the way to the player (R-K4, K1-03)', () => {
+    // 5 vs Ever Golem (2) and a Pebble (1): the Pebble dies, the Golem takes 2, the player 2.
+    let t = thicket('thorn_boar', ['ever_golem', 'pebble']);
+    expect(defaultRake(t.s, t.a)).toEqual({ blockers: { [t.bs[0]]: 2, [t.bs[1]]: 1 }, toPlayer: 2 });
+    expect(passAll(t.s).players.enemy.life).toBe(18);
+    // 5 vs Ever Golem (2) and a Moss Bear (3): nothing can reach the player, so nothing goes on the Golem.
+    t = thicket('thorn_boar', ['ever_golem', 'moss_bear']);
+    expect(defaultRake(t.s, t.a)).toEqual({ blockers: { [t.bs[0]]: 0, [t.bs[1]]: 5 }, toPlayer: 0 });
+    const end = passAll(t.s);
+    expect(end.players.enemy.life).toBe(20);
+    expect(alive(end, 'enemy')).toEqual(['ever_golem']);
   });
 
   it('more than 8 blockers: greedy by cost', () => {

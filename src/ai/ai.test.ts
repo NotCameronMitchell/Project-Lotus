@@ -5,7 +5,7 @@ import { applyAction, createDuel, ELEMENTS, validateAction, whoMustAct } from '.
 import type { Action, AiStyle, ApplyOptions, CardDef, DuelState, Element, PlayerId, TargetRef } from '../engine';
 import { Rng } from '../engine/rng';
 import { build, spiritRef, uidIn, type BuildSpec } from '../engine/testkit';
-import { clash, type Unit } from './combat';
+import { clash, modelRake, thicketClash, type Unit } from './combat';
 import { evaluate, guaranteedDamage, makeCtx } from './eval';
 import { aiFaults, chooseAiAction, chooseAiActionTraced, type AiTrace } from './index';
 import { playDuel } from './selfplay';
@@ -627,6 +627,20 @@ describe('AI combat model (v0.2 keywords)', () => {
     // Overgrow through a quick kill: everything left goes to the player in the second step.
     expect(clash(unit(3, 3, { overgrow: true }), unit(1, 1)).excess).toBe(2);
     expect(clash(unit(3, 3, { overgrow: true, twin: true }), unit(1, 1)).excess).toBe(2 + 3);
+  });
+
+  it('models the default Rake with Everlasting blockers in no kill set (R-K7, K1-03)', () => {
+    // A 4/4 into an Everlasting 3/3 (cost 2) and a 2/2 (cost 1): the 2/2 falls, not a wasted 4 on the 3/3.
+    const ever = unit(3, 3, { ever: true, cost: 2 });
+    const newt = unit(2, 2, { cost: 1 });
+    expect(modelRake(4, [3, 2], [ever, newt], false)).toEqual({ split: [0, 4], toPlayer: 0 });
+    expect(thicketClash(unit(4, 4), [ever, newt]).blockersDie).toEqual([false, true]);
+    // Overgrow: the Everlasting blocker takes its lethal only when the player gets the rest.
+    expect(modelRake(6, [3, 2], [ever, newt], true)).toEqual({ split: [3, 2], toPlayer: 1 });
+    expect(modelRake(5, [3, 2], [ever, newt], true)).toEqual({ split: [0, 5], toPlayer: 0 });
+    // Only when no other blocker can take it does the leftover go on it.
+    expect(modelRake(1, [3, 4], [ever, unit(0, 4, { cost: 1, thorns: true })], false)).toEqual({ split: [0, 1], toPlayer: 0 });
+    expect(modelRake(1, [3], [ever], false)).toEqual({ split: [1], toPlayer: 0 });
   });
 
   it('guaranteed damage counts Shears twice and Phantom/Looming past blockers that cannot block them', () => {

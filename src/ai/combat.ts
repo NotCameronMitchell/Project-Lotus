@@ -107,28 +107,35 @@ export interface ThicketClash {
 const RAKE_EXACT = 8;
 
 /**
- * The model of the engine's default Rake (R-K7) on units: the subset of blockers whose total
- * lethal fits the attacker's power with the highest total card cost (ties: more killed, fewer
- * Nettle blockers, earlier in the list) gets lethal; the rest goes to the player if Overgrow
- * allows (every blocker got lethal), else onto a dying blocker (non-Nettle first), else onto
- * the costliest survivor (non-Nettle first). Returns the damage per blocker and to the player.
+ * The model of the engine's default Rake (R-K7) on units. Everlasting blockers can't be killed,
+ * so they are in no kill set (K1-03). Among the others, the subset whose total lethal fits the
+ * attacker's power with the highest total card cost (ties: more killed, fewer Nettle blockers,
+ * earlier in the list) gets lethal; the rest goes to the player if Overgrow allows (every other
+ * blocker got lethal, and more is left than the Everlasting blockers' lethal, which they take
+ * first), else onto a dying blocker (non-Nettle first), else onto the costliest survivor without
+ * Everlasting (non-Nettle first), else onto an Everlasting blocker (the same order). Returns the
+ * damage per blocker and to the player.
  */
 export function modelRake(power: number, lethal: readonly number[], blockers: readonly Unit[], overgrow: boolean): { split: number[]; toPlayer: number } {
   const n = blockers.length;
   const split = new Array<number>(n).fill(0);
   if (power <= 0 || n === 0) return { split, toPlayer: 0 };
   const cost = (i: number) => blockers[i].cost ?? 0;
+  const mortal = blockers.map((_, i) => i).filter((i) => !blockers[i].ever);
+  const ever = blockers.map((_, i) => i).filter((i) => blockers[i].ever);
+  const m = mortal.length;
   let chosen: number[] = [];
-  if (n <= RAKE_EXACT) {
+  if (m <= RAKE_EXACT) {
     let bestKey: number[] | null = null;
-    for (let mask = 0; mask < 1 << n; mask++) {
+    for (let mask = 0; mask < 1 << m; mask++) {
       let need = 0;
       let c = 0;
       let k = 0;
       let thorns = 0;
       const idx: number[] = [];
-      for (let i = 0; i < n; i++) {
-        if (!(mask & (1 << i))) continue;
+      for (let j = 0; j < m; j++) {
+        if (!(mask & (1 << j))) continue;
+        const i = mortal[j];
         need += lethal[i];
         c += cost(i);
         k++;
@@ -156,7 +163,7 @@ export function modelRake(power: number, lethal: readonly number[], blockers: re
     }
   } else {
     let left = power;
-    const order = blockers.map((_, i) => i).sort((x, y) => cost(y) - cost(x) || x - y);
+    const order = mortal.slice().sort((x, y) => cost(y) - cost(x) || Number(blockers[x].thorns) - Number(blockers[y].thorns) || x - y);
     for (const i of order) {
       if (lethal[i] <= left) {
         chosen.push(i);
@@ -171,12 +178,15 @@ export function modelRake(power: number, lethal: readonly number[], blockers: re
   }
   let toPlayer = 0;
   if (left > 0) {
-    if (overgrow && chosen.length === n) toPlayer = left;
-    else {
+    const everLethal = ever.reduce((t, i) => t + lethal[i], 0);
+    if (overgrow && chosen.length === m && left > everLethal) {
+      for (const i of ever) split[i] = lethal[i];
+      toPlayer = left - everLethal;
+    } else {
+      const byNettleThenCost = (x: number, y: number) => Number(blockers[x].thorns) - Number(blockers[y].thorns) || cost(y) - cost(x) || x - y;
       const dying = chosen.slice().sort((x, y) => Number(blockers[x].thorns) - Number(blockers[y].thorns) || x - y)[0];
-      const survivors = blockers.map((_, i) => i).filter((i) => !chosen.includes(i));
-      const pick =
-        dying ?? survivors.sort((x, y) => Number(blockers[x].thorns) - Number(blockers[y].thorns) || cost(y) - cost(x) || x - y)[0];
+      const survivors = mortal.filter((i) => !chosen.includes(i)).sort(byNettleThenCost);
+      const pick = dying ?? survivors[0] ?? ever.slice().sort(byNettleThenCost)[0];
       if (pick !== undefined) split[pick] += left;
     }
   }
