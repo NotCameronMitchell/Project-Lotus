@@ -85,6 +85,21 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
   }),
   /**
+   * Spur gems on compact tiles (fix-p6): your main phase with ten spirits, every other one Where
+   * the Bees Winter (a Spur), so at 360 the field goes compact and each gem's 44 px pad sits a
+   * few px below its tile's middle. A tap on a tile's middle chooses it as an attacker; a tap
+   * on the gem opens its Spur.
+   */
+  compactGems: () => ({
+    player: {
+      hand: [],
+      shrines: shrines('shrine_bloom', 1),
+      deck: deckOf('shrine_bloom'),
+      spirits: Array.from({ length: 10 }, (_, i) => (i % 2 ? 'mistveil_swan' : 'bd_where_the_bees_winter')),
+    },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  /**
    * Readability (WP-15): your main phase with an 11-card hand (LR-02: the fan compresses into
    * strips with 14 px pips and 12 px name tabs; the thumb-peek), an exhausted spirit that bows
    * (LR-04), one that just arrived (FC-20), two of a kind (LR-06's index dot), long names on the

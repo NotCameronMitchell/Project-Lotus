@@ -98,6 +98,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       'slipIn',
       'spur',
       'talismanGem',
+      // fix-p6
+      'compactGems',
       'tillDawn',
       'lightSleep',
       'autoEnd',
@@ -422,6 +424,45 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('sheet-close'));
     await page.locator('.overlay').waitFor({ state: 'detached' });
     log(`  ${this.tag} talisman gems: chips keep ${withGem.map((x) => `${x.free}`).join('/')} px to tap beside 44 px gems`);
+  }
+
+  /**
+   * fix-p6: Spur gems on compact tiles. Chrome's touch adjustment hands a tap to the innermost
+   * element with a tap handler near the finger; the gem sat inside the tile's handler, and on a
+   * compact tile its 44 px pad starts a few px below the tile's middle, so the 360 tap-bot's taps
+   * opened Spur popovers instead of choosing attackers. In the declaration, a tap on each tile's
+   * middle chooses it (all ten, no popover); a tap on a gem still opens its Spur.
+   */
+  async compactGemsScene() {
+    const { page } = this;
+    await this.load('compactGems');
+    const field = this.byTestId('field-player');
+    await field.locator('[data-testid="spur-gem"]').first().waitFor();
+    const layout = await field.getAttribute('data-layout');
+    const uids = await field.locator('[data-testid="spirit"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-uid')));
+    const gap = await field.evaluate((f) => {
+      const gem = f.querySelector('[data-testid="spur-gem"]');
+      const tile = gem.closest('[data-testid="spirit"]').getBoundingClientRect();
+      return Math.round(gem.getBoundingClientRect().top - (tile.top + tile.height / 2));
+    });
+    if (uids.length !== 10) fail(`${this.tag}: expected 10 spirits on your field, saw ${uids.length}`);
+    const { duel } = await this.info();
+    await this.goToCombat(duel);
+    await page.locator('.duel-screen.is-choosing-attack').waitFor({ timeout: 15_000 });
+    for (const uid of uids) {
+      await this.tap(field.locator(`[data-testid="spirit"][data-uid="${uid}"]`));
+      if (await this.visible(this.byTestId('spur-popover'))) {
+        fail(`${this.tag}: a tap on the middle of a tile (layout ${layout}, its gem ${gap} px below the middle) opened the Spur popover instead of choosing the attacker`);
+      }
+    }
+    const chosen = await field.locator('[data-testid="spirit"].is-attacking').count();
+    if (chosen !== uids.length) fail(`${this.tag}: tapping all ${uids.length} tiles chose ${chosen} attackers (layout ${layout})`);
+    await this.tap(field.locator('[data-testid="spur-gem"]').first());
+    await this.byTestId('spur-popover').waitFor({ timeout: 5_000 });
+    await this.shot('compact-gems');
+    await this.tap(this.byTestId('spur-popover').locator('button', { hasText: 'Close' }));
+    await this.byTestId('spur-popover').waitFor({ state: 'detached', timeout: 5_000 });
+    log(`  ${this.tag} compact gems: layout ${layout}, a gem ${gap} px below its tile's middle; ${chosen} of ${uids.length} tiles chosen by a tap on the middle, the gem opens its Spur`);
   }
 
   /** Till dawn (5.8, R-P8): no wake, no alert, no haptic through his turn. */

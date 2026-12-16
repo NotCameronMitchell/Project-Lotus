@@ -169,6 +169,17 @@ export function sameTileProps(p: SpiritTileProps, n: SpiritTileProps): boolean {
 
 export const SpiritTile = memo(SpiritTileView, sameTileProps);
 
+/**
+ * The tile's body listens for taps too, though it does nothing with them (the click bubbles to
+ * the tile's own handler). Chrome's touch adjustment hands a tap to the innermost element with
+ * a tap handler near the finger, and skips any element that holds another one. The tile's
+ * handlers sit on its root, which holds the Spur gem, so on a compact tile (48-54 px tall,
+ * the gem's 44 px pad 3-6 px below its middle) a tap on the middle went to the gem: the Spur
+ * popover opened instead of choosing the attacker (the 360 smoke's tap-bot, fix-p6). With a
+ * handler on the body, a tap on the body stays on the tile and a tap on the gem still opens it.
+ */
+const TILE_BODY_TAP = () => {};
+
 function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onGem, dup, compact }: SpiritTileProps) {
   const def = view.def;
   const shownT = view.toughness - view.damage;
@@ -253,6 +264,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
         key={ui.shake ? `shake-${ui.shake}` : 'still'}
         class={`spirit-pulse ${pulse ? `fx-${pulse.cls}` : ''} ${ui.shake ? 'fx-refuse' : ''}`}
         style={pulse ? ({ '--fx-delay': `${pulse.delay}ms` } as JSX.CSSProperties) : undefined}
+        onClick={ghost ? undefined : TILE_BODY_TAP}
       >
         <div
           class={`spirit-shake ${hit ? 'fx-hit' : ''}`}

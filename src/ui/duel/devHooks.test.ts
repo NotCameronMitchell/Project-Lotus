@@ -200,4 +200,22 @@ describe('P6 gate scene fixtures', () => {
     expect([buffed.tempPower, buffed.tempToughness]).toEqual([1, 1]);
     expect(blockReason(s, swan, s.combat!.attackers[0])).toBeNull();
   });
+
+  // fix-p6: on a compact tile a tap on its middle went to its Spur gem (the 360 smoke's tap-bot
+  // chose 0 of 5 attackers). The smoke scene `compactGems` taps every tile in the declaration.
+  it('compactGems: after Rustle you declare, all ten can attack and every Bees shows a ready gem', () => {
+    let s = build({ seed: 7, ...fixtureSpec('compactGems')! });
+    expect(s.active).toBe('player');
+    expect(s.players.player.spirits).toHaveLength(10);
+    const bees = s.players.player.spirits.filter((x) => x.defId === 'bd_where_the_bees_winter').map((x) => x.uid);
+    expect(bees).toHaveLength(5);
+    s = applyAction(s, { type: 'goToCombat', player: 'player' }, LIGHT);
+    for (let i = 0; i < 4 && s.phase !== 'declareAttackers'; i++) s = applyAction(s, { type: 'pass', player: whoMustAct(s)! }, LIGHT);
+    expect(s.phase).toBe('declareAttackers');
+    expect(whoMustAct(s)).toBe('player');
+    const all = s.players.player.spirits.map((x) => x.uid);
+    expect(plannedAttackers(s, all)).toEqual(all);
+    const gems = spurGems(s);
+    for (const uid of bees) expect(gems.get(uid)?.state).toBe('ready');
+  });
 });
