@@ -298,7 +298,9 @@ describe('the same duel with the AI in the worker or in-thread (PF-01)', () => {
 
   it('worker, in-thread, and a worker that fails halfway play the same duel', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const seed = 4242;
+    // A duel of more than 40 decisions, so the worker fails halfway (4242 gave one of 37 once the
+    // decks grew to 40 cards, WP-21).
+    const seed = 4244;
     const a = OPPONENTS[0].id;
     const b = OPPONENTS[2].id;
     const viaWorker = new AiClient({ factory: fakeFactory().make });
