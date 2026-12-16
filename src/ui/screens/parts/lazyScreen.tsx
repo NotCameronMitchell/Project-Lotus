@@ -6,13 +6,15 @@
  * App preloads all of them at the first idle moment after start, and a
  * navigation waits (briefly) for its screen's chunk before it renders, so a
  * screen never flashes a placeholder in practice. A chunk that fails to load
- * shows a Try again panel and offers the update toast: online, a missing chunk
- * means a new version replaced this one (FC-08).
+ * shows a panel with Try again and Back to home (an installed app has no browser
+ * Back), and offers the update toast: online, a missing chunk means a new version
+ * replaced this one (FC-08). The panel sits below the toast while it shows.
  */
 import { h } from 'preact';
 import type { ComponentType, JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { chunkFailed } from './appUpdate';
+import { actions } from '../../store';
+import { chunkFailed, onUpdateChange, updateState } from './appUpdate';
 
 export interface LazyScreen<P extends object> {
   (props: P): JSX.Element;
@@ -27,7 +29,39 @@ export const LOAD_FAILED_COPY = {
   title: 'This part of the garden didn’t load',
   sub: 'Check your connection, then try again. Your progress is saved.',
   retry: 'Try again',
+  home: 'Back to home',
 } as const;
+
+/** Whether the update toast shows (the failure panel then sits below it). */
+function useUpdateToast(): boolean {
+  const [ready, setReady] = useState(() => updateState().ready);
+  useEffect(() => {
+    setReady(updateState().ready);
+    return onUpdateChange(() => setReady(updateState().ready));
+  }, []);
+  return ready;
+}
+
+/**
+ * The panel a screen shows when its code didn't load (a lazy screen, the duel board): what
+ * happened, Try again, and Back to home (Home is in the main bundle, so it always opens). While
+ * the update toast shows, the panel moves down below it (P6-PROD-02).
+ */
+export function LoadFailedPanel({ title, sub, onRetry, testId }: { title: string; sub: string; onRetry: () => void; testId: string }) {
+  const underToast = useUpdateToast();
+  return (
+    <div class={`panel error-panel load-failed stack ${underToast ? 'is-under-toast' : ''}`} data-testid={testId}>
+      <div class="h2">{title}</div>
+      <p class="small muted">{sub}</p>
+      <button type="button" class="btn btn-primary btn-md" onClick={onRetry} data-testid="load-failed-retry">
+        <span class="btn-label">{LOAD_FAILED_COPY.retry}</span>
+      </button>
+      <button type="button" class="btn btn-ghost btn-md" onClick={() => actions.navigate('home')} data-testid="load-failed-home">
+        <span class="btn-label">{LOAD_FAILED_COPY.home}</span>
+      </button>
+    </div>
+  );
+}
 
 /** A screen whose code comes from `load` (a dynamic import). */
 export function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>): LazyScreen<P> {
@@ -70,20 +104,15 @@ export function lazyScreen<P extends object>(load: () => Promise<ComponentType<P
     if (failed)
       return (
         <div class="screen" data-testid="screen-load-failed">
-          <div class="panel error-panel stack">
-            <div class="h2">{LOAD_FAILED_COPY.title}</div>
-            <p class="small muted">{LOAD_FAILED_COPY.sub}</p>
-            <button
-              type="button"
-              class="btn btn-primary btn-md"
-              onClick={() => {
-                setFailed(false);
-                setAttempt((n) => n + 1);
-              }}
-            >
-              <span class="btn-label">{LOAD_FAILED_COPY.retry}</span>
-            </button>
-          </div>
+          <LoadFailedPanel
+            title={LOAD_FAILED_COPY.title}
+            sub={LOAD_FAILED_COPY.sub}
+            testId="load-failed-panel"
+            onRetry={() => {
+              setFailed(false);
+              setAttempt((n) => n + 1);
+            }}
+          />
         </div>
       );
     return <div class="screen screen-loading" aria-busy="true" />;

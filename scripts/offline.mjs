@@ -13,6 +13,8 @@
  *    every screen (Home, Settings, Lotus Tree, Herbarium, Sowing, the deck,
  *    the ladder, a duel, the Harvest and the run's end). Every JS file in the
  *    manifest imports offline and the AI worker starts offline.
+ *    Then, with no worker, a missing Herbarium or duel-board chunk online shows
+ *    a failure panel with Back to home below the update toast (P6-PROD-02).
  * 4. Serves B on the same address and asks the page for an update check: the
  *    new worker installs and waits, the update toast appears, Refresh reloads
  *    into B. Then B works offline too, and A's cache is gone.
@@ -182,6 +184,65 @@ class OfflineCheck {
     }, stages);
   }
 
+  /**
+   * P6-PROD-02: a screen's chunk is missing online (a stale tab after a deploy), at 360×640 with
+   * no service worker to serve it. The Herbarium's lazy screen and the duel board each show a
+   * failure panel with Back to home (an installed app has no browser Back), both raise the update
+   * toast (Refresh is what fixes a stale tab), and the toast covers none of the panel.
+   */
+  async missingChunks() {
+    const context = await this.browser.newContext({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    const cases = [
+      {
+        chunk: 'CodexScreen',
+        panel: 'load-failed-panel',
+        go: (page) => page.evaluate(() => window.__lotus.store.actions.navigate('codex')),
+      },
+      {
+        chunk: 'DuelBoard',
+        panel: 'duel-load-failed',
+        go: async (page) => {
+          await page.getByTestId('new-run').tap();
+          await page.getByTestId('draft-screen').waitFor({ timeout: SCREEN_TIMEOUT_MS });
+          if ((await this.advanceTo(page, ['ladder'])) !== 'ladder') fail('the run never reached the ladder');
+          await page.evaluate(() => window.__lotus.store.actions.startDuel());
+        },
+      },
+    ];
+    try {
+      for (const c of cases) {
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(err.message));
+        await page.route(new RegExp(`/assets/${c.chunk}-[^/]*\\.js$`), (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'gone' }));
+        await page.goto(this.url, { waitUntil: 'load' });
+        await page.getByTestId('home-screen').waitFor({ timeout: SCREEN_TIMEOUT_MS });
+        await c.go(page);
+        await page.getByTestId(c.panel).waitFor({ state: 'visible', timeout: SCREEN_TIMEOUT_MS });
+        await page.getByTestId('update-toast').waitFor({ state: 'visible', timeout: SCREEN_TIMEOUT_MS });
+        await page.waitForTimeout(500);
+        const geo = await page.evaluate((id) => {
+          const toast = document.querySelector('[data-testid="update-toast"]').getBoundingClientRect();
+          const panel = document.querySelector(`[data-testid="${id}"]`);
+          const parts = [...panel.querySelectorAll('.h2, p, button')].map((el) => ({ text: el.textContent.trim(), r: el.getBoundingClientRect() }));
+          return {
+            covered: parts.filter((x) => x.r.top < toast.bottom && x.r.bottom > toast.top && x.r.left < toast.right && x.r.right > toast.left).map((x) => x.text),
+            home: !!panel.querySelector('[data-testid="load-failed-home"]'),
+          };
+        }, c.panel);
+        if (!geo.home) fail(`a missing ${c.chunk} chunk: the failure panel has no Back to home`);
+        if (geo.covered.length) fail(`a missing ${c.chunk} chunk: the update toast covers the failure panel's ${JSON.stringify(geo.covered)}`);
+        await page.getByTestId('load-failed-home').tap();
+        await page.getByTestId('home-screen').waitFor({ timeout: SCREEN_TIMEOUT_MS });
+        if (errors.length) fail(`a missing ${c.chunk} chunk: page errors:\n  ${errors.join('\n  ')}`);
+        log(`  online, ${c.chunk} chunk missing: the failure panel sits below the update toast, Back to home works ✓`);
+        await page.close();
+      }
+    } finally {
+      await context.close();
+    }
+  }
+
   /** Every route and screen, each a first visit with the network off. */
   async walkOffline(files, workers) {
     const u = this.url;
@@ -338,6 +399,7 @@ async function main() {
     if (await first.getByTestId('update-toast').count()) fail('the first install showed the update toast');
     await first.close();
     check.checkErrors('online A');
+    await check.missingChunks();
 
     // 2. Offline: the server is gone and the network is off.
     stopPreview(server);

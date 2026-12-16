@@ -5,8 +5,8 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import type { FunctionComponent } from 'preact';
-import { Button } from '../components/Button';
-import { actions } from '../store';
+import { chunkFailed } from './parts/appUpdate';
+import { LOAD_FAILED_COPY, LoadFailedPanel } from './parts/lazyScreen';
 
 type BoardModule = { DuelBoardScreen: FunctionComponent };
 
@@ -43,7 +43,12 @@ export function DuelScreen() {
     let live = true;
     loadDuelBoard().then(
       (m) => live && setMod(m),
-      () => live && setFailed(true),
+      (err: unknown) => {
+        // Online, a missing board chunk means a new version replaced this one: offer Refresh
+        // (FC-08, P6-PROD-02), as a lazy screen's failure does.
+        chunkFailed(err);
+        if (live) setFailed(true);
+      },
     );
     return () => {
       live = false;
@@ -53,16 +58,12 @@ export function DuelScreen() {
   return (
     <div class="screen screen-fixed duel-loading" data-testid="duel-loading" aria-busy={failed ? undefined : 'true'}>
       {failed && (
-        <div class="panel stack" style={{ margin: '24px 16px' }}>
-          <div class="h2">The duel didn't load</div>
-          <p class="small muted">Check your connection, then try again.</p>
-          <Button variant="primary" onClick={() => setFailed(false)}>
-            Try again
-          </Button>
-          <Button variant="ghost" onClick={() => actions.navigate('home')}>
-            Back to home
-          </Button>
-        </div>
+        <LoadFailedPanel
+          title="The duel didn’t load"
+          sub={LOAD_FAILED_COPY.sub}
+          testId="duel-load-failed"
+          onRetry={() => setFailed(false)}
+        />
       )}
     </div>
   );

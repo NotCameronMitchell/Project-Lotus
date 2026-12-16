@@ -1959,3 +1959,13 @@ button.kw-chip {
 .error-panel {
   margin: 24px 16px;
 }
+
+/* A screen whose code didn't load (lazyScreen.tsx): clear of the notch, and below the update
+   toast (top 64 px + safe top, up to two lines tall) while it shows (P6-PROD-02). */
+.load-failed {
+  margin-top: calc(24px + var(--safe-top));
+}
+
+.load-failed.is-under-toast {
+  margin-top: calc(140px + var(--safe-top));
+}
