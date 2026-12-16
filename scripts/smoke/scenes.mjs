@@ -163,6 +163,25 @@ export class Scenes extends DuelBots(SmokeBase) {
   // ---- helpers ---------------------------------------------------------------
 
   /**
+   * Close V1: no Thicket (its blocker fan or its chip) covers a spirit's name. The chip hangs
+   * below its tile; it used to hide "Bison" in "Scorchhorn Bison".
+   */
+  async thicketsOverNames() {
+    return this.page.evaluate(() => {
+      const hit = (a, b) => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+      const names = [...document.querySelectorAll('[data-testid="spirit-name"]')].map((n) => ({ text: n.textContent, r: n.getBoundingClientRect() }));
+      const out = [];
+      for (const part of document.querySelectorAll('[data-testid="thicket-chip"], .thicket-fan-card, .thicket-fan-more')) {
+        const r = part.getBoundingClientRect();
+        for (const n of names) {
+          if (hit(r, n.r)) out.push(`${part.className} (${Math.round(r.top)}–${Math.round(r.bottom)}) over "${n.text}" (${Math.round(n.r.top)}–${Math.round(n.r.bottom)})`);
+        }
+      }
+      return out;
+    });
+  }
+
+  /**
    * Wait (up to `ms`) until the duel's effects timeline has played (`data-settled`), so the
    * cues still pending from the last moment fire before the next fixture replaces the duel.
    */
@@ -1308,6 +1327,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       }).length,
     );
     if (badges) fail(`${this.tag}: ${badges} pair badges sit outside their tiles (LR-10)`);
+    const named = await this.thicketsOverNames();
+    if (named.length) fail(`${this.tag}: a Thicket covers a spirit's name: ${named.join('; ')}`);
     await this.checkSurface('[data-testid="field-enemy"], [data-testid="field-player"]', `the Thicket at ${this.tag}`);
     await this.shot('thicket');
     // Unassign the Stalker (a tap), then join it again.
@@ -1360,6 +1381,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     const rakeChip = this.byTestId('rake-chip');
     await rakeChip.waitFor({ timeout: 5_000 });
     await this.checkDuelBars(`Brink with the Rake chip at ${this.tag}`);
+    const rakeNamed = await this.thicketsOverNames();
+    if (rakeNamed.length) fail(`${this.tag}: the Thicket on your Wyrm covers a name: ${rakeNamed.join('; ')}`);
     await this.shot('rake-brink');
     await this.controlReady(rakeChip);
     await this.tap(rakeChip);
@@ -1930,6 +1953,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       return out;
     });
     if (hidden.length) fail(`${this.tag}: a Thicket chip is painted under another tile: ${hidden.join('; ')}`);
+    const edgeNamed = await this.thicketsOverNames();
+    if (edgeNamed.length) fail(`${this.tag}: a Thicket at the row's end covers a name: ${edgeNamed.join('; ')}`);
     const over = await this.horizontalOverflow();
     if (over.page > 0 || over.screen > 0) fail(`${this.tag}: the duel scrolls sideways with Thickets at the row's ends (${JSON.stringify(over)})`);
     await this.checkDuelBars(`Thickets at a row's ends at ${this.tag}`);

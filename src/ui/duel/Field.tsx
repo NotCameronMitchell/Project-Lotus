@@ -366,7 +366,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
           </span>
           <span class="thicket-chip" data-testid="thicket-chip" data-text={ui.thicket.chip}>
             <span class="thicket-chip-top">
-              <BrambleIcon />×{ui.thicket.count}
+              <BrambleIcon size={12} />×{ui.thicket.count}
             </span>
             <span class="thicket-chip-vs">
               {ui.thicket.power} vs {ui.thicket.toughness}

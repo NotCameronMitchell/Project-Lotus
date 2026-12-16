@@ -5000,10 +5000,11 @@
   white-space: nowrap;
 }
 
-/* It hangs off the tile's lower edge: an enemy attacker's just above the phase bar (the tile is
-   lifted over it), yours below the tile, clear of the bar it sits under. */
+/* It hangs just below the tile, clear of the name (Close V1: it covered "Bison" in "Scorchhorn
+   Bison"): an enemy attacker's between his row and the phase bar (the tile is lifted over the
+   bar, which it may touch at 360x640), yours below the tile, clear of the bar it sits under. */
 .spirit .thicket {
-  bottom: -16px;
+  top: 100%;
 }
 
 .thicket-fan {
@@ -5013,8 +5014,8 @@
 
 .thicket-fan-card {
   position: relative;
-  width: 20px;
-  height: 24px;
+  width: 16px;
+  height: 20px;
   overflow: hidden;
   border-radius: 5px;
   border: 1.5px solid rgba(255, 255, 255, 0.85);
@@ -5023,7 +5024,7 @@
 }
 
 .thicket-fan-card + .thicket-fan-card {
-  margin-left: -9px;
+  margin-left: -7px;
 }
 
 .thicket-fan-card:nth-child(1) {
@@ -5051,15 +5052,18 @@
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
+/* Two tight lines (12 px each): the Thicket stays narrower than a tile of a three-tile row and only
+   26 px tall, so it hangs below the tile and, at 360x640, over just the phase bar's top edge
+   (Close V1). */
 .thicket-chip {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  padding: 1px 6px;
+  padding: 0 5px;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 900;
-  line-height: 1.15;
+  line-height: 1;
   color: #e9ffd9;
   background: rgba(28, 52, 30, 0.95);
   border: 1px solid rgba(150, 230, 120, 0.85);
