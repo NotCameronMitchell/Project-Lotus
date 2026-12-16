@@ -597,7 +597,12 @@ export type GameEvent =
   /** Fires when the item buds (plan R-B6). */
   | { type: 'cast'; player: PlayerId; uid: string; defId: string; target?: TargetRef }
   /** `fromUid`: the hand uid, when the spirit arrived with a fresh uid (R-B4). */
-  | { type: 'spiritArrived'; player: PlayerId; uid: string; defId: string; fromUid?: string }
+  /**
+   * `offMain`: it arrived outside its owner's main phase, exactly R-W3's test
+   * `!(phase ∈ {main1, main2} && resume === null && active === owner)`, so the owner's Dawn say
+   * counts as outside (the UI's "Blown in!" banner, 5.3).
+   */
+  | { type: 'spiritArrived'; player: PlayerId; uid: string; defId: string; fromUid?: string; offMain?: boolean }
   | { type: 'attack'; player: PlayerId; attackers: string[] }
   | { type: 'block'; player: PlayerId; blocks: Record<string, string> }
   /**

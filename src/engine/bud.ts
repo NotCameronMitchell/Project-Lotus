@@ -22,6 +22,7 @@ import {
   killSpirits,
   loseLife,
   newSpirit,
+  offMain,
   refLabel,
   resolveEffects,
   settle,
@@ -897,7 +898,7 @@ function unfurlCard(ctx: Ctx, item: BudItem, card: CardInstance): void {
     }
     ps.hasCastSpirit = true;
     ps.spirits.push(sp);
-    ctx.emit({ type: 'spiritArrived', player: p, uid, defId: card.defId, fromUid: card.uid });
+    ctx.emit({ type: 'spiritArrived', player: p, uid, defId: card.defId, fromUid: card.uid, offMain: offMain(st, p) });
     // Its arrival ability (with the cast-time aim, R-G4), then allyArrive: they bud together (R-B4, R-G3).
     queueArrive(ctx, p, uid, card.defId, item.target);
     queueAllyArrive(ctx, p, [uid]);

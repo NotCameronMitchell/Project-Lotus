@@ -257,11 +257,16 @@ export function bounceSpirit(ctx: Ctx, uid: string): void {
   ctx.log(`${spiritLabel(s)} ${s.isToken ? 'vanishes' : "returns to its owner's hand"}.`);
 }
 
+/** R-W3: an arrival outside its owner's main phase (the owner's Dawn say, with `resume` set, counts as outside). */
+export function offMain(st: DuelState, owner: PlayerId): boolean {
+  return !((st.phase === 'main1' || st.phase === 'main2') && st.resume === null && st.active === owner);
+}
+
 /** Put a token onto the battlefield. A token's own arrival ability is collected (tokens have none in v0.3 data). */
 export function summonToken(ctx: Ctx, owner: PlayerId, tokenId: string, arrived: boolean, triggers: boolean): SpiritInPlay {
   const s = newSpirit(ctx.newUid(), tokenId, owner, true, arrived);
   ctx.state.players[owner].spirits.push(s);
-  ctx.emit({ type: 'spiritArrived', player: owner, uid: s.uid, defId: tokenId });
+  ctx.emit({ type: 'spiritArrived', player: owner, uid: s.uid, defId: tokenId, offMain: offMain(ctx.state, owner) });
   if (triggers) queueArrive(ctx, owner, s.uid, tokenId);
   return s;
 }

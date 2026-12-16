@@ -18,8 +18,9 @@ function window(phase: 'rustle' | 'brink' | 'dusk'): DuelState {
   const s = build({
     phase,
     active: 'player',
-    player: { hand: ['cinder_arrow'], shrines: ['shrine_ember', 'shrine_ember'] },
-    enemy: { hand: ['cinder_arrow'], shrines: ['shrine_ember', 'shrine_ember'] },
+    // Decks with cards: with both decks empty the wilt race (K1-04) makes face damage urgent.
+    player: { hand: ['cinder_arrow'], shrines: ['shrine_ember', 'shrine_ember'], deck: ['shrine_ember', 'shrine_ember', 'shrine_ember'] },
+    enemy: { hand: ['cinder_arrow'], shrines: ['shrine_ember', 'shrine_ember'], deck: ['shrine_ember', 'shrine_ember', 'shrine_ember'] },
   });
   return {
     ...s,

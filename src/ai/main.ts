@@ -181,6 +181,53 @@ function enablesCasts(def: CardDef): boolean {
 
 const MIN_GAIN = 0.2;
 
+/**
+ * A Spur whose every effect lasts only this turn: a 'turn' buff (either sign) or a 'turn'
+ * keyword grant. Such a Spur is worth only the fight it changes this turn, so it gets no
+ * tempo credit for the energy it spends (WP-14, K1-01).
+ */
+export function tempOnlySpur(info: PlayInfo): boolean {
+  return info.spur && info.effects.length > 0 && info.effects.every((e) => (e.kind === 'buff' || e.kind === 'grantKeyword') && e.duration === 'turn');
+}
+
+/** A temporary Spur that only helps (a pump or a protecting grant): it must win this turn's attack to be used in a main phase. */
+function tempBoost(info: PlayInfo): boolean {
+  return tempOnlySpur(info) && info.effects.every((e) => e.kind === 'grantKeyword' || (e.kind === 'buff' && e.power >= 0 && e.toughness >= 0));
+}
+
+/** The spirits a Spur action changes: its target and/or its own permanent (null: a wider selector). */
+function spurSubjects(a: Action, info: PlayInfo): string[] | null {
+  if (a.type !== 'spur') return null;
+  const out: string[] = [];
+  for (const e of info.effects) {
+    const to = 'to' in e ? e.to : undefined;
+    if (to === 'target') {
+      if (a.target?.kind !== 'spirit') return null;
+      out.push(a.target.uid);
+    } else if (to === 'self') out.push(a.uid);
+    else return null;
+  }
+  return out;
+}
+
+/**
+ * A Spur that grants only keywords its subjects already have does nothing: never worth
+ * a candidate (K1-01).
+ */
+function grantsNothingNew(state: DuelState, a: Action, info: PlayInfo): boolean {
+  if (!info.spur || !info.effects.every((e) => e.kind === 'grantKeyword')) return false;
+  const subjects = spurSubjects(a, info);
+  if (!subjects) return false;
+  for (const e of info.effects) {
+    if (e.kind !== 'grantKeyword') return false;
+    for (const uid of subjects) {
+      if (!findSpirit(state, uid)) return false;
+      if (!getSpiritView(state, uid).keywords.includes(e.keyword)) return false;
+    }
+  }
+  return true;
+}
+
 /** The effects of a card that use its chosen target (rite effects, or a spirit's arrival trigger). */
 function targetEffects(def: CardDef): Effect[] {
   return castEffects(def).filter((e) => 'to' in e && e.to === 'target');
@@ -375,7 +422,14 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
     s1: number;
     best: number;
     info: PlayInfo;
+    /** A temporary helpful Spur (K1-01): used in main 1 only for an attack it improves. */
+    boost: boolean;
+    /** Whether that attack gain has been checked and passed. */
+    boostOk: boolean;
   }
+  // Temporary helpful Spurs are never worth it in main 2, or in main 1 without an attack (K1-01).
+  const boostsAllowed = state.phase === 'main1';
+  const spent0 = spent(state);
   const cands: Cand[] = [];
   for (let i = 0; i < casts.length; i++) {
     const a = casts[i];
@@ -383,10 +437,15 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
     if (i >= distinct && budget.left <= reserve) break;
     const info = playInfo(state, me, a);
     if (!info) continue;
+    const boost = tempBoost(info);
+    if (boost && !boostsAllowed) continue;
+    if (grantsNothingNew(state, a, info)) continue;
     const s = sim(state, a, budget);
     if (!s) continue;
-    const v = score(s);
-    cands.push({ action: a, state: s, s1: v, best: v, info });
+    let v = score(s);
+    // A Spur that lasts only this turn earns no tempo credit for its own energy (K1-01).
+    if (tempOnlySpur(info)) v -= ctx.w.tempo * Math.max(0, spent(s) - spent0);
+    cands.push({ action: a, state: s, s1: v, best: v, info, boost, boostOk: false });
   }
   if (cands.length === 0) return null;
   // Winning immediately beats everything.
@@ -402,22 +461,24 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
     const c = cands[i];
     if (c.state.phase === 'ended') continue;
     const follow = castOrder(c.state, me);
+    // The temporary Spur's own energy earns no tempo credit after a follow-up either.
+    const noCredit = tempOnlySpur(c.info) ? ctx.w.tempo * Math.max(0, spent(c.state) - spent0) : 0;
     for (const b of follow) {
       if (budget.left < 20) break;
       const s2 = sim(c.state, b, budget);
       if (!s2) continue;
-      const v = score(s2);
+      const v = score(s2) - noCredit;
       if (v > c.best) c.best = v;
     }
   }
 
   // Main 1: account for how a cast changes the best attack this turn.
   if (state.phase === 'main1' && budget.left > 40) {
-    const gainOf = (s: DuelState): number => {
-      if (!hasPotentialAttacker(s, me)) return 0;
+    const planOf = (s: DuelState): { gain: number; attackers: readonly string[] } => {
+      if (!hasPotentialAttacker(s, me)) return { gain: 0, attackers: [] };
       const plan = planAttackFromMain(s, ctx, new Budget(6 * limits.gainEvals), limits.gainEvals, 1);
       budget.used += 3;
-      return plan ? Math.max(0, plan.value - plan.baseline) : 0;
+      return plan ? { gain: Math.max(0, plan.value - plan.baseline), attackers: plan.attackers } : { gain: 0, attackers: [] };
     };
     const rescore = new Set<number>(topK.slice(0, 2));
     // Riteflare and "whenever you cast a rite" spirits make every rite a combat trick.
@@ -432,14 +493,19 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
     });
     const anyAttacker = hasPotentialAttacker(state, me) || [...rescore].some((i) => hasPotentialAttacker(cands[i].state, me));
     if (anyAttacker) {
-      const g0 = gainOf(state);
+      const g0 = planOf(state).gain;
       for (const i of rescore) {
         if (budget.left < 25) break;
         const c = cands[i];
         if (c.state.phase === 'ended') continue;
-        const g = gainOf(c.state);
+        const { gain: g, attackers } = planOf(c.state);
         // Removal etc. already shows its value statically; only add the change in attack potential.
         c.best += Math.min(g - g0, 60);
+        if (c.boost && g - g0 > MIN_GAIN) {
+          // ...and a temporary pump or grant counts only when what it changes attacks (K1-01).
+          const subjects = spurSubjects(c.action, c.info);
+          c.boostOk = attackers.length > 0 && (subjects === null || subjects.some((u) => attackers.includes(u)));
+        }
       }
     }
   }
@@ -450,6 +516,9 @@ export function chooseCast(state: DuelState, ctx: EvalCtx, budget: Budget, limit
   let best: Cand | null = null;
   for (const i of order) {
     const c = cands[i];
+    // A temporary pump or grant whose attack gain was not shown is left for the AI's own
+    // windows (Brink, the block step: respond.ts), where a real fight is on (K1-01).
+    if (c.boost && !c.boostOk) continue;
     if (!best || net(c) > net(best) + 1e-9) best = c;
   }
   if (!best || net(best) <= base + MIN_GAIN) return null;
