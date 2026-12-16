@@ -16,7 +16,7 @@ What you earn carries over to the next run.
   Windsown and Handsown rites, Spurs, Nips, talismans and 20 mythic cards,
   including the 17 cards of the new **Small Hours** set.
 - **40-card decks:** a 23-seed Sowing, against hand-built opponent decks of
-  38–42 cards.
+  40–41 cards.
 - Every card has its own **procedurally drawn illustration**, generated in code
   (no image files), and every sound is synthesized (no audio files).
 - An installable web app (PWA) that works offline once loaded, with a toast

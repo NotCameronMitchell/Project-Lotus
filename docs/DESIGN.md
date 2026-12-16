@@ -126,10 +126,10 @@ turn). The game only stops for you when you hold a play that fits the moment
 ### 5.1 Setup
 - Each side has a deck, shuffled from the duel's seed. Your deck is the one
   you sowed (40 cards after a full Sowing); opponents play hand-built decks
-  of 38–42 cards.
+  of 40–41 cards.
 - Life: you start at 20 (+ upgrades and relics); the opponent's life is set by
   the opponent.
-- The duel says who goes first (you, except against some bosses).
+- The duel says who goes first (you, except against one boss).
 - Each side draws **7**. **Hand smoothing:** an opening hand is redrawn (up to
   3 times, silently) until it holds between 2 and 5 shrines, when the deck
   makes that possible. This applies to both sides.
@@ -404,7 +404,7 @@ exhaust.
 - 16 cards have a Spur (six older cards gained one in v0.3, and ten are new).
 
 ### 5.8 Relics
-Run-level passive powers held by you (and used as boss passives). Relic
+Run-level passive powers held by you (and used as elite and boss passives). Relic
 effects never bud. Examples: +3 starting life; start each duel with an extra
 shrine in play; your Ember spirits get +1/+0; heal 1 at each dawn; your first
 spirit each duel gets a permanent +1/+1; your damage rites deal +1; start each
@@ -495,7 +495,7 @@ New run ─▶ Sowing (23 seeds) ─▶ Duel 1 ─▶ Harvest ─▶ Duel 2 ─�
 ### 6.2 The Moonpath
 8 duels: `normal, normal, normal, ELITE, normal, normal, ELITE, BOSS`.
 Opponents are drawn from pools per tier with themed, hand-built decks of
-38–42 cards (16–17 shrines, duals included, and 22–25 spells); later slots use
+40–41 cards (16–17 shrines, duals included, and 23–24 spells); later slots use
 stronger opponents. The first duel only draws the gentlest decks, since it is
 a new player's first fight. Every elite and boss deck holds at least two
 Windsown cards. The ladder is shown at all times, with the next opponent's
@@ -787,7 +787,7 @@ The game's own words, with the reminder each shows in play.
 - **Renames:** six keywords and 51 cards (ids unchanged, so saves load), and
   the meta labels Sowing, Reseed, Harvest, Herbarium, The Moonpath and
   Replant.
-- **40-card decks:** a 23-seed Sowing and opponent decks of 38–42 cards.
+- **40-card decks:** a 23-seed Sowing and opponent decks of 40–41 cards.
 - **Feel:** synthesized sound and music, haptics, combat choreography, calm
   motion, the update toast and offline play of every screen.
 - **Rebalance** for the new rules and deck size: see [BALANCE.md](BALANCE.md).
