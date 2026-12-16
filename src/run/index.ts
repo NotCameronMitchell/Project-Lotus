@@ -49,7 +49,7 @@ export {
   GAUNTLET_TIERS,
   PRUNE_POSITIONS,
 } from './run';
-export { offerSize, draftPool, MAX_COPIES, MYTHIC_MAX_COPIES, copyLimit, DRAFT_PICKS, OPEN_DRAFT_PICKS } from './offers';
+export { offerSize, draftPool, MAX_COPIES, MYTHIC_MAX_COPIES, copyLimit, DRAFT_PICKS, OPEN_DRAFT_PICKS, draftLean } from './offers';
 
 // --- deck & attunement -----------------------------------------------------------
 export {

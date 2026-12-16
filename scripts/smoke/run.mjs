@@ -536,6 +536,7 @@ export class Smoke extends DuelBots(SmokeBase) {
    */
   async draftUI() {
     const total = (await this.info()).picksLeft;
+    this.openSeeds = await this.page.evaluate(() => window.__lotus.run.OPEN_DRAFT_PICKS);
     if (!(total > 0)) fail(`draft has no picks left at the start (${total})`);
     for (let pick = 1; pick <= total; pick++) {
       const { picksLeft, stage } = await this.info();
@@ -571,6 +572,7 @@ export class Smoke extends DuelBots(SmokeBase) {
         return { index: best, id: offer[best], deck: run.deck.length };
       });
       if (pick === 1 || pick === total) await this.checkSowingTop(pick, total);
+      if (pick <= this.openSeeds + 1) await this.checkSowingLean(pick);
       if (pick === 1) {
         await this.shot('draft-pick-1');
         await this.checkOfferLayout('offer-card');
@@ -619,6 +621,35 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.expectCues('Sowing', mark, { 'draft.deal': total + reseeds, 'draft.take': total, reseed: reseeds, 'thorn.pick': thorn });
     log(`sowed ${total} seeds, each by tapping a card twice; each deal and take sounded once`);
     await this.planted();
+  }
+
+  /**
+   * The Sowing's "leaning" hint (P6b review): the open seeds (`OPEN_DRAFT_PICKS`, 3) deal
+   * uniform offers and show no lean; the next seed leans, and the hint shows the elements the
+   * offer leans toward (`draftLean`), never the old "from seed 3".
+   */
+  async checkSowingLean(pick) {
+    // The screen has rendered this seed (the store moves first).
+    await this.page.waitForFunction(
+      (n) => new RegExp(`seed ${n} of`).test(document.querySelector('[data-testid="draft-screen"] .topbar-title')?.textContent ?? ''),
+      pick,
+      { timeout: 5_000 },
+    );
+    const r = await this.page.evaluate(() => {
+      const L = window.__lotus;
+      const run = L.store.getState().run;
+      const pickIndex = run.draft.totalPicks - run.draft.picksLeft;
+      const el = document.querySelector('.sow-lean');
+      return {
+        want: L.run.draftLean(run, pickIndex),
+        shown: el ? [...el.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label')) : [],
+        has: !!el,
+      };
+    });
+    const open = pick <= this.openSeeds;
+    if (open && (r.has || r.want.length)) fail(`seed ${pick} is an open seed (uniform offer) but shows "leaning" ${JSON.stringify(r.shown)} (offer lean ${JSON.stringify(r.want)})`);
+    if (!open && !(r.has && r.want.length > 0 && r.shown.length === r.want.length)) fail(`seed ${pick} leans toward ${JSON.stringify(r.want)} but the hint shows ${JSON.stringify(r.shown)}`);
+    if (pick === this.openSeeds + 1) log(`Sowing lean: seeds 1-${this.openSeeds} show none (uniform offers), seed ${pick} shows ${r.shown.join(' and ')}`);
   }
 
   /**

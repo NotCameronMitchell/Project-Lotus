@@ -180,6 +180,15 @@ export function generateOffer(rng: Rng, pool: CardDef[], opts: OfferOptions): st
   return offer.map((c) => c.id);
 }
 
+/**
+ * The elements the Sowing offer at pick `pickIndex` (0-based) leans toward: none for the
+ * uniform opening picks (`OPEN_DRAFT_PICKS`), then the deck's two main elements. The
+ * Sowing screen's "leaning" hint reads this too, so it never claims a lean the offer lacks.
+ */
+export function draftLean(run: RunState, pickIndex: number): Element[] {
+  return pickIndex < OPEN_DRAFT_PICKS ? [] : deckElements(run).slice(0, 2);
+}
+
 /** Draft offer for pick `pickIndex` (0-based). */
 export function draftOffer(
   run: RunState,
@@ -189,7 +198,7 @@ export function draftOffer(
   avoid: readonly string[] = [],
 ): string[] {
   const size = offerSize(meta);
-  const top = pickIndex < OPEN_DRAFT_PICKS ? [] : deckElements(run).slice(0, 2);
+  const top = draftLean(run, pickIndex);
   return generateOffer(rng, offerableCards(run, meta, avoid, size), {
     size,
     rarity: DRAFT_RARITY,

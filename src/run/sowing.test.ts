@@ -11,6 +11,7 @@ import {
   basicShrineCount,
   deckElements,
   DRAFT_PICKS,
+  draftLean,
   draftPick,
   dualShrineCount,
   energyTalismanCount,
@@ -150,6 +151,40 @@ describe('the Sowing is 23 picks (WP-21)', () => {
     expect(reseeded.draft!.totalPicks).toBe(23);
     expect(MAX_COPIES).toBe(3);
     expect(MYTHIC_MAX_COPIES).toBe(1);
+  });
+
+  it('the lean the Sowing screen shows is the offer\'s own: none through seed 3, the deck\'s two main elements from seed 4 (P6b review)', () => {
+    // Seed N is pick index N - 1. The screen used to show "leaning" from seed 3 (`pickNo > 2`,
+    // the 14-seed Sowing's two open picks) while seed 3's offer was uniform.
+    const meta = newMeta();
+    for (const seed of [3, 11, 4242]) {
+      let run = startRun(meta, seed, 0).run;
+      for (let pickIndex = 0; pickIndex <= OPEN_DRAFT_PICKS + 1; pickIndex++) {
+        expect(run.draft!.totalPicks - run.draft!.picksLeft, `seed ${seed}`).toBe(pickIndex);
+        if (pickIndex < OPEN_DRAFT_PICKS) expect(draftLean(run, pickIndex), `seed ${seed}, pick ${pickIndex + 1}`).toEqual([]);
+        else {
+          expect(draftLean(run, pickIndex), `seed ${seed}, pick ${pickIndex + 1}`).toEqual(deckElements(run).slice(0, 2));
+          expect(draftLean(run, pickIndex).length, `seed ${seed}, pick ${pickIndex + 1}`).toBeGreaterThan(0);
+        }
+        run = draftPick(run, meta, run.draft!.offer[0]);
+      }
+    }
+    // The offers follow it: over many runs, seed 3's offer is uniform and seed 4's leans.
+    const share = (pickIndex: number): number => {
+      let hit = 0;
+      let all = 0;
+      for (let seed = 1; seed <= 300; seed++) {
+        let run = startRun(meta, seed * 7919, 0).run;
+        while (run.draft!.totalPicks - run.draft!.picksLeft < pickIndex) run = draftPick(run, meta, run.draft!.offer[0]);
+        const top = deckElements(run).slice(0, 2);
+        for (const id of run.draft!.offer) {
+          all++;
+          if (touches(id, top)) hit++;
+        }
+      }
+      return hit / all;
+    };
+    expect(share(OPEN_DRAFT_PICKS)).toBeGreaterThan(share(OPEN_DRAFT_PICKS - 1) + 0.1);
   });
 
   it('offers never run dry over 23 picks for any plan, with and without Wider Petals', () => {

@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { chooseAiAction } from './ai';
 import { initGameDb } from './data';
 import { canBlock, getCardDef, getLegalActions, getOpponentDef, validateAction, whoMustAct } from './engine';
-import { UPGRADES, upgradeCost } from './run';
+import { OPEN_DRAFT_PICKS, UPGRADES, draftLean, upgradeCost } from './run';
 import { App } from './ui/App';
 import { fitStats } from './ui/components/cardFit';
 import { applyFeelSettings, cue, cuesSince, feelActivity, installFeelListeners, music, prefersReducedMotion } from './ui/feel';
@@ -19,7 +19,8 @@ const debugHook = {
   store: { getState, actions, subscribe },
   ai: { chooseAiAction },
   engine: { whoMustAct, getLegalActions, validateAction, getCardDef, getOpponentDef, canBlock },
-  run: { UPGRADES, upgradeCost },
+  /** draftLean: the smoke run checks the Sowing's "leaning" hint against the offer's own lean. */
+  run: { UPGRADES, upgradeCost, OPEN_DRAFT_PICKS, draftLean },
   /** Card text fit counters (plan LR-13): the smoke run checks a Herbarium re-open measures nothing. */
   ui: { fitStats },
   /** The service worker client (FC-08): scripts/offline.mjs asks for an update check. */

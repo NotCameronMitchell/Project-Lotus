@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ELEMENT_INFO } from '../../engine';
-import { deckElements, offerSize } from '../../run';
+import { draftLean, offerSize } from '../../run';
 import { feelState } from '../feel';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
@@ -64,7 +64,8 @@ export function DraftScreen() {
   const owned: Record<string, number> = {};
   for (const id of run.deck) owned[id] = (owned[id] ?? 0) + 1;
   const layout = offerLayout(draft.offer.length, stage.width, stage.height, draft.offer.some((id) => owned[id]) ? OWNED_LABEL_H : 0);
-  const lean = pickNo > 2 ? deckElements(run).slice(0, 2) : [];
+  // The offer's own lean (none for the uniform opening seeds, OPEN_DRAFT_PICKS).
+  const lean = draftLean(run, pickNo - 1);
 
   const take = (id: string) => {
     // Inside the tap: the cue and the haptic (6.11), then the flight, then the store.
