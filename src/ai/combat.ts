@@ -527,36 +527,49 @@ export function rescueBlocks(setup: BlockSetup, threshold: number): Record<strin
     list.sort((x, y) => x.dmg - y.dmg || y.val - x.val);
     return list;
   });
-  const used = new Set<string>();
-  const cur: Record<string, string> = {};
+  // The search runs on plain arrays (it can visit RESCUE_NODES nodes per call): each option as
+  // its blocker's index in setup.blockers, `used` per blocker index, and `pick[i]` the blocker
+  // index attacker i has on the current path (-1: unblocked). The order of visits, the node
+  // count and the result are those of a search on uid strings.
+  const blockerAt = new Map(setup.blockers.map((b, k) => [b.uid, k]));
+  const optB = options.map((list) => list.map((o) => blockerAt.get(o.b.uid)!));
+  const optDmg = options.map((list) => list.map((o) => o.dmg));
+  const optVal = options.map((list) => list.map((o) => o.val));
+  const used = new Uint8Array(setup.blockers.length);
+  const pick = new Int32Array(atk.length).fill(-1);
   let best: Record<string, string> = {};
   let bestDmg = Infinity;
   let bestVal = -Infinity;
   let nodes = 0;
-  const survives = () => bestDmg < threshold;
   const go = (i: number, dmg: number, val: number): void => {
     if (++nodes > RESCUE_NODES) return;
     // Damage only grows: prune hopeless branches.
-    if (survives() ? dmg >= threshold : dmg > bestDmg) return;
+    const survives = bestDmg < threshold;
+    if (survives ? dmg >= threshold : dmg > bestDmg) return;
     if (i === atk.length) {
-      const better = dmg < threshold ? !survives() || val > bestVal : dmg < bestDmg || (dmg === bestDmg && val > bestVal);
+      const better = dmg < threshold ? !survives || val > bestVal : dmg < bestDmg || (dmg === bestDmg && val > bestVal);
       if (better) {
-        best = { ...cur };
+        // Keys in attacker order: the order in which the path set them.
+        best = {};
+        for (let j = 0; j < atk.length; j++) if (pick[j] >= 0) best[setup.blockers[pick[j]].uid] = atk[j].uid;
         bestDmg = dmg;
         bestVal = val;
       }
       return;
     }
-    const a = atk[i];
-    for (const o of options[i]) {
-      if (used.has(o.b.uid)) continue;
-      used.add(o.b.uid);
-      cur[o.b.uid] = a.uid;
-      go(i + 1, dmg + o.dmg, val + o.val);
-      delete cur[o.b.uid];
-      used.delete(o.b.uid);
+    const ob = optB[i];
+    const od = optDmg[i];
+    const ov = optVal[i];
+    for (let j = 0; j < ob.length; j++) {
+      const b = ob[j];
+      if (used[b]) continue;
+      used[b] = 1;
+      pick[i] = b;
+      go(i + 1, dmg + od[j], val + ov[j]);
+      pick[i] = -1;
+      used[b] = 0;
     }
-    go(i + 1, dmg + a.hit, val);
+    go(i + 1, dmg + atk[i].hit, val);
   };
   go(0, 0, 0);
   return best;
