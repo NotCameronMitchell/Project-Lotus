@@ -1,10 +1,10 @@
 # Project Lotus balance notes
 
 This file has two parts:
-- **v0.3 (Drop 1)**: the WP-09 balance pass on the round-2 rules and 40-card decks. This part is a draft; R1 finalizes it.
+- **v0.3 (Drop 1)**: the WP-09 balance pass on the round-2 rules and 40-card decks, with R1's release check (the final full sim and the back-to-back wall-time measure). Final for v0.3.0.
 - **v0.2 balance notes (history)**: the v0.2 pass, kept as written.
 
-# v0.3 (Drop 1): the WP-09 balance pass (draft)
+# v0.3 (Drop 1): the WP-09 balance pass
 
 ## Summary
 
@@ -22,7 +22,8 @@ This file has two parts:
   - max cast lift **+16.2**;
   - **22.72 turns** per duel, with **0.28%** turn-cap endings;
   - **92.5 actions** and **2.34 ms** per decision;
-  - **1.41×** v0.2's wall time per duel-turn.
+  - **1.42×** v0.2's wall time per duel-turn, measured back to back with v0.2 at the release check (R1, RR-01; raw 1.71×). WP-09's own figure against an older v0.2 timing was 1.41×.
+- **The release check (R1)** reran the full sim on the release content: every balance figure was the same as WP-09's "After" column, so no re-tune pass was needed (see [The release check](#the-release-check-r1)).
 - The run sim now fails on any 8.4 miss again (see [Strict checks](#strict-checks)).
 - **The main dial was opponent life**, as in v0.2. With 40-card decks the bosses and two elites (Ozul, and Grandmother Hollyhock's stall deck) were far too strong, and the wall decks dragged duels out:
   - Sprig, Brother Cairn, Warden Thistle, Grandmother Hollyhock and the Stone Abbot traded walls and heals for attackers (K2);
@@ -34,11 +35,11 @@ This file has two parts:
 - **AI changes:**
   - The attack decision reuses the plan from the main phase's combat check (a pure memo). Attack decisions in the round-robin dropped from 6.31 to 0.11 ms on average.
   - The AI's search budgets shrink on boards of more than 48 spirits. This keeps the Node fuzz under the 250 ms bound (K21).
-- **One measure needs an engine change.** Over every run duel, the player seat gets **0.38** order sheets per duel. That count is reported, not judged: 8.4's row is the AI-proxy count, which is **0.19**. Lowering the all-duel count needs R-G8 (b) widened (K20). That is an engine change and is handed to WP-14 (see [Hand-offs](#hand-offs)).
+- **One measure needs an engine change.** Over every run duel, the player seat gets **0.38** order sheets per duel. That count is reported, not judged: 8.4's row is the AI-proxy count, which is **0.19**. Lowering the all-duel count needs R-G8 (b) widened (K20). That is an engine change; it was handed to WP-14 and then left for Drop 2 (see [Hand-offs](#hand-offs)).
 
 ## 8.4 targets: before → after
 
-"Before" is the full sim at `0863bb7`. "After" is the full sim of the final content (`npm run sim`: 48 seeds × 15 plans, all unlocks, a midrange AI in the player seat).
+"Before" is the full sim at `0863bb7`. "After" is the full sim of the final content (`npm run sim`: 48 seeds × 15 plans, all unlocks, a midrange AI in the player seat). R1's release run of the same content printed every balance figure unchanged; its timing rows are in the last column's notes and in [The release check](#the-release-check-r1).
 
 The run sim plays 720 runs. The round-robin plays 960 duels. Unless a row says otherwise, numbers are the run sim's.
 
@@ -56,10 +57,10 @@ The run sim plays 720 runs. The round-robin plays 960 duels. Unless a row says o
 | Order sheets per duel, human seat (AI-proxy) | ≤ 0.3, p90 ≤ 1 | 0.17, p90 0 | **0.19, p90 1** | yes |
 | Stake prompts per duel against Old Ruo (AI-proxy) | ≤ 0.5 | 0.00 (37 duels) | **0.00** (32 duels); AI Stake pay rate 100% (1 asked) | yes |
 | Self-play actions per duel | ≤ 130 | 102.7 (round-robin 93.3) | **92.5** (round-robin 81.6) | yes |
-| Self-play ms per decision | ≤ 4 | 3.13 (round-robin 3.22) | **2.34** (round-robin 2.55) | yes |
+| Self-play ms per decision | ≤ 4 | 3.13 (round-robin 3.22) | **2.34** (round-robin 2.55); R1's release run 2.56 (round-robin 2.72) | yes |
 | AI decision time, Node, 7v7 (`ai.test.ts`) | p95 ≤ 100 ms, any ≤ 250 ms | p95 30–52 ms, max 44–94 ms over 3 runs | **p95 43–46 ms, max 82–87 ms** over 4 runs; seeded fuzz max 174 ms | yes |
 | The 200-per-turn valve | never reached | 0 (most in one turn: 46) | **0** (most in one turn: 26) | yes |
-| Sim wall time, judged per duel-turn | ≤ 1.5× v0.2 | 1.82× (raw 2.26×) | **1.41×** (raw 1.70×) | yes |
+| Sim wall time, judged per duel-turn | ≤ 1.5× v0.2 | 1.82× (raw 2.26×) | **1.41×** (raw 1.70×); R1 back to back with v0.2 (RR-01): **1.42×** (raw 1.71×) | yes |
 
 ## Measurement notes
 
@@ -84,6 +85,7 @@ The user ruled that 8.4's wall-time row is judged per duel-turn. The 40-card dec
 - **Sources of the figures:**
   - The run sim prints its duel turns and its own ms per duel-turn on the line `duel turns played`.
   - Round-robin turns are its 960 duels times its average turns.
+- **R1, back to back (RR-01).** At the release check v0.2 and v0.3 ran one after the other on one machine: v0.2 1.749 ms per duel-turn, v0.3 2.483 ms, **1.42×** (raw 1.71×). That is the release figure; see [The release check](#the-release-check-r1).
 - **Noise.** Wall time moves with machine load. A rerun of the final content, which gave identical balance numbers, took 312.0 s: 1.38× per duel-turn, raw 1.66×. A full sim of near-identical content took 299.5 s: 1.35×. Read the figure to about ±0.1×.
 
 ### Order sheets: the AI-proxy count and the all-duel count
@@ -341,7 +343,7 @@ The first duel's player win rate is 87.1%. WP-21's hand-off asked for at least 8
    - 8.4's AI-proxy row (0.19) holds without it.
 2. **Engine cost (WP-14).**
    - `computeStats` is O(n²) in `runStateChecks`; `getCardDef` is about 15% of self time in self-play profiles.
-   - Not needed for 8.4 now (1.41× per duel-turn). It is the largest remaining cost.
+   - Not needed for 8.4 (1.42× per duel-turn back to back at R1). It is the largest remaining cost.
 3. **A fragile UI test (WP-14, `src/ui`).**
    - `aiClient.test.ts` ("worker, in-thread, and a worker that fails halfway play the same duel") plays Sprig against Ashlet at seed 4244 and needs a duel of more than 40 actions.
    - Changing Sprig's life to 12, or Ashlet's deck, made that duel 32–38 actions long and failed the test. Sprig's life (13) and Ashlet's deck order are held where the test passes.
@@ -350,12 +352,29 @@ The first duel's player win rate is 87.1%. WP-21's hand-off asked for at least 8
 4. **K1-03** (the Everlasting Rake exploit). **Closed (R1 rulings, `81f2230`):** the main session chose option A, so the default Rake never counts a blocker with Everlasting as killable (R-K6, R-K7). RR-01 and RR-03 are ruled too (plan 2.5, 8.4 and 9.2).
    - Neither sim moved. After the change, `BAL_QUICK=1 npm run sim` printed the same numbers as at the P7 gate, line for line apart from timings, and the full sim (`npm run sim`, strict) printed every "After" figure above unchanged: 34.6% pair average, 25.0% worst pair, 61.6% first elite, +16.2 max cast lift, 22.72 turns, 14 turn-cap endings (0.28%), 92.5 actions, AI-proxy 0.265 wakes and 0.19 order sheets. So the case K1-03 fixes (a Thicket where the old cost rule chose an Everlasting blocker over one that could fall) changed no sim duel, as WP-14 found in its 104-duel run. No re-tune was needed.
    - That full sim's wall time was 324.8 s for 139,565 duel turns (run 112,449 + AI-proxy replays 6,994 + round-robin 20,122): 2.327 ms per duel-turn, **1.44×** v0.2's 1.617 ms, raw 1.73×. It was not run back to back with v0.2; that measure is R1's (RR-01).
-5. **K20 and the `computeStats` cost (items 1 and 2)** are left for Drop 2 by the main session's ruling, unless R1's back-to-back wall-time measure fails. Then the `computeStats` cost is the first lever (behaviour unchanged, every test and the fuzz green).
+5. **K20 and the `computeStats` cost (items 1 and 2)** are left for Drop 2 by the main session's ruling, unless R1's back-to-back wall-time measure fails. Then the `computeStats` cost is the first lever (behaviour unchanged, every test and the fuzz green). **R1: the measure passed (1.42×), so both go to Drop 2.**
+
+## The release check (R1)
+
+R1 reran the full sim on the release content (commit `30f7730` plus the release's docs and version changes) and measured the wall time back to back with v0.2, as ruling RR-01 asks.
+
+- **Balance: no change.** `npm run sim` (strict) passed and printed every balance figure of the "After" column: 34.6% pair average (all 15 plans 36.9%), the element spread bloom +3.4, tide +5.0, shade −3.9, ember −3.3, stone −1.3, worst pair shade+ember 25.0% (half the mean 17.3%), first elite 61.6%, max cast lift +16.2 (Lamp-Bound Bargainer, n = 69), 22.72 turns (p90 42), 14 turn-cap endings of 4,950 (0.28%), 92.5 actions, AI-proxy 0.265 wakes per round (0.007 enemy-ability), 0.19 order sheets (p90 1), 0.00 Stake prompts against Old Ruo (32 duels), valve 0 (most in one turn 26), 0 AI faults. The round-robin: 960 duels, 20.96 turns, 81.6 actions, 0 capped. No re-tune pass was needed.
+- **Timing.** Self-play ms per decision: 2.56 in the run sim (p99 40.2) and 2.72 in the round-robin, both under 4. Timings move with machine load; the balance figures do not.
+
+**Wall time, back to back (RR-01).** One machine (4 cores), each sim alone, v0.2 first, then v0.3 straight after:
+
+| | Commit | Wall time (`npm run sim`) | Duel turns played | ms per duel-turn |
+|---|---|---|---|---|
+| v0.2 | `b79775a` (a scratch copy, `node_modules` linked) | 203.2 s | 116,173 (run 98,605 + round-robin 17,568) | **1.749** |
+| v0.3 | release content | 346.5 s | 139,565 (run 112,449 + AI-proxy replays 6,994 + round-robin 20,122) | **2.483** |
+| Ratio | | raw **1.71×** | | **1.42×** (target ≤ 1.5×) |
+
+Without the AI-proxy replays (which v0.2 does not have), v0.3 is 2.614 ms per duel-turn, 1.49×. Against WP-09's older v0.2 timing (1.617 ms, not back to back) it would be 1.54×; RR-01 judges the back-to-back pair, which is what this row records. The `computeStats` lever was not needed.
 
 ## How to rerun (v0.3)
 
 ```sh
-npm run sim                                  # both sims, 48 seeds: about 5–5.5 min on 4 cores
+npm run sim                                  # both sims, 48 seeds: about 5–6 min on 4 cores
 BAL_STRICT=0 npm run sim                     # print 8.4 misses without failing the full sim
 BAL_QUICK=1 npm run sim                      # quick mode (12 seeds), WP-07's 22–50% pair band
 BAL_JSON=/path/after.json npm run sim        # also write the aggregated numbers as JSON
