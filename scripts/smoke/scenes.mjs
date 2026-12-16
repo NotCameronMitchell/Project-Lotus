@@ -1326,6 +1326,19 @@ export class Scenes extends DuelBots(SmokeBase) {
     const toast = (await page.locator('.toast').innerText()).trim();
     if (!/Needs Drift or Canopy to block it/.test(toast)) fail(`${this.tag}: the illegal join says "${toast}"`);
     if (!(await page.locator(`[data-uid="${swan}"] .fx-refuse`).count())) fail(`${this.tag}: the illegal join did not shake the Swan`);
+    // Close V4: the reason sits over his bar, not over the board's spirits (it hid his attackers'
+    // ⚔ badges at 360×640), and taps go through it.
+    const toastBox = await page.evaluate(() => {
+      const t = document.querySelector('.toast');
+      const r = t.getBoundingClientRect();
+      const hit = (b) => r.left < b.right - 0.5 && r.right > b.left + 0.5 && r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5;
+      const under = [...document.querySelectorAll('[data-testid="spirit"], [data-testid="pair-badge"]')]
+        .filter((el) => hit(el.getBoundingClientRect()))
+        .map((el) => el.dataset.uid ?? el.textContent);
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), under, taps: getComputedStyle(t).pointerEvents };
+    });
+    if (toastBox.under.length) fail(`${this.tag}: the reason toast (${toastBox.top}–${toastBox.bottom}) covers ${toastBox.under.join(', ')}`);
+    if (toastBox.taps !== 'none') fail(`${this.tag}: the reason toast in the duel catches taps (pointer-events ${toastBox.taps})`);
     await this.tap(this.tile(sage)); // drop the pending blocker
     // The Thicket: two blockers on the Bison.
     await this.tap(this.tile(saguaro));

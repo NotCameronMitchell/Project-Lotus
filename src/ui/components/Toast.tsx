@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { actions, useStore } from '../store';
 import { applyUpdate, dismissUpdate, onUpdateChange, updateState } from '../screens/parts/appUpdate';
 
@@ -46,11 +46,37 @@ function UpdateToast() {
   );
 }
 
-/** Global toasts, mounted once by App: the store's message (tap to dismiss) and the update toast. */
+/** Does the toast `el` (its layout box, not its entrance animation) cover a spirit on the duel board? */
+function coversSpirit(el: HTMLElement, wrap: HTMLElement): boolean {
+  const w = wrap.getBoundingClientRect();
+  const r = { left: w.left + el.offsetLeft, top: w.top + el.offsetTop, right: 0, bottom: 0 };
+  r.right = r.left + el.offsetWidth;
+  r.bottom = r.top + el.offsetHeight;
+  for (const s of document.querySelectorAll('.duel-screen [data-testid="spirit"], .duel-screen .pair-badge')) {
+    const b = s.getBoundingClientRect();
+    if (b.width > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) return true;
+  }
+  return false;
+}
+
+/**
+ * Global toasts, mounted once by App: the store's message (tap to dismiss; in a duel taps go
+ * through it) and the update toast. In a duel, a toast that would cover a spirit in its usual
+ * spot under the top bar goes over the enemy bar instead (Close V4). Measured before paint, from
+ * the wrapper's layout box (the toast's own entrance animation moves only the toast).
+ */
 export function Toast() {
   const toast = useStore((s) => s.toast);
+  const wrap = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    el.classList.remove('is-over-bar');
+    const msg = el.querySelector<HTMLElement>('.toast');
+    if (msg && document.querySelector('.screen-host:not([inert]) .duel-screen') && coversSpirit(msg, el)) el.classList.add('is-over-bar');
+  }, [toast]);
   return (
-    <div class="toast-wrap" role="status" aria-live="polite">
+    <div class="toast-wrap" role="status" aria-live="polite" ref={wrap}>
       {toast && (
         <button type="button" class="toast" key={toast} onClick={() => actions.clearToast()}>
           {toast}

@@ -1345,6 +1345,19 @@ button.kw-chip {
   animation: toast-in calc(260ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+/* In a duel a toast never covers the board's spirits (Close V4: a block reason hid his attackers'
+   ⚔ badges at 360x640). Where it would, Toast.tsx lifts it over the enemy bar, like the "While
+   you slept" recap. It is opaque there, and taps go through it to the bar and the board (his
+   portrait can be a target); it still goes after 2.8 s. */
+.toast-wrap.is-over-bar {
+  top: calc(6px + var(--safe-top));
+}
+
+.app-root:has(> .screen-host:not([inert]) .duel-screen) .toast {
+  pointer-events: none;
+  background: rgb(36, 22, 62);
+}
+
 /* FC-08: "A new version of Lotus is ready." with Refresh and a quiet close. */
 .toast-update {
   display: flex;
