@@ -100,8 +100,15 @@ export const TYPE_OPTIONS: ReadonlyArray<FilterOption<CardType | 'all'>> = [
   { value: 'shrine', label: 'Shrines' },
 ];
 
+/**
+ * The Windsown/Handsown group of the Filter sheet (LR-14). 0b names this axis only through
+ * Windsown and Handsown ("never coin a parallel synonym"): the heading is the sowing word they
+ * share, never "speed", the other games' word for it (P6-PROD-03).
+ */
+export const SOWN_LABEL = 'Sown';
+
 export const SPEED_OPTIONS: ReadonlyArray<FilterOption<SpeedFilter>> = [
-  { value: 'all', label: 'Any speed' },
+  { value: 'all', label: 'Any' },
   { value: 'windsown', label: 'Windsown', glyph: KEYWORD_INFO.windsown.glyph },
   { value: 'handsown', label: 'Handsown' },
 ];

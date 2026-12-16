@@ -15,6 +15,7 @@ import {
   OWNED_OPTIONS,
   RARITY_OPTIONS,
   SET_OPTIONS,
+  SOWN_LABEL,
   SPEED_OPTIONS,
   TYPE_OPTIONS,
 } from './codexFilter';
@@ -84,12 +85,22 @@ describe('Herbarium filters (LR-14)', () => {
       expect(o.label).toBe(KEYWORD_INFO[o.value as keyof typeof KEYWORD_INFO].name);
     }
     expect(SET_OPTIONS.map((o) => o.label)).toEqual(['All sets', 'Echoes', 'Small Hours']);
-    expect(SPEED_OPTIONS.map((o) => o.label)).toEqual(['Any speed', 'Windsown', 'Handsown']);
+    expect(SPEED_OPTIONS.map((o) => o.label)).toEqual(['Any', 'Windsown', 'Handsown']);
+    expect(SOWN_LABEL).toBe('Sown');
+  });
+
+  // P6-PROD-03: 0b names this axis only through Windsown and Handsown; "speed" is the other
+  // games' word for it.
+  it('no Filter sheet label says "speed"', () => {
+    const labels = [SOWN_LABEL, ...TYPE_OPTIONS, ...SPEED_OPTIONS, ...RARITY_OPTIONS, ...OWNED_OPTIONS, ...SET_OPTIONS, ...keywordOptions(ALL)].map((o) =>
+      typeof o === 'string' ? o : o.label,
+    );
+    for (const l of labels) expect(l, l).not.toMatch(/speed/i);
   });
 
   it('labels follow 0b: at most 3 words and 12 characters', () => {
     const labels = [...TYPE_OPTIONS, ...SPEED_OPTIONS, ...RARITY_OPTIONS, ...OWNED_OPTIONS, ...SET_OPTIONS, ...keywordOptions(ALL)].map((o) => o.label);
-    labels.push('Filter', 'Clear all', 'Done', 'With a Spur');
+    labels.push('Filter', 'Clear all', 'Done', 'With a Spur', SOWN_LABEL);
     for (const l of labels) {
       expect(l.length, l).toBeLessThanOrEqual(12);
       expect(l.split(/\s+/).length, l).toBeLessThanOrEqual(3);

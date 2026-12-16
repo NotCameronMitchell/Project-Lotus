@@ -25,6 +25,7 @@ import {
   OWNED_OPTIONS,
   RARITY_OPTIONS,
   SET_OPTIONS,
+  SOWN_LABEL,
   SPEED_OPTIONS,
   TYPE_OPTIONS,
 } from './parts/codexFilter';
@@ -187,7 +188,7 @@ function FilterBar({ filters, onElement, onOpen }: { filters: CodexFilters; onEl
   );
 }
 
-/** The Filter sheet (plan LR-14): type, speed, rarity, keyword, Spur, unlocked or locked, set. */
+/** The Filter sheet (plan LR-14): type, Windsown or Handsown ("Sown"), rarity, keyword, Spur, unlocked or locked, set. */
 function FilterSheet({
   open,
   filters,
@@ -222,7 +223,7 @@ function FilterSheet({
     >
       <div class="stack" data-testid="codex-filter-sheet">
         <ChoiceRow label="Type" name="type" options={TYPE_OPTIONS} value={filters.type} onChange={set('type')} />
-        <ChoiceRow label="Speed" name="speed" options={SPEED_OPTIONS} value={filters.speed} onChange={set('speed')} />
+        <ChoiceRow label={SOWN_LABEL} name="speed" options={SPEED_OPTIONS} value={filters.speed} onChange={set('speed')} />
         <ChoiceRow label="Rarity" name="rarity" options={RARITY_OPTIONS} value={filters.rarity} onChange={set('rarity')} />
         <ChoiceRow label="Keyword" name="keyword" options={KEYWORD_OPTIONS} value={filters.keyword} onChange={set('keyword')} />
         <section class="codex-filter-group">
