@@ -2134,6 +2134,23 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (/grayscale|saturate\(0(\.[0-4])?\)/.test(field.filter)) fail(`${this.tag}: the exhausted Swan loses its colour (${field.filter})`);
     if (field.dups.join(',') !== '1,2') fail(`${this.tag}: the twin Pillar Sages carry dots ${JSON.stringify(field.dups)}, expected 1 and 2`);
     if (!field.settle || field.sleepyPx < 16) fail(`${this.tag}: the new spirit's shimmer ${field.settle ? 'shows' : 'is missing'}, its sleep glyph is ${field.sleepyPx} px`);
+    // LR-06 (P6-PROD-01): the five tiles' names break only between words (checkDuelBars lints
+    // every load); here Pale Lantern-Drinker takes a third line to show whole, the Swan and the
+    // Sages show whole, and only Widowmother of the Hollow (an 11-letter word wider than a 12 px
+    // line) is cut, its first line the whole word.
+    const names = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="field-player"] [data-testid="spirit"] [data-testid="spirit-name"]')].map((n) => ({
+        lines: [...n.querySelectorAll('.spirit-name-line')].map((l) => l.textContent),
+        cut: n.classList.contains('is-cut'),
+        clipped: n.scrollHeight > n.clientHeight + 1,
+        px: parseFloat(getComputedStyle(n).fontSize),
+      })),
+    );
+    const pale = names.find((n) => n.lines.join(' ').startsWith('Pale'));
+    if (!pale || pale.cut || pale.lines.join('|') !== 'Pale|Lantern-|Drinker') fail(`${this.tag}: Pale Lantern-Drinker's name shows ${JSON.stringify(pale)} (three whole lines wanted)`);
+    const cutNames = names.filter((n) => n.cut).map((n) => n.lines.join(' '));
+    if (cutNames.length > 1 || (cutNames.length === 1 && !cutNames[0].startsWith('Widowmother '))) fail(`${this.tag}: cut tile names ${JSON.stringify(cutNames)} (only Widowmother of the Hollow expected)`);
+    if (names.some((n) => n.clipped || n.px < 12)) fail(`${this.tag}: a tile name is clipped or under 12 px: ${JSON.stringify(names)}`);
     // LR-09: the total, then three pip meters.
     const energy = await page.evaluate(() => {
       const row = document.querySelector('[data-testid="player-shrines"]');

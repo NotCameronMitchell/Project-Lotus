@@ -99,6 +99,48 @@ export const DuelBots = (Base) =>
       await super.checkDuelBars(where);
       await this.checkDuelText(where);
       await this.checkDuelTargets(where);
+      await this.checkTileNames(where);
+    }
+
+    /**
+     * LR-06 (P6-PROD-01): spirit tile names break only between words. Each shown name reads as
+     * its card's name (its lines rejoined at the spaces and hyphens they broke on), every line
+     * sits on one line box (no wrap inside a word), no line is clipped by the band's height, and
+     * a line runs past its box (a clean ellipsis) only on a tile marked cut (`is-cut`).
+     */
+    async checkTileNames(where) {
+      let bad = await this.tileNameProblems();
+      if (bad.length) {
+        await this.page.waitForTimeout(600);
+        bad = await this.tileNameProblems();
+      }
+      if (bad.length) fail(`spirit tile names (${where}):\n  ${bad.join('\n  ')}`);
+    }
+
+    async tileNameProblems() {
+      return this.page.evaluate(() => {
+        const duel = window.__lotusDev?.getDuel?.() ?? window.__lotus?.store.getState().run?.duel;
+        if (!duel || !document.querySelector('[data-testid="duel-screen"]')) return [];
+        const defOf = new Map([...duel.players.player.spirits, ...duel.players.enemy.spirits].map((s) => [s.uid, s.defId]));
+        const out = [];
+        for (const tile of document.querySelectorAll('[data-testid="spirit"]')) {
+          const name = tile.querySelector('[data-testid="spirit-name"]');
+          if (!name || (typeof name.checkVisibility === 'function' && !name.checkVisibility({ visibilityProperty: true }))) continue;
+          const defId = defOf.get(tile.dataset.uid);
+          if (!defId) continue;
+          const want = window.__lotus.engine.getCardDef(defId).name.replace(/\s+/g, ' ').trim();
+          const got = name.textContent.replace(/\s+/g, ' ').trim();
+          const cut = name.classList.contains('is-cut');
+          if (got !== want) out.push(`"${want}" reads "${got}"`);
+          if (name.scrollHeight > name.clientHeight + 1) out.push(`"${want}" is clipped by its band (${name.scrollHeight} > ${name.clientHeight} px)`);
+          for (const line of name.querySelectorAll('.spirit-name-line')) {
+            const lh = parseFloat(getComputedStyle(line).lineHeight) || parseFloat(getComputedStyle(line).fontSize) * 1.2;
+            if (line.offsetHeight > lh * 1.5) out.push(`"${want}": the line "${line.textContent}" wraps (${line.offsetHeight} px tall)`);
+            if (!cut && line.scrollWidth > line.clientWidth + 1) out.push(`"${want}": the line "${line.textContent}" runs past its box (${line.scrollWidth} > ${line.clientWidth} px) on a tile not marked cut`);
+          }
+        }
+        return [...new Set(out)].slice(0, 12);
+      });
     }
 
     /**

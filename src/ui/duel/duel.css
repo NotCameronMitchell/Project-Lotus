@@ -900,18 +900,32 @@
   filter: brightness(0.88);
 }
 
-/* LR-06: a name that needs two lines wraps (down to the 12 px floor) instead of being cut. */
+/* LR-06: the name's lines (tileName.ts) each sit in a nowrap box: a line breaks only between
+   words, never inside one (P6-PROD-01), and a line that still can't hold its words ends in a
+   clean ellipsis. A name that needs two lines wraps (down to the 12 px floor); a squeezed line
+   is scaled narrower from its left edge, its box widened to match so the ellipsis falls at the
+   band's edge. */
+.spirit-name-line {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.spirit-name-line.is-sq {
+  width: calc(100% / var(--sq));
+  transform: scaleX(var(--sq));
+  transform-origin: 0 50%;
+}
+
 .spirit-name.is-two {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
   padding-top: 2px;
   line-height: 1.08;
-  white-space: normal;
-  overflow-wrap: break-word;
-  -webkit-hyphens: auto;
-  hyphens: auto;
+}
+
+/* A third line on a small tile takes its room from the art, which re-centres above the band. */
+.spirit.has-name3 .spirit-art {
+  bottom: var(--band);
 }
 
 /* LR-06: the duplicate index dot: twins on one side are numbered. */

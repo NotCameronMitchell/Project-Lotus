@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { memo } from 'preact/compat';
 import { EASE, useFeel } from '../feel';
+import { Fragment } from 'preact';
 import type { JSX } from 'preact';
 import { getCardDef, KEYWORD_INFO } from '../../engine';
 import type { Keyword, PlayerId, SpiritView } from '../../engine';
@@ -195,6 +196,9 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
   const temp = new Set(kws.filter((k) => !(def.keywords ?? []).includes(k)));
   const mythic = def.rarity === 'mythic';
 
+  // LR-06: the name band: one line, else two (down to the 12 px floor), squeezed lines, or a third
+  // line on a small tile; compact tiles have none.
+  const nameFit = compact ? null : tileNameFit(def.name, width);
   const cls = [
     'spirit',
     `spirit-${view.owner}`,
@@ -208,6 +212,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
     ui.hot ? 'is-drop-hover' : '',
     ui.dim ? 'is-dim' : '',
     mythic ? 'is-mythic' : '',
+    nameFit?.lines.length === 3 ? 'has-name3' : '',
     view.exhausted ? 'is-exhausted' : '',
     view.isToken ? 'is-token' : '',
     ghost ? `is-ghost ghost-${ghost.kind}` : '',
@@ -216,8 +221,6 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
     .filter(Boolean)
     .join(' ');
 
-  // LR-06: the name band: one line, else two (down to the 12 px floor); compact tiles have none.
-  const nameFit = compact ? null : tileNameFit(def.name, width);
   const style = {
     '--sw': `${width}px`,
     ...(nameFit ? { '--band': `${nameFit.band}px`, '--name-px': `${nameFit.px}px` } : {}),
@@ -290,8 +293,24 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
                 <span class={view.damage > 0 ? 'stat-hurt' : statClass(view.toughness, def.toughness ?? 0)}>{shownT}</span>
               </span>
               {nameFit && (
-                <span class={`spirit-name ${nameFit.lines === 2 ? 'is-two' : ''} ${nameFit.cut ? 'is-cut' : ''}`} data-testid="spirit-name">
-                  {def.name}
+                <span
+                  class={`spirit-name ${nameFit.lines.length >= 2 ? 'is-two' : ''} ${nameFit.lines.length === 3 ? 'is-three' : ''} ${nameFit.cut ? 'is-cut' : ''}`}
+                  data-testid="spirit-name"
+                  data-lines={nameFit.lines.length}
+                >
+                  {/* LR-06: one nowrap box per line, broken only between words (P6-PROD-01); a
+                      space between them keeps the name's text whole for readers. */}
+                  {nameFit.lines.map((line, i) => (
+                    <Fragment key={i}>
+                      {i > 0 && !nameFit.lines[i - 1].endsWith('-') ? ' ' : null}
+                      <span
+                        class={`spirit-name-line ${nameFit.squeeze[i] < 1 ? 'is-sq' : ''}`}
+                        style={nameFit.squeeze[i] < 1 ? ({ '--sq': nameFit.squeeze[i] } as JSX.CSSProperties) : undefined}
+                      >
+                        {line}
+                      </span>
+                    </Fragment>
+                  ))}
                 </span>
               )}
             </div>
