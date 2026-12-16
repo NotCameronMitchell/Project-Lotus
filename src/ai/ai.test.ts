@@ -638,9 +638,12 @@ describe('AI combat model (v0.2 keywords)', () => {
     // Overgrow: the Everlasting blocker takes its lethal only when the player gets the rest.
     expect(modelRake(6, [3, 2], [ever, newt], true)).toEqual({ split: [3, 2], toPlayer: 1 });
     expect(modelRake(5, [3, 2], [ever, newt], true)).toEqual({ split: [0, 5], toPlayer: 0 });
-    // Only when no other blocker can take it does the leftover go on it.
-    expect(modelRake(1, [3, 4], [ever, unit(0, 4, { cost: 1, thorns: true })], false)).toEqual({ split: [0, 1], toPlayer: 0 });
+    // The leftover goes on it only when no survivor without Nettle can take it; before a Nettle survivor (K103-R2).
+    expect(modelRake(1, [3, 4], [ever, unit(0, 4, { cost: 1 })], false)).toEqual({ split: [0, 1], toPlayer: 0 });
+    expect(modelRake(1, [3, 4], [ever, unit(0, 4, { cost: 1, thorns: true })], false)).toEqual({ split: [1, 0], toPlayer: 0 });
     expect(modelRake(1, [3], [ever], false)).toEqual({ split: [1], toPlayer: 0 });
+    // A 3/1 into a Nettle 0/4 and an Everlasting 0/4: no prick, so the 3/1 lives.
+    expect(thicketClash(unit(3, 1), [unit(0, 4, { cost: 1, thorns: true }), unit(0, 4, { cost: 3, ever: true })]).attackerDies).toBe(false);
   });
 
   it('guaranteed damage counts Shears twice and Phantom/Looming past blockers that cannot block them', () => {

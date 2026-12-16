@@ -73,6 +73,10 @@ const X: CardDef[] = [
     target: { side: 'friendly', kinds: ['spirit'] },
     glyph: '✦',
   },
+  // A 3/1 attacker and two 0/4 walls, one Nettle (cost 1) and one Everlasting (cost 3) (K103-R2).
+  { id: 'x_glass', name: 'X glass', type: 'spirit', elements: [], cost: { generic: 1, pips: [] }, rarity: 'common', power: 3, toughness: 1, glyph: '✿' },
+  { id: 'x_nettle_wall', name: 'X nettle wall', type: 'spirit', elements: [], cost: { generic: 1, pips: [] }, rarity: 'common', power: 0, toughness: 4, keywords: ['thorns'], glyph: '✿' },
+  { id: 'x_ever_wall', name: 'X ever wall', type: 'spirit', elements: [], cost: { generic: 3, pips: [] }, rarity: 'common', power: 0, toughness: 4, keywords: ['everlasting'], glyph: '✿' },
   // Costly plain spirits for the cost rule (R-K7).
   { id: 'x_cost3', name: 'X cost3', type: 'spirit', elements: [], cost: { generic: 3, pips: [] }, rarity: 'common', power: 1, toughness: 2, glyph: '✿' },
   { id: 'x_cost3n', name: 'X cost3n', type: 'spirit', elements: [], cost: { generic: 3, pips: [] }, rarity: 'common', power: 1, toughness: 2, keywords: ['thorns'], glyph: '✿' },
@@ -437,7 +441,7 @@ describe('R-K7: defaultRake', () => {
     expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1 });
   });
 
-  it('Everlasting (K1-03): in no kill set; the leftover goes on it only when no other blocker can take it', () => {
+  it('Everlasting (K1-03): in no kill set; the leftover goes on it only when no blocker without Everlasting or Nettle can take it', () => {
     // Power 2 vs Ever Golem (cost 3, lethal 2) and a Pebble: the Golem can't fall, so the Pebble dies.
     let t = thicket('cinder_pup', ['ever_golem', 'pebble']);
     expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 2 });
@@ -447,14 +451,26 @@ describe('R-K7: defaultRake', () => {
     // Everlasting granted this turn counts the same: it is read when damage is dealt.
     t = thicket('cinder_pup', [{ defId: 'x_cost3', tempKeywords: ['everlasting'] }, 'pebble']);
     expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 2 });
-    // Nobody can die: the leftover goes on a survivor without Everlasting, Nettle or not.
+    // Nobody can die: the leftover goes on a survivor without Everlasting or Nettle,
     t = thicket('pebble', ['ever_golem', 'stone_wall']);
     expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1 });
+    // else on a non-Nettle Everlasting blocker before a Nettle survivor: no needless prick (K103-R2),
     t = thicket('pebble', ['ever_golem', 'thorn_hedge']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 1, [t.bs[1]]: 0 });
+    // else on the Nettle survivor before a Nettle Everlasting blocker.
+    t = thicket('pebble', [{ defId: 'thorn_hedge', tempKeywords: ['everlasting'] }, 'thorn_hedge']);
     expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1 });
     // Only Everlasting blockers: the costliest, then battlefield order.
     t = thicket('pebble', ['ever_moth', 'ever_golem', 'ever_golem']);
     expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 1, [t.bs[2]]: 0 });
+  });
+
+  it('a 3/1 into a Nettle wall and an Everlasting wall: the 3 goes on the Everlasting one and the 3/1 lives (K103-R2)', () => {
+    const t = thicket('x_glass', ['x_nettle_wall', 'x_ever_wall']);
+    expect(defaultRake(t.s, t.a).blockers).toEqual({ [t.bs[0]]: 0, [t.bs[1]]: 3 });
+    const end = passAll(t.s);
+    expect(alive(end, 'player')).toEqual(['x_glass']);
+    expect(alive(end, 'enemy')).toEqual(['x_nettle_wall', 'x_ever_wall']);
   });
 
   it('Everlasting with Overgrow: it takes its lethal only on the way to the player (R-K4, K1-03)', () => {

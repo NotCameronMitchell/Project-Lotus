@@ -160,9 +160,11 @@ function earlier(a: readonly number[], b: readonly number[]): boolean {
  * - to the defending player if Overgrow allows: every other blocker is in the kill set and the
  *   leftover is more than the Everlasting blockers' lethal, which each of them takes first (R-K4);
  * - else on a blocker that is already dying (non-Nettle first);
- * - else on the highest-cost survivor without Everlasting (non-Nettle first);
- * - else, only when no other blocker can take it, on an Everlasting blocker (non-Nettle first,
- *   then the highest cost).
+ * - else on the highest-cost survivor with neither Everlasting nor Nettle;
+ * - else on the highest-cost non-Nettle Everlasting blocker;
+ * - else (every blocker left would prick) on the highest-cost Nettle survivor, then the
+ *   highest-cost Nettle Everlasting blocker. A leftover never pricks the attacker when a
+ *   blocker without Nettle can take it (close, K103-R2).
  * With no current blocker, all of the power goes to the player when the attacker is unblocked
  * or has Overgrow (R-K3), otherwise nowhere.
  */
@@ -210,8 +212,8 @@ export function defaultRake(s: DuelState, attacker: string): RakeSplit {
         kill.find((b) => !b.nettle) ??
         kill[0] ??
         survivors.find((b) => !b.nettle) ??
-        survivors[0] ??
         lasting.find((b) => !b.nettle) ??
+        survivors[0] ??
         lasting[0];
       split[pick.uid] += left;
     }

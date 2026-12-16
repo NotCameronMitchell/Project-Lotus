@@ -202,8 +202,10 @@ fells the most valuable blockers it can (by card cost), avoids Nettle
 blockers on ties, and puts leftover damage on a blocker that is already
 falling, then on a survivor. A blocker with **Everlasting** can't be felled,
 so the automatic split never counts it as a kill: it gets leftover damage only
-when no other blocker can take it, and with Overgrow it takes its lethal only
-on the way to the player. The `Rake` chip appears at your Brink when the
+when no survivor without Nettle can take it, and with Overgrow it takes its
+lethal only on the way to the player. Leftover damage goes on a Nettle blocker
+only when every other blocker has Nettle too, so it never pricks your attacker
+for nothing. The `Rake` chip appears at your Brink when the
 split can change who falls, and stays while a split you set still stands; tap
 it to set your own (Overgrow's player row
 opens once every blocker has lethal). A Shears attacker splits again among its

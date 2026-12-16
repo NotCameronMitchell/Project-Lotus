@@ -112,8 +112,9 @@ const RAKE_EXACT = 8;
  * attacker's power with the highest total card cost (ties: more killed, fewer Nettle blockers,
  * earlier in the list) gets lethal; the rest goes to the player if Overgrow allows (every other
  * blocker got lethal, and more is left than the Everlasting blockers' lethal, which they take
- * first), else onto a dying blocker (non-Nettle first), else onto the costliest survivor without
- * Everlasting (non-Nettle first), else onto an Everlasting blocker (the same order). Returns the
+ * first), else onto a dying blocker (non-Nettle first), else onto the costliest survivor with
+ * neither Everlasting nor Nettle, else the costliest non-Nettle Everlasting blocker, else the
+ * costliest Nettle survivor, then the costliest Nettle Everlasting blocker (K103-R2). Returns the
  * damage per blocker and to the player.
  */
 export function modelRake(power: number, lethal: readonly number[], blockers: readonly Unit[], overgrow: boolean): { split: number[]; toPlayer: number } {
@@ -186,7 +187,10 @@ export function modelRake(power: number, lethal: readonly number[], blockers: re
       const byNettleThenCost = (x: number, y: number) => Number(blockers[x].thorns) - Number(blockers[y].thorns) || cost(y) - cost(x) || x - y;
       const dying = chosen.slice().sort((x, y) => Number(blockers[x].thorns) - Number(blockers[y].thorns) || x - y)[0];
       const survivors = mortal.filter((i) => !chosen.includes(i)).sort(byNettleThenCost);
-      const pick = dying ?? survivors[0] ?? ever.slice().sort(byNettleThenCost)[0];
+      const lasting = ever.slice().sort(byNettleThenCost);
+      // A survivor without Nettle, then an Everlasting blocker without Nettle, then the Nettle ones (K103-R2).
+      const calm = (i: number) => !blockers[i].thorns;
+      const pick = dying ?? survivors.find(calm) ?? lasting.find(calm) ?? survivors[0] ?? lasting[0];
       if (pick !== undefined) split[pick] += left;
     }
   }
