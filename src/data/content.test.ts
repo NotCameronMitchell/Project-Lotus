@@ -828,14 +828,22 @@ describe('opponent decks (plan 3.4)', () => {
     }
   });
 
-  it('every elite and boss deck keeps its Small Hours cards (plan 3.4) and no deck gained any', () => {
-    const smallHours = (ids: Record<string, number>) =>
-      Object.fromEntries(Object.entries(ids).filter(([x]) => SMALL_HOURS_IDS.has(x)));
+  it('every deck keeps its Small Hours cards (plan 3.4), may scale their copies up, and no deck gained a new one', () => {
+    // WP-21's "copies scale up" applies to them too (P6b review: at one copy in 40 the Nip
+    // showcase of Old Ruo and Murkwhisper came up 40% less often); WP-09 may take a second copy.
     for (const o of OPPONENTS) {
-      const now: Record<string, number> = {};
-      for (const x of o.deck) if (SMALL_HOURS_IDS.has(x)) now[x] = (now[x] ?? 0) + 1;
-      expect(now, o.id).toEqual(smallHours(PRE_WP21_DECKS.decks[o.id]));
+      const pre = PRE_WP21_DECKS.decks[o.id];
+      for (const [x, n] of Object.entries(pre)) if (SMALL_HOURS_IDS.has(x)) expect(count(o.deck, x), `${o.id}: ${x}`).toBeGreaterThanOrEqual(n);
+      for (const x of new Set(o.deck.filter((id) => SMALL_HOURS_IDS.has(id)))) expect(pre[x] ?? 0, `${o.id}: ${x} is a new Small Hours card`).toBeGreaterThan(0);
     }
+    // The four 3.4 swaps are still in place.
+    const has = (id: string, card: string) => expect(opp(id).deck, `${id}: ${card}`).toContain(card);
+    has('old_ruo', 'bd_what_the_heron_asks');
+    has('murkwhisper', 'bd_silt_settles_over_it');
+    has('pale_ferryman', 'bd_before_it_opens');
+    has('pale_ferryman', 'bd_silt_settles_over_it');
+    has('sunken_sovereign', 'bd_before_it_opens');
+    has('sunken_sovereign', 'bd_mouth_of_the_koi');
   });
 
   it('every elite and boss deck holds at least 2 Windsown cards (rites or keyword spirits)', () => {
