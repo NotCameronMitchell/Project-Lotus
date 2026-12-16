@@ -148,13 +148,13 @@ describe('player-facing strings outside the copy module (WP14-PHONE-08)', () => 
   });
 });
 
-describe('docs/DESIGN.md, the rules page Settings links (RR-02, staged for R1)', () => {
+describe('docs/DESIGN.md, the rules page Settings links (RR-02)', () => {
   /**
-   * R1 rewrites DESIGN.md's player-facing parts (card types, duel rules with combat and
-   * keywords, mobile UX and a glossary) in 0b's words and wraps them in
-   * `<!-- player-facing -->` … `<!-- /player-facing -->`. Until those markers exist the checks
-   * below are skipped; once R1 adds them they run, with `code` taken out and bare "tap" allowed
-   * as the gesture (as for the copy module).
+   * R1 rewrote DESIGN.md's player-facing parts (card types, duel rules with combat and
+   * keywords, mobile UX and a glossary) in 0b's words and wrapped them in
+   * `<!-- player-facing -->` … `<!-- /player-facing -->`. The checks below read every marked
+   * block, with `code` taken out and bare "tap" allowed as the gesture (as for the copy module),
+   * and fail if the markers go missing.
    */
   const playerFacing = (md: string): string[] =>
     [...md.matchAll(/<!--\s*player-facing\s*-->([\s\S]*?)<!--\s*\/player-facing\s*-->/g)].map((m) => m[1].replace(/`[^`\n]*`/g, ''));
@@ -170,17 +170,21 @@ describe('docs/DESIGN.md, the rules page Settings links (RR-02, staged for R1)',
     expect(BANNED_UI_TEXT.test(got[0])).toBe(true);
   });
 
-  it.skipIf(blocks.length === 0)('has no other games\' terms and no "Exhaust:" label in its player-facing text', () => {
+  it('has no other games\' terms and no "Exhaust:" label in its player-facing text', () => {
+    expect(blocks.length).toBeGreaterThan(0);
     for (const b of blocks) {
       for (const line of b.split('\n')) {
         expect(BANNED_UI_TEXT.test(line), line).toBe(false);
         expect(EXHAUST_LABEL.test(line), line).toBe(false);
+        expect(SPIRIT_SLEEPS.test(line), line).toBe(false);
       }
     }
   });
 
-  it.skipIf(blocks.length === 0)('marks the duel rules, the keywords and a glossary as player-facing', () => {
+  it('marks the card types, the duel rules, the keywords, the mobile UX and a glossary as player-facing', () => {
     const all = blocks.join('\n');
+    expect(all).toMatch(/^#+ .*Card types/im);
+    expect(all).toMatch(/^#+ .*Mobile UX/im);
     expect(all).toMatch(/^#+ .*Duel rules/im);
     expect(all).toMatch(/^#+ .*Keywords/im);
     expect(all).toMatch(/^#+ .*Glossary/im);
