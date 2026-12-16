@@ -74,13 +74,13 @@ function asV1(duel: DuelState): Record<string, unknown> {
  */
 const asLoaded = (duel: DuelState): DuelState => ({ ...duel, turnTriggers: 0, lastUnfurled: null });
 
-/** The same duel as v0.1 wrote it: version 1, and players without talismans, pool and extraTurns. */
 /**
  * A seed whose first block step has no talisman on either side (a v0.1 duel had
  * none). WP-21's 23-seed Sowing changed the drafted decks, so 4242 no longer fits.
  */
 const V01_COMBAT_SEED = 4243;
 
+/** The same duel as v0.1 wrote it: version 1, and players without talismans, pool and extraTurns. */
 function asV01(duel: DuelState): Record<string, unknown> {
   const strip = (p: DuelState['players']['player']) => {
     const { talismans: _t, pool: _p, extraTurns: _e, ...rest } = p;
