@@ -669,11 +669,47 @@ export class Smoke extends DuelBots(SmokeBase) {
     if (pick === total) {
       await this.shot(`draft-pick-${pick}`);
       await this.shotOf(this.byTestId('deck-strip'), `deck-strip-${pick}`);
+      await this.checkDeckView();
     }
     log(
       `seed ${pick} of ${total}: ${top.continuous ? 'one continuous bar' : `${top.segs} segments, the thinnest ${top.thinnest.toFixed(1)} px`}; ` +
         `the strip reads ${top.count}, ${top.shrines} shrines, nothing clipped`,
     );
+  }
+
+  /**
+   * The deck view from the strip (WP-21): its total is the drafted cards plus the attuned
+   * shrines, the Shrines tab shows the count the deck wants (auto: they match) and the rule
+   * with today's floor ("at least 16"), nothing runs past the screen; Done returns to the Sowing.
+   */
+  async checkDeckView() {
+    await this.tap(this.byTestId('draft-view-deck'));
+    await this.byTestId('deck-screen').waitFor();
+    await this.tap(this.byTestId('deck-tab-shrines'));
+    await this.byTestId('attune-total').waitFor();
+    await this.settle('[data-testid="deck-screen"]');
+    const v = await this.page.evaluate(() => {
+      const run = window.__lotus.store.getState().run;
+      const text = (sel) => document.querySelector(sel)?.innerText.replace(/\s+/g, ' ').trim() ?? '';
+      const body = document.querySelector('[data-testid="deck-screen"] .screen-body');
+      return {
+        total: Number(text('.deck-total-num')),
+        deck: run.deck.length,
+        basics: Object.values(run.shrines).reduce((a, n) => a + Math.floor(n), 0),
+        attune: text('[data-testid="attune-total"] .attune-total-num'),
+        rule: text('[data-testid="attune-rule"]'),
+        overflow: body.scrollWidth - body.clientWidth,
+      };
+    });
+    if (v.total !== v.deck + v.basics) fail(`the deck view counts ${v.total} cards for ${v.deck} drafted + ${v.basics} shrines`);
+    const m = /^(\d+) \/ (\d+) shrines$/.exec(v.attune);
+    if (!m || m[1] !== m[2]) fail(`the deck view's shrines read "${v.attune}" (auto attunement should match)`);
+    if (!/\(at least 16\)/.test(v.rule)) fail(`the shrine rule reads "${v.rule}"`);
+    if (v.overflow > 1) fail(`the deck view runs ${v.overflow} px past the screen`);
+    await this.shot('deck-view-shrines');
+    await this.tap(this.byTestId('deck-close'));
+    await this.byTestId('draft-screen').waitFor();
+    log(`deck view: ${v.total} cards (${v.deck} drafted + ${v.basics} shrines), shrines "${v.attune}"`);
   }
 
   /** Wait for the finite animations in and under `selector` (a deal, a pop-in) to end, so boxes are measured at rest. */

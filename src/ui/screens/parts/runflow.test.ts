@@ -7,7 +7,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARDS, initGameDb } from '../../../data';
 import { HAPTIC_MAP, cueSpec, cuesSince, feelActivity } from '../../feel';
-import { DRAFT_PICKS, draftPick, newMeta, pickRelic, pickRewardCard, pruneCard, startRun, upgradeCost, UPGRADES } from '../../../run';
+import { DRAFT_PICKS, MIN_SHRINES, SHRINES_PER_SPELL, draftPick, newMeta, pickRelic, pickRewardCard, pruneCard, startRun, upgradeCost, UPGRADES } from '../../../run';
 import type { MetaState, RewardState, RunState } from '../../../engine';
 import { COMPACT_MAX_W } from '../../components/CardFace';
 import {
@@ -61,6 +61,7 @@ import {
 } from './harvest';
 import type { Timers } from './harvest';
 import { canGrowAfterBanking, canGrowCount } from './growth';
+import { shrineRuleText } from './deckInfo';
 import { META_MOMENTS, metaMoment, metaMomentOnce, resetMetaMomentsOnce } from './moments';
 import { isUnlockToast } from './useHarvest';
 
@@ -279,6 +280,14 @@ describe('the deck strip and the garden planted (FC-14, FC-22)', () => {
       expect(fans.reduce((a, f) => a + f.ids.length, 0)).toBe(DRAFT_PICKS);
       for (const f of fans) for (const len of fanRows(f.ids.length, 328)) expect(fanWidth(len)).toBeLessThanOrEqual(328);
     }
+  });
+
+  it("states the shrine rule with today's floor (LR-19, WP-21: at least 16)", () => {
+    expect(SHRINES_PER_SPELL).toBe(3 / 4);
+    expect(MIN_SHRINES).toBe(16);
+    expect(shrineRuleText()).toBe(
+      'About 3 shrines for every 4 other cards (at least 16). Dual shrines count toward it; energy talismans are extra energy on top.',
+    );
   });
 
   it('shows the interstitial once per run, straight after the Sowing', () => {
