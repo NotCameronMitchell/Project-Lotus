@@ -36,9 +36,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { chooseAiActionTraced } from '../ai';
 import { spiritValue } from '../ai/eval';
-import { DuelMeter, metricsLines, proxyLines, proxyPass, proxyTotals, type DuelMetrics, type ProxyMetrics } from '../ai/metrics';
+import { DuelMeter, metricsLines, proxyLines, proxyPass, proxyTotals, turnSpread, turnSpreadLine, type DuelMetrics, type ProxyMetrics } from '../ai/metrics';
+import { duelEnding, type DuelEnding } from '../ai/selfplay';
 import { GAME_DB, OPPONENTS, initGameDb } from '../data';
-import { applyAction, whoMustAct } from '../engine';
+import { applyAction, TURN_CAP, whoMustAct } from '../engine';
 import { ELEMENTS, UNLOCK_IDS } from '../engine/types';
 import type {
   AiStyle,
@@ -350,6 +351,12 @@ interface DuelRecord {
   /** Distinct non-shrine card ids the player saw (drew into hand or searched) this duel. */
   seen: string[];
   capped: boolean;
+  /**
+   * How the duel ended (as selfplay's `playDuel`): life, wilting, the turn cap (R-T7: turn 80,
+   * the enemy wins, so the player loses; scored as the loss it is in the game and reported on
+   * its own) or the action cap (`capped`, not scored; plan 4.5).
+   */
+  endedBy: DuelEnding | 'actionCap';
   /** Every engine action either seat sent (plan 2.5), `pass` and choice answers included. */
   actions: number;
   /** Of those: passes, and choice answers (stake, order, aim). */
@@ -439,6 +446,7 @@ function playRun(plan: Plan, seed: number, proxy = false): RunRecord {
     const sent: Record<string, number> = {};
     let nips = 0;
     let faded = 0;
+    let lastWilt = false;
     while (s.phase !== 'ended' && actions < MAX_ACTIONS) {
       const who = whoMustAct(s)!;
       const t0 = performance.now();
@@ -450,6 +458,7 @@ function playRun(plan: Plan, seed: number, proxy = false): RunRecord {
       meter.record(before, who, a, s, trace);
       actions++;
       sent[a.type] = (sent[a.type] ?? 0) + 1;
+      lastWilt = s.events.some((ev) => ev.type === 'wilt');
       for (const ev of s.events) {
         if (ev.type === 'cast') (ev.player === 'player' ? casts : enemyCasts).add(ev.defId);
         else if (ev.type === 'nipped') nips++;
@@ -457,6 +466,7 @@ function playRun(plan: Plan, seed: number, proxy = false): RunRecord {
       }
     }
     const capped = s.phase !== 'ended';
+    const endedBy: DuelRecord['endedBy'] = capped ? 'actionCap' : duelEnding(s, lastWilt);
     const left = new Map<string, number>();
     for (const c of s.players.player.deck) left.set(c.defId, (left.get(c.defId) ?? 0) + 1);
     const total = new Map<string, number>();
@@ -476,6 +486,7 @@ function playRun(plan: Plan, seed: number, proxy = false): RunRecord {
       deck: [...new Set(run.deck.filter((id) => card(id).type !== 'shrine'))],
       seen,
       capped,
+      endedBy,
       actions,
       passes: sent.pass ?? 0,
       answers: (sent.stake ?? 0) + (sent.orderTriggers ?? 0) + (sent.aim ?? 0),
@@ -626,6 +637,17 @@ function report(allRecords: RunRecord[], seconds: number): { text: string; summa
       `per duel: passes ${perDuel((d) => d.passes)}, choice answers ${perDuel((d) => d.answers)}, Spurs ${perDuel((d) => d.spurs)}, Nips ${perDuel((d) => d.nips)}`,
   );
   L.push(`capped duels (action cap ${MAX_ACTIONS}, not scored): ${capped} of ${allDuels.length} (${pct(capped, allDuels.length).trim()})`);
+  // How duels end, and how long they run (P6b review: the 40-card decks brought a tail of
+  // 50-80-turn duels, some lost at the turn cap, that the average alone hid).
+  const endings = new Map<string, number>();
+  for (const d of allDuels) endings.set(d.endedBy, (endings.get(d.endedBy) ?? 0) + 1);
+  const turnCaps = endings.get('turnCap') ?? 0;
+  L.push(
+    `duel endings: ${['life', 'wilting', 'turnCap', 'actionCap'].map((k) => `${k} ${endings.get(k) ?? 0} (${pct(endings.get(k) ?? 0, allDuels.length).trim()})`).join(', ')} | ` +
+      `turn-cap endings (R-T7 turn ${TURN_CAP}: the player loses; scored as losses, reported here; 8.4 capped target <= 0.5%): ${turnCaps} (${pct(turnCaps, allDuels.length).trim()})`,
+  );
+  const scoredTurns = allDuels.filter((d) => !d.capped).map((d) => d.turns);
+  L.push(turnSpreadLine('turns per duel (scored duels)', turnSpread(scoredTurns)));
   L.push(`abilities faded by the 200-per-turn valve (R-G12; must stay 0): ${allDuels.reduce((x, d) => x + (d.faded ?? 0), 0)}`);
   // Plan 4.5 / 8.4 (WP-07): the round-2 counters of the scored duels, and the AI-proxy wake pass.
   const scoredDuels = records.flatMap((r) => r.duels);
@@ -770,6 +792,20 @@ function report(allRecords: RunRecord[], seconds: number): { text: string; summa
     L.push(`${o.id.padEnd(22)} ${o.tier.padEnd(7)} ${String(o.life).padStart(4)}  | ${cells.join('  ').padEnd(52)} | ${pct(w, n)}`);
   }
 
+  // Duel length by opponent (P6b review): where the long tail and the turn-cap losses come from.
+  L.push('');
+  L.push(`duel length by opponent (scored duels): avg turns, p90, p99, share >= 50 turns, turn-cap endings (R-T7: the player loses)`);
+  for (const o of OPPONENTS) {
+    const ds = records.flatMap((r) => r.duels).filter((d) => d.opp === o.id);
+    if (ds.length === 0) continue;
+    const x = turnSpread(ds.map((d) => d.turns));
+    const caps = ds.filter((d) => d.endedBy === 'turnCap').length;
+    L.push(
+      `  ${o.id.padEnd(22)} ${o.tier.padEnd(7)} avg ${x.avg.toFixed(1).padStart(5)}  p90 ${String(x.p90).padStart(3)}  p99 ${String(x.p99).padStart(3)}  ` +
+        `>=50 ${pct(Math.round(x.atLeast50 * x.n), x.n)} (${String(Math.round(x.atLeast50 * x.n)).padStart(3)} of ${String(x.n).padStart(4)})  turn cap ${caps}`,
+    );
+  }
+
   // Elites and bosses by element (pair plans): which matchups make an element weak late in the run.
   const big = OPPONENTS.filter((o) => o.tier !== 'normal' && oppAgg.has(o.id));
   L.push('');
@@ -862,6 +898,10 @@ describe('run balance simulation', () => {
     // Plan 8.3 (WP-07): no AI decision fell back after an error or an illegal choice.
     expect(duels.reduce((x, d) => x + d.metrics.faults, 0)).toBe(0);
     const scored = duels.filter((d) => !d.capped);
+    // The turn cap (R-T7) ends a duel as a forced loss for the player: held to the gate's capped
+    // bound (<= 1%) as a hard check, and to 8.4's <= 0.5% as a target (P6b review).
+    const turnCapShare = duels.filter((d) => d.endedBy === 'turnCap').length / Math.max(1, duels.length);
+    expect(turnCapShare).toBeLessThanOrEqual(0.01);
     // Balance-shaped targets (WP-21): the player seat's order sheets over every run duel and the
     // quick pair-average band. The 40-card decks of P6b moved both (longer duels, no more
     // wins by the opponent wilting first); hitting the 8.4 targets is WP-09's job in P7, so a
@@ -869,6 +909,10 @@ describe('run balance simulation', () => {
     const misses: string[] = [];
     const sheets = scored.reduce((x, d) => x + d.metrics.choices.player.order, 0) / Math.max(1, scored.length);
     if (sheets > 0.3) misses.push(`player-seat order sheets ${sheets.toFixed(2)} per duel over all run duels (8.4: <= 0.3)`);
+    // 8.4: duel length (P6b review). The average, and the duels lost at the turn cap.
+    const avgTurns = scored.reduce((x, d) => x + d.turns, 0) / Math.max(1, scored.length);
+    if (avgTurns > 24) misses.push(`average turns per duel ${avgTurns.toFixed(2)} (8.4: <= 24)`);
+    if (turnCapShare > 0.005) misses.push(`turn-cap endings ${(100 * turnCapShare).toFixed(2)}% of duels (8.4's capped bound: <= 0.5%)`);
     const proxies = duels.flatMap((d) => (d.proxy ? [d.proxy] : []));
     if (proxies.length > 0) {
       // 8.4: AI-proxy wakes under Light sleep (R-A3a applies above 1.0), enemy-ability wakes, sheets.

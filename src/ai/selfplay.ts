@@ -8,6 +8,20 @@ import type { Action, AiStyle, DuelState, PlayerId } from '../engine';
 import { chooseAiActionTraced } from './index';
 import { DuelMeter, type DuelMetrics } from './metrics';
 
+/** How a duel that reached its end ended (both sims report it; plan 4.5). */
+export type DuelEnding = 'life' | 'wilting' | 'turnCap';
+
+/**
+ * How an ended duel ended: the turn cap (R-T7: at turn 80 the enemy wins, so the loser
+ * still has life), a wilt (the last action made the loser draw from an empty deck), or life.
+ * `lastWilt`: the last action's events held a `wilt`.
+ */
+export function duelEnding(s: DuelState, lastWilt: boolean): DuelEnding {
+  const loser: PlayerId = s.winner === 'player' ? 'enemy' : 'player';
+  if (s.turn >= TURN_CAP && s.players[loser].life > 0) return 'turnCap';
+  return lastWilt ? 'wilting' : 'life';
+}
+
 export interface SelfPlayOptions {
   seed: number;
   /** Opponent def id played by the 'player' seat. */
@@ -108,11 +122,6 @@ export function playDuel(opts: SelfPlayOptions): SelfPlayResult {
       if (ev.type === 'cast') casts[ev.player].push(ev.defId);
     }
   }
-  if (s.phase === 'ended') {
-    const loser = s.winner === 'player' ? 'enemy' : 'player';
-    if (s.turn >= TURN_CAP && s.players[loser].life > 0) endedBy = 'turnCap';
-    else if (lastWilt) endedBy = 'wilting';
-    else endedBy = 'life';
-  }
+  if (s.phase === 'ended') endedBy = duelEnding(s, lastWilt);
   return { winner: s.winner, turns: s.turn, actions, actionCounts, decisionMs, decisionRows, illegal, endedBy, casts, eventCounts, metrics: meter.m, final: s };
 }
