@@ -35,9 +35,12 @@ function groupName(key: string): string {
 
 /**
  * "Garden planted" (plan FC-22): between the Sowing and the Moonpath, once per run.
- * The deck fanned by element, its curve, the shrine split, the Keepsake rising from its
- * box (when the Keepsake upgrade gave one), and **Walk the Moonpath**. An element with more
+ * The Keepsake rising from its box (when the Keepsake upgrade gave one), the deck fanned by
+ * element, its curve, the shrine split, and **Walk the Moonpath**. An element with more
  * cards than one fan fits across the screen fans in rows (WP-21: 23 spells, `fanRows`).
+ * The Keepsake sits under the title, above the fans: its reveal is timed from arrival
+ * (lid 500 ms, rise 650 ms, `relic.take` at 700 ms), and 23 fanned spells reach past the
+ * fold of a phone (P6b review: at 390x844 it played off screen).
  */
 export function Planted({ run, onWalk, onHome }: { run: RunState; onWalk: () => void; onHome: () => void }) {
   const fans = fanByElement(run.deck);
@@ -66,6 +69,20 @@ export function Planted({ run, onWalk, onHome }: { run: RunState; onWalk: () => 
             {plural(stats.count, 'seed')} sown. The Moonpath waits.
           </p>
         </header>
+
+        {keepsake && (
+          <section class="panel panel-glow planted-keepsake" data-testid="planted-keepsake" aria-label="Keepsake">
+            <div class="planted-keepsake-box" aria-hidden="true">
+              <span class="relic-box-lid" />
+              <span class="planted-keepsake-glyph">{keepsake.glyph}</span>
+            </div>
+            <div class="planted-keepsake-body">
+              <span class="tiny faint">Keepsake</span>
+              <span class="relic-option-name">{keepsake.name}</span>
+              <RelicInfo relic={keepsake} />
+            </div>
+          </section>
+        )}
 
         <section class="planted-fans" aria-label="Your deck by element" data-testid="planted-fans" ref={fansRef}>
           {fans.map((g) => (
@@ -120,19 +137,6 @@ export function Planted({ run, onWalk, onHome }: { run: RunState; onWalk: () => 
           </div>
         </section>
 
-        {keepsake && (
-          <section class="panel panel-glow planted-keepsake" data-testid="planted-keepsake" aria-label="Keepsake">
-            <div class="planted-keepsake-box" aria-hidden="true">
-              <span class="relic-box-lid" />
-              <span class="planted-keepsake-glyph">{keepsake.glyph}</span>
-            </div>
-            <div class="planted-keepsake-body">
-              <span class="tiny faint">Keepsake</span>
-              <span class="relic-option-name">{keepsake.name}</span>
-              <RelicInfo relic={keepsake} />
-            </div>
-          </section>
-        )}
       </div>
       <div class="screen-footer">
         <Button variant="primary" size="lg" block icon="🌙" onClick={onWalk} data-testid="walk-moonpath">

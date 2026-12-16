@@ -1249,6 +1249,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.byTestId('home-screen').waitFor();
     this.checkErrors();
     await this.widerSowing();
+    await this.keepsakePlanted();
     await this.legacyAttune();
   }
 
@@ -1335,6 +1336,85 @@ export class Smoke extends DuelBots(SmokeBase) {
     const now = await page.evaluate(() => window.__lotus.store.getState().meta.upgrades?.wider_petals ?? null);
     if (now !== had) fail(`Wider Petals was not put back (${now}, was ${had})`);
     log('Wider Petals Sowing: four offers and the preview above Take; the upgrade put back');
+    this.checkErrors();
+  }
+
+  /**
+   * The Keepsake reveal on "Garden planted" (FC-22, P6b review): its lid and rise are timed
+   * from arrival and `relic.take` sounds at 700 ms, so when it sounds the Keepsake's box must
+   * already be on screen, with no scrolling: under the top bar, above the footer, inside the
+   * viewport. A 23-seed Sowing's fans once pushed it below the fold at 390x844. The upgrade
+   * goes into the stored meta for one fresh run, sown through the store, then the meta is put back.
+   */
+  async keepsakePlanted() {
+    const { page } = this;
+    const reload = async () => {
+      await this.load(this.url);
+      await this.byTestId('home-screen').waitFor();
+      await page.waitForFunction(() => !!window.__lotus?.store);
+    };
+    const had = await page.evaluate(() => {
+      const m = JSON.parse(localStorage.getItem('lotus.meta.v1'));
+      const before = m.upgrades?.keepsake ?? null;
+      m.upgrades = { ...(m.upgrades ?? {}), keepsake: 1 };
+      localStorage.setItem('lotus.meta.v1', JSON.stringify(m));
+      return before;
+    });
+    await reload();
+    await page.evaluate(() => window.__lotus.store.actions.newRun(0));
+    await this.byTestId('draft-screen').waitFor();
+    const mark = await this.cueMark();
+    const sown = await page.evaluate(() => {
+      const L = window.__lotus;
+      let n = 0;
+      for (let run = L.store.getState().run; run?.stage === 'draft' && n < 100; run = L.store.getState().run) {
+        L.store.actions.draftPick(run.draft.offer[0]);
+        n++;
+      }
+      const run = L.store.getState().run;
+      return { n, stage: run?.stage, relics: run?.relics.length ?? 0 };
+    });
+    if (sown.stage !== 'ladder' || sown.relics !== 1) fail(`the Keepsake Sowing ended in ${sown.stage} with ${sown.relics} relics after ${sown.n} seeds`);
+    await this.byTestId('planted-keepsake').waitFor();
+    await this.waitForCue(mark, 'relic.take');
+    const k = await page.evaluate(() => {
+      const screen = document.querySelector('[data-testid="planted-screen"]');
+      const box = screen.querySelector('[data-testid="planted-keepsake"] .planted-keepsake-box').getBoundingClientRect();
+      const bar = screen.querySelector('.topbar')?.getBoundingClientRect();
+      const footer = screen.querySelector('.screen-footer').getBoundingClientRect();
+      return {
+        top: box.top,
+        bottom: box.bottom,
+        barBottom: bar ? bar.bottom : 0,
+        footerTop: footer.top,
+        vh: window.innerHeight,
+        scrolled: screen.querySelector('.screen-body').scrollTop,
+      };
+    });
+    if (k.scrolled !== 0) fail(`the planted garden had scrolled (${k.scrolled} px) before the Keepsake's reveal`);
+    if (k.top < k.barBottom - 0.5 || k.bottom > Math.min(k.footerTop, k.vh) + 0.5)
+      fail(
+        `the Keepsake's reveal sounds with its box off screen: box ${k.top.toFixed(0)}-${k.bottom.toFixed(0)}, ` +
+          `visible between ${k.barBottom.toFixed(0)} and ${Math.min(k.footerTop, k.vh).toFixed(0)}`,
+      );
+    await this.shot('planted-keepsake');
+    await this.expectCues('Garden planted (Keepsake)', mark, { 'relic.take': 1 });
+    await page.evaluate(() => window.__lotus.store.actions.abandonRun());
+    await this.byTestId('home-screen').waitFor();
+    await page.waitForFunction(() => !history.state?.lotusBackGuard);
+    await page.evaluate((v) => {
+      const m = JSON.parse(localStorage.getItem('lotus.meta.v1'));
+      if (v === null) delete m.upgrades.keepsake;
+      else m.upgrades.keepsake = v;
+      localStorage.setItem('lotus.meta.v1', JSON.stringify(m));
+    }, had);
+    await reload();
+    const now = await page.evaluate(() => window.__lotus.store.getState().meta.upgrades?.keepsake ?? null);
+    if (now !== had) fail(`the Keepsake upgrade was not put back (${now}, was ${had})`);
+    log(
+      `Keepsake planted: ${sown.n} seeds, relic.take with the box at ${k.top.toFixed(0)}-${k.bottom.toFixed(0)} px ` +
+        `(on screen between ${k.barBottom.toFixed(0)} and ${Math.min(k.footerTop, k.vh).toFixed(0)}); the upgrade put back`,
+    );
     this.checkErrors();
   }
 
