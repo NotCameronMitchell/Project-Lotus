@@ -20,10 +20,15 @@ export const MYTHIC_MAX_COPIES = 1;
 export function copyLimit(def: CardDef): number {
   return def.rarity === 'mythic' ? MYTHIC_MAX_COPIES : MAX_COPIES;
 }
-/** Picks in the opening draft (14: the spell count of the hand-built opponent decks). */
-export const DRAFT_PICKS = 14;
-/** Picks (0-based index) before this one are uniform across elements. */
-const OPEN_DRAFT_PICKS = 2;
+/**
+ * Picks in the opening draft: 23 spells, which with 17 attuned shrines make a
+ * 40-card deck, the size of a real draft deck and of the hand-built opponent
+ * decks (WP-21). Saves keep their own `draft.totalPicks`, so a Sowing saved
+ * before the change (14) finishes at its own count.
+ */
+export const DRAFT_PICKS = 23;
+/** Picks (0-based index) before this one are uniform across elements (scaled with DRAFT_PICKS: 2 of 14 → 3 of 23). */
+export const OPEN_DRAFT_PICKS = 3;
 
 export const DRAFT_RARITY: RarityWeights = { common: 60, uncommon: 28, rare: 10, mythic: 2 };
 export const REWARD_RARITY: Record<OpponentTier, RarityWeights> = {

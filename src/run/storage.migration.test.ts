@@ -75,6 +75,12 @@ function asV1(duel: DuelState): Record<string, unknown> {
 const asLoaded = (duel: DuelState): DuelState => ({ ...duel, turnTriggers: 0, lastUnfurled: null });
 
 /** The same duel as v0.1 wrote it: version 1, and players without talismans, pool and extraTurns. */
+/**
+ * A seed whose first block step has no talisman on either side (a v0.1 duel had
+ * none). WP-21's 23-seed Sowing changed the drafted decks, so 4242 no longer fits.
+ */
+const V01_COMBAT_SEED = 4243;
+
 function asV01(duel: DuelState): Record<string, unknown> {
   const strip = (p: DuelState['players']['player']) => {
     const { talismans: _t, pool: _p, extraTurns: _e, ...rest } = p;
@@ -170,7 +176,10 @@ describe('save migration (v0.2 duels, version 1 -> 2)', () => {
   });
 
   it('a v0.1 duel saved mid-combat takes both migrations', () => {
-    const duel = statesByPhase(duelRun(4242).duel!).get('declareBlockers')!;
+    // A v0.1 duel had no talismans, so the board must hold none (premise).
+    const duel = statesByPhase(duelRun(V01_COMBAT_SEED).duel!).get('declareBlockers')!;
+    expect(duel.players.player.talismans).toEqual([]);
+    expect(duel.players.enemy.talismans).toEqual([]);
     const m = migrateDuel(asV01(duel));
     expect(validDuel(m)).toBe(true);
     expect(m).toEqual(asLoaded(duel));
