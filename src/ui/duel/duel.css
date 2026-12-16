@@ -657,6 +657,13 @@
   letter-spacing: 0.02em;
 }
 
+/* A cast spotlight over an empty half hides that half's "no spirits yet" line, which showed in
+   the gap between the card and its caption (Close V3). */
+.duel-screen:has(.spot-enemy) .field-enemy .field-empty,
+.duel-screen:has(.spot-player.has-band) .field-player .field-empty {
+  visibility: hidden;
+}
+
 .field-empty::before,
 .field-empty::after {
   content: '';

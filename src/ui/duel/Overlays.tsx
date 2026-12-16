@@ -386,6 +386,18 @@ function centerOfSel(sel: string): { x: number; y: number } | null {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
+/**
+ * Where a line to the Bud ends: the chip's top-right corner, so the ring stays clear of its label
+ * ("Bud", the glyph and "×N"; Close V3: centred, it sat on "Bud" and hid the glyph at 360x640).
+ */
+function budCorner(): { x: number; y: number } | null {
+  const el = document.querySelector('[data-testid="bud-chip"]');
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0) return null;
+  return { x: r.right, y: r.top };
+}
+
 /** The dashed line from an enemy cast to its target (AF-03): drawn once the card has risen, under it. */
 function TargetLine({ spot }: { spot: SpotFx }) {
   const [pts, setPts] = useState<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(null);
@@ -400,7 +412,7 @@ function TargetLine({ spot }: { spot: SpotFx }) {
     // Measure where the card rests (after its rise), not where it starts.
     const tm = setTimeout(() => {
       const a = centerOfSel(`[data-spot-id="${spot.id}"] .card-face`) ?? centerOfSel(`[data-spot-id="${spot.id}"]`);
-      const b = centerOfSel(sel);
+      const b = key.startsWith('b:') ? budCorner() : centerOfSel(sel);
       if (a && b) setPts({ a, b });
     }, Math.max(0, spot.delay) + (spot.rise ?? 0) + 30);
     return () => clearTimeout(tm);

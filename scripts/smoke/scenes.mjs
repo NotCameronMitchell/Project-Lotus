@@ -334,6 +334,55 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (!own.seen) fail(`${this.tag}: your Cinder Arrow was cast with no "You cast" spotlight`);
     if (own.over > 2) fail(`${this.tag}: your "You cast" spotlight covers the phase bar by ${own.over} px`);
     await this.checkDuelBars(`the Bud scene, budding, at ${this.tag}`);
+    // Close V3: his cast over his empty half hides "Old Ruo has no spirits yet" (it showed in the
+    // gap between the card and its caption), and the Nip's mark on the Bud chip leaves its label
+    // ("Bud", the glyph, "×2") clear (it sat on "Bud", and hid the glyph at 360×640).
+    await page.waitForSelector('[data-testid="target-line"] circle', { timeout: 5_000 });
+    const clash = await page.evaluate(() => {
+      const out = [];
+      const spot = document.querySelector('[data-testid="enemy-cast"]');
+      const empty = document.querySelector('[data-testid="field-enemy"] .field-empty');
+      if (spot && empty && getComputedStyle(empty).visibility !== 'hidden' && getComputedStyle(empty).display !== 'none') {
+        out.push(`"${empty.textContent}" shows under his cast`);
+      }
+      const chip = document.querySelector('[data-testid="bud-chip"]');
+      // The label's ink: the word and the count as text, the glyph as its box.
+      const boxes = [];
+      for (const el of chip.querySelectorAll('.bud-chip-word, .bud-chip-count')) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        for (const r of range.getClientRects()) if (r.width > 0) boxes.push({ what: el.textContent, r });
+      }
+      const icon = chip.querySelector('.bud-icon');
+      if (icon) boxes.push({ what: 'the bud glyph', r: icon.getBoundingClientRect() });
+      const inside = (x, y, pad) => boxes.find((b) => x > b.r.left - pad && x < b.r.right + pad && y > b.r.top - pad && y < b.r.bottom + pad);
+      for (const svg of document.querySelectorAll('[data-testid="target-line"]')) {
+        const c = svg.querySelector('circle');
+        const l = svg.querySelector('line');
+        const cx = +c.getAttribute('cx');
+        const cy = +c.getAttribute('cy');
+        const rr = +c.getAttribute('r') + 1.25;
+        // The ring (its stroke included): nowhere near the label.
+        for (const b of boxes) {
+          const nx = Math.max(b.r.left, Math.min(cx, b.r.right));
+          const ny = Math.max(b.r.top, Math.min(cy, b.r.bottom));
+          if (Math.hypot(cx - nx, cy - ny) < rr) out.push(`the Nip's ring at ${Math.round(cx)},${Math.round(cy)} sits on "${b.what}"`);
+        }
+        // The dashed line: sampled along its length.
+        const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((k) => +l.getAttribute(k));
+        for (let i = 0; i <= 60; i++) {
+          const x = x1 + ((x2 - x1) * i) / 60;
+          const y = y1 + ((y2 - y1) * i) / 60;
+          const b = inside(x, y, 1.25);
+          if (b) {
+            out.push(`the Nip's line crosses "${b.what}" at ${Math.round(x)},${Math.round(y)}`);
+            break;
+          }
+        }
+      }
+      return out;
+    });
+    if (clash.length) fail(`${this.tag}: ${clash.join('; ')}`);
     await this.shot('bud-slips-in');
     // The Bud sheet lists both, top first.
     await this.tap(this.byTestId('bud-chip'));
