@@ -818,7 +818,14 @@ describe('AI self-play fuzz', () => {
         `actions per duel ${(totalActions / N).toFixed(1)} (most ${maxActions}); sims per decision ${(sims / times.length).toFixed(1)}`,
     );
     expect(median).toBeLessThan(30);
-    expect(max).toBeLessThan(250);
+    // The slowest decision is a main-1 combat check on a crowded board (duel 83: 61 v 25
+    // spirits, 136 sims). Its work is the same in every run; on a quiet 4-core machine it takes
+    // about 135-160 ms. GitHub's runners are slower and noisier: on the commits up to a353c46
+    // this max was 218-388 ms there, against 170-210 ms on that machine (p99 36-68 ms against
+    // 31-38 ms). So CI (where CI is set) gets 2x headroom; the engine benches get 3x
+    // (fuzz.abilities.test.ts).
+    const slack = process.env.CI ? 2 : 1;
+    expect(max).toBeLessThan(250 * slack);
     // Plan 2.5 / 8.4: every action either seat sends (pass and choice answers included) stays within 130 per duel.
     expect(totalActions / N).toBeLessThanOrEqual(130);
     expect(aiFaults.count).toBe(faults0);
