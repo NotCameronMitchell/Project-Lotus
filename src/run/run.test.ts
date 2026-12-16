@@ -1124,6 +1124,10 @@ describe('rewards', () => {
 // ---------------------------------------------------------------------------
 
 describe('unlocks & victory', () => {
+  it('the seeds condition says what the code does: the run\'s second win, with the element in the top two (DOC-02)', () => {
+    expect(UNLOCKS.find((u) => u.id === 'ember_seeds')!.condition).toBe("Win a second duel in one run while Ember is one of your deck's two main elements.");
+  });
+
   it('grants element seeds on the 2nd win with the element in the top two', () => {
     let meta = newMeta();
     const b = baseCards('bloom');

@@ -542,10 +542,15 @@ v0.3 rebalance: normal 8–14, elite 9–16, boss 14–15 (plus Thorn bonuses); 
 | Wider Petals | 1 | card offers show 4 choices instead of 3 |
 | Keepsake | 1 | when your opening Sowing ends, gain a random common relic that suits your deck |
 
-**Unlocks** are earned by milestones (win your first duel, beat an elite, beat
-the boss, win a run with each element, …). They add cards to the Sowing and
-Harvest offers (per-element "seed packs" of extra cards), new relics, and
-**Thorn** difficulty levels; each level adds +20% petals and stacks:
+**Unlocks** are earned by these milestones:
+- win a second duel in one run while an element is one of your deck's two
+  main elements: that element's seed pack (extra cards in the Sowing and
+  Harvest offers);
+- beat an elite: the elder spirits;
+- beat a boss: the ancient relics;
+- win a run at Thorn N−1: **Thorn** N.
+
+Each **Thorn** difficulty level adds +20% petals, and they stack:
 
 | Thorn | Adds |
 |---|---|

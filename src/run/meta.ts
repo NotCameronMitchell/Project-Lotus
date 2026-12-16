@@ -91,7 +91,7 @@ function seedsUnlock(e: Element): UnlockDef {
     id: `${e}_seeds` as UnlockId,
     name: `${info.name} Seeds`,
     glyph: info.glyph,
-    condition: `Win 2 duels in one run with ${info.name} as one of your deck's two main elements.`,
+    condition: `Win a second duel in one run while ${info.name} is one of your deck's two main elements.`,
     reward: `Adds ${plural(cardsWithUnlock(`${e}_seeds` as UnlockId), `${info.name} card`)} to your Sowing and Harvest offers.`,
   };
 }
