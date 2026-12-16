@@ -347,7 +347,10 @@ The first duel's player win rate is 87.1%. WP-21's hand-off asked for at least 8
    - Changing Sprig's life to 12, or Ashlet's deck, made that duel 32–38 actions long and failed the test. Sprig's life (13) and Ashlet's deck order are held where the test passes.
    - The test should pick its seed (or its decks) for duel length itself, so balance changes can't break it.
    - **Closed (R1 rulings).** The test now takes the first seed from 4242 whose duel, played in-thread, runs past 40 decisions (4242 itself: 58 decisions after K1-03). Sprig's life and Ashlet's deck are no longer held for it.
-4. **K1-03** (the Everlasting Rake exploit) is still open. It waits on the main session's ruling, as do RR-01 and RR-03. None of these changes the numbers above.
+4. **K1-03** (the Everlasting Rake exploit). **Closed (R1 rulings, `81f2230`):** the main session chose option A, so the default Rake never counts a blocker with Everlasting as killable (R-K6, R-K7). RR-01 and RR-03 are ruled too (plan 2.5, 8.4 and 9.2).
+   - Neither sim moved. After the change, `BAL_QUICK=1 npm run sim` printed the same numbers as at the P7 gate, line for line apart from timings, and the full sim (`npm run sim`, strict) printed every "After" figure above unchanged: 34.6% pair average, 25.0% worst pair, 61.6% first elite, +16.2 max cast lift, 22.72 turns, 14 turn-cap endings (0.28%), 92.5 actions, AI-proxy 0.265 wakes and 0.19 order sheets. So the case K1-03 fixes (a Thicket where the old cost rule chose an Everlasting blocker over one that could fall) changed no sim duel, as WP-14 found in its 104-duel run. No re-tune was needed.
+   - That full sim's wall time was 324.8 s for 139,565 duel turns (run 112,449 + AI-proxy replays 6,994 + round-robin 20,122): 2.327 ms per duel-turn, **1.44×** v0.2's 1.617 ms, raw 1.73×. It was not run back to back with v0.2; that measure is R1's (RR-01).
+5. **K20 and the `computeStats` cost (items 1 and 2)** are left for Drop 2 by the main session's ruling, unless R1's back-to-back wall-time measure fails. Then the `computeStats` cost is the first lever (behaviour unchanged, every test and the fuzz green).
 
 ## How to rerun (v0.3)
 
