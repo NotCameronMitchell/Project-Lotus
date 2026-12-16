@@ -132,7 +132,7 @@ export const ECHOES_EMBER: CardDef[] = [
     name: 'Hearthbrood Salamander',
     cost: cost(1, EM),
     rarity: 'uncommon',
-    power: 2,
+    power: 3, // WP-09: was 2 (the Ember spread, 8.4)
     toughness: 1,
     abilities: [on('riteCast', fx.summon(CINDER, 1))],
     glyph: '🥚',

@@ -78,7 +78,7 @@ export const EMBER_SET: CardDef[] = [
     name: 'Ashcloak Zealot',
     cost: cost(2, EM),
     rarity: 'uncommon',
-    power: 1,
+    power: 2, // WP-09: was 1 (the Ember spread, 8.4)
     toughness: 2,
     abilities: [on('arrive', fx.sacrifice(1), fx.damage(3, 'target'))],
     target: tgt.enemy(),
@@ -189,7 +189,7 @@ export const EMBER_SET: CardDef[] = [
   rite({
     id: 'em_forked_flare',
     name: 'Forked Flare',
-    cost: cost(2, EM),
+    cost: cost(1, EM), // WP-09: was cost(2, EM) (the Ember spread, 8.4)
     rarity: 'common',
     effects: [fx.damage(2, 'target'), fx.damage(2, 'opponent')],
     target: tgt.enemySpirit(),

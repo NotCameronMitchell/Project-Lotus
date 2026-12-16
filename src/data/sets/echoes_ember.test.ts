@@ -534,7 +534,7 @@ describe('Echoes Ember cards in the engine', () => {
     expect(spiritIds(s, 'player')).toEqual(['ec_em_hearthbrood_salamander', 'token_cinder']);
     const view = getSpiritView(s, sal);
     expect(view.keywords).toContain('twinstrike');
-    expect(view.power).toBe(3);
+    expect(view.power).toBe(4); // 3 printed (WP-09) + 1
   });
 
   it('Wildfire Season burns every enemy spirit for 3 and spares yours; a Perennial Sunhawk returns to hand', () => {

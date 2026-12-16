@@ -320,7 +320,7 @@ const TIDE: CardDef[] = [
     cost: cost(3, TI),
     rarity: 'uncommon',
     power: 3,
-    toughness: 3,
+    toughness: 2, // WP-09: was 3 (the Tide spread, 8.4 and K15)
     keywords: ['drift'],
     glyph: '🎏',
     flavor: 'It leapt the waterfall so many times it forgot how to come down.',
@@ -343,7 +343,7 @@ const TIDE: CardDef[] = [
     name: 'Tidecrown Serpent',
     cost: cost(4, TI, TI),
     rarity: 'rare',
-    power: 5,
+    power: 4, // WP-09: was 5 (the Tide spread, 8.4 and K15)
     toughness: 5,
     keywords: ['drift'],
     abilities: [on('arrive', fx.draw(1))],
@@ -373,7 +373,7 @@ const TIDE: CardDef[] = [
   rite({
     id: 'moonpool_reverie',
     name: 'Moonpool Reverie',
-    cost: cost(1, TI),
+    cost: cost(2, TI), // WP-09: was cost(1, TI) (the Tide spread, 8.4 and K15)
     rarity: 'uncommon',
     effects: [fx.draw(2)],
     glyph: '🌙',

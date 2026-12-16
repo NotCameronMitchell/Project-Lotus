@@ -373,6 +373,11 @@ interface DuelRecord {
   ms: number[];
   /** The AI-proxy wake pass's replay of this duel from the same start (plan 4.5), when sampled. */
   proxy?: ProxyMetrics;
+  /**
+   * The player seat's order sheets (K20), each as its batch's source cards (sorted, ` + `-joined;
+   * a builtin such as Riteflare as `id:kindle`): which cards bring the sheet.
+   */
+  sheets: string[];
 }
 
 interface RunRecord {
@@ -447,8 +452,19 @@ function playRun(plan: Plan, seed: number, proxy = false): RunRecord {
     let nips = 0;
     let faded = 0;
     let lastWilt = false;
+    const sheets: string[] = [];
     while (s.phase !== 'ended' && actions < MAX_ACTIONS) {
       const who = whoMustAct(s)!;
+      const choice = s.choices[0];
+      if (choice && choice.kind === 'order' && choice.player === 'player') {
+        const items = choice.ids.map((id) => s.bud.find((b) => b.id === id));
+        sheets.push(
+          items
+            .map((b) => (b && b.source.kind === 'trigger' ? `${b.source.defId}${b.source.builtin ? `:${b.source.builtin}` : ''}` : '?'))
+            .sort()
+            .join(' + '),
+        );
+      }
       const t0 = performance.now();
       const trace = chooseAiActionTraced(s, who, styles[who]);
       ms.push(Math.round((performance.now() - t0) * 1000) / 1000);
@@ -495,6 +511,7 @@ function playRun(plan: Plan, seed: number, proxy = false): RunRecord {
       faded,
       metrics: meter.m,
       ms,
+      sheets,
       ...(proxy ? { proxy: proxyPass(start, styles, MAX_ACTIONS) } : {}),
     });
     run = updateDuel(run, s);
@@ -652,11 +669,25 @@ function report(allRecords: RunRecord[], seconds: number): { text: string; summa
   // Plan 4.5 / 8.4 (WP-07): the round-2 counters of the scored duels, and the AI-proxy wake pass.
   const scoredDuels = records.flatMap((r) => r.duels);
   L.push(...metricsLines(scoredDuels.map((d) => d.metrics), scoredDuels.flatMap((d) => d.ms)));
+  // K20: where the player seat's order sheets come from (each sheet by its batch's source cards).
+  const sheetSrc = new Map<string, number>();
+  for (const d of scoredDuels) for (const k of d.sheets ?? []) sheetSrc.set(k, (sheetSrc.get(k) ?? 0) + 1);
+  const sheetTotal = [...sheetSrc.values()].reduce((a, b) => a + b, 0);
+  if (sheetTotal > 0)
+    L.push(
+      `player-seat order sheets by source cards (${sheetTotal} in all; top 8): ` +
+        [...sheetSrc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k} ${n}`).join(' | '),
+    );
   const proxies = allDuels.flatMap((d) => (d.proxy ? [d.proxy] : []));
   if (proxies.length > 0) {
     L.push(...proxyLines(proxies, `drafted decks, ${PROXY_SEEDS} seeds per plan`));
     const ruo = allDuels.filter((d) => d.proxy && d.opp === 'old_ruo').map((d) => d.proxy!);
     if (ruo.length > 0) L.push(`  Stake prompts per duel against Old Ruo (target <= 0.5): ${(ruo.reduce((x, p) => x + p.stakePrompts, 0) / ruo.length).toFixed(2)} (${ruo.length} duels)`);
+    // WP-09: the same sampled duels as the run played them (no stops), to set the proxy's order
+    // sheets beside the all-duel count printed above.
+    const sampled = allDuels.filter((d) => d.proxy);
+    const own = sampled.reduce((x, d) => x + d.metrics.choices.player.order, 0) / Math.max(1, sampled.length);
+    L.push(`  the same ${sampled.length} duels as the run played them (no stops): player-seat order sheets ${own.toFixed(2)} per duel`);
   }
   const slotHeader = 'd1     d2     d3     ELITE1 d5     d6     ELITE2 BOSS';
   L.push('');

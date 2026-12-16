@@ -60,7 +60,7 @@ export const ECHOES_SHADE: CardDef[] = [
     cost: cost(2, SH),
     rarity: 'common',
     power: 2,
-    toughness: 3,
+    toughness: 4, // WP-09: was 3 (the Shade spread, 8.4)
     keywords: ['venom'],
     glyph: '🐍',
     flavor: 'It lies coiled in the roots of the lotus, and the lotus never wilts. Nothing else nearby is so lucky.',

@@ -772,7 +772,8 @@ describe('opponent decks (plan 3.4)', () => {
     expect(count(opp('old_ruo').deck, 'ripple_mote')).toBe(2);
     expect(count(opp('old_ruo').deck, 'bd_what_the_heron_asks')).toBe(1);
     expect(count(opp('murkwhisper').deck, 'ripple_mote')).toBe(0);
-    expect(count(opp('murkwhisper').deck, 'bd_silt_settles_over_it')).toBe(1);
+    // WP-09 took Murkwhisper's second Silt (P6b review's option): the swap holds, with a copy more.
+    expect(count(opp('murkwhisper').deck, 'bd_silt_settles_over_it')).toBeGreaterThanOrEqual(1);
     const ferry = opp('pale_ferryman').deck;
     expect(count(ferry, 'ti_wavecrest_seal') + count(ferry, 'nightshade_stalker')).toBe(0);
     expect(count(ferry, 'bd_before_it_opens') + count(ferry, 'bd_silt_settles_over_it')).toBe(2);
@@ -828,13 +829,22 @@ describe('opponent decks (plan 3.4)', () => {
     }
   });
 
-  it('every deck keeps its Small Hours cards (plan 3.4), may scale their copies up, and no deck gained a new one', () => {
+  it('every deck keeps its Small Hours cards (plan 3.4), may scale their copies up, and gained none but the 3.4 Spur picks', () => {
     // WP-21's "copies scale up" applies to them too (P6b review: at one copy in 40 the Nip
     // showcase of Old Ruo and Murkwhisper came up 40% less often); WP-09 may take a second copy.
+    // The 3.4 Spur picks (WP-09): one Spur card each for Hollyhock, Sootveil and the Abbot.
+    const SPUR_PICKS: Record<string, string> = {
+      grandmother_hollyhock: 'bd_where_the_bees_winter',
+      lady_sootveil: 'bd_the_wick_trimmer',
+      stone_abbot: 'bd_the_bridge_sitter',
+    };
     for (const o of OPPONENTS) {
       const pre = PRE_WP21_DECKS.decks[o.id];
       for (const [x, n] of Object.entries(pre)) if (SMALL_HOURS_IDS.has(x)) expect(count(o.deck, x), `${o.id}: ${x}`).toBeGreaterThanOrEqual(n);
-      for (const x of new Set(o.deck.filter((id) => SMALL_HOURS_IDS.has(id)))) expect(pre[x] ?? 0, `${o.id}: ${x} is a new Small Hours card`).toBeGreaterThan(0);
+      for (const x of new Set(o.deck.filter((id) => SMALL_HOURS_IDS.has(id)))) {
+        if (SPUR_PICKS[o.id] === x) expect(count(o.deck, x), `${o.id}: ${x}`).toBe(1);
+        else expect(pre[x] ?? 0, `${o.id}: ${x} is a new Small Hours card`).toBeGreaterThan(0);
+      }
     }
     // The four 3.4 swaps are still in place.
     const has = (id: string, card: string) => expect(opp(id).deck, `${id}: ${card}`).toContain(card);

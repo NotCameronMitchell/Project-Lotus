@@ -1048,8 +1048,9 @@ describe('opponents', () => {
 
     // life, relics, first turn by tier
     // Ranges come from the run-level balance sim (npm run sim, docs/BALANCE.md): opponents use the
-    // same AI as the player, so their life is the main difficulty dial.
-    const lifeRange = { normal: [10, 18], elite: [13, 21], boss: [18, 30] }[o.tier];
+    // same AI as the player, so their life is the main difficulty dial (WP-09 widened the floors
+    // for the 40-card decks of v0.3: lower lives also shorten duels, K2).
+    const lifeRange = { normal: [8, 18], elite: [9, 21], boss: [14, 30] }[o.tier];
     expect(o.life).toBeGreaterThanOrEqual(lifeRange[0]);
     expect(o.life).toBeLessThanOrEqual(lifeRange[1]);
     const relics = o.relics ?? [];

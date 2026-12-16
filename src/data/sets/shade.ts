@@ -47,7 +47,7 @@ export const SHADE_SET: CardDef[] = [
     cost: cost(1, SH),
     rarity: 'uncommon',
     power: 2,
-    toughness: 1,
+    toughness: 2, // WP-09: was 1 (the Shade spread, 8.4)
     abilities: [on('arrive', fx.discard(1))],
     glyph: '🦝',
     flavor: 'It washes every stolen secret in the moonlit stream before it eats it.',
@@ -70,7 +70,7 @@ export const SHADE_SET: CardDef[] = [
     cost: cost(1, SH),
     rarity: 'uncommon',
     power: 1,
-    toughness: 2,
+    toughness: 3, // WP-09: was 2 (the Shade spread, 8.4)
     abilities: [on('allyFall', fx.drain(1))],
     glyph: '🦉',
     flavor: 'It never hunts. It only waits for the garden to grow a little quieter.',
@@ -94,7 +94,7 @@ export const SHADE_SET: CardDef[] = [
     name: 'Gloamfen Leech',
     cost: cost(2, SH),
     rarity: 'common',
-    power: 2,
+    power: 3, // WP-09: was 2 (the Shade spread, 8.4)
     toughness: 3,
     abilities: [on('strike', fx.drain(2))],
     glyph: '🪱',
@@ -181,7 +181,7 @@ export const SHADE_SET: CardDef[] = [
   rite({
     id: 'sh_crimson_offering',
     name: 'Crimson Offering',
-    cost: cost(1, SH),
+    cost: cost(0, SH), // WP-09: was cost(1, SH): its seen lift fell by more than 8 pp (K10)
     rarity: 'common',
     effects: [fx.sacrifice(1), fx.drain(3)],
     glyph: '🩸',
