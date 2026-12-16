@@ -17,6 +17,7 @@ import { DAY_TRACK } from './copy';
 import { duelCue } from './cues';
 import type { BannerFx } from './fx';
 import { AUTO_END_MS, RELABEL_DEBOUNCE_MS } from './pacing';
+import { titleShrinkSizes } from './titleFit';
 
 export interface PhaseButton {
   label: string;
@@ -134,14 +135,12 @@ export function ActionButton({ b, main }: { b: PhaseButton; main: boolean }) {
   );
 }
 
-/** How far the title's font may step down (px below its CSS size) so a card name fits (5.2). */
-const TITLE_SHRINK_STEPS = [1, 2, 3];
-
 /**
  * Plan 5.2: a long "Budding · <name> → <target>" title wraps to two lines and the card name is
  * never cut. Once laid out, while the two-line title still overflows, its font steps down a
- * pixel at a time (at most 3); if it still overflows, the "→ target" part is dropped (the Bud
- * sheet and the target line show it) and the name alone is fitted the same way.
+ * pixel at a time (at most 3, never under LR-01's 12 px floor: `titleShrinkSizes`); if it still
+ * overflows, the "→ target" part is dropped (the Bud sheet and the target line show it) and the
+ * name alone is fitted the same way.
  */
 function fitTitle(el: HTMLElement): void {
   const target = el.querySelector<HTMLElement>('.phase-title-target');
@@ -154,8 +153,8 @@ function fitTitle(el: HTMLElement): void {
     if (target) target.hidden = !withTarget;
     el.style.fontSize = '';
     if (!over()) return;
-    for (const step of TITLE_SHRINK_STEPS) {
-      el.style.fontSize = `${base - step}px`;
+    for (const px of titleShrinkSizes(base)) {
+      el.style.fontSize = `${px}px`;
       if (!over()) return;
     }
   }

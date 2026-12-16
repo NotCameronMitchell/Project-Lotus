@@ -856,11 +856,14 @@ export class Scenes extends DuelBots(SmokeBase) {
       ['bd_the_bell_that_says_wait', 'enemy', 'card'],
       ['sparkcaller_imp', 'enemy', 'trigger'],
       ['everbud_sapling', 'player', 'spur'],
+      // The P6b gate (360 smoke, turn 46): with its target this title fitted two lines only at
+      // 11 px, under LR-01's 12 px floor. The font stops at 12 px and the target is dropped.
+      ['shrinegate_golem', 'enemy', 'spur', 'ec_st_bellringer_sparrow', 0],
     ];
     const sizes = [];
-    for (const [defId, side, kind] of cases) {
+    for (const [defId, side, kind, victimId = 'ec_sh_countess_of_the_unlit_hall', spurIndex = 1] of cases) {
       const cardName = await page.evaluate(
-        ([id, who, k]) => {
+        ([id, who, k, victimDef, spurAt]) => {
           const dev = window.__lotusDev;
           const s = structuredClone(dev.loadFixture('tillDawn', { hold: true }));
           // A Spur here aims at a spirit of its own side; the rest at the other side's.
@@ -868,13 +871,13 @@ export class Scenes extends DuelBots(SmokeBase) {
           s.active = who;
           s.phase = 'main1';
           const tmpl = s.players.player.spirits[0];
-          s.players[victim].spirits.push({ ...structuredClone(tmpl), uid: 'u9001', defId: 'ec_sh_countess_of_the_unlit_hall', owner: victim });
+          s.players[victim].spirits.push({ ...structuredClone(tmpl), uid: 'u9001', defId: victimDef, owner: victim });
           if (k !== 'card') s.players[who].spirits.push({ ...structuredClone(tmpl), uid: 'u9004', defId: id, owner: who });
           const source =
             k === 'trigger'
               ? { kind: 'trigger', on: 'arrive', uid: 'u9004', defId: id }
               : k === 'spur'
-                ? { kind: 'spur', uid: 'u9004', defId: id, index: 1 }
+                ? { kind: 'spur', uid: 'u9004', defId: id, index: spurAt }
                 : { kind: 'card', card: { uid: 'u9003', defId: id, owner: who } };
           s.bud = [{ id: 'b9002', batch: 'b9002', controller: who, source, target: { kind: 'spirit', uid: 'u9001' } }];
           s.priority = who === 'player' ? 'enemy' : 'player';
@@ -883,7 +886,7 @@ export class Scenes extends DuelBots(SmokeBase) {
           dev.loadFixture(s, { hold: true });
           return window.__lotus.engine?.getCardDef ? window.__lotus.engine.getCardDef(id).name : null;
         },
-        [defId, side, kind],
+        [defId, side, kind, victimId, spurIndex],
       );
       const name = cardName && (kind === 'trigger' ? `${cardName}'s ability` : kind === 'spur' ? `${cardName}'s Spur` : cardName);
       await this.waitDuel(
@@ -926,6 +929,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       });
       if (name && !r.name.endsWith(name)) fail(`${this.tag}: the Budding title "${r.title}" does not carry ${name}`);
       if (r.clamped || !r.nameWhole) fail(`${this.tag}: the Budding title cuts the card name: "${r.title}" (${r.px} px, target ${r.targetShown ? 'shown' : 'dropped'})`);
+      // LR-01: the title never shrinks under the 12 px floor (the P6b gate: 11 px at 360).
+      if (r.px < 12) fail(`${this.tag}: the Budding title "${r.title}" shrank to ${r.px} px, under the 12 px floor (target ${r.targetShown ? 'shown' : 'dropped'})`);
       sizes.push(`${kind === 'card' ? '' : `${kind} `}${r.px}px${r.targetShown ? '' : ' (no target)'}`);
     }
     await this.shot('long-title');
