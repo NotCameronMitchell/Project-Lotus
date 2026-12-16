@@ -1625,6 +1625,19 @@ export class Scenes extends DuelBots(SmokeBase) {
       if (geo.titleShown) fail(`${this.tag}: the phase bar's title shows under the stake prompt`);
       if (geo.pips !== 2 || geo.outlined < 1) fail(`${this.tag}: the payment preview shows ${geo.pips} pips and ${geo.outlined} outlined sources`);
       if (geo.pay !== 'Stake 2' || geo.decline !== "Don't stake") fail(`${this.tag}: the answers read "${geo.pay}" / "${geo.decline}"`);
+      // Close V2: the card is opaque; the tile under it (his Pillar Sage) used to show through.
+      const see = await page.evaluate(() => {
+        const cs = getComputedStyle(document.querySelector('[data-testid="stake-prompt"]'));
+        const alphas = (s) => [...s.matchAll(/rgba?\(([^)]*)\)/g)].map((m) => {
+          const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+          return parts.length === 4 ? parseFloat(parts[3]) : 1;
+        });
+        const image = cs.backgroundImage === 'none' ? [] : alphas(cs.backgroundImage);
+        const color = alphas(cs.backgroundColor)[0] ?? 0;
+        const opaque = color === 1 || (image.length > 0 && image.every((a) => a === 1));
+        return { opaque, opacity: parseFloat(cs.opacity), image: cs.backgroundImage, color: cs.backgroundColor };
+      });
+      if (!see.opaque || see.opacity < 1) fail(`${this.tag}: the stake prompt is see-through (opacity ${see.opacity}, background ${see.image} / ${see.color})`);
       await this.checkSurface('[data-testid="stake-prompt"]', `the stake prompt at ${this.tag}`);
       await this.shot(`stake-${pay ? 'pay' : 'decline'}`);
       const { duel } = await this.info();
