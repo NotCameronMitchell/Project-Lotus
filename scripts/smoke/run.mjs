@@ -521,16 +521,18 @@ export class Smoke extends DuelBots(SmokeBase) {
     }
     this.sowing = { mark, thorn, reseeds: 0 };
     await this.byTestId('draft-screen').waitFor();
-    await this.expectTitle('draft-screen', /^Sowing · seed 1 of \d+$/);
+    // WP-21: a new run sows 23 seeds (DRAFT_PICKS).
+    await this.expectTitle('draft-screen', /^Sowing · seed 1 of 23$/);
     log(`run ${this.runs}: sowing (the draft)`);
     await this.draftUI();
   }
 
   /**
-   * 14 picks, each by tapping a card twice (FC-14): the first tap selects it and the
+   * 23 picks (WP-21), each by tapping a card twice (FC-14): the first tap selects it and the
    * large preview shows it, the second takes it into the deck strip. Pick 1 checks the
    * layout (LR-17, LR-12): three compact offers 3-across and a preview at least 150 px
-   * wide, with no text under 11 px, above Take. Then the garden planted (FC-22).
+   * wide, with no text under 11 px, above Take. Picks 1 and 23 check the title, the
+   * progress bar and the deck strip (`checkSowingTop`). Then the garden planted (FC-22).
    */
   async draftUI() {
     const total = (await this.info()).picksLeft;
@@ -568,6 +570,7 @@ export class Smoke extends DuelBots(SmokeBase) {
         });
         return { index: best, id: offer[best], deck: run.deck.length };
       });
+      if (pick === 1 || pick === total) await this.checkSowingTop(pick, total);
       if (pick === 1) {
         await this.shot('draft-pick-1');
         await this.checkOfferLayout('offer-card');
@@ -616,6 +619,97 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.expectCues('Sowing', mark, { 'draft.deal': total + reseeds, 'draft.take': total, reseed: reseeds, 'thorn.pick': thorn });
     log(`sowed ${total} seeds, each by tapping a card twice; each deal and take sounded once`);
     await this.planted();
+  }
+
+  /**
+   * The top of the Sowing at seed `pick` of `total` (WP-21): the title counts seeds; the
+   * progress bar is inside the screen with one segment per seed, each at least 8 px wide,
+   * or one continuous bar; the deck strip's count matches the deck, every element pip and
+   * shrine count shows in full (nothing clipped), and its shrine split adds up to the
+   * attuned shrines. The last seed takes a screenshot of the screen and of the strip.
+   */
+  async checkSowingTop(pick, total) {
+    await this.expectTitle('draft-screen', new RegExp(`^Sowing · seed ${pick} of ${total}$`));
+    await this.settle('[data-testid="deck-strip"]');
+    const top = await this.page.evaluate(() => {
+      const run = window.__lotus.store.getState().run;
+      const box = (el) => el.getBoundingClientRect();
+      const bar = document.querySelector('[data-testid="pick-progress"]');
+      const segs = [...bar.querySelectorAll('.pick-seg')].map((el) => box(el).width);
+      const row = document.querySelector('.deck-strip-row');
+      const parts = ['strip-count', 'strip-pips', 'strip-shrines'].map((id) => document.querySelector(`[data-testid="${id}"]`));
+      const clipped = parts.filter((el) => el.scrollWidth > el.clientWidth + 1 || box(el).right > box(row).right + 1).map((el) => el.dataset.testid);
+      const shrineText = [...document.querySelectorAll('[data-testid="strip-shrines"] .strip-shrine')]
+        .filter((el) => !el.textContent.trim().startsWith('+'))
+        .reduce((a, el) => a + Number(el.textContent.replace(/\D+/g, '')), 0);
+      const shrines = Object.values(run.shrines).reduce((a, n) => a + Math.floor(n), 0);
+      return {
+        continuous: bar.classList.contains('is-continuous'),
+        segs: segs.length,
+        thinnest: segs.length ? Math.min(...segs) : null,
+        barRight: box(bar).right,
+        vw: window.innerWidth,
+        rowOverflow: row.scrollWidth - row.clientWidth,
+        clipped,
+        count: document.querySelector('[data-testid="strip-count"]').innerText.replace(/\s+/g, ' ').trim(),
+        deck: run.deck.length,
+        shrineText,
+        shrines,
+      };
+    });
+    if (top.barRight > top.vw + 0.5) fail(`seed ${pick}: the progress bar runs past the screen (${top.barRight.toFixed(0)} > ${top.vw})`);
+    if (!top.continuous) {
+      if (top.segs !== total) fail(`seed ${pick}: the progress bar has ${top.segs} segments for ${total} seeds`);
+      if (top.thinnest < 8) fail(`seed ${pick}: progress segments are ${top.thinnest.toFixed(1)} px wide (8 px or one continuous bar)`);
+    }
+    if (top.rowOverflow > 1) fail(`seed ${pick}: the deck strip overflows by ${top.rowOverflow} px`);
+    if (top.clipped.length) fail(`seed ${pick}: the deck strip clips ${top.clipped.join(', ')}`);
+    if (top.count !== `${top.deck} ${top.deck === 1 ? 'card' : 'cards'}`) fail(`seed ${pick}: the deck strip reads "${top.count}" for ${top.deck} cards`);
+    if (top.shrineText !== top.shrines) fail(`seed ${pick}: the strip's shrine split adds to ${top.shrineText}, the deck has ${top.shrines}`);
+    if (pick === total) {
+      await this.shot(`draft-pick-${pick}`);
+      await this.shotOf(this.byTestId('deck-strip'), `deck-strip-${pick}`);
+      await this.checkDeckView();
+    }
+    log(
+      `seed ${pick} of ${total}: ${top.continuous ? 'one continuous bar' : `${top.segs} segments, the thinnest ${top.thinnest.toFixed(1)} px`}; ` +
+        `the strip reads ${top.count}, ${top.shrines} shrines, nothing clipped`,
+    );
+  }
+
+  /**
+   * The deck view from the strip (WP-21): its total is the drafted cards plus the attuned
+   * shrines, the Shrines tab shows the count the deck wants (auto: they match) and the rule
+   * with today's floor ("at least 16"), nothing runs past the screen; Done returns to the Sowing.
+   */
+  async checkDeckView() {
+    await this.tap(this.byTestId('draft-view-deck'));
+    await this.byTestId('deck-screen').waitFor();
+    await this.tap(this.byTestId('deck-tab-shrines'));
+    await this.byTestId('attune-total').waitFor();
+    await this.settle('[data-testid="deck-screen"]');
+    const v = await this.page.evaluate(() => {
+      const run = window.__lotus.store.getState().run;
+      const text = (sel) => document.querySelector(sel)?.innerText.replace(/\s+/g, ' ').trim() ?? '';
+      const body = document.querySelector('[data-testid="deck-screen"] .screen-body');
+      return {
+        total: Number(text('.deck-total-num')),
+        deck: run.deck.length,
+        basics: Object.values(run.shrines).reduce((a, n) => a + Math.floor(n), 0),
+        attune: text('[data-testid="attune-total"] .attune-total-num'),
+        rule: text('[data-testid="attune-rule"]'),
+        overflow: body.scrollWidth - body.clientWidth,
+      };
+    });
+    if (v.total !== v.deck + v.basics) fail(`the deck view counts ${v.total} cards for ${v.deck} drafted + ${v.basics} shrines`);
+    const m = /^(\d+) \/ (\d+) shrines$/.exec(v.attune);
+    if (!m || m[1] !== m[2]) fail(`the deck view's shrines read "${v.attune}" (auto attunement should match)`);
+    if (!/\(at least 16\)/.test(v.rule)) fail(`the shrine rule reads "${v.rule}"`);
+    if (v.overflow > 1) fail(`the deck view runs ${v.overflow} px past the screen`);
+    await this.shot('deck-view-shrines');
+    await this.tap(this.byTestId('deck-close'));
+    await this.byTestId('draft-screen').waitFor();
+    log(`deck view: ${v.total} cards (${v.deck} drafted + ${v.basics} shrines), shrines "${v.attune}"`);
   }
 
   /** Wait for the finite animations in and under `selector` (a deal, a pop-in) to end, so boxes are measured at rest. */
@@ -714,6 +808,25 @@ export class Smoke extends DuelBots(SmokeBase) {
     });
     const fanned = await this.byTestId('planted-fans').locator('.card').count();
     if (fanned !== run.deck) fail(`the garden planted fans ${fanned} cards of ${run.deck}`);
+    // WP-21: 23 spells stay legible at 360 px: every fanned card (turned) inside the screen, and
+    // each card of a fan row keeps at least a 20 px strip in view (long elements fan in rows).
+    await this.settle('[data-testid="planted-fans"]');
+    const fan = await this.page.evaluate(() => {
+      const vw = window.innerWidth;
+      const rows = [...document.querySelectorAll('[data-testid="planted-fans"] .planted-fan-cards')];
+      let outside = 0;
+      let narrowest = Infinity;
+      let widest = 0;
+      for (const row of rows) {
+        const cards = [...row.querySelectorAll('.planted-fan-card')].map((el) => el.getBoundingClientRect());
+        widest = Math.max(widest, cards.length);
+        outside += cards.filter((b) => b.left < -0.5 || b.right > vw + 0.5).length;
+        for (let i = 1; i < cards.length; i++) narrowest = Math.min(narrowest, cards[i].left - cards[i - 1].left);
+      }
+      return { rows: rows.length, outside, narrowest: Number.isFinite(narrowest) ? narrowest : null, widest };
+    });
+    if (fan.outside > 0) fail(`the garden planted fans ${fan.outside} cards past the screen's edge`);
+    if (fan.narrowest !== null && fan.narrowest < 20) fail(`the garden planted shows only ${fan.narrowest.toFixed(1)} px of a fanned card`);
     if ((await this.byTestId('planted-shrines').count()) !== 1) fail('the garden planted shows no shrine split');
     if (run.relics > 0 && !(await this.visible(this.byTestId('planted-keepsake')))) fail('the Keepsake is not revealed');
     if (run.relics > 0 && this.sowing) {
@@ -726,7 +839,11 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.shotFirst('planted');
     await this.tap(this.byTestId('walk-moonpath'));
     await this.byTestId('ladder-screen').waitFor();
-    log(`garden planted: ${fanned} cards fanned by element${run.relics ? ', the Keepsake' : ''}; walked the Moonpath`);
+    log(
+      `garden planted: ${fanned} cards fanned by element in ${fan.rows} rows (at most ${fan.widest} a row, ` +
+        `${fan.narrowest === null ? 'no overlap' : `${fan.narrowest.toFixed(0)} px of each card in view`}, all inside the screen)` +
+        `${run.relics ? ', the Keepsake' : ''}; walked the Moonpath`,
+    );
   }
 
   async ladderToDuel() {

@@ -12,8 +12,13 @@ import { GAME_DB } from '../data';
 import { ELEMENTS } from '../engine/types';
 import type { CardDef, Element, RunState } from '../engine/types';
 
-const MIN_SHRINES = 10;
-const SHRINES_PER_SPELL = 0.75;
+/**
+ * The fewest shrines a deck is attuned to, so a pruned deck keeps a draft-like
+ * shrine count (23 spells → 17; pruned down to 21 or fewer → still 16; WP-21).
+ */
+export const MIN_SHRINES = 16;
+/** Shrines per spell: 23 spells → 17 shrines, a 40-card deck. */
+export const SHRINES_PER_SPELL = 0.75;
 
 const elementIndex = (e: Element): number => ELEMENTS.indexOf(e);
 
@@ -101,7 +106,7 @@ export function deckElements(run: RunState): Element[] {
   );
 }
 
-/** Target total shrine count for the current deck: max(10, round(spells × 0.75)). */
+/** Target total shrine count for the current deck: max(MIN_SHRINES, round(spells × 0.75)), i.e. max(16, …). */
 export function shrineTarget(run: RunState): number {
   return Math.max(MIN_SHRINES, Math.round(spellCount(run) * SHRINES_PER_SPELL));
 }

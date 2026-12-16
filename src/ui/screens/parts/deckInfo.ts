@@ -4,7 +4,7 @@
  */
 import { ELEMENTS, ELEMENT_INFO, tryGetCardDef } from '../../../engine';
 import type { CardDef, CardType, Element, OpponentTier, RunState } from '../../../engine';
-import { UNLOCKS } from '../../../run';
+import { MIN_SHRINES, UNLOCKS } from '../../../run';
 
 export function defOf(id: string): CardDef | undefined {
   try {
@@ -143,3 +143,11 @@ export function unlockDef(id: string) {
 export const elementName = (e: Element): string => ELEMENT_INFO[e].name;
 
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The shrine rule in plain words (plan LR-19), under the attunement panel. The floor is
+ * `MIN_SHRINES` (16 from WP-21's 40-card decks), never a number written here.
+ */
+export function shrineRuleText(): string {
+  return `About 3 shrines for every 4 other cards (at least ${MIN_SHRINES}). Dual shrines count toward it; energy talismans are extra energy on top.`;
+}

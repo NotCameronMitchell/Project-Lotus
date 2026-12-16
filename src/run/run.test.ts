@@ -22,6 +22,7 @@ import {
   MYTHIC_MAX_COPIES,
   MAX_COPIES,
   DRAFT_PICKS,
+  OPEN_DRAFT_PICKS,
   draftPick,
   draftPool,
   duelConfig,
@@ -43,6 +44,8 @@ import {
   saveRun,
   setAttunementMode,
   shrineTarget,
+  MIN_SHRINES,
+  SHRINES_PER_SPELL,
   spellCount,
   startDuel,
   startingLives,
@@ -369,29 +372,29 @@ describe('v0.2 content: mythics, talismans and dual shrines', () => {
     for (const c of energy) expect(isEnergyTalisman(c)).toBe(true);
     expect(isEnergyTalisman(def('ta_patient_water_clock'))).toBe(false);
     const b = baseCards('bloom');
-    const spells = Array.from({ length: 14 }, (_, i) => b[i % b.length]);
+    const spells = Array.from({ length: 23 }, (_, i) => b[i % b.length]);
     const plain = runWithDeck(spells);
-    expect(shrineTarget(plain)).toBe(11);
-    expect(basicShrineCount(plain)).toBe(11);
+    expect(shrineTarget(plain)).toBe(17);
+    expect(basicShrineCount(plain)).toBe(17);
     const withTalismans = runWithDeck([...spells, 'pr_everspring_peach', 'ta_fivefold_prism', 'ta_patient_water_clock']);
-    // The water clock is a spell (15 spells -> 11); the two energy talismans are extra sources.
-    expect(spellCount(withTalismans)).toBe(15);
+    // The water clock is a spell (24 spells -> 18); the two energy talismans are extra sources.
+    expect(spellCount(withTalismans)).toBe(24);
     expect(energyTalismanCount(withTalismans)).toBe(2);
-    expect(shrineTarget(withTalismans)).toBe(11);
-    expect(basicShrineTarget(withTalismans)).toBe(11);
-    expect(basicShrineCount(withTalismans)).toBe(11);
-    expect(fullDeck(withTalismans)).toHaveLength(17 + 11);
+    expect(shrineTarget(withTalismans)).toBe(18);
+    expect(basicShrineTarget(withTalismans)).toBe(18);
+    expect(basicShrineCount(withTalismans)).toBe(18);
+    expect(fullDeck(withTalismans)).toHaveLength(26 + 18);
     // Regression (CB-02): a drafted energy talisman used to replace a free basic shrine,
     // so a 2-cost one was a net loss. Now it is ramp: one more energy source in the deck.
     const tide = baseCards('tide');
-    const tideSpells = Array.from({ length: 14 }, (_, i) => tide[i % tide.length]);
+    const tideSpells = Array.from({ length: 23 }, (_, i) => tide[i % tide.length]);
     const before = runWithDeck(tideSpells);
     const after = runWithDeck([...tideSpells, 'ti_pearl_compass']);
     expect(basicShrineCount(after)).toBe(basicShrineCount(before));
     expect(fullDeck(after)).toHaveLength(fullDeck(before).length + 1);
     // Dual shrines (non-allied ones too) still replace basics; energy talismans don't.
     const both = runWithDeck([...spells, 'shrine_bloom_shade', 'pr_everspring_peach']);
-    expect(basicShrineTarget(both)).toBe(11 - 1);
+    expect(basicShrineTarget(both)).toBe(17 - 1);
   });
 
   it('deckElements counts talisman pips; energy talismans only break ties, like dual shrines', () => {
@@ -427,7 +430,7 @@ describe('startRun', () => {
     expect(run.version).toBe(1);
     expect(run.deck).toEqual([]);
     expect(run.attunement).toBe('auto');
-    expect(run.shrines).toEqual({ bloom: 2, tide: 2, shade: 2, ember: 2, stone: 2 });
+    expect(run.shrines).toEqual({ bloom: 4, tide: 3, shade: 3, ember: 3, stone: 3 });
     expect(run.draft).toMatchObject({ picksLeft: DRAFT_PICKS, totalPicks: DRAFT_PICKS });
     expect(run.draft!.offer).toHaveLength(3);
     expect(run.rebirths).toBe(1);
@@ -501,8 +504,8 @@ describe('startRun', () => {
 // ---------------------------------------------------------------------------
 
 describe('draft', () => {
-  it('runs DRAFT_PICKS (14) picks and moves to the ladder', () => {
-    expect(DRAFT_PICKS).toBe(14);
+  it('runs DRAFT_PICKS (23) picks and moves to the ladder', () => {
+    expect(DRAFT_PICKS).toBe(23);
     const meta = newMeta();
     let run = startRun(meta, 5, 0).run;
     for (let i = 0; i < DRAFT_PICKS; i++) {
@@ -567,21 +570,48 @@ describe('draft', () => {
     expect(Math.max(...counts.values())).toBeLessThanOrEqual(3);
   });
 
-  it('spreads the first two picks uniformly across elements', () => {
+  it('spreads the first three picks (OPEN_DRAFT_PICKS) uniformly across elements', () => {
+    expect(OPEN_DRAFT_PICKS).toBe(3);
     const meta = newMeta();
     const counts: Record<string, number> = Object.fromEntries(ELEMENTS.map((e) => [e, 0]));
     let total = 0;
     for (let seed = 0; seed < 400; seed++) {
       let run = startRun(meta, seed, 0).run;
       for (const id of run.draft!.offer) for (const e of def(id).elements) (counts[e]++, total++);
-      // second pick: still uniform even though the deck now has a card
-      run = draftPick(run, meta, run.draft!.offer[0]);
-      for (const id of run.draft!.offer) for (const e of def(id).elements) (counts[e]++, total++);
+      // second and third picks: still uniform even though the deck now has cards
+      for (let pick = 1; pick < OPEN_DRAFT_PICKS; pick++) {
+        run = draftPick(run, meta, run.draft!.offer[0]);
+        for (const id of run.draft!.offer) for (const e of def(id).elements) (counts[e]++, total++);
+      }
     }
     for (const e of ELEMENTS) {
       expect(counts[e] / total).toBeGreaterThan(0.15);
       expect(counts[e] / total).toBeLessThan(0.25);
     }
+  });
+
+  it('biases from the fourth pick on: the opening picks ignore the deck, the next one leans to its top two', () => {
+    const meta = newMeta();
+    let open = 0;
+    let openAll = 0;
+    let biased = 0;
+    let biasedAll = 0;
+    for (let seed = 0; seed < 300; seed++) {
+      let run = startRun(meta, seed, 0).run;
+      // Take on-element cards only (the deck's first element) for the opening picks.
+      for (let pick = 0; pick < OPEN_DRAFT_PICKS; pick++) {
+        const top = deckElements(run).slice(0, 2);
+        if (pick === OPEN_DRAFT_PICKS - 1) {
+          // The last opening offer was dealt with the deck already holding cards: still uniform.
+          for (const id of run.draft!.offer) (openAll++, (open += touches(id, top) ? 1 : 0));
+        }
+        run = draftPick(run, meta, focusedChoice(run.draft!.offer, run));
+      }
+      const top = deckElements(run).slice(0, 2);
+      for (const id of run.draft!.offer) (biasedAll++, (biased += touches(id, top) ? 1 : 0));
+    }
+    expect(open / openAll).toBeLessThan(0.5);
+    expect(biased / biasedAll).toBeGreaterThan(0.62);
   });
 
   it('biases later offers toward the top two elements, always with at least one', () => {
@@ -669,48 +699,52 @@ describe('attunement', () => {
   const bloom = () => baseCards('bloom');
 
   it('computes the shrine target from spells (dual shrines do not count as spells)', () => {
-    const b = bloom();
+    const b = bloom().filter((id) => !isEnergyTalisman(def(id)));
     const spells = (n: number) => Array.from({ length: n }, (_, i) => b[i % b.length]);
-    expect(shrineTarget(runWithDeck([]))).toBe(10);
-    expect(shrineTarget(runWithDeck(spells(12)))).toBe(10); // 9 -> min 10
-    expect(shrineTarget(runWithDeck(spells(14)))).toBe(11); // 10.5 -> 11
-    expect(shrineTarget(runWithDeck(spells(18)))).toBe(14); // 13.5 -> 14
-    expect(shrineTarget(runWithDeck(spells(20)))).toBe(15);
-    const withDuals = runWithDeck([...spells(16), 'shrine_bloom_tide', 'shrine_stone_bloom']);
-    expect(shrineTarget(withDuals)).toBe(12);
-    expect(basicShrineTarget(withDuals)).toBe(10);
-    expect(basicShrineCount(withDuals)).toBe(10);
-    expect(fullDeck(withDuals)).toHaveLength(18 + 10);
+    expect(MIN_SHRINES).toBe(16);
+    expect(SHRINES_PER_SPELL).toBe(0.75);
+    expect(shrineTarget(runWithDeck([]))).toBe(16);
+    expect(shrineTarget(runWithDeck(spells(14)))).toBe(16); // 10.5 -> min 16
+    expect(shrineTarget(runWithDeck(spells(21)))).toBe(16); // 15.75 -> 16
+    expect(shrineTarget(runWithDeck(spells(22)))).toBe(17); // 16.5 -> 17
+    expect(shrineTarget(runWithDeck(spells(23)))).toBe(17); // 17.25 -> 17: the full Sowing
+    expect(shrineTarget(runWithDeck(spells(26)))).toBe(20); // 19.5 -> 20
+    expect(shrineTarget(runWithDeck(spells(30)))).toBe(23); // 22.5 -> 23
+    const withDuals = runWithDeck([...spells(23), 'shrine_bloom_tide', 'shrine_stone_bloom']);
+    expect(shrineTarget(withDuals)).toBe(17);
+    expect(basicShrineTarget(withDuals)).toBe(15);
+    expect(basicShrineCount(withDuals)).toBe(15);
+    expect(fullDeck(withDuals)).toHaveLength(25 + 15);
   });
 
   it('splits basic shrines in proportion to pips (largest remainder)', () => {
     const b = bloom();
     const t = baseCards('tide');
-    // 9 bloom pips, 3 tide pips (single-pip cards), 12 spells -> 10 shrines: 7.5 / 2.5 -> 8 / 2
+    // 18 bloom pips, 5 tide pips (single-pip cards), 23 spells -> 17 shrines: 13.30 / 3.70 -> 13 / 4
     const singles = (ids: string[]) => ids.filter((id) => def(id).cost.pips.length === 1);
     const sb = singles(b);
     const st = singles(t);
-    const deck = [...Array.from({ length: 9 }, (_, i) => sb[i % sb.length]), st[0], st[1], st[2]];
+    const deck = [...Array.from({ length: 18 }, (_, i) => sb[i % sb.length]), ...Array.from({ length: 5 }, (_, i) => st[i % st.length])];
     const run = runWithDeck(deck);
-    expect(run.shrines).toEqual({ bloom: 8, tide: 2, shade: 0, ember: 0, stone: 0 });
-    expect(fullDeck(run).filter((id) => id === 'shrine_bloom')).toHaveLength(8);
-    expect(fullDeck(run).filter((id) => id === 'shrine_tide')).toHaveLength(2);
+    expect(run.shrines).toEqual({ bloom: 13, tide: 4, shade: 0, ember: 0, stone: 0 });
+    expect(fullDeck(run).filter((id) => id === 'shrine_bloom')).toHaveLength(13);
+    expect(fullDeck(run).filter((id) => id === 'shrine_tide')).toHaveLength(4);
   });
 
   it('gives every element with a pip at least one shrine', () => {
     const doubleBloom = bloom().filter((id) => def(id).cost.pips.length === 2);
     const shadeOne = baseCards('shade').find((id) => def(id).cost.pips.length === 1)!;
-    const deck = [...Array.from({ length: 15 }, (_, i) => doubleBloom[i % doubleBloom.length]), shadeOne]; // 30 vs 1 pips
+    const deck = [...Array.from({ length: 22 }, (_, i) => doubleBloom[i % doubleBloom.length]), shadeOne]; // 44 vs 1 pips
     const run = runWithDeck(deck);
-    expect(shrineTarget(run)).toBe(12);
-    expect(run.shrines).toEqual({ bloom: 11, tide: 0, shade: 1, ember: 0, stone: 0 });
+    expect(shrineTarget(run)).toBe(17);
+    expect(run.shrines).toEqual({ bloom: 16, tide: 0, shade: 1, ember: 0, stone: 0 });
   });
 
   it('splits evenly over all 5 elements when empty, over 2 when the deck has no pips', () => {
-    expect(runWithDeck([]).shrines).toEqual({ bloom: 2, tide: 2, shade: 2, ember: 2, stone: 2 });
+    expect(runWithDeck([]).shrines).toEqual({ bloom: 4, tide: 3, shade: 3, ember: 3, stone: 3 });
     const run = runWithDeck(['shrine_tide_shade']);
-    expect(run.shrines).toEqual({ bloom: 0, tide: 5, shade: 4, ember: 0, stone: 0 });
-    expect(basicShrineCount(run)).toBe(9);
+    expect(run.shrines).toEqual({ bloom: 0, tide: 8, shade: 7, ember: 0, stone: 0 });
+    expect(basicShrineCount(run)).toBe(15);
   });
 
   it('manual mode keeps the player counts; auto recomputes', () => {
@@ -718,7 +752,7 @@ describe('attunement', () => {
     let run = startRun(meta, 21, 0).run;
     run = adjustShrine(run, 'ember', 3);
     expect(run.attunement).toBe('manual');
-    expect(run.shrines.ember).toBe(5);
+    expect(run.shrines.ember).toBe(6);
     run = adjustShrine(run, 'tide', -10);
     expect(run.shrines.tide).toBe(0);
     const before = { ...run.shrines };

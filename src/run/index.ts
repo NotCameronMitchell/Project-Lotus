@@ -49,11 +49,13 @@ export {
   GAUNTLET_TIERS,
   PRUNE_POSITIONS,
 } from './run';
-export { offerSize, draftPool, MAX_COPIES, MYTHIC_MAX_COPIES, copyLimit, DRAFT_PICKS } from './offers';
+export { offerSize, draftPool, MAX_COPIES, MYTHIC_MAX_COPIES, copyLimit, DRAFT_PICKS, OPEN_DRAFT_PICKS } from './offers';
 
 // --- deck & attunement -----------------------------------------------------------
 export {
   shrineTarget,
+  MIN_SHRINES,
+  SHRINES_PER_SPELL,
   fullDeck,
   attune,
   setAttunementMode,

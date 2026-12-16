@@ -7,7 +7,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARDS, initGameDb } from '../../../data';
 import { HAPTIC_MAP, cueSpec, cuesSince, feelActivity } from '../../feel';
-import { draftPick, newMeta, pickRelic, pickRewardCard, pruneCard, startRun, upgradeCost, UPGRADES } from '../../../run';
+import { DRAFT_PICKS, MIN_SHRINES, SHRINES_PER_SPELL, draftPick, newMeta, pickRelic, pickRewardCard, pruneCard, startRun, upgradeCost, UPGRADES } from '../../../run';
 import type { MetaState, RewardState, RunState } from '../../../engine';
 import { COMPACT_MAX_W } from '../../components/CardFace';
 import {
@@ -23,7 +23,24 @@ import {
   offerColumns,
   offerLayout,
 } from './offerLayout';
-import { deckStripStats, fanByElement, justPlanted, loadPlantedSeed, savePlantedSeed, showPlanted } from './deckStrip';
+import {
+  FAN_CARD_W,
+  FAN_EDGE,
+  FAN_MAX_TURN,
+  FAN_STEP,
+  PICK_SEG_GAP,
+  PICK_SEG_MIN_W,
+  deckStripStats,
+  fanByElement,
+  fanRows,
+  fanTurn,
+  fanWidth,
+  justPlanted,
+  loadPlantedSeed,
+  pickSegmentsFit,
+  savePlantedSeed,
+  showPlanted,
+} from './deckStrip';
 import {
   DelayedCommit,
   FLIP_MS,
@@ -44,6 +61,7 @@ import {
 } from './harvest';
 import type { Timers } from './harvest';
 import { canGrowAfterBanking, canGrowCount } from './growth';
+import { shrineRuleText } from './deckInfo';
 import { META_MOMENTS, metaMoment, metaMomentOnce, resetMetaMomentsOnce } from './moments';
 import { isUnlockToast } from './useHarvest';
 
@@ -212,6 +230,64 @@ describe('the deck strip and the garden planted (FC-14, FC-22)', () => {
     expect(fans.flatMap((f) => f.ids).sort()).toEqual([...run.deck].sort());
     const keys = fans.map((f) => f.key);
     if (keys.includes('dual')) expect(keys[keys.length - 1]).toBe('dual');
+  });
+
+  it('keeps 23 progress segments at 8 px or wider on a 360 px phone, else one bar (WP-21)', () => {
+    expect(DRAFT_PICKS).toBe(23);
+    // The strip is the screen less 16 px of padding on each side.
+    for (const screen of [360, 390]) expect(pickSegmentsFit(screen - 32, DRAFT_PICKS)).toBe(true);
+    const tightest = (PICK_SEG_MIN_W * DRAFT_PICKS) + PICK_SEG_GAP * (DRAFT_PICKS - 1);
+    expect(pickSegmentsFit(tightest, DRAFT_PICKS)).toBe(true);
+    expect(pickSegmentsFit(tightest - 1, DRAFT_PICKS)).toBe(false);
+    expect(pickSegmentsFit(0, DRAFT_PICKS)).toBe(true); // not measured yet
+    expect(pickSegmentsFit(100, 14)).toBe(false);
+  });
+
+  it('fans an element in even rows that fit the screen, each card keeping its strip (WP-21)', () => {
+    expect(fanWidth(1)).toBe(FAN_CARD_W);
+    expect(fanWidth(7)).toBe(FAN_CARD_W + 6 * FAN_STEP + 2 * FAN_EDGE);
+    for (const width of [328, 358]) {
+      for (let n = 1; n <= 23; n++) {
+        const rows = fanRows(n, width);
+        expect(rows.reduce((a, b) => a + b, 0)).toBe(n);
+        for (const len of rows) expect(fanWidth(len)).toBeLessThanOrEqual(width);
+        expect(Math.max(...rows) - Math.min(...rows)).toBeLessThanOrEqual(1);
+        expect([...rows].sort((a, b) => b - a)).toEqual(rows);
+        // As few rows as fit: one fewer would be too wide.
+        if (rows.length > 1) expect(fanWidth(Math.ceil(n / (rows.length - 1)))).toBeGreaterThan(width);
+      }
+    }
+    // At 360 px (328 px inside the padding): 10 cards make one fan, 13 make two, 23 make three.
+    expect(fanRows(10, 328)).toEqual([10]);
+    expect(fanRows(13, 328)).toEqual([7, 6]);
+    expect(fanRows(23, 328)).toEqual([8, 8, 7]);
+    expect(fanRows(13, 0)).toEqual([13]); // not measured yet
+    expect(fanRows(0, 328)).toEqual([]);
+  });
+
+  it('turns a fan no more than 15 degrees at either end, 5 per card when short', () => {
+    expect(fanTurn(1)).toBe(0);
+    expect(fanTurn(4)).toBe(5);
+    expect(fanTurn(7)).toBe(5);
+    for (let len = 2; len <= 23; len++) expect((fanTurn(len) * (len - 1)) / 2).toBeLessThanOrEqual(FAN_MAX_TURN + 1e-9);
+  });
+
+  it('fans every card of a 23-seed Sowing within a 360 px screen', () => {
+    for (const seed of [21, 22, 23, 24]) {
+      let { run, meta } = freshRun(seed);
+      while (run.stage === 'draft') run = draftPick(run, meta, run.draft!.offer[0]);
+      const fans = fanByElement(run.deck);
+      expect(fans.reduce((a, f) => a + f.ids.length, 0)).toBe(DRAFT_PICKS);
+      for (const f of fans) for (const len of fanRows(f.ids.length, 328)) expect(fanWidth(len)).toBeLessThanOrEqual(328);
+    }
+  });
+
+  it("states the shrine rule with today's floor (LR-19, WP-21: at least 16)", () => {
+    expect(SHRINES_PER_SPELL).toBe(3 / 4);
+    expect(MIN_SHRINES).toBe(16);
+    expect(shrineRuleText()).toBe(
+      'About 3 shrines for every 4 other cards (at least 16). Dual shrines count toward it; energy talismans are extra energy on top.',
+    );
   });
 
   it('shows the interstitial once per run, straight after the Sowing', () => {

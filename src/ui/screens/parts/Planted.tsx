@@ -8,7 +8,8 @@ import { ElementBadge } from '../../components/ElementBadge';
 import { RelicInfo } from '../../components/RelicChip';
 import { TopBar } from '../../components/TopBar';
 import { EnergyCurve } from './EnergyCurve';
-import { deckStripStats, fanByElement } from './deckStrip';
+import { FAN_CARD_W, FAN_EDGE, deckStripStats, fanByElement, fanRows, fanTurn } from './deckStrip';
+import { useElementWidth } from './useSize';
 import { plural } from './deckInfo';
 import { metaMomentOnce } from './moments';
 
@@ -20,7 +21,11 @@ function relicDef(id: string): RelicDef | undefined {
   }
 }
 
-const FAN_CARD_W = 58;
+/** Cuts `ids` into consecutive rows of the given lengths. */
+function splitRows(ids: string[], lengths: number[]): string[][] {
+  let at = 0;
+  return lengths.map((n) => ids.slice(at, (at += n)));
+}
 
 function groupName(key: string): string {
   if (key === 'none') return 'Colorless';
@@ -31,12 +36,14 @@ function groupName(key: string): string {
 /**
  * "Garden planted" (plan FC-22): between the Sowing and the Moonpath, once per run.
  * The deck fanned by element, its curve, the shrine split, the Keepsake rising from its
- * box (when the Keepsake upgrade gave one), and **Walk the Moonpath**.
+ * box (when the Keepsake upgrade gave one), and **Walk the Moonpath**. An element with more
+ * cards than one fan fits across the screen fans in rows (WP-21: 23 spells, `fanRows`).
  */
 export function Planted({ run, onWalk, onHome }: { run: RunState; onWalk: () => void; onHome: () => void }) {
   const fans = fanByElement(run.deck);
   const stats = deckStripStats(run);
   const keepsake = run.relics[0] ? relicDef(run.relics[0]) : undefined;
+  const [fansRef, fansWidth] = useElementWidth<HTMLElement>();
 
   useEffect(() => {
     if (!keepsake) return undefined;
@@ -60,7 +67,7 @@ export function Planted({ run, onWalk, onHome }: { run: RunState; onWalk: () => 
           </p>
         </header>
 
-        <section class="planted-fans" aria-label="Your deck by element" data-testid="planted-fans">
+        <section class="planted-fans" aria-label="Your deck by element" data-testid="planted-fans" ref={fansRef}>
           {fans.map((g) => (
             <div class="planted-fan" key={g.key}>
               <div class="planted-fan-head">
@@ -72,18 +79,29 @@ export function Planted({ run, onWalk, onHome }: { run: RunState; onWalk: () => 
                 <span class="el-group-name">{groupName(g.key)}</span>
                 <span class="el-group-count">×{g.ids.length}</span>
               </div>
-              <div class="planted-fan-cards" style={{ '--n': g.ids.length } as JSX.CSSProperties}>
-                {g.ids.map((id, i) => {
-                  const mid = (g.ids.length - 1) / 2;
-                  const order = dealt++;
+              <div class="planted-fan-rows">
+                {splitRows(g.ids, fanRows(g.ids.length, fansWidth)).map((row, r) => {
+                  const mid = (row.length - 1) / 2;
+                  const turn = fanTurn(row.length);
                   return (
-                    <span
-                      key={`${id}-${i}`}
-                      class="planted-fan-card"
-                      style={{ '--r': `${(i - mid) * 5}deg`, '--d': order } as JSX.CSSProperties}
+                    <div
+                      class="planted-fan-cards"
+                      key={r}
+                      style={{ '--n': row.length, '--edge': `${row.length > 1 ? FAN_EDGE : 0}px` } as JSX.CSSProperties}
                     >
-                      <CardFace card={id} size="sm" width={FAN_CARD_W} />
-                    </span>
+                      {row.map((id, i) => {
+                        const order = dealt++;
+                        return (
+                          <span
+                            key={`${id}-${i}`}
+                            class="planted-fan-card"
+                            style={{ '--r': `${(i - mid) * turn}deg`, '--d': order } as JSX.CSSProperties}
+                          >
+                            <CardFace card={id} size="sm" width={FAN_CARD_W} />
+                          </span>
+                        );
+                      })}
+                    </div>
                   );
                 })}
               </div>

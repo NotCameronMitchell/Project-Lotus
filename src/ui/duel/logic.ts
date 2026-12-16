@@ -32,7 +32,7 @@ import {
   validateAction,
   whoMustAct,
 } from '../../engine';
-import type { Action, BudItem, BudRow, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, ShrineInPlay, SpurOption, TargetRef, TriggerKind } from '../../engine';
+import type { Action, BudItem, BudRow, CardDef, Cost, DuelState, Effect, Element, Phase, PlayerId, PlayerState, ShrineInPlay, SpurOption, TargetRef, TriggerKind } from '../../engine';
 import {
   BUTTON,
   HINT,
@@ -150,6 +150,17 @@ export interface ShrineGroup {
   /** A representative card def id (for details). */
   defId: string;
   uids: string[];
+}
+
+/**
+ * WP-21: with 40-card decks the opponent chip often needs 5 digits (hand 7, deck 18, Fallen
+ * pile 10), and at 390 the labelled Till dawn pill then leaves the recent plays no room. The
+ * pill drops its label (as it always does at 360) when the chip needs 5 or more digits, or
+ * when floating energy or an extra turn adds a chip to the row.
+ */
+export function enemyStatsCrowded(ps: Pick<PlayerState, 'hand' | 'deck' | 'graveyard' | 'pool' | 'extraTurns'>): boolean {
+  const digits = [ps.hand.length, ps.deck.length, ps.graveyard.length].reduce((n, v) => n + String(v).length, 0);
+  return digits >= 5 || ps.pool.length > 0 || ps.extraTurns > 0;
 }
 
 /** Group shrines in play by the element(s) they produce: basics in wheel order, then duals. */

@@ -17,6 +17,10 @@ import { on, fx, talisman as mkTalisman } from './builders';
 import { effectsSpeed, isHarmful, isWindsownCard, riteSpeed, usesGroup } from './speed';
 import { SMALL_HOURS_SET } from './sets/budding';
 import V02_CARD_IDS from './fixtures/v02-card-ids.json';
+import PRE_WP21_DECKS_JSON from './fixtures/opponent-decks-pre-wp21.json';
+
+/** The opponent decks before WP-21 grew them to 40 cards (frozen). */
+const PRE_WP21_DECKS = PRE_WP21_DECKS_JSON as { about: string; decks: Record<string, Record<string, number>> };
 
 /*
  * The data tests of plan 3.5 (WP-04): rite speed, the Windsown keyword, the Spur
@@ -778,17 +782,59 @@ describe('opponent decks (plan 3.4)', () => {
     expect(count(sov, 'bd_before_it_opens') + count(sov, 'bd_mouth_of_the_koi')).toBe(2);
   });
 
-  it('deck sizes and shrine counts are unchanged from v0.2', () => {
-    const v02: Record<string, [number, number]> = {
-      sprig: [24, 10], old_ruo: [24, 10], ashlet: [23, 11], gloam: [24, 10], brother_cairn: [24, 10],
-      lady_nenuphar: [26, 11], murkwhisper: [24, 11], cindergrave: [24, 10], warden_thistle: [25, 11], ozul: [25, 9],
-      pale_ferryman: [26, 10], grandmother_hollyhock: [26, 11], lady_sootveil: [26, 10], vesperine: [28, 11],
-      sunken_sovereign: [27, 11], stone_abbot: [27, 10],
+  it('deck sizes and shrine counts: 40-card decks since WP-21 (v0.2 had 23-28 cards, 9-11 shrines)', () => {
+    const sizes: Record<string, [number, number]> = {
+      sprig: [40, 16], old_ruo: [40, 17], ashlet: [40, 16], gloam: [40, 17], brother_cairn: [40, 17],
+      lady_nenuphar: [40, 17], murkwhisper: [40, 17], cindergrave: [40, 17], warden_thistle: [40, 16], ozul: [40, 16],
+      pale_ferryman: [40, 17], grandmother_hollyhock: [40, 17], lady_sootveil: [40, 17], vesperine: [41, 17],
+      sunken_sovereign: [41, 17], stone_abbot: [41, 17],
     };
-    expect(OPPONENTS.map((o) => o.id).sort()).toEqual(Object.keys(v02).sort());
+    expect(OPPONENTS.map((o) => o.id).sort()).toEqual(Object.keys(sizes).sort());
     for (const o of OPPONENTS) {
       const shrines = o.deck.filter((id) => card(id).type === 'shrine').length;
-      expect([o.deck.length, shrines], o.id).toEqual(v02[o.id]);
+      expect([o.deck.length, shrines], o.id).toEqual(sizes[o.id]);
+    }
+  });
+
+  it('each deck keeps its identity: every pre-WP-21 card stays with at least as many copies, and each element keeps its share of the shrines', () => {
+    const pre = PRE_WP21_DECKS.decks;
+    expect(Object.keys(pre).sort()).toEqual(OPPONENTS.map((o) => o.id).sort());
+    for (const o of OPPONENTS) {
+      for (const [id, n] of Object.entries(pre[o.id])) expect(count(o.deck, id), `${o.id}: ${id}`).toBeGreaterThanOrEqual(n);
+      // Two-element decks: the basic-shrine split stays within one shrine of the old proportion.
+      if (o.elements.length === 2) {
+        const [a, b] = o.elements.map((e) => `shrine_${e}`);
+        const oldShare = pre[o.id][a] / (pre[o.id][a] + pre[o.id][b]);
+        const basics = count(o.deck, a) + count(o.deck, b);
+        expect(Math.abs(count(o.deck, a) - oldShare * basics), o.id).toBeLessThanOrEqual(1);
+      }
+      // Dual shrines scale up with the deck (never fewer, at most 3).
+      const duals = o.deck.filter((id) => card(id).type === 'shrine' && !card(id).basic);
+      const oldDuals = Object.entries(pre[o.id]).filter(([id]) => card(id).type === 'shrine' && !card(id).basic).reduce((s, [, n]) => s + n, 0);
+      expect(duals.length, o.id).toBeGreaterThanOrEqual(oldDuals);
+      expect(duals.length, o.id).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('the starter decks (Sprig, Ashlet) stay Handsown-heavy: no Windsown card was added, and their Windsown share did not grow', () => {
+    for (const id of ['sprig', 'ashlet']) {
+      const o = opp(id);
+      const pre = PRE_WP21_DECKS.decks[id];
+      const ws = (ids: string[]) => ids.filter((x) => isWindsownCard(card(x)));
+      const spellsOf = (ids: string[]) => ids.filter((x) => card(x).type !== 'shrine');
+      const preIds = Object.entries(pre).flatMap(([x, n]) => Array.from({ length: n }, () => x));
+      for (const x of new Set(ws(o.deck))) expect(pre[x], `${id}: ${x} is a new Windsown card`).toBeGreaterThan(0);
+      expect(ws(o.deck).length / spellsOf(o.deck).length, id).toBeLessThanOrEqual(ws(preIds).length / spellsOf(preIds).length + 1e-9);
+    }
+  });
+
+  it('every elite and boss deck keeps its Small Hours cards (plan 3.4) and no deck gained any', () => {
+    const smallHours = (ids: Record<string, number>) =>
+      Object.fromEntries(Object.entries(ids).filter(([x]) => SMALL_HOURS_IDS.has(x)));
+    for (const o of OPPONENTS) {
+      const now: Record<string, number> = {};
+      for (const x of o.deck) if (SMALL_HOURS_IDS.has(x)) now[x] = (now[x] ?? 0) + 1;
+      expect(now, o.id).toEqual(smallHours(PRE_WP21_DECKS.decks[o.id]));
     }
   });
 

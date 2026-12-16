@@ -5,14 +5,14 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { chooseAiActionTraced } from '../../ai';
-import { applyAction, blockReason, getOpponentDef, whoMustAct } from '../../engine';
+import { applyAction, blockReason, getOpponentDef, validateAction, whoMustAct } from '../../engine';
 import type { DuelState } from '../../engine';
 import { build } from '../../engine/testkit';
 import { initGameDb } from '../../data';
 import { fixtureSpec } from './devHooks';
 import { isDecisionPoint } from './pacing';
 import { autoDeclare, nextRustleBudded, plannedAttackers } from './thicket';
-import { spurGems } from './logic';
+import { enemyStatsCrowded, spurGems } from './logic';
 
 beforeAll(() => initGameDb());
 
@@ -217,5 +217,32 @@ describe('P6 gate scene fixtures', () => {
     expect(plannedAttackers(s, all)).toEqual(all);
     const gems = spurGems(s);
     for (const uid of bees) expect(gems.get(uid)?.state).toBe('ready');
+  });
+});
+
+describe('big decks scene fixture (smoke bigDecksScene, WP-21)', () => {
+  /** His scripted Cinder Arrow at your Swan, as the Till dawn and big decks scenes cast it. */
+  const afterArrow = (name: string): DuelState => {
+    const s = build({ seed: 7, ...fixtureSpec(name)! });
+    const arrow = s.players.enemy.hand.find((c) => c.defId === 'cinder_arrow')!;
+    const swan = s.players.player.spirits[0]!;
+    const action = { type: 'cast', player: 'enemy', uid: arrow.uid, target: { kind: 'spirit', uid: swan.uid } } as const;
+    expect(validateAction(s, action)).toBeNull();
+    return applyAction(s, action);
+  };
+
+  it('after his arrow the opponent chip needs six digits (10 / 33 / 25) and the pill goes compact', () => {
+    const s = afterArrow('bigDecks');
+    const e = s.players.enemy;
+    expect(s.active).toBe('enemy');
+    expect([e.hand.length, e.deck.length, e.graveyard.length]).toEqual([10, 33, 25]);
+    expect(e.pool).toEqual([]);
+    expect(enemyStatsCrowded(e)).toBe(true);
+  });
+
+  it('the Till dawn scene keeps the labelled pill (four digits), so smoke sees both looks', () => {
+    const e = afterArrow('tillDawn').players.enemy;
+    expect(e.hand.length + e.deck.length + e.graveyard.length).toBeLessThan(40);
+    expect(enemyStatsCrowded(e)).toBe(false);
   });
 });

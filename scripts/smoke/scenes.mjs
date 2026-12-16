@@ -16,6 +16,8 @@
  * - Till dawn: he casts at your spirit while you hold an answer; no wake, no alert,
  *   no haptic; the "While you slept" recap shows at your Dawn and goes about 5 s later,
  *   though you play a shrine meanwhile (P3-PROD-01).
+ * - Big decks (WP-21): a six-digit opponent chip (10 / 33 / 25), his recent plays and the Till
+ *   dawn pill (its label dropped) share the stats row uncut, the pill still 44 px.
  * - Light sleep: holding no Windsown card, no stop at Rustle, Brink or Dusk.
  * - Auto-end (FC-11): the ring shows; any tap cancels it; untouched it ends the turn.
  * - Decision beat (5.3): you end your turn while he has ready energy, once holding a
@@ -101,6 +103,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       // fix-p6
       'compactGems',
       'tillDawn',
+      // WP-21
+      'bigDecks',
       'lightSleep',
       'autoEnd',
       'endTurnArm',
@@ -510,6 +514,65 @@ export class Scenes extends DuelBots(SmokeBase) {
     const shownMs = Math.round(await page.evaluate(() => performance.now() - window.__seen['slept-recap']));
     if (shownMs < 4_500 || shownMs > 6_500) fail(`${this.tag}: the recap showed for ${shownMs} ms (about 5000 wanted)`);
     log(`  ${this.tag} Till dawn: his rite at your spirit, no wake / alert / haptic, recap shown for ${shownMs} ms though you played a shrine`);
+  }
+
+  /**
+   * Big decks (WP-21): his turn with 40-card-deck counts. After his scripted Cinder Arrow the
+   * opponent chip reads 10 / 33 / 25 (six digits) beside his recent plays and the Till dawn pill,
+   * which drops its label for the room (`enemyStatsCrowded`): nothing on the stats row is cut,
+   * the three sit side by side, and the pill keeps its 44 px.
+   */
+  async bigDecksScene() {
+    const { page } = this;
+    await this.load('bigDecks', { hold: true });
+    await page.evaluate(() => {
+      const dev = window.__lotusDev;
+      dev.enemyAction((s) => {
+        const arrow = s.players.enemy.hand.find((c) => c.defId === 'cinder_arrow');
+        const swan = s.players.player.spirits[0];
+        return arrow && swan ? { type: 'cast', player: 'enemy', uid: arrow.uid, target: { kind: 'spirit', uid: swan.uid } } : null;
+      });
+      dev.holdEnemy(false);
+    });
+    // Hold him again as soon as the arrow shows in his recent plays (still his turn).
+    await this.waitDuel(
+      () => {
+        const shown = !!document.querySelector('[data-testid="recent-plays"]');
+        if (shown) window.__lotusDev.holdEnemy(true);
+        return shown;
+      },
+      null,
+      15_000,
+      'his Cinder Arrow in his recent plays',
+    );
+    await this.settle();
+    await this.checkDuelBars(`big decks at ${this.tag}`);
+    const row = await page.evaluate(() => {
+      const box = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 };
+      };
+      const pill = document.querySelector('[data-testid="till-dawn"]');
+      const label = pill?.querySelector('.till-dawn-label');
+      return {
+        chipLabel: document.querySelector('[data-testid="opponent-chip"]')?.getAttribute('aria-label') ?? '',
+        chip: box(document.querySelector('[data-testid="opponent-chip"]')),
+        plays: box(document.querySelector('[data-testid="recent-plays"]')),
+        pill: box(pill),
+        compact: !!pill?.classList.contains('is-compact'),
+        labelShown: !!label && label.getBoundingClientRect().width > 0,
+      };
+    });
+    if (!/10 in hand, 33 in deck, 2\d in the Fallen pile/.test(row.chipLabel)) fail(`${this.tag}: the opponent chip reads "${row.chipLabel}" (10 / 33 / 25+ wanted)`);
+    if (!row.chip || !row.plays || !row.pill) fail(`${this.tag}: big decks: chip, recent plays or Till dawn pill missing: ${JSON.stringify(row)}`);
+    if (!row.compact || row.labelShown) fail(`${this.tag}: big decks: the Till dawn pill keeps its label beside a six-digit chip`);
+    if (row.pill.width < 43.5 || row.pill.height < 43.5) fail(`${this.tag}: big decks: the Till dawn pill is ${row.pill.width}×${row.pill.height} px`);
+    if (row.plays.width < 21) fail(`${this.tag}: big decks: his recent plays are ${row.plays.width} px wide (one play, 21 px, wanted)`);
+    if (row.chip.right > row.plays.left + 0.5 || row.plays.right > row.pill.left + 0.5) fail(`${this.tag}: big decks: the stats row overlaps: ${JSON.stringify(row)}`);
+    await this.shot('big-decks-bar');
+    await page.evaluate(() => window.__lotusDev.holdEnemy(false));
+    log(`  ${this.tag} big decks: chip ${row.chip.width} px (10 / 33 / 25), recent plays ${row.plays.width} px, Till dawn ${row.pill.width} px without its label`);
   }
 
   /** Light sleep (R-A3): no stop at Rustle, Brink or Dusk without a castable Windsown card. */
@@ -2539,13 +2602,21 @@ export class Scenes extends DuelBots(SmokeBase) {
         [77, 'vesperine', 'lady_sootveil'],
         [5, 'ozul', 'grandmother_hollyhock'],
       ];
+      // WP-21: how many decision beats a duel holds swings with its seed (2 to 30 in these
+      // matchups), so the bench plays the matchups again on the next seeds until it has timed
+      // MIN_BEATS of them (at most 4 rounds). Deterministic: the worker and in-thread runs play
+      // the same duels.
+      const MIN_BEATS = 20;
       const benchAll = async () => {
-        const out = { beat: [], step: [], via: new Set() };
-        for (const m of MATCHUPS) {
-          const r = await page.evaluate((x) => window.__lotusDev.aiTimes(...x), m);
-          out.beat.push(...r.beat);
-          out.step.push(...r.step);
-          r.via.forEach((v) => out.via.add(v));
+        const out = { beat: [], step: [], via: new Set(), duels: 0 };
+        for (let round = 0; round < 4 && (round === 0 || out.beat.length < MIN_BEATS); round++) {
+          for (const [seed, a, b] of MATCHUPS) {
+            const r = await page.evaluate((x) => window.__lotusDev.aiTimes(...x), [seed + round, a, b]);
+            out.beat.push(...r.beat);
+            out.step.push(...r.step);
+            r.via.forEach((v) => out.via.add(v));
+            out.duels++;
+          }
         }
         return { ...out, via: [...out.via] };
       };
@@ -2580,7 +2651,7 @@ export class Scenes extends DuelBots(SmokeBase) {
       log(`  AI decision times at decision beats (${res.beatMs.length}): ${fmt(res.beatMs)}`);
       log(`  AI decision times at its free steps (${res.stepMs.length}): ${fmt(res.stepMs)}`);
       log(`  AI: ${res.worker} decisions in the worker, ${res.thread} in-thread, ${res.dropped} stale replies dropped, ${res.overruns} beats overrun`);
-      log(`  AI-vs-AI in the worker at ${rate}× (${bench.via.join('/')}): decision beats (${bench.beat.length}) ${fmt(bench.beat)}; free steps (${bench.step.length}) ${fmt(bench.step)}`);
+      log(`  AI-vs-AI in the worker at ${rate}× (${bench.via.join('/')}, ${bench.duels} duels): decision beats (${bench.beat.length}) ${fmt(bench.beat)}; free steps (${bench.step.length}) ${fmt(bench.step)}`);
       log(`  the same in-thread at ${rate}× (${benchThread.via.join('/')}): decision beats ${fmt(benchThread.beat)}; free steps ${fmt(benchThread.step)}`);
       const over = res.longTasks.filter((t) => t.ms > 100);
       if (over.length) {
@@ -2592,7 +2663,7 @@ export class Scenes extends DuelBots(SmokeBase) {
       if (!benchThread.via.every((v) => v === 'thread')) fail(`the in-thread timing duels did not run in-thread (${benchThread.via.join('/')})`);
       const beats = [...res.beatMs, ...bench.beat];
       const steps = [...res.stepMs, ...bench.step];
-      if (beats.length < 20) fail(`only ${beats.length} AI decisions at decision beats were timed`);
+      if (beats.length < MIN_BEATS) fail(`only ${beats.length} AI decisions at decision beats were timed (${bench.duels} timing duels)`);
       for (const [what, b, st] of [['in the worker', beats, steps], ['in-thread', benchThread.beat, benchThread.step]]) {
         if (pct(b, 0.99) > 250) fail(`AI decisions at decision beats ${what}: p99 ${pct(b, 0.99)} ms at ${rate}× (budget 250 ms, 2.5)`);
         if (pct(st, 0.95) > 300) fail(`AI decisions at free steps ${what}: p95 ${pct(st, 0.95)} ms at ${rate}× (budget 300 ms, 2.5)`);

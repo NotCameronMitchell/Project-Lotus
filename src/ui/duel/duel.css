@@ -4453,6 +4453,17 @@
   touch-action: manipulation;
 }
 
+/* WP-21: a crowded stats row (5+ digits in the opponent chip, floating energy or an extra turn)
+   gets the 360 look at any width: the 🌙 alone in its 44 px circle, its name in aria-label. */
+.till-dawn-pill.is-compact {
+  padding: 0;
+  justify-content: center;
+}
+
+.till-dawn-pill.is-compact .till-dawn-label {
+  display: none;
+}
+
 .till-dawn-pill.is-on {
   background: linear-gradient(135deg, #5d4bb0, #2f2470);
   border-color: var(--gold);

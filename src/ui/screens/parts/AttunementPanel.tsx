@@ -4,7 +4,7 @@ import { isEnergyTalisman, shrineTarget } from '../../../run';
 import { actions } from '../../store';
 import { ElementBadge } from '../../components/ElementBadge';
 import { showCardDetail } from '../../components/CardDetailSheet';
-import { basicShrines, draftedShrines, groupDeck, pipCounts, plural, zeroByElement } from './deckInfo';
+import { basicShrines, draftedShrines, groupDeck, pipCounts, plural, shrineRuleText, zeroByElement } from './deckInfo';
 import { Segmented } from './Segmented';
 
 /** Stacked share bar (one segment per element, proportional to `values`). */
@@ -172,9 +172,8 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
         <ShareBar label="Pips" values={pips} />
         <ShareBar label="Shrines" values={shrineShare} />
       </div>
-      <p class="tiny faint">
-        About 3 shrines for every 4 other cards (at least 10). Dual shrines count toward it; energy talismans are
-        extra energy on top.
+      <p class="tiny faint" data-testid="attune-rule">
+        {shrineRuleText()}
       </p>
     </section>
   );

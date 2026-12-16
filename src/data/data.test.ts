@@ -1018,13 +1018,16 @@ describe('opponents', () => {
     expect(o.elements.length).toBeLessThanOrEqual(2);
     expect(o.slots.length).toBeGreaterThan(0);
 
-    // deck size & shrines
-    expect(o.deck.length).toBeGreaterThanOrEqual(22);
-    expect(o.deck.length).toBeLessThanOrEqual(28);
+    // deck size & shrines: 40-card decks like the player's 23-seed Sowing (WP-21)
+    expect(o.deck.length).toBeGreaterThanOrEqual(38);
+    expect(o.deck.length).toBeLessThanOrEqual(42);
     const defs = o.deck.map(card);
     const shrines = defs.filter((c) => c.type === 'shrine');
-    expect(shrines.length).toBeGreaterThanOrEqual(9);
-    expect(shrines.length).toBeLessThanOrEqual(12);
+    expect(shrines.length).toBeGreaterThanOrEqual(16);
+    expect(shrines.length).toBeLessThanOrEqual(17);
+    const spells = defs.filter((c) => c.type !== 'shrine');
+    expect(spells.length).toBeGreaterThanOrEqual(22);
+    expect(spells.length).toBeLessThanOrEqual(25);
 
     // elements consistent, no tokens
     for (const c of defs) {

@@ -280,7 +280,7 @@ don't always alternate; the turn-80 safety cap still applies. The UI shows an
 ## 6. The run: a gauntlet of duels
 
 ```
-New run ─▶ Opening draft (14 picks) ─▶ Duel 1 ─▶ Reward ─▶ Duel 2 ─▶ … ─▶ Duel 8 (boss) ─▶ Victory
+New run ─▶ Opening draft (23 picks) ─▶ Duel 1 ─▶ Reward ─▶ Duel 2 ─▶ … ─▶ Duel 8 (boss) ─▶ Victory
                                          │ loss
                                          ▼
                            spend a Rebirth and retry, or the run ends
@@ -289,10 +289,11 @@ New run ─▶ Opening draft (14 picks) ─▶ Duel 1 ─▶ Reward ─▶ Duel 
 ### 6.1 Opening draft
 - You start with **only shrines** — the shrine base is attuned automatically
   (see 6.4) — and draft everything else.
-- **14 picks** (the spell count of the hand-built opponent decks), each
-  "choose 1 of 3" (4 with an upgrade). Rerolls of an offer
-  come from upgrades.
-- **Draft guidance:** picks 1–2 are random across all elements. After that,
+- **23 picks**, each "choose 1 of 3" (4 with an upgrade). With the 17
+  shrines that 6.4 attunes for 23 spells, the deck is **40 cards**, the size
+  of the hand-built opponent decks (v0.3). Rerolls of an offer come from
+  upgrades.
+- **Draft guidance:** picks 1–3 are random across all elements. After that,
   offers are weighted toward your top two elements (≈ 70%), with at least one
   card from one of them in every offer, and the rest open (so pivots stay
   possible). Dual shrines for your elements appear as picks too. Colorless
@@ -306,7 +307,8 @@ New run ─▶ Opening draft (14 picks) ─▶ Duel 1 ─▶ Reward ─▶ Duel 
 
 ### 6.2 The gauntlet
 8 duels: `normal, normal, normal, ELITE, normal, normal, ELITE, BOSS`.
-Opponents are drawn from pools per tier with themed, hand-built decks; later
+Opponents are drawn from pools per tier with themed, hand-built decks of
+38–42 cards (16–17 shrines, duals included, and 22–25 spells); later
 slots use stronger opponents. The first duel (slot 0) only draws the gentlest
 decks, since it is a new player's first fight. The gauntlet ladder is shown at all times, with
 the next opponent's name, elements and passive visible before you fight.
@@ -324,7 +326,8 @@ Opponent life after the v0.2 rebalance: normal 10–16, elite 13–16, boss
 
 ### 6.4 Shrine attunement
 - Basic shrines are not drafted; the deck's **shrine count** tracks your deck
-  size: `shrines = max(10, round(spells × 0.75))`. Spells are spirits, rites
+  size: `shrines = max(16, round(spells × 0.75))`, so 23 drafted spells get
+  17 shrines and a pruned deck keeps at least 16. Spells are spirits, rites
   and talismans that don't make energy. Dual shrines you drafted count toward
   the shrine count, so auto-attune adds that many fewer basic shrines. Energy
   talismans are **extra** energy sources on top of it: they neither raise the
