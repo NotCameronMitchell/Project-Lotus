@@ -84,7 +84,7 @@ The user ruled that 8.4's wall-time row is judged per duel-turn. The 40-card dec
 - **Sources of the figures:**
   - The run sim prints its duel turns and its own ms per duel-turn on the line `duel turns played`.
   - Round-robin turns are its 960 duels times its average turns.
-- **Noise.** Wall time moves with machine load: a full sim of near-identical content took 299.5 s, 1.35×. Read the figure to about ±0.1×.
+- **Noise.** Wall time moves with machine load. A rerun of the final content, which gave identical balance numbers, took 312.0 s: 1.38× per duel-turn, raw 1.66×. A full sim of near-identical content took 299.5 s: 1.35×. Read the figure to about ±0.1×.
 
 ### Order sheets: the AI-proxy count and the all-duel count
 
