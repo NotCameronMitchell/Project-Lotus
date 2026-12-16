@@ -51,6 +51,21 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     player: { hand: ['ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['mistveil_swan'] },
     enemy: { hand: ['cinder_arrow'], shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_tide', 1)], deck: deckOf('shrine_tide') },
   }),
+  /**
+   * Big decks (WP-21): the Till dawn fixture with 40-card-deck counts: after his scripted Cinder
+   * Arrow he holds 10, his deck 33 and his Fallen pile 25 (six digits in the opponent chip), so
+   * the stats row carries the widest chip, his recent plays and the Till dawn pill at once.
+   */
+  bigDecks: () => ({
+    active: 'enemy',
+    player: { hand: ['ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['mistveil_swan'] },
+    enemy: {
+      hand: ['cinder_arrow', ...deckOf('shrine_tide', 10)],
+      shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_tide', 1)],
+      deck: deckOf('shrine_tide', 33),
+      graveyard: deckOf('mistveil_swan', 25),
+    },
+  }),
   /** Light sleep: their turn, you hold no Windsown card: no stop at Rustle, Brink or Dusk. */
   lightSleep: () => ({
     active: 'enemy',

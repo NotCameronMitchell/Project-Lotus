@@ -14,7 +14,7 @@ import type { FinishFx, FlashFx, FloatFx, RollFx } from './fx';
 import { energyMeters, readySources, spentPips, tailwindOf } from './energyMeters';
 import type { EnergyMeter } from './energyMeters';
 import type { RecentPlay } from './recentPlays';
-import { groupShrines } from './logic';
+import { enemyStatsCrowded, groupShrines } from './logic';
 import { MountLater } from './Overlays';
 
 function Floats({ floats, at }: { floats: FloatFx[]; at: string }) {
@@ -269,12 +269,15 @@ export function EnemyEnergyPips({ duel }: { duel: DuelState }) {
   );
 }
 
-/** Till dawn (5.8): the 🌙 pill at the right edge of the enemy bar, enemy turn only (icon-only at 360). */
-export function TillDawnPill({ on, onTap }: { on: boolean; onTap: () => void }) {
+/**
+ * Till dawn (5.8): the 🌙 pill at the right edge of the enemy bar, enemy turn only (icon-only
+ * at 360, and when `compact`: a crowded stats row, see `enemyStatsCrowded`).
+ */
+export function TillDawnPill({ on, onTap, compact }: { on: boolean; onTap: () => void; compact?: boolean }) {
   return (
     <button
       type="button"
-      class={`till-dawn-pill ${on ? 'is-on' : ''}`}
+      class={`till-dawn-pill ${on ? 'is-on' : ''} ${compact ? 'is-compact' : ''}`}
       aria-pressed={on ? 'true' : 'false'}
       aria-label={BUTTON.tillDawn}
       title={STATIC.tillDawnReminder}
@@ -403,7 +406,7 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
           )}
         </div>
       </div>
-      {tillDawn && <TillDawnPill on={tillDawn.on} onTap={tillDawn.onTap} />}
+      {tillDawn && <TillDawnPill on={tillDawn.on} onTap={tillDawn.onTap} compact={enemyStatsCrowded(ps)} />}
     </header>
   );
 }

@@ -10,6 +10,7 @@ import {
   decideDrop,
   dragTargets,
   energyShortfall,
+  enemyStatsCrowded,
   getCastableCards,
   getPlayableShrines,
   groupShrines,
@@ -964,5 +965,29 @@ describe('uniform pacing (5.3): identical schedules with and without AI options'
         for (const r of [declined, cant]) expect(r.events.some((e) => e.type === 'nipped')).toBe(true);
       });
     });
+  });
+});
+
+describe('enemyStatsCrowded (WP-21: the Till dawn pill drops its label beside a wide opponent chip)', () => {
+  const side = (hand: number, deck: number, fallen: number, extra: Partial<{ pool: Array<'bloom' | 'any'>; extraTurns: number }> = {}) => {
+    const cards = (n: number) => Array.from({ length: n }, (_, i) => ({ uid: `c${i}`, defId: 'shrine_tide', owner: 'enemy' as const }));
+    return { hand: cards(hand), deck: cards(deck), graveyard: cards(fallen), pool: extra.pool ?? [], extraTurns: extra.extraTurns ?? 0 };
+  };
+
+  it('four digits or fewer keep the label (the 24-card decks before WP-21 rarely went past it)', () => {
+    expect(enemyStatsCrowded(side(7, 17, 0))).toBe(false);
+    expect(enemyStatsCrowded(side(5, 9, 9))).toBe(false);
+    expect(enemyStatsCrowded(side(3, 12, 8))).toBe(false);
+  });
+
+  it('five or six digits (a 40-card deck mid-duel) drop it', () => {
+    expect(enemyStatsCrowded(side(7, 18, 10))).toBe(true);
+    expect(enemyStatsCrowded(side(10, 33, 25))).toBe(true);
+    expect(enemyStatsCrowded(side(0, 18, 10))).toBe(true);
+  });
+
+  it('floating energy or an extra turn (one more chip on the row) drop it too', () => {
+    expect(enemyStatsCrowded(side(2, 9, 1, { pool: ['bloom'] }))).toBe(true);
+    expect(enemyStatsCrowded(side(2, 9, 1, { extraTurns: 1 }))).toBe(true);
   });
 });
