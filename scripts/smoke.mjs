@@ -5,7 +5,7 @@
  *   npm run build && npm run smoke
  *
  * Serves the built app (dist/) with `vite preview` on a free port, then plays it
- * through real taps: Settings (fast animations) → New run → 14 Sowing picks →
+ * through real taps: Settings (fast animations) → New run → 23 Sowing picks →
  * The Moonpath → duels played by a simple tap-bot (shrine, affordable casts with
  * targets, attack with everything, no blocks, end turn) → Continue → Harvest
  * (card, relic if offered, continue) → another duel. A reload mid-duel must
