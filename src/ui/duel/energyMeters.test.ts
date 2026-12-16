@@ -1,7 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initGameDb } from '../../data';
+import { getEnergy, isSick, spurOptions } from '../../engine';
 import type { DuelState, Element, PlayerState, ShrineInPlay, TalismanInPlay } from '../../engine';
+import { build } from '../../engine/testkit';
 import { energyMeters, readySources, spentPips, tailwindOf } from './energyMeters';
+import { spurGems } from './logic';
 
 beforeAll(() => initGameDb());
 
@@ -60,8 +63,10 @@ describe('LR-09 Tailwind chip', () => {
       phase: 'main1',
       active: 'enemy',
       bud: [],
+      choices: [],
+      priority: null,
       players: {
-        player: { hand: hand.map((defId, i) => ({ uid: `h${i}`, defId })), spirits: spirits.map((defId, i) => ({ uid: `p${i}`, defId, exhausted: false })), talismans: [] },
+        player: { life: 20, hand: hand.map((defId, i) => ({ uid: `h${i}`, defId })), spirits: spirits.map((defId, i) => ({ uid: `p${i}`, defId, exhausted: false })), talismans: [] },
         enemy: { hand: [], spirits: [], talismans: [] },
       },
       ...over,
@@ -77,5 +82,59 @@ describe('LR-09 Tailwind chip', () => {
     expect(tailwindOf(duel({ active: 'player' }, ['cinder_arrow']), 2)).toBeNull();
     expect(tailwindOf(duel({ active: 'player', phase: 'combat' as DuelState['phase'] }, ['cinder_arrow']), 2)).toBe(2);
     expect(tailwindOf(duel({ phase: 'mulligan' }, ['cinder_arrow']), 2)).toBeNull();
+  });
+
+  // P6-RULES-01: the chip must never promise a Spur the rules forbid (R-S9 sickness, R-S8 life).
+  describe('the Spur half', () => {
+    const scene = (spirit: { defId: string; arrivedThisTurn?: boolean; permKeywords?: string[] }, life = 20) => {
+      const base = build({
+        active: 'enemy',
+        phase: 'main1',
+        turn: 3,
+        player: { life, hand: [], shrines: ['shrine_bloom', 'shrine_bloom', 'shrine_shade'], deck: ['shrine_bloom'], spirits: [spirit as never] },
+        enemy: { hand: [], shrines: ['shrine_tide'], deck: ['shrine_tide'], spirits: ['mistveil_swan'] },
+      });
+      // The player holds the say in the enemy's Rustle.
+      return { ...base, phase: 'rustle', priority: 'player', passedBy: 'enemy' } as DuelState;
+    };
+    const quietEnemyTurn = (s: DuelState): DuelState => ({ ...s, phase: 'main1', priority: null, passedBy: null } as DuelState);
+
+    it('a sick spirit with a Spur gives no Tailwind (you hold the say)', () => {
+      const s = scene({ defId: 'everbud_sapling', arrivedThisTurn: true });
+      const sap = s.players.player.spirits[0].uid;
+      expect(isSick(s, sap)).toBe(true);
+      expect(spurOptions(s, 'player')).toEqual([]);
+      expect(spurGems(s).get(sap)?.state).toBe('sick');
+      expect(tailwindOf(s, getEnergy(s, 'player').total)).toBeNull();
+    });
+
+    it('a sick spirit with a Spur gives no Tailwind (nobody holds the say)', () => {
+      const s = quietEnemyTurn(scene({ defId: 'everbud_sapling', arrivedThisTurn: true }));
+      expect(tailwindOf(s, 3)).toBeNull();
+    });
+
+    it('Swift, or a spirit that arrived on an earlier turn, brings the Tailwind back', () => {
+      const swift = scene({ defId: 'everbud_sapling', arrivedThisTurn: true, permKeywords: ['swift'] });
+      expect(isSick(swift, swift.players.player.spirits[0].uid)).toBe(false);
+      expect(spurGems(swift).get(swift.players.player.spirits[0].uid)?.state).toBe('ready');
+      expect(tailwindOf(swift, 3)).toBe(3);
+      const settled = scene({ defId: 'everbud_sapling' });
+      expect(tailwindOf(settled, 3)).toBe(3);
+      expect(tailwindOf(quietEnemyTurn(settled), 3)).toBe(3);
+    });
+
+    it('a Spur whose life cost you cannot pay gives no Tailwind', () => {
+      // The Wick-Trimmer: "Spur, lose 2 life: Draw a card." Life must stay above the cost.
+      expect(tailwindOf(scene({ defId: 'bd_the_wick_trimmer' }, 3), 3)).toBe(3);
+      expect(tailwindOf(quietEnemyTurn(scene({ defId: 'bd_the_wick_trimmer' }, 3)), 3)).toBe(3);
+      expect(tailwindOf(scene({ defId: 'bd_the_wick_trimmer' }, 2), 3)).toBeNull();
+      expect(tailwindOf(quietEnemyTurn(scene({ defId: 'bd_the_wick_trimmer' }, 2)), 3)).toBeNull();
+    });
+
+    it('an exhausted Spur source gives no Tailwind', () => {
+      const s = quietEnemyTurn(scene({ defId: 'everbud_sapling' }));
+      s.players.player.spirits[0].exhausted = true;
+      expect(tailwindOf(s, 3)).toBeNull();
+    });
   });
 });

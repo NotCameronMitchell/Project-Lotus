@@ -5,8 +5,8 @@
  * makes one of several elements, gets a meter of its own (its energy is either element).
  * Pure: the row renders it and remembers each meter's ready count to flash spent pips.
  */
-import { ELEMENTS, ELEMENT_INFO, getCardDef, isWindsown } from '../../engine';
-import type { DuelState, Element, PlayerId, PlayerState } from '../../engine';
+import { ELEMENTS, ELEMENT_INFO, getCardDef, hasSay, isSick, isWindsown, spurOptions } from '../../engine';
+import type { DuelState, Element, PlayerId, PlayerState, SpiritInPlay, TalismanInPlay } from '../../engine';
 
 export type PipKind = 'shrine' | 'talisman' | 'pool';
 
@@ -137,9 +137,23 @@ export function readySources(meters: readonly EnergyMeter[]): Map<string, number
 }
 
 /**
+ * Whether `perm` holds a Spur its controller could use once they have the say: ready, not
+ * sick (R-S9: a spirit that arrived this turn without Swift can't Spur), and with a life cost,
+ * if any, that leaves them alive (R-S8). Energy, targets and the Bud's room are left to the
+ * moment of the say, as with a held Windsown card.
+ */
+function holdsSpur(state: DuelState, player: PlayerId, perm: SpiritInPlay | TalismanInPlay): boolean {
+  if (perm.exhausted || isSick(state, perm.uid)) return false;
+  const life = state.players[player].life;
+  return (getCardDef(perm.defId).abilities ?? []).some((a) => a.kind === 'spur' && !(a.life !== undefined && a.life > 0 && !(life > a.life)));
+}
+
+/**
  * The Tailwind chip (0b: "Ready energy you're holding that can carry a Windsown card or Spur
  * in"): your ready energy, outside your own time (your main phase with nothing budding),
- * while you hold a Windsown card or a ready Spur source. Null when there is none to show.
+ * while you hold a Windsown card or a Spur you could use. While you hold the say the Spur half
+ * is the engine's own list of usable Spurs (the gems' "ready"), so the chip never promises a
+ * Spur the rules forbid. Null when there is none to show.
  */
 export function tailwindOf(state: DuelState, ready: number, player: PlayerId = 'player'): number | null {
   if (ready <= 0 || state.phase === 'mulligan' || state.phase === 'ended') return null;
@@ -147,6 +161,7 @@ export function tailwindOf(state: DuelState, ready: number, player: PlayerId = '
   if (ownTime) return null;
   const ps = state.players[player];
   const windsown = ps.hand.some((c) => isWindsown(getCardDef(c.defId)));
-  const spur = [...ps.spirits, ...ps.talismans].some((p) => !p.exhausted && (getCardDef(p.defId).abilities ?? []).some((a) => a.kind === 'spur'));
-  return windsown || spur ? ready : null;
+  if (windsown) return ready;
+  const spur = hasSay(state, player) ? spurOptions(state, player).length > 0 : [...ps.spirits, ...ps.talismans].some((p) => holdsSpur(state, player, p));
+  return spur ? ready : null;
 }
