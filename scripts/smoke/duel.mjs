@@ -251,8 +251,10 @@ export const DuelBots = (Base) =>
      * screen and over it (sheets, banners, floats, the result card), `aria-hidden` text included (a
      * tile's P/T is read by eye), at its computed size. Left out: card faces (`.card`: LR-12 gives
      * the compact CardFace its own 11 px floor, WP-12), text not shown (no box, `display: none`,
-     * invisible, transparent, sr-only) and glyph-only text (✦, 🌵). The hand strips' name tabs
-     * (LR-02, WP-15) sit outside the face (`.hand-tab`), so they are linted with the rest.
+     * invisible, transparent text or colour, sr-only) and glyph-only text (✦, 🌵). The hand strips'
+     * name tabs (LR-02, WP-15) sit outside the face (`.hand-tab`), so they are linted with the rest,
+     * and so is a whole card in the hand (a hand card that isn't a strip: the fan's front card,
+     * P6-PROD-04), the one card a player reads without a peek.
      * A size in motion gets 600 ms to settle, as in `checkDuelBars`.
      */
     async checkDuelText(where) {
@@ -275,11 +277,16 @@ export const DuelBots = (Base) =>
           const el = n.parentElement;
           if (!el || seen.has(el)) continue;
           seen.add(el);
-          if (el.closest('.card, .sr-only, .visually-hidden, script, style, noscript, [data-testid="haptic-switch"]')) continue;
+          if (el.closest('.sr-only, .visually-hidden, script, style, noscript, [data-testid="haptic-switch"]')) continue;
+          const card = el.closest('.card');
+          if (card && !card.closest('[data-testid="hand-card"]:not(.is-strip)')) continue;
           if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
           const r = el.getBoundingClientRect();
           if (r.width < 1 || r.height < 1) continue;
-          const px = parseFloat(getComputedStyle(el).fontSize);
+          const cs = getComputedStyle(el);
+          // Text drawn in a transparent colour isn't shown (a hand card's own name: its tab says it).
+          if (/^rgba\(.*,\s*0\)$/.test(cs.color) || cs.color === 'transparent') continue;
+          const px = parseFloat(cs.fontSize);
           if (px < floor - 0.05) {
             const cls = typeof el.className === 'string' && el.className ? `.${el.className.trim().split(/\s+/).join('.')}` : el.tagName.toLowerCase();
             out.push(`"${n.data.trim().slice(0, 32)}" at ${px.toFixed(1)} px (${cls}${el.closest('[aria-hidden="true"]') ? ', aria-hidden' : ''})`);

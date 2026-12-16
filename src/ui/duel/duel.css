@@ -1706,13 +1706,28 @@
   text-align: center;
 }
 
-/* Room for the two-line tab: the P/T and the reason glyph stand on it. */
+/* Room for the two-line tab: the P/T and the reason glyph stand on it (a two-line plaque on a
+   64 px card reaches 4% + 30 px up). */
 .hand-slot .card-sm .card-pt {
-  bottom: calc(26% + 3px);
+  bottom: max(calc(26% + 3px), calc(4% + 30px));
+}
+
+/* P6-PROD-04: a whole card in the hand (the fan's front card, or every card of a short hand) is
+   read without a peek: its cost digits and its P/T keep LR-01's 12 px floor, like the strips'
+   15 px pips with 12 px digits (the face's own 0.62-of-a-14-px-pip digit was 8.7 px at 360). */
+.hand-slot:not(.is-strip) .card-sm .card-top .pip {
+  --pip: max(15px, 19cqw);
+  font-size: max(12px, calc(var(--pip) * 0.62));
+  font-size: round(down, max(12px, calc(var(--pip) * 0.62)), 0.5px);
+}
+
+.hand-slot:not(.is-strip) .card-sm .card-pt-face {
+  font-size: max(12px, 17cqw);
+  font-size: round(down, max(12px, 17cqw), 0.5px);
 }
 
 .hand-slot:not(.is-strip) .hand-reason {
-  bottom: calc(28% + 2px);
+  bottom: max(calc(28% + 2px), calc(4% + 30px));
 }
 
 /* A covered card's strip: its pips in a column, then its name reading upward. */

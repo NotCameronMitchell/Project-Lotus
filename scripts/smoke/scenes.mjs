@@ -2059,9 +2059,14 @@ export class Scenes extends DuelBots(SmokeBase) {
         const pips = [...t.querySelectorAll('.pip')].filter((p) => p.getBoundingClientRect().width > 0).map((p) => p.getBoundingClientRect().width);
         return { strip: t.classList.contains('is-strip'), px: name ? parseFloat(getComputedStyle(name).fontSize) : 0, minPip: pips.length ? Math.min(...pips) : null };
       });
-      return { fan: row?.dataset.fan, cards: document.querySelectorAll('[data-testid="hand-card"]').length, tabs };
+      // P6-PROD-04: the whole front card is read without a peek: its cost digits and P/T at 12 px or more.
+      const front = [...document.querySelectorAll('[data-testid="hand-card"]:not(.is-strip)')].flatMap((slot) =>
+        [...slot.querySelectorAll('.card-top .pip-generic, .card-pt-face')].map((el) => ({ text: el.textContent.trim(), px: parseFloat(getComputedStyle(el).fontSize) })),
+      );
+      return { fan: row?.dataset.fan, cards: document.querySelectorAll('[data-testid="hand-card"]').length, tabs, front };
     });
     if (hand.cards !== 11) fail(`${this.tag}: the readability hand shows ${hand.cards} cards, expected 11`);
+    if (hand.front.length < 2 || hand.front.some((f) => f.px < 12)) fail(`${this.tag}: the front hand card's cost and P/T read ${JSON.stringify(hand.front)} (12 px or more wanted)`);
     if (!['fanned', 'compressed'].includes(hand.fan)) fail(`${this.tag}: 11 cards should fan, the hand is "${hand.fan}"`);
     const strips = hand.tabs.filter((t) => t.strip);
     if (strips.length < 8) fail(`${this.tag}: only ${strips.length} hand strips carry a name tab`);
