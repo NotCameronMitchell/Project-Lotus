@@ -733,11 +733,11 @@ Stats are power/toughness. Costs are total energy. The rules text is generated b
 | old_grove_graft | cost 2 → 3 | +5.7 (263) → +3.6 (117) | Permanent +2/+2 for 2 energy was a very strong rate. It was also a top opponent card for Hollyhock and Nenuphar. |
 | sap_surge | unchanged | +0.3 (718) → -1.9 (856) | Data showed no outlier. It is a this-turn trick, and the AI under-uses those (see concerns). |
 | taproot_call | loses "Gain 2 life" | -0.5 (372) → -0.4 (297) | No outlier at the start. After the other Bloom trims it drifted to about +4 seen. The extra life was the requested target, so it is now a pure ramp rite. |
-| hundredfold_bloom | cost 5 → 6; the buff now resolves before the summon | +7.8 (159) → +5.9 (53) | The two new Sprouts also got the permanent +1/+1, so it was a wide anthem plus two 2/2s for 5. Now it makes two 1/1s and costs 6. |
+| hundredfold_bloom | cost 5 → 6; the buff now resolves before the summon | +7.8 (159) → +5.9 (53) | The two new Greenlings also got the permanent +1/+1, so it was a wide anthem plus two 2/2s for 5. Now it makes two 1/1s and costs 6. |
 | ancient_lilyback | 6/6 → 5/5 | +8.3 (747) → +1.8 (719) | A 6/6 Canopy plus 3 life for 6 was far above the stat curve. |
 | blossom_matriarch | 3/3 → 2/3 | +9.8 (596) → +3.0 (604) | An anthem on a 3-power body in a token-heavy element. It had one of the highest seen lifts among Bloom rares. |
 | everbud_sapling | 1/2 → 1/1 | +2.7 (682) → +1.1 (586) | It grows every dawn. It was only a mild outlier, but Bloom's lead was spread over many cards, so it took a small trim. |
-| orchard_warden | 3/4 → 2/3 | +7.6 (186) → +3.1 (238) | A Sprout every dawn on a sturdy body. Its lift was high at the start and still high after the first pass. |
+| orchard_warden | 3/4 → 2/3 | +7.6 (186) → +3.1 (238) | A Greenling every dawn on a sturdy body. Its lift was high at the start and still high after the first pass. |
 
 ### All card changes
 
@@ -749,13 +749,13 @@ Stats are power/toughness. Costs are total energy. The rules text is generated b
 | blossom_matriarch | Bloom | rare | 3/3 | 2/3 | +9.8 (596) → +3.0 (604) |
 | ec_bl_grovestride_palmwalker | Bloom | common | 5/5 | 4/5 | +6.4 (1116) → +0.1 (755) |
 | ec_bl_mossback_silverback | Bloom | common | 4/3 | 3/3 | +2.7 (1117) → +0.1 (751) |
-| ec_bl_mossmother_bison | Bloom | rare | 4/4; "On arrival: Gain 4 life. · On fall: Summon two 1/1 Bloom Sprout tokens." | 3/4; "On arrival: Gain 2 life. · On fall: Summon two 1/1 Bloom Sprout tokens." | +4.7 (508) → +0.8 (494) |
+| ec_bl_mossmother_bison | Bloom | rare | 4/4; "On arrival: Gain 4 life. · On fall: Summon two 1/1 Bloom Greenling tokens." | 3/4; "On arrival: Gain 2 life. · On fall: Summon two 1/1 Bloom Greenling tokens." | +4.7 (508) → +0.8 (494) |
 | ec_bl_prismplume_parrot | Bloom | uncommon | cost 1 | cost 2 | +4.3 (306) → +0.1 (116) |
 | elder_lotusheart | Bloom | rare | 6/6 | 5/5 | +11.3 (556) → +6.5 (730) |
 | everbud_sapling | Bloom | uncommon | 1/2 | 1/1 | +2.7 (682) → +1.1 (586) |
 | fernback_elk | Bloom | common | 3/4 | 2/4 | +4.1 (1464) → +0.5 (1470) |
 | gardenheart_vessel | Bloom | rare | 4/4 | 3/4 | +4.8 (366) → +1.6 (458) |
-| hundredfold_bloom | Bloom | rare | cost 5; "Summon two 1/1 Bloom Sprout tokens. Each spirit you control gets +1/+1 permanently." | cost 6; "Each spirit you control gets +1/+1 permanently. Summon two 1/1 Bloom Sprout tokens." | +7.8 (159) → +5.9 (53) |
+| hundredfold_bloom | Bloom | rare | cost 5; "Summon two 1/1 Bloom Greenling tokens. Each spirit you control gets +1/+1 permanently." | cost 6; "Each spirit you control gets +1/+1 permanently. Summon two 1/1 Bloom Greenling tokens." | +7.8 (159) → +5.9 (53) |
 | old_grove_graft | Bloom | uncommon | cost 2 | cost 3 | +5.7 (263) → +3.6 (117) |
 | taproot_call | Bloom | common | "Put a shrine from your deck into play exhausted. Gain 2 life." | "Put a shrine from your deck into play exhausted." | -0.5 (372) → -0.4 (297) |
 | mu_gravegarden_hare | Bloom/Shade | rare | 2/3 | 2/2 | +0.3 (233) → +2.9 (194) |
@@ -868,10 +868,10 @@ So the lower base life leaves room for the difficulty ladder. Elites now have ab
 ## Remaining concerns
 
 1. **The AI is a proxy for a human player.** Every target here is measured with the duel AI on both seats and a static-rating drafter.
-   - A human who drafts for synergy (Sprouts with anthems, rite payoffs) and does combat math will win more often. The base game may feel easy to experienced players.
+   - A human who drafts for synergy (Greenlings with anthems, rite payoffs) and does combat math will win more often. The base game may feel easy to experienced players.
    - Thorn levels are the intended answer: +2 enemy life per level, then +5 for elites and the boss, one fewer Rebirth, and so on.
    - The next check is a human playtest at Thorn 0.
-   - Bloom has the most synergy in the pool. If humans find it strong again, look first at Blossom Matriarch, Gardenheart Vessel and the Sprout makers.
+   - Bloom has the most synergy in the pool. If humans find it strong again, look first at Blossom Matriarch, Gardenheart Vessel and the Greenling makers.
 
 2. **AI weaknesses (reported only; AI code was out of scope for this pass).**
    - **This-turn pump rites play badly.** These are Sap Surge, Overnight Bamboo, Firepepper Tonic, Afterimage of Flame, Nightshade Anointing, Sunrise Charge and Bedrock Brace (formerly Bedrock Ward). Their seen lift is flat to negative (about −2 to −9).

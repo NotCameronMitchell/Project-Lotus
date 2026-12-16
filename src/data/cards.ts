@@ -79,7 +79,7 @@ export const DUAL_SHRINE_IDS: string[] = SHRINES.filter((s) => s.elements.length
 // ---------------------------------------------------------------------------
 
 const TOKENS: CardDef[] = [
-  token('token_sprout', 'Sprout', BL, [1, 1], '🌱', 'Small, green and absolutely certain of itself.'),
+  token('token_sprout', 'Greenling', BL, [1, 1], '🌱', 'Small, green and absolutely certain of itself.'),
   token('token_wisp', 'Wisp', TI, [1, 1], '🎐', 'A ripple that forgot to stay in the water.', ['drift']),
   token('token_husk', 'Husk', SH, [1, 1], '🦴', 'What is left when a spirit has nothing more to give.'),
   token('token_cinder', 'Cinder', EM, [1, 1], '🎇', 'Born in a spark, gone in a breath.', ['swift']),
@@ -1005,7 +1005,7 @@ const DUO: CardDef[] = [
   }),
   spirit({
     id: 'orchard_warden',
-    name: 'Orchard Warden',
+    name: 'The Pear-Minder',
     cost: cost(2, ST, BL),
     rarity: 'rare',
     power: 2,

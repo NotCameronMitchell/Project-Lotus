@@ -252,7 +252,7 @@ export const CARDS: CardDef[] = [
     abilities: [trig('fall', [{ kind: 'wheel', draw: 1 }])],
   }),
   // Tokens
-  spirit('sprout', 'Sprout', cost(0), 1, 1, { elements: ['bloom'], token: true }),
+  spirit('sprout', 'Greenling', cost(0), 1, 1, { elements: ['bloom'], token: true }),
   spirit('seed_sprout', 'Seed Sprout', cost(0), 1, 1, { elements: ['bloom'], token: true, keywords: ['perennial'] }),
   spirit('ember_mote', 'Ember Mote', cost(0), 1, 1, { elements: ['ember'], token: true }),
   spirit('pack_pup', 'Pack Pup', cost(0), 1, 1, {

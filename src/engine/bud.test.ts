@@ -575,7 +575,7 @@ describe('1.4 the Bud', () => {
     expect(top(s).offeringPaid).toHaveLength(1);
     expect(ofType(s, 'offered')).toEqual([{ type: 'offered', uid: top(s).offeringPaid![0], defId: 'sprout', owner: 'player' }]);
     expect(types(s).slice(0, 3)).toEqual(['cast', 'budAdded', 'offered']);
-    expect(logs(s)).toContain('You offer up Sprout.');
+    expect(logs(s)).toContain('You offer up Greenling.');
     // Nipped: the offering stays paid.
     s = cast(s, 'enemy', 'snip', budRef(top(s).id));
     s = passAll(s);

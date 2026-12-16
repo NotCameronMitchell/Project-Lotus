@@ -64,7 +64,7 @@ card belongs to one or two elements, or to none (colorless).
 
 | Element | Glyph | Palette | Identity | Strengths |
 |---|---|---|---|---|
-| **Bloom** | 🌸 | pink → green | growth, renewal | sturdy spirits, permanent buffs, Sprout tokens, "another spirit arrives" payoffs, shrine ramp and extra energy, Canopy, Nettle, Perennial |
+| **Bloom** | 🌸 | pink → green | growth, renewal | sturdy spirits, permanent buffs, Greenling tokens, "another spirit arrives" payoffs, shrine ramp and extra energy, Canopy, Nettle, Perennial |
 | **Tide** | 🌊 | teal → blue | flow, trickery | card draw, rite payoffs ("after each rite you cast"), searching for rites, bounce, exhausting, most of the Nips, Drift, Phantom, Veiled |
 | **Shade** | 🌑 | violet → black | decay, bargains | destroy effects, drain, Blightsting, offerings and "an ally falls" payoffs, recall, discard, paying life for power, Looming |
 | **Ember** | 🔥 | orange → red | passion, speed | direct damage, Swift, Whipcrack, Shears, Riteflare, cheap aggressive spirits, Overgrow |
@@ -408,7 +408,7 @@ Run-level passive powers held by you (and used as boss passives). Relic
 effects never bud. Examples: +3 starting life; start each duel with an extra
 shrine in play; your Ember spirits get +1/+0; heal 1 at each dawn; your first
 spirit each duel gets a permanent +1/+1; your damage rites deal +1; start each
-duel with a Sprout token; the enemy starts each duel with 3 less life.
+duel with a Greenling token; the enemy starts each duel with 3 less life.
 
 ### 5.9 Talismans and the energy pool
 - **Talismans** are cast like normal spirits (main phase, nothing budding, same
@@ -477,7 +477,7 @@ New run ─▶ Sowing (23 seeds) ─▶ Duel 1 ─▶ Harvest ─▶ Duel 2 ─�
   (see 6.4) — and sow everything else.
 - **23 seeds** (picks), each "choose 1 of 3" (4 with Wider Petals). With the
   17 shrines that 6.4 attunes for 23 spells, the deck is **40 cards**, the
-  size of the hand-built opponent decks. **Reseeds** (from the Wandering Eye
+  size of the hand-built opponent decks. **Reseeds** (from the Seed Swap
   upgrade) replace an offer.
 - **Guidance:** seeds 1–3 are random across all elements. After that, offers
   lean toward your top two elements (≈ 70%), with at least one card from one
@@ -538,7 +538,7 @@ v0.3 rebalance: normal 8–14, elite 9–16, boss 14–15 (plus Thorn bonuses); 
 | Deep Roots | 3 | +2 starting life per level |
 | Second Bloom | 2 | +1 Rebirth per level |
 | Clear Water | 1 | +1 free replant |
-| Wandering Eye | 3 | +1 Reseed per level (usable on any card offer) |
+| Seed Swap | 3 | +1 Reseed per level (usable on any card offer) |
 | Wider Petals | 1 | card offers show 4 choices instead of 3 |
 | Keepsake | 1 | when your opening Sowing ends, gain a random common relic that suits your deck |
 
@@ -733,7 +733,7 @@ The game's own words, with the reminder each shows in play.
 | **Wilting** | Drawing from an empty deck deals 1, then 2, then 3… damage. |
 | **Replant** | Shuffle your hand back and draw anew (one fewer card after your free replants). |
 | **Sowing** | Building your deck at the start of a run: 23 seeds, each one card of 3. |
-| **Reseed** | Replace a card offer (from the Wandering Eye upgrade). |
+| **Reseed** | Replace a card offer (from the Seed Swap upgrade). |
 | **Harvest** | After a win: take one card, or skip it for petals; after an elite, also a relic; sometimes prune a card. |
 | **The Moonpath** | A run: eight duels from dusk to dawn. |
 | **Rebirth** | A second chance at a lost duel. With none left, the run ends. |

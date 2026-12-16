@@ -282,7 +282,7 @@ const FIXTURES: Record<string, () => BuildSpec> = {
   }),
   /**
    * Ability rows (5.4a, 5.12): his turn. He casts Someone Brought Matches at you (its row wraps to
-   * two lines at 360×640), then Elder Solcinder, whose arrival fells your three Sprouts: Barrowlight
+   * two lines at 360×640), then Elder Solcinder, whose arrival fells your three Greenlings: Barrowlight
    * Necromancer's three recalls bud as one "×3" row, with no order sheet. You hold Sap Surge under
    * Wide awake, so you see each moment.
    */

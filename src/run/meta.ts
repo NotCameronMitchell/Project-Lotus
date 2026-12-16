@@ -41,8 +41,8 @@ export const UPGRADES: UpgradeDef[] = [
   },
   {
     id: 'wandering_eye',
-    name: 'Wandering Eye',
-    glyph: '🧿',
+    name: 'Seed Swap',
+    glyph: '🔄',
     text: '+1 reseed each run, usable on any card offer.',
     maxLevel: 3,
     costs: [30, 60, 100],

@@ -118,7 +118,7 @@ export function DraftScreen() {
               actions.reroll();
             }}
             data-testid="draft-reroll"
-            title={run.rerolls > 0 ? 'Replace this offer' : 'Reseeds come from the Wandering Eye upgrade'}
+            title={run.rerolls > 0 ? 'Replace this offer' : 'Reseeds come from the Seed Swap upgrade'}
           >
             Reseed · {run.rerolls} left
           </Button>

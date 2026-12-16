@@ -16,6 +16,7 @@ import { describeAbility } from './text';
 import { on, fx, talisman as mkTalisman } from './builders';
 import { effectsSpeed, isHarmful, isWindsownCard, riteSpeed, usesGroup } from './speed';
 import { SMALL_HOURS_SET } from './sets/budding';
+import { UNLOCKS, UPGRADES } from '../run/meta';
 import V02_CARD_IDS from './fixtures/v02-card-ids.json';
 import PRE_WP21_DECKS_JSON from './fixtures/opponent-decks-pre-wp21.json';
 
@@ -105,8 +106,16 @@ const RENAMED: Record<string, string> = {
   st_gatelion_guardian: 'A Snarl Carved in Rock',
   ec_mu_gloomfeather_owlet: 'One Soft Question',
 };
+/**
+ * Renamed at the Drop 1 close (0b.7's release clearance): these v0.2 names were exact Magic card
+ * names (Orchard Warden, Sprout). Ids stay, so saves load.
+ */
+const CLEARANCE_RENAMED: Record<string, string> = {
+  orchard_warden: 'The Pear-Minder',
+  token_sprout: 'Greenling',
+};
 /** New or renamed cards: the names 0b's rules 3–6 apply to. */
-const NEW_OR_RENAMED = CARDS.filter((c) => c.id in RENAMED || SMALL_HOURS_IDS.has(c.id));
+const NEW_OR_RENAMED = CARDS.filter((c) => c.id in RENAMED || c.id in CLEARANCE_RENAMED || SMALL_HOURS_IDS.has(c.id));
 
 // ---------------------------------------------------------------------------
 // Ids and names (plan 0b, 3.1)
@@ -122,6 +131,23 @@ describe('ids and renames', () => {
   it('applies the 51 card renames of 0b', () => {
     expect(Object.keys(RENAMED)).toHaveLength(51);
     for (const [id, name] of Object.entries(RENAMED)) expect(card(id).name, id).toBe(name);
+  });
+
+  it('the release clearance renames (0b.7): no player-visible name equals a Magic card it hit', () => {
+    for (const [id, name] of Object.entries(CLEARANCE_RENAMED)) expect(card(id).name, id).toBe(name);
+    expect(UPGRADES.find((u) => u.id === 'wandering_eye')?.name).toBe('Seed Swap');
+    // The exact Scryfall hits of the Drop 1 clearance, and the token's old name in rules text.
+    const hits = ['orchard warden', 'sprout', 'wandering eye'];
+    const names = [
+      ...CARDS.map((c) => c.name),
+      ...RELICS.map((r) => r.name),
+      ...OPPONENTS.flatMap((o) => [o.name, o.title]),
+      ...UPGRADES.map((u) => u.name),
+      ...UNLOCKS.map((u) => u.name),
+    ];
+    for (const n of names) expect(hits, n).not.toContain(n.toLowerCase());
+    for (const c of CARDS) expect(describeCard(c).join(' '), c.id).not.toMatch(/\bSprout token/);
+    for (const r of RELICS) expect(r.text, r.id).not.toMatch(/\bSprout token/);
   });
 
   it('the follow-up text edits of 0b: no "unfurl" in flavour, no sleep word on a spirit', () => {
@@ -594,7 +620,7 @@ describe('lengths and uniqueness (0b.5, 3.5)', () => {
       expect(KEYWORD_INFO[k].name.length, k).toBeLessThanOrEqual(12);
       expect(KEYWORD_INFO[k].text.length, k).toBeLessThanOrEqual(120);
     }
-    expect(NEW_OR_RENAMED).toHaveLength(51 + 17);
+    expect(NEW_OR_RENAMED).toHaveLength(51 + 17 + 2);
     for (const c of NEW_OR_RENAMED) expect(c.name.length, c.name).toBeLessThanOrEqual(24);
   });
 
@@ -686,7 +712,9 @@ describe('rule 0b.6: distinct within our own content', () => {
     const tokenNames = CARDS.filter((c) => c.token).map((c) => c.name.toLowerCase());
     for (const c of NEW_OR_RENAMED) {
       const n = c.name.toLowerCase();
-      for (const t of [...RESERVED_TERMS, ...tokenNames, 'petal']) expect(n.includes(t), `${c.name} contains "${t}"`).toBe(false);
+      // A renamed token is checked against the other token names.
+      const others = tokenNames.filter((t) => t !== n);
+      for (const t of [...RESERVED_TERMS, ...others, 'petal']) expect(n.includes(t), `${c.name} contains "${t}"`).toBe(false);
     }
   });
 

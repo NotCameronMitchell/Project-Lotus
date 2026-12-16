@@ -564,7 +564,7 @@ describe('AI scenarios: v0.2 mechanics', () => {
       const a = act(s, 'enemy', style);
       expect(a.type === 'declareAttackers' && a.attackers.length).toBe(2);
       expect(applyAction(s, a).winner).toBe('enemy');
-      // A Looming attacker can't be blocked by weaker spirits (the Elk and the Sprout have less power).
+      // A Looming attacker can't be blocked by weaker spirits (the Elk and the Greenling have less power).
       const stalker = powerOf('ec_sh_hollowhorn_stalker');
       expect(powerOf('fernback_elk')).toBeLessThan(stalker);
       let d = setup({ active: 'enemy', enemy: { spirits: ['ec_sh_hollowhorn_stalker'] }, player: { life: stalker, spirits: ['fernback_elk', 'token_sprout'] } });

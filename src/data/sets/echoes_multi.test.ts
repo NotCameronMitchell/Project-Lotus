@@ -517,7 +517,7 @@ describe('Echoes multi cards in the engine', () => {
     expect(face.players.player.life).toBe(23);
   });
 
-  it('Rot to Root only takes a spirit with power 3 or less and leaves a Sprout', () => {
+  it('Rot to Root only takes a spirit with power 3 or less and leaves a Greenling', () => {
     const start = board({ player: { hand: ['ec_mu_rot_to_root'] } });
     const uid = uidIn(start, 'player', 'hand', 'ec_mu_rot_to_root');
     const legal = getValidTargets(start, 'player', uid).map((t) => (t.kind === 'spirit' ? t.uid : ''));

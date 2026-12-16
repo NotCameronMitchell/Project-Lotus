@@ -53,7 +53,7 @@
  * - Trigger-only say: under Wide awake, Pillar Sage's dawn ability at your Dawn: "Dawn ·
  *   before the draw", `Unfurl`.
  * - Ability rows: his Someone Brought Matches (its row wraps to two lines at 360, the
- *   ribbon ≥ 12 px, the ability reminder), then Elder Solcinder fells your three Sprouts:
+ *   ribbon ≥ 12 px, the ability reminder), then Elder Solcinder fells your three Greenlings:
  *   one "×3" recall row and no order sheet.
  *
  *
@@ -1708,7 +1708,7 @@ export class Scenes extends DuelBots(SmokeBase) {
   /**
    * Ability rows (5.4a, 5.12): under Wide awake, his Someone Brought Matches arrives (its
    * ability row wraps to two lines at 360, the ribbon ≥ 12 px, the ability reminder), then his
-   * Elder Solcinder fells your three Sprouts: one "×3" recall row, and no order sheet.
+   * Elder Solcinder fells your three Greenlings: one "×3" recall row, and no order sheet.
    */
   async abilityRowsScene() {
     const { page } = this;
@@ -1759,7 +1759,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.shot('ability-row');
     await this.tap(this.byTestId('sheet-close'));
     await page.locator('.overlay').waitFor({ state: 'detached' });
-    // Then Elder Solcinder: its arrival fells your three Sprouts; three recalls bud as one row.
+    // Then Elder Solcinder: its arrival fells your three Greenlings; three recalls bud as one row.
     await this.settle();
     const before = await page.evaluate(() => ({ cues: window.__lotusDev.cues()['bud.ability'] ?? 0, batches: window.__lotusDev.abilityBatches() }));
     await page.evaluate(() =>

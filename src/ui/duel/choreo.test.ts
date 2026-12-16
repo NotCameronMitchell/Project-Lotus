@@ -301,7 +301,7 @@ describe('the combat timeline (AF-01, AF-02)', () => {
   });
 
   it('a token that falls only dissolves: no mote and no Fallen pulse; a card keeps both (AF-04, P5-RULES-02)', () => {
-    // Two Moss Bears (3/3) attack; a Sprout token (1/1) blocks one and Cinder Pup (2/2, a card) the other: both blockers fall.
+    // Two Moss Bears (3/3) attack; a Greenling token (1/1) blocks one and Cinder Pup (2/2, a card) the other: both blockers fall.
     const s0 = duel({
       player: { spirits: ['moss_bear', 'moss_bear'] },
       enemy: { spirits: [{ defId: 'sprout', isToken: true }, 'cinder_pup'] },

@@ -63,7 +63,7 @@ describe('the compact face (LR-12)', () => {
     expect(terseRules('Each other spirit you control gets +1/+1 and gains Overgrow this turn.')).toBe(
       'Your other spirits get +1/+1 and gain Overgrow this turn',
     );
-    expect(terseRules('Summon a 1/1 Bloom Sprout token.')).toBe('Summon a 1/1 Sprout');
+    expect(terseRules('Summon a 1/1 Bloom Greenling token.')).toBe('Summon a 1/1 Greenling');
     expect(terseRules('Put a random shrine card from your deck into your hand.')).toBe('Find a random shrine in your deck');
     expect(terseRules('Return a random spirit card from your Fallen pile to your hand.')).toBe('Return a random spirit from your Fallen pile to hand');
     expect(terseRules('Your opponent loses 3 life and you gain 3 life.')).toBe('Opponent loses 3, you gain 3');
