@@ -654,6 +654,15 @@ describe('AI combat model (v0.2 keywords)', () => {
   });
 });
 
+/**
+ * Headroom on CI (where CI is set) for the single-decision bounds that GitHub's runners measured
+ * near or over 250 ms. The AI reads no clock, so the work is the same on every machine; the
+ * runners are slower and noisier than the quiet 4-core machine the bounds were set on (on the
+ * slow runs, the seeded fuzz's p99 was about 2x that machine's). Local runs keep 250 ms; the
+ * engine benches get 3x on CI (fuzz.abilities.test.ts).
+ */
+const CI_SLACK = process.env.CI ? 2 : 1;
+
 describe('AI performance', () => {
   it('stays under 250 ms per decision on a huge board (15 v 15 spirits, 10-card hand)', () => {
     const mine = ['barkclad_ox', 'fernback_elk', 'sparkcaller_imp', 'token_sprout', 'token_sprout', 'mistveil_swan', 'kindle_newt', 'gloomcap_mite',
@@ -709,7 +718,8 @@ describe('AI performance', () => {
     const b = applyAction(c, { type: 'declareAttackers', player: 'enemy', attackers });
     if (b.phase === 'declareBlockers') for (const style of STYLES) times.push(timed(b, 'player', style));
     console.log(`[ai perf] huge v0.2 board decisions: ${times.map((t) => t.toFixed(1)).join(', ')} ms`);
-    for (const t of times) expect(t).toBeLessThan(250);
+    // About 70-95 ms here; 127-261 ms on CI (the attack plan, aggro, is the slowest).
+    for (const t of times) expect(t).toBeLessThan(250 * CI_SLACK);
   });
 });
 
@@ -819,13 +829,9 @@ describe('AI self-play fuzz', () => {
     );
     expect(median).toBeLessThan(30);
     // The slowest decision is a main-1 combat check on a crowded board (duel 83: 61 v 25
-    // spirits, 136 sims). Its work is the same in every run; on a quiet 4-core machine it takes
-    // about 135-160 ms. GitHub's runners are slower and noisier: on the commits up to a353c46
-    // this max was 218-388 ms there, against 170-210 ms on that machine (p99 36-68 ms against
-    // 31-38 ms). So CI (where CI is set) gets 2x headroom; the engine benches get 3x
-    // (fuzz.abilities.test.ts).
-    const slack = process.env.CI ? 2 : 1;
-    expect(max).toBeLessThan(250 * slack);
+    // spirits, 136 sims), about 135-160 ms here. On CI this max was 218-388 ms on the commits
+    // up to a353c46, against 170-210 ms here (CI_SLACK above).
+    expect(max).toBeLessThan(250 * CI_SLACK);
     // Plan 2.5 / 8.4: every action either seat sends (pass and choice answers included) stays within 130 per duel.
     expect(totalActions / N).toBeLessThanOrEqual(130);
     expect(aiFaults.count).toBe(faults0);
