@@ -1,0 +1,52 @@
+/**
+ * The subject API (plan 7.2 step 2): what a drawn subject is and what it draws with.
+ * Type-only: the main chunk imports these types; the drawings and the kit live in
+ * the lazy `art-subjects` chunk (see registry.ts and art-subjects.ts).
+ */
+import type { PaletteKey } from '../palettes';
+import type { Kit } from './kit';
+
+export type { Kit } from './kit';
+
+/** What the scene tells a subject about where it stands (all colours are hex strings). */
+export interface SubjectMeta {
+  /** the card's first element ('none' for colourless) */
+  el: PaletteKey;
+  /** the element's ink: keylines, core shadows, pupils */
+  ink: string;
+  /** the scene's light colour: rim lights and catchlights */
+  light: string;
+  /** the scene's glow colour (the aura) */
+  glow: string;
+  /** the scene's foliage, dark to light */
+  foliage: [string, string, string];
+  /** the scene's particle colours */
+  particles: string[];
+  /** 0 (day) .. 1 (night) */
+  dark: number;
+}
+
+/**
+ * One drawn subject. `draw` returns SVG markup in the subject's own 100-unit box:
+ * the origin is the subject's centre, the ground line is y = 44, and it is lit from
+ * the upper left (the scene mirrors it when its light is on the right). See STYLE.md.
+ */
+export interface SubjectDef {
+  /** the card id */
+  id: string;
+  /** bumped whenever the drawing changes: part of the raster cache key (registry.ts SUBJECT_VERSIONS) */
+  version: number;
+  draw: (k: Kit) => string;
+  /** size on top of the card's subject size (1 = the emoji's em box) */
+  scale?: number;
+  /** the drawing's highest point in its own units (default -50): the frame cap and the sm crop use it */
+  top?: number;
+  /** a floating subject keeps no cast shadow on the ground (default: the card's own drift) */
+  floats?: boolean;
+}
+
+/** The lazy chunk's exports. */
+export interface SubjectChunk {
+  SUBJECTS: Readonly<Record<string, SubjectDef>>;
+  makeKit: (svg: import('../svg').Svg, meta: SubjectMeta) => Kit;
+}

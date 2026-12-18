@@ -23,6 +23,8 @@ export interface BasePalette {
   rock: string;
   /** built things: gates, lanterns, roofs */
   lacquer: string;
+  /** the element's ink: keylines and core shadows on subjects (plan 7.2, 7.4) */
+  ink: string;
 }
 
 export const BASE: Record<PaletteKey, BasePalette> = {
@@ -44,6 +46,7 @@ export const BASE: Record<PaletteKey, BasePalette> = {
     wood: '#5a3a2c',
     rock: '#8c8a7a',
     lacquer: '#d8453a',
+    ink: '#24331f',
   },
   tide: {
     sky: {
@@ -63,6 +66,7 @@ export const BASE: Record<PaletteKey, BasePalette> = {
     wood: '#4a3a30',
     rock: '#4f6a78',
     lacquer: '#2f8c8a',
+    ink: '#0a2238',
   },
   shade: {
     sky: {
@@ -82,6 +86,7 @@ export const BASE: Record<PaletteKey, BasePalette> = {
     wood: '#2a2030',
     rock: '#3a3448',
     lacquer: '#3a2a50',
+    ink: '#120a24',
   },
   ember: {
     sky: {
@@ -101,6 +106,7 @@ export const BASE: Record<PaletteKey, BasePalette> = {
     wood: '#2a1410',
     rock: '#4a2a22',
     lacquer: '#c83a22',
+    ink: '#2a0a06',
   },
   stone: {
     sky: {
@@ -120,6 +126,7 @@ export const BASE: Record<PaletteKey, BasePalette> = {
     wood: '#4a3a2c',
     rock: '#8a8478',
     lacquer: '#8a6a4a',
+    ink: '#2a2028',
   },
   none: {
     sky: {
@@ -139,6 +146,7 @@ export const BASE: Record<PaletteKey, BasePalette> = {
     wood: '#3a3040',
     rock: '#6a6478',
     lacquer: '#8a7ab0',
+    ink: '#141028',
   },
 };
 
@@ -158,6 +166,8 @@ export interface Palette {
   wood: string;
   rock: string;
   lacquer: string;
+  /** keyline and core-shadow ink of the subject */
+  ink: string;
   /** 0 (bright day) .. 1 (deep night): darkens near things */
   dark: number;
 }
@@ -197,6 +207,7 @@ export function resolvePalette(a: PaletteKey, b: PaletteKey | null, time: Time, 
     wood: tone(pa.wood, -dark * 0.4),
     rock: tone(blend(pa.rock, pb?.rock, 0.4), -dark * 0.45),
     lacquer: tone(blend(pa.lacquer, pb?.lacquer, 0.3), -dark * 0.35),
+    ink: blend(pa.ink, pb?.ink, 0.3),
     dark,
   };
 }

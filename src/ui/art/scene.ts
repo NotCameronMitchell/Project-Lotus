@@ -11,10 +11,29 @@ import { Rng } from '../../engine/rng';
 import type { CardDef, Effect, Keyword } from '../../engine/types';
 import { ELEMENT_INFO } from '../../engine/types';
 import { mix, tone } from './color';
+import {
+  CAPS,
+  EMOJI_FONT_STACK,
+  FRAME_TOP,
+  ambientColor,
+  castShadow,
+  emojiPresentation,
+  frameCapSize,
+  frontGrass,
+  frontParticles,
+  frontPetals,
+  glyphFilter,
+  gradeStrength,
+  lightDir,
+  rimOpacity,
+  subjectSize,
+} from './integration';
 import { BASE, resolvePalette } from './palettes';
 import type { Palette, PaletteKey, Time } from './palettes';
 import * as sc from './scenery';
 import { H, W, rr } from './scenery';
+import { loadedSubject, subjectChunk } from './subjects/registry';
+import type { SubjectDef } from './subjects/types';
 import { Svg, esc, f, polyPath } from './svg';
 
 export type ArtVariant = 'full' | 'portrait';
@@ -28,8 +47,6 @@ export function hashString(str: string): number {
   }
   return h >>> 0;
 }
-
-const EMOJI_FONT = `'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji','Segoe UI Symbol',sans-serif`;
 
 interface Ctx {
   s: Svg;
@@ -46,6 +63,15 @@ interface Ctx {
   sx: number;
   cy: number;
   size: number;
+  /** how far a floating subject hovers above the ground line */
+  lift: number;
+  /** the subject's visible top and bottom (scene y), for the sm crop */
+  top: number;
+  bottom: number;
+  /** a second random stream for the integration pass, so the scenery stays as v0.3.0 drew it */
+  irng: Rng;
+  /** the card's drawn subject, when the art-subjects chunk is loaded and has one */
+  drawn: SubjectDef | undefined;
   lightX: number;
   lightY: number;
   water: boolean;
@@ -636,24 +662,10 @@ function lavaRiver(c: Ctx): void {
 // Subjects
 // ---------------------------------------------------------------------------
 
-/** Glow + rim light + soft colored aura on the glyph (one small filter). */
-function subjectFilter(c: Ctx, glow: string, rim: string, blur: number): string {
-  const id = c.s.id();
-  const dx = c.lightX < c.sx ? 2.5 : -2.5;
-  c.s.def(
-    `<filter id="${id}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">` +
-      `<feGaussianBlur in="SourceAlpha" stdDeviation="${f(blur)}" result="b"/>` +
-      `<feFlood flood-color="${glow}" flood-opacity=".85"/><feComposite in2="b" operator="in" result="g"/>` +
-      `<feOffset in="SourceAlpha" dx="${dx}" dy="2.5" result="o"/>` +
-      `<feComposite in="SourceAlpha" in2="o" operator="out" result="e"/>` +
-      `<feFlood flood-color="${rim}" flood-opacity=".7"/><feComposite in2="e" operator="in" result="r"/>` +
-      `<feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/><feMergeNode in="r"/></feMerge></filter>`,
-  );
-  return `url(#${id})`;
-}
-
-function glyphText(c: Ctx, x: number, y: number, size: number, extra = ''): string {
-  return `<text x="${f(x)}" y="${f(y)}" font-size="${f(size)}" text-anchor="middle" dominant-baseline="central" font-family="${EMOJI_FONT}"${extra}>${esc(c.def.glyph)}</text>`;
+/** The glyph as SVG text at em size `em`, centred on (x, y), with emoji presentation forced (7.4). */
+function glyphText(c: Ctx, x: number, y: number, em: number, extra = ''): string {
+  c.s.style(`text{font-family:${EMOJI_FONT_STACK}}`);
+  return `<text x="${f(x)}" y="${f(y)}" font-size="${f(em)}" text-anchor="middle" dominant-baseline="central"${extra}>${esc(emojiPresentation(c.def.glyph))}</text>`;
 }
 
 function aura(c: Ctx, x: number, y: number, r: number, color: string, strength: number): void {
@@ -673,24 +685,115 @@ function groundShadow(c: Ctx, x: number, y: number, rx: number, strength: number
   c.s.add(`<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(rx)}" ry="${f(rx * 0.22)}" fill="${g}"/>`);
 }
 
-function drawGlyph(c: Ctx, x: number, y: number, size: number, glowColor: string): void {
-  const filter = subjectFilter(c, glowColor, c.p.light, Math.max(2, size * 0.035));
-  if (c.water && !c.floating) {
-    const g = c.s.blur(1.2);
-    c.s.add(`<g transform="translate(0 ${f(2 * c.groundY)}) scale(1 -1)" opacity=".3" filter="${g}">${glyphText(c, x, y, size)}</g>`);
-    const ripple = tone(c.p.light, 0.2);
-    c.s.add(
-      `<g fill="none" stroke="${ripple}" stroke-width="1" opacity=".55"><ellipse cx="${f(x)}" cy="${f(c.groundY)}" rx="${f(size * 0.42)}" ry="${f(size * 0.07)}"/><ellipse cx="${f(x)}" cy="${f(c.groundY + 3)}" rx="${f(size * 0.62)}" ry="${f(size * 0.1)}" opacity=".6"/></g>`,
-    );
+/** A reflection of `markup` in still water at the ground line, with ripples. */
+function reflection(c: Ctx, markup: string, x: number, width: number): void {
+  const g = c.s.blur(1.2);
+  c.s.add(`<g transform="translate(0 ${f(2 * c.groundY)}) scale(1 -1)" opacity=".3" filter="${g}">${markup}</g>`);
+  const ripple = tone(c.p.light, 0.2);
+  c.s.add(
+    `<g fill="none" stroke="${ripple}" stroke-width="1" opacity=".55"><ellipse cx="${f(x)}" cy="${f(c.groundY)}" rx="${f(width * 0.42)}" ry="${f(width * 0.07)}"/><ellipse cx="${f(x)}" cy="${f(c.groundY + 3)}" rx="${f(width * 0.62)}" ry="${f(width * 0.1)}" opacity=".6"/></g>`,
+  );
+}
+
+/**
+ * An emoji subject with the integration pass (7.2 step 1, 7.4): a cast shadow
+ * (spirits only), the keyline, the grade and the rim light in one filter.
+ */
+function drawGlyph(c: Ctx, x: number, y: number, size: number, shadowGround: number | null): void {
+  const em = size * CAPS.emFactor;
+  const [lx, ly] = lightDir(x, y, c.lightX, c.lightY);
+  const bare = glyphText(c, x, y, em);
+  if (c.water && !c.floating && shadowGround !== null) reflection(c, bare, x, size);
+  else if (shadowGround !== null) castShadow(c.s, bare, c.floating ? c.groundY + 6 : shadowGround, lx, c.p.ink, em * 0.03, c.floating);
+  const rimD = Math.max(1.6, em * 0.028);
+  const filter = glyphFilter(c.s, {
+    ink: c.p.ink,
+    light: c.p.light,
+    tint: ambientColor(c.p),
+    grade: gradeStrength(c.p),
+    rim: rimOpacity(x, c.lightX),
+    rimDx: Math.abs(lx) * rimD,
+    rimDy: ly * rimD * 0.4,
+  });
+  c.s.add(glyphText(c, x, y, em, ` filter="${filter}"`));
+}
+
+/** The scene facts a drawn subject draws with. */
+function subjectMeta(c: Ctx): import('./subjects/types').SubjectMeta {
+  return { el: c.el, ink: c.p.ink, light: c.p.light, glow: c.p.accent, foliage: c.p.foliage, particles: c.p.particles, dark: c.p.dark };
+}
+
+/** A drawn subject's scale (scene units per subject unit) at subject size `size`. */
+function drawnScale(subj: SubjectDef, size: number): number {
+  return ((size * CAPS.emFactor) / 100) * (subj.scale ?? 1);
+}
+
+/**
+ * A drawn subject (7.2 step 2) standing on `ground` at x: mirrored when the light is
+ * on the right, with a cast shadow for spirits. Returns nothing; adds to the scene.
+ */
+function drawSubject(c: Ctx, subj: SubjectDef, x: number, ground: number, size: number, shadow: boolean): void {
+  const chunk = subjectChunk();
+  if (!chunk) return;
+  const k = drawnScale(subj, size);
+  const flip = c.lightX > x + 8 ? -1 : 1;
+  const body = subj.draw(chunk.makeKit(c.s, subjectMeta(c)));
+  const group = `<g transform="translate(${f(x)} ${f(ground - 44 * k)}) scale(${f(Math.round(k * flip * 1000) / 1000)} ${f(Math.round(k * 1000) / 1000)})">${body}</g>`;
+  const [lx] = lightDir(x, ground - 50 * k, c.lightX, c.lightY);
+  if (c.water && !c.floating) reflection(c, group, x, size);
+  else if (shadow) castShadow(c.s, group, c.floating ? c.groundY + 6 : ground, lx, c.p.ink, 1.2 / Math.max(0.2, k), c.floating || !!subj.floats);
+  c.s.add(group);
+}
+
+/**
+ * Grass and particles over the subject's feet (7.2 step 1): blades in front of the
+ * base on solid ground, and a few element particles across the subject.
+ */
+function subjectFront(c: Ctx, x: number, ground: number, size: number): void {
+  const { s, irng: rng, p } = c;
+  const top = ground - size * 0.9;
+  const box: [number, number, number, number] = [x - size * 0.5, top + size * 0.1, x + size * 0.5, ground];
+  const onGround = !c.floating && !c.water && !c.underwater && !c.interior;
+  const k = size / 100;
+  if (onGround && c.el !== 'none') {
+    const fol = p.foliage;
+    const colors =
+      c.el === 'ember'
+        ? [tone(p.ground[1], -0.2), tone(fol[0], -0.1), fol[1]]
+        : c.el === 'stone'
+          ? [mix(fol[0], '#8a8a5a', 0.5), mix(fol[2], '#b8a870', 0.5), fol[1]]
+          : [tone(fol[0], -0.15), fol[1], fol[2]];
+    frontGrass(s, rng, x, ground, size * 0.42, colors, Math.round(10 + 8 * k), 4 + 3 * k, 9 + 6 * k);
   }
-  c.s.add(glyphText(c, x, y, size, ` filter="${filter}"`));
+  switch (c.el) {
+    case 'bloom':
+      frontPetals(s, rng, box, p.flowers.slice(0, 3), 4);
+      break;
+    case 'ember':
+      frontParticles(s, rng, [box[0], box[1] + size * 0.3, box[2], ground + 6], ['#ffb347', '#ffe08a', '#ff6a3a'], 6, 0.6, 1.3);
+      break;
+    case 'tide':
+      frontParticles(s, rng, [box[0], ground - size * 0.35, box[2], ground + 2], ['#ffffff', '#d8f6ff'], c.water || c.underwater ? 8 : 5, 0.4, 1);
+      break;
+    case 'shade':
+      frontParticles(s, rng, box, p.particles, 5, 0.6, 1.3);
+      break;
+    case 'stone':
+      frontParticles(s, rng, box, ['#fff2d0', '#ffffff'], 5, 0.4, 0.9);
+      break;
+    default:
+      frontParticles(s, rng, box, ['#ffffff', '#ffe9b8', p.accent], 5, 0.4, 1);
+  }
 }
 
 function spiritSubject(c: Ctx): void {
   const { sx, cy, size } = c;
-  aura(c, sx, cy, size * 0.95, c.p.accent, c.def.rarity === 'mythic' ? 0.75 : 0.5);
-  if (!c.water || c.floating) groundShadow(c, sx, c.groundY + 1, size * (c.floating ? 0.3 : 0.44), c.floating ? 0.3 : 0.55);
-  drawGlyph(c, sx, cy, size, c.p.accent);
+  const ground = c.groundY - c.lift;
+  aura(c, sx, cy, size * 0.95, c.p.accent, c.def.rarity === 'mythic' ? 0.42 : 0.26);
+  if (!c.water || c.floating) groundShadow(c, sx, c.groundY + 1, size * (c.floating ? 0.3 : 0.4), c.floating ? 0.22 : 0.4);
+  if (c.drawn) drawSubject(c, c.drawn, sx, ground, size, true);
+  else drawGlyph(c, sx, cy, size, ground);
+  subjectFront(c, sx, ground, size);
 }
 
 const EFFECT_TINT: Partial<Record<Effect['kind'], string>> = {
@@ -759,8 +862,9 @@ function riteSubject(c: Ctx): void {
   }
   s.add(`<path d="${runes}" stroke="${tone(color, 0.45)}" stroke-width=".9" fill="none"/>`);
   // floating glyph
-  aura(c, sx, c.cy, c.size * 1.05, color, 0.65);
-  drawGlyph(c, sx, c.cy, c.size, color);
+  aura(c, sx, c.cy, c.size * 1.05, color, 0.4);
+  drawGlyph(c, sx, c.cy, c.size, null);
+  c.top = c.cy - c.size * 0.5;
   // orbiting motes
   const orbit: Array<[number, number]> = [];
   for (let i = 0; i < 5; i++) {
@@ -801,8 +905,14 @@ function talismanSubject(c: Ctx): void {
   s.add(`<path d="M${f(sx - 26)},${f(colTop - 1)}h52M${f(sx - 34)},${f(base - 7)}h68" stroke="${trim}" stroke-width="1.2" opacity=".85"/>`);
   const cy = colTop - 1 - c.size * 0.42;
   c.cy = cy;
-  aura(c, sx, cy, c.size * 1.1, p.accent, 0.6);
-  drawGlyph(c, sx, cy, c.size, p.accent);
+  aura(c, sx, cy, c.size * 1.1, p.accent, 0.36);
+  if (c.drawn) {
+    drawSubject(c, c.drawn, sx, colTop - 1, c.size, false);
+    c.top = colTop - 1 - (44 - (c.drawn.top ?? -50)) * drawnScale(c.drawn, c.size);
+  } else {
+    drawGlyph(c, sx, cy, c.size, null);
+    c.top = cy - c.size * 0.5;
+  }
   // energy orbs for producers
   const produces = c.def.produces ?? [];
   if (produces.length) {
@@ -888,7 +998,8 @@ function shrineSubject(c: Ctx): void {
   ], 0.4, 0.35, 0.65);
   s.add(`<circle cx="${f(sx)}" cy="${f(orbY)}" r="${f(c.size * 0.55)}" fill="${orb}"/>`);
   s.add(`<circle cx="${f(sx)}" cy="${f(orbY)}" r="${f(c.size * 0.55)}" fill="none" stroke="#ffffff" stroke-width="1" opacity=".6"/>`);
-  drawGlyph(c, sx, orbY, c.size * 0.7, glowCol);
+  drawGlyph(c, sx, orbY, c.size * 0.7, null);
+  c.top = orbY - 46;
 }
 
 // ---------------------------------------------------------------------------
@@ -942,7 +1053,7 @@ function keywordsBack(c: Ctx): void {
       sc.mist(s, cy, size * 0.45, '#e8f0ff', 0.35, sx - size * 0.3, size * 0.9);
       const dir = rng.next() < 0.5 ? -1 : 1;
       for (const [dx, op] of [[0.46, 0.09], [0.26, 0.17]] as const) {
-        s.add(`<g opacity="${f(op)}">${glyphText(c, sx + dir * dx * size, cy - size * 0.04, size)}</g>`);
+        s.add(`<g opacity="${f(op)}">${glyphText(c, sx + dir * dx * size, cy - size * 0.04, size * CAPS.emFactor)}</g>`);
       }
     } else if (k === 'dread') {
       // a looming shadow with burning eyes above the subject
@@ -1246,10 +1357,40 @@ function pickBiome(def: CardDef, key: PaletteKey, rng: Rng): Biome {
   return rng.weighted(list, (b) => b.weight ?? 1);
 }
 
+/**
+ * The sm crop (9:10) around the subject: tall enough for the whole subject with a
+ * margin, so a big spirit is never cut on a board tile, and a small one still fills
+ * a good share of it.
+ */
+function portraitCrop(c: Ctx): [number, number, number, number] {
+  const top = Math.min(c.top, c.cy - c.size * 0.46);
+  const bottom = Math.max(c.bottom, c.cy + c.size * 0.3);
+  const span = bottom - top;
+  const ph = Math.max(150, Math.min(H, span * 1.32));
+  const pw = Math.min(W, ph * (176 / 196));
+  const px = Math.max(0, Math.min(W - pw, c.sx - pw / 2));
+  const py = Math.max(0, Math.min(H - ph, top - (ph - span) * 0.55));
+  return [px, py, pw, ph];
+}
+
+/** Where the subject landed (the gallery's &strip labels and the art tests read it). */
+export interface SubjectInfo {
+  /** subject size in scene units (the emoji's em is CAPS.emFactor × this) */
+  size: number;
+  /** the subject's top and the line it stands on (scene y) */
+  top: number;
+  ground: number;
+  /** a drawn subject (7.2 step 2) rather than the integration-pass emoji */
+  drawn: boolean;
+  /** share of the subject's height above the md reference frame (7.4 caps it at 8%) */
+  overflow: number;
+}
+
 export interface Scene {
   svg: Svg;
   /** Portrait crop (x, y, w, h) around the subject. */
   portrait: [number, number, number, number];
+  subject: SubjectInfo;
 }
 
 export function buildScene(def: CardDef): Scene {
@@ -1268,28 +1409,31 @@ export function buildScene(def: CardDef): Scene {
   const horizon = sc.rr(rng, 128, 154);
   const gy0 = horizon + sc.rr(rng, 14, 24);
   const groundY = sc.rr(rng, 196, 208);
-  const pt = (def.power ?? 0) + (def.toughness ?? 0);
-  let size: number;
-  switch (def.type) {
-    case 'spirit':
-      size = simple ? 74 : 80 + Math.min(12, pt) * 3;
-      if (def.rarity === 'mythic') size += 8;
-      break;
-    case 'rite':
-      size = 78;
-      break;
-    case 'talisman':
-      size = 62;
-      break;
-    default:
-      size = 54;
-  }
   const floating = keywords.includes('drift') || biome.underwater === true;
   const sx = W / 2 + sc.rr(rng, -14, 14);
-  let cy = groundY - size * 0.44 - (floating ? sc.rr(rng, 14, 22) : 0);
+  // A floating spirit hovers (the same draws as v0.3.0, so the scenery stays where it was).
+  const lift = floating ? sc.rr(rng, 14, 22) : 0;
+  const drawn = loadedSubject(def.id);
+  // Subject size by type, cost and power/toughness (7.2 step 1), capped so a big spirit
+  // breaks the reference frame by at most 8% of its height (7.4).
+  let size = subjectSize(def);
+  if (def.type === 'spirit') {
+    if (drawn) {
+      const k = drawnScale(drawn, size);
+      const h = (44 - (drawn.top ?? -50)) * k;
+      const maxH = (groundY - lift - FRAME_TOP) / (1 - CAPS.overflow);
+      if (h > maxH) size *= maxH / h;
+    } else {
+      size = Math.min(size, frameCapSize(groundY, lift));
+    }
+    // Looming (dread) draws its shadow and eyes above the subject: keep them inside the md frame.
+    if (keywords.includes('dread')) size = Math.min(size, (groundY - lift - FRAME_TOP - 12) / 1.16);
+  }
+  let cy = groundY - size * 0.44 - lift;
   if (def.type === 'rite') cy = groundY - size * 0.95;
   const lightX = sc.rr(rng, 30, 290);
   const lightY = sc.rr(rng, 26, horizon - 40);
+  const top = drawn && def.type === 'spirit' ? groundY - lift - (44 - (drawn.top ?? -50)) * drawnScale(drawn, size) : cy - size * 0.46;
 
   const c: Ctx = {
     s,
@@ -1304,6 +1448,11 @@ export function buildScene(def: CardDef): Scene {
     sx,
     cy,
     size,
+    lift,
+    top,
+    bottom: groundY + 6,
+    irng: new Rng(hashString(def.id) ^ 0x5eed11),
+    drawn,
     lightX,
     lightY,
     water: !!biome.water,
@@ -1388,12 +1537,20 @@ export function buildScene(def: CardDef): Scene {
   // 7. vignette
   sc.vignette(s, biome.interior || biome.noSky ? 0.6 : 0.42, tone(p.sky[0], -0.6));
 
-  // portrait crop: center on the subject
-  const pw = 176;
-  const ph = 196;
-  const px = Math.max(0, Math.min(W - pw, sx - pw / 2));
-  const top = Math.max(0, Math.min(H - ph, c.cy - size * 0.5 - 52));
-  return { svg: s, portrait: [px, top, pw, ph] };
+  const ground = def.type === 'spirit' ? groundY - lift : c.groundY;
+  // the visible height: a drawn subject's own, or the emoji's em box (Apple fills all of it)
+  const height = Math.max(1, c.drawn ? ground - c.top : c.size * CAPS.emFactor);
+  return {
+    svg: s,
+    portrait: portraitCrop(c),
+    subject: {
+      size: c.size,
+      top: c.top,
+      ground,
+      drawn: !!c.drawn,
+      overflow: def.type === 'spirit' ? Math.max(0, FRAME_TOP - c.top) / height : 0,
+    },
+  };
 }
 
 export function renderScene(scene: Scene, variant: ArtVariant): string {

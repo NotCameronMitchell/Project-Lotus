@@ -1,0 +1,102 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CARDS } from '../../../data/cards';
+import { cardArtSvg, clearCardArtCache } from '../CardArt';
+import { CAPS } from '../integration';
+import { buildScene } from '../scene';
+import * as CHUNK from './art-subjects';
+import { SUBJECT_VERSIONS, hasDrawnSubject, loadSubjects, loadedSubject, onSubjectsLoaded, setSubjectChunk, subjectsLoaded } from './registry';
+
+const byId = new Map(CARDS.map((c) => [c.id, c]));
+const ids = Object.keys(SUBJECT_VERSIONS);
+
+function useChunk(): void {
+  setSubjectChunk({ SUBJECTS: CHUNK.SUBJECTS, makeKit: CHUNK.makeKit });
+  clearCardArtCache();
+}
+
+afterEach(() => {
+  setSubjectChunk(null);
+  clearCardArtCache();
+});
+
+describe('subject registry', () => {
+  it('lists exactly the subjects in the chunk, at the same versions', () => {
+    expect(Object.keys(CHUNK.SUBJECTS).sort()).toEqual([...ids].sort());
+    for (const [id, def] of Object.entries(CHUNK.SUBJECTS)) {
+      expect(def.id).toBe(id);
+      expect(def.version).toBe(SUBJECT_VERSIONS[id]);
+      expect(Number.isInteger(def.version) && def.version >= 1).toBe(true);
+    }
+  });
+
+  it('only names real cards', () => {
+    for (const id of ids) expect(byId.has(id), id).toBe(true);
+    expect(hasDrawnSubject('sh_hushwing_owl')).toBe(true);
+    expect(hasDrawnSubject('ember_fox_that_does_not_exist')).toBe(false);
+    expect(hasDrawnSubject('toString')).toBe(false);
+  });
+
+  it('starts without the chunk and tells listeners once it arrives', async () => {
+    expect(subjectsLoaded()).toBe(false);
+    expect(loadedSubject('sh_hushwing_owl')).toBeUndefined();
+    let calls = 0;
+    onSubjectsLoaded(() => calls++);
+    const mod = await loadSubjects();
+    expect(mod).not.toBeNull();
+    expect(subjectsLoaded()).toBe(true);
+    expect(calls).toBe(1);
+    expect(loadedSubject('sh_hushwing_owl')?.id).toBe('sh_hushwing_owl');
+    // already loaded: called right away
+    onSubjectsLoaded(() => calls++);
+    expect(calls).toBe(2);
+  });
+});
+
+describe('drawn subjects', () => {
+  beforeEach(useChunk);
+
+  it('replace the emoji, deterministically, as well-formed SVG', () => {
+    for (const id of ids) {
+      const def = byId.get(id)!;
+      for (const variant of ['full', 'portrait'] as const) {
+        const svg = cardArtSvg(def, variant);
+        expect(svg.endsWith('</svg>')).toBe(true);
+        expect(svg).not.toMatch(/NaN|undefined|Infinity/);
+        for (const m of svg.matchAll(/url\(#([^)]+)\)/g)) expect(svg).toContain(`id="${m[1]}"`);
+        expect(cardArtSvg(def, variant)).toBe(svg);
+      }
+      // no emoji subject left (the glyph may still appear in keyword after-images)
+      expect(buildScene(def).subject.drawn).toBe(true);
+    }
+  });
+
+  it('differ from the emoji art they replace and stay a reasonable size', () => {
+    for (const id of ids) {
+      const def = byId.get(id)!;
+      const drawn = cardArtSvg(def);
+      setSubjectChunk(null);
+      const emoji = cardArtSvg(def);
+      useChunk();
+      expect(drawn).not.toBe(emoji);
+      expect(drawn.length).toBeLessThan(48 * 1024);
+    }
+  });
+
+  it('break the md frame by at most 8% and keep the sm crop around them', () => {
+    for (const id of ids) {
+      const scene = buildScene(byId.get(id)!);
+      expect(scene.subject.overflow).toBeLessThanOrEqual(CAPS.overflow + 1e-9);
+      const [, y, , h] = scene.portrait;
+      // the crop shows the subject's top (a little cut is allowed for the tallest) and its feet
+      expect(y).toBeLessThanOrEqual(scene.subject.top + 0.1 * (scene.subject.ground - scene.subject.top));
+      expect(y + h).toBeGreaterThanOrEqual(scene.subject.ground - 2);
+    }
+  });
+
+  it('draw with the element ink, never pure black outlines', () => {
+    for (const id of ids) {
+      const svg = cardArtSvg(byId.get(id)!);
+      expect(svg).not.toMatch(/stroke="#000(000)?"/);
+    }
+  });
+});
