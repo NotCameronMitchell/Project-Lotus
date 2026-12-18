@@ -44,6 +44,7 @@ function stops(list: readonly Stop[]): string {
 export class Svg {
   private defs: string[] = [];
   private parts: string[] = [];
+  private styles: string[] = [];
   private n = 0;
 
   /** A fresh id ("a", "b", ... ). */
@@ -57,6 +58,11 @@ export class Svg {
 
   def(markup: string): void {
     this.defs.push(markup);
+  }
+
+  /** A CSS rule for the whole picture (once per selector). */
+  style(rule: string): void {
+    if (!this.styles.includes(rule)) this.styles.push(rule);
   }
 
   /** Linear gradient (objectBoundingBox units). Default: top → bottom. Returns `url(#id)`. */
@@ -90,6 +96,7 @@ export class Svg {
   render(viewBox: string, extraAttrs = ''): string {
     return (
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" preserveAspectRatio="xMidYMid slice"${extraAttrs}>` +
+      (this.styles.length ? `<style>${this.styles.join('')}</style>` : '') +
       (this.defs.length ? `<defs>${this.defs.join('')}</defs>` : '') +
       this.parts.join('') +
       '</svg>'
