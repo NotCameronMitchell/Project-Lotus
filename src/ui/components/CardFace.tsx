@@ -697,6 +697,11 @@ function readBody(body: HTMLElement): { laidOut: boolean; over: boolean; slack: 
   const over = body.scrollHeight > body.clientHeight;
   if (!laidOut || over) return { laidOut, over, slack: 0, oneLine: false };
   const box = body.getBoundingClientRect();
+  // Screen px to layout px: a face read mid-pop (its entrance scales it from 0.82) is smaller on
+  // screen than in layout, and the growth is set in layout px. A rotated face reads wider, so
+  // it grows less, never more.
+  const layoutW = parseFloat(getComputedStyle(body).width);
+  const scale = layoutW > 0 && box.width > 0 ? box.width / layoutW : 1;
   const top = box.top;
   let bottom = 0;
   let rulesTop = Infinity;
@@ -706,17 +711,17 @@ function readBody(body: HTMLElement): { laidOut: boolean; over: boolean; slack: 
     if (!(p instanceof HTMLElement) || p.classList.contains('card-pt-space')) continue;
     const r = p.getBoundingClientRect();
     if (r.height === 0) continue;
-    bottom = Math.max(bottom, r.bottom - top + parseFloat(getComputedStyle(p).marginBottom || '0'));
+    bottom = Math.max(bottom, (r.bottom - top) / scale + parseFloat(getComputedStyle(p).marginBottom || '0'));
     if (p.classList.contains('card-rule')) {
-      rulesTop = Math.min(rulesTop, r.top);
-      rulesBottom = Math.max(rulesBottom, r.bottom);
-      if (!lineH) lineH = parseFloat(getComputedStyle(p).lineHeight) || r.height;
+      rulesTop = Math.min(rulesTop, r.top / scale);
+      rulesBottom = Math.max(rulesBottom, r.bottom / scale);
+      if (!lineH) lineH = parseFloat(getComputedStyle(p).lineHeight) || r.height / scale;
     }
   }
   const shield = body.querySelector<HTMLElement>('.card-pt-space');
   const reserve = shield ? shield.offsetHeight : 0;
   // The box's real height (clientHeight rounds), less a pixel so a grown box never rounds into an overflow.
-  const slack = Math.max(0, box.height - bottom - reserve - 1);
+  const slack = Math.max(0, box.height / scale - bottom - reserve - 1);
   const oneLine = rulesBottom === 0 || rulesBottom - rulesTop <= lineH * 1.5;
   return { laidOut, over, slack, oneLine };
 }
