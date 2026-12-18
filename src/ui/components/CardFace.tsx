@@ -11,7 +11,7 @@ import { useLongPress } from './useLongPress';
 import { afterFonts, deferTarget, fontsPending, fitKey, FIT_LEVELS, LAST_FIT_LEVEL, startFit, stepFit, whenNear } from './cardFit';
 import type { FitState } from './cardFit';
 import { beforePaint } from './beforePaint';
-import { ElementIcon, Icon, KEYWORD_ICON, KeywordIcon } from './icons';
+import { ElementIcon, Icon, IconText, KEYWORD_ICON, KeywordIcon } from './icons';
 import type { IconName } from './icons';
 
 export type CardSize = 'lg' | 'md' | 'sm';
@@ -521,6 +521,9 @@ export function CardFace(props: CardFaceProps) {
 
   if (size === 'sm') {
     const mark = smMark(def, timing);
+    // AU-02: a Windsown spirit's seed leads its keyword icons, set on the Windsown disc.
+    const seed = def.type === 'spirit' && timing === 'windsown';
+    const miniKws = seed ? keywords.filter((k) => k !== 'windsown') : keywords;
     return (
       <div class={classes} style={mergedStyle} role={role} aria-label={def.name} aria-disabled={disabled || undefined} {...keyProps} {...lp}>
         <div class="card-inner">
@@ -531,7 +534,12 @@ export function CardFace(props: CardFaceProps) {
             <CostPips cost={def.cost} size="sm" showZero={freeShown} />
             {keywords.length > 0 && (
               <span class="card-kw-mini" aria-label={keywords.map((k) => KEYWORD_INFO[k].name).join(', ')}>
-                {keywords.slice(0, 3).map((k) => (
+                {seed && (
+                  <span class="card-seed-mark" data-testid="card-timing-mark" data-timing="windsown">
+                    <Icon name="windsown" />
+                  </span>
+                )}
+                {miniKws.slice(0, seed ? 2 : 3).map((k) => (
                   <KeywordIcon key={k} k={k} />
                 ))}
               </span>
@@ -581,9 +589,19 @@ export function CardFace(props: CardFaceProps) {
       <span class={`card-gem card-gem-art gem-${def.rarity}`} aria-hidden="true" />
     </>
   );
+  // The compact summary (LR-12): a Spur summary leads with its cost chip and any glyph is an
+  // icon (AU-02, AU-03), as on the full face.
+  const summaryText = canCompact ? compactSummary(def) : '';
+  const summarySpur = canCompact ? parseSpurLine(summaryText) : null;
   const summary = canCompact && (
     <p class="card-summary" title={fullRules(def)}>
-      {compactSummary(def)}
+      {summarySpur ? (
+        <>
+          <SpurChip spur={summarySpur} /> {summarySpur.effect}
+        </>
+      ) : (
+        <IconText text={summaryText} />
+      )}
     </p>
   );
 

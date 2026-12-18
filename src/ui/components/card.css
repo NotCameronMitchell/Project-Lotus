@@ -852,6 +852,16 @@
   margin: 1px;
 }
 
+/* A Windsown spirit's seed on the sm face (AU-02): the Windsown disc's colours. */
+.card-seed-mark {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #0f4a44;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #d6f6ef 45%, #7fd3c4);
+  box-shadow: 0 0 0 1px rgba(15, 74, 68, 0.45);
+}
+
 .card-sm .card-name {
   position: absolute;
   left: 0;
@@ -864,7 +874,9 @@
   justify-content: center;
   padding: 0 3cqw 1cqw;
   text-align: center;
-  font-family: var(--font-display);
+  /* AU-06: the display face starts at md. The sm plaque (8 to 10.5 px) keeps the narrower
+     serif, so every name still fits in two lines. */
+  font-family: var(--font-serif);
   font-size: max(10px, 14.6cqw);
   font-size: round(down, max(10px, 14.6cqw), 0.5px);
   line-height: 1.05;
