@@ -190,6 +190,32 @@ describe('RasterCache', () => {
     expect(h.stored.size).toBe(0);
   });
 
+  it('drops a queued job no card wants any more (a box that changed bucket before it ran)', async () => {
+    // P8 gate: LR-11's fit resizes a fresh md face once; on a later visit the first bucket missed
+    // the store and its job ran anyway, so the reload rasterized (and stored) a size nobody showed.
+    const h = harness();
+    const first = rasterKey(ART_VERSION, 'full', 352, 'a');
+    const final = rasterKey(ART_VERSION, 'full', 288, 'a');
+    let live = true;
+    const dropped = h.cache.make(first, 'data:a', 352, 264, true, () => live);
+    live = false; // the box shrank: CardArt's effect for the 352 bucket was cleaned up
+    const kept = h.cache.make(final, 'data:a', 288, 216, true, () => true);
+    await h.flush();
+    expect(await dropped).toBeNull();
+    expect(await kept).toBe('blob:1');
+    expect(h.rasterized).toEqual(['data:a@288x216']);
+    expect([...h.stored.keys()]).toEqual([final]);
+    expect(h.cache.stats).toMatchObject({ rasterized: 1, dropped: 1 });
+    // another card still wanting the same key keeps the job alive
+    const shared = rasterKey(ART_VERSION, 'full', 144, 'b');
+    const gone = h.cache.make(shared, 'data:b', 144, 108, true, () => false);
+    const stays = h.cache.make(shared, 'data:b', 144, 108, true, () => true);
+    await h.flush();
+    expect(await gone).toBe('blob:2');
+    expect(await stays).toBe('blob:2');
+    expect(h.cache.stats).toMatchObject({ rasterized: 2, dropped: 1 });
+  });
+
   it('runs one job per key however many cards ask', async () => {
     const h = harness();
     const key = rasterKey(ART_VERSION, 'full', 144, 'a');

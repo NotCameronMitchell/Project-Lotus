@@ -143,9 +143,11 @@ function useArtSrc(def: CardDef, variant: ArtVariant, img: { current: HTMLImageE
         setAnswer({ key, url: found ?? null });
         return;
       }
-      // Not stored yet: the SVG now, the raster once an idle-time job has made it.
+      // Not stored yet: the SVG now, the raster once an idle-time job has made it. The job is
+      // dropped if this box has changed bucket (or left) by the time it comes up: LR-11's fit
+      // can resize a fresh face once, and only its final bucket should be rasterized and stored.
       if (!held) setAnswer({ key, url: null });
-      void cache.make(key, svgUrl, w, h, true).then((url) => {
+      void cache.make(key, svgUrl, w, h, true, () => live).then((url) => {
         if (live) setAnswer({ key, url });
       });
     });

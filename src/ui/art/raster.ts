@@ -132,6 +132,8 @@ export interface RasterStats {
   stored: number;
   /** stale keys removed from IndexedDB */
   pruned: number;
+  /** queued jobs dropped because no card wanted them any more (its box changed bucket, or it left) */
+  dropped: number;
 }
 
 interface Job {
@@ -141,6 +143,8 @@ interface Job {
   h: number;
   persist: boolean;
   waiters: Array<(url: string | null) => void>;
+  /** One per waiter: whether it still wants this raster (checked when the job comes up). */
+  wanted: Array<() => boolean>;
 }
 
 /** The most object URLs kept alive at once (each holds a 10–40 KB blob). */
@@ -154,7 +158,7 @@ export class RasterCache {
   private pendingGets: Array<{ key: string; done: (url: string | undefined) => void }> = [];
   private getScheduled = false;
   private broken = false;
-  readonly stats: RasterStats = { memHits: 0, storeHits: 0, misses: 0, rasterized: 0, failures: 0, jobMs: [], stored: 0, pruned: 0 };
+  readonly stats: RasterStats = { memHits: 0, storeHits: 0, misses: 0, rasterized: 0, failures: 0, jobMs: [], stored: 0, pruned: 0, dropped: 0 };
 
   constructor(private readonly deps: RasterDeps) {}
 
@@ -244,8 +248,12 @@ export class RasterCache {
     return this.make(key, svgUrl, w, h, persist);
   }
 
-  /** Rasterize `key` in idle time (after a lookup missed). Resolves null when rasters do not work here. */
-  make(key: string, svgUrl: string, w: number, h: number, persist: boolean): Promise<string | null> {
+  /**
+   * Rasterize `key` in idle time (after a lookup missed). Resolves null when rasters do not work here,
+   * or when the job was dropped: `wanted` is asked when the job comes up, and a job no caller still
+   * wants is not rasterized (a box that changed bucket before its job ran, e.g. LR-11's fit).
+   */
+  make(key: string, svgUrl: string, w: number, h: number, persist: boolean, wanted: () => boolean = () => true): Promise<string | null> {
     const hit = this.peek(key);
     if (hit !== undefined) return Promise.resolve(hit);
     if (this.broken) return Promise.resolve(null);
@@ -253,9 +261,10 @@ export class RasterCache {
       const running = this.jobs.get(key);
       if (running) {
         running.waiters.push(resolve);
+        running.wanted.push(wanted);
         return;
       }
-      const job: Job = { key, svgUrl, w, h, persist, waiters: [resolve] };
+      const job: Job = { key, svgUrl, w, h, persist, waiters: [resolve], wanted: [wanted] };
       this.jobs.set(key, job);
       this.queue.push(job);
       this.stats.misses++;
@@ -276,7 +285,9 @@ export class RasterCache {
       return;
     }
     let url: string | null = this.peek(job.key) ?? null;
-    if (url === null && !this.broken) {
+    if (url === null && !this.broken && !job.wanted.some((w) => w())) {
+      this.stats.dropped++;
+    } else if (url === null && !this.broken) {
       const t0 = this.deps.now();
       try {
         const blob = await this.deps.rasterize(job.svgUrl, job.w, job.h);
