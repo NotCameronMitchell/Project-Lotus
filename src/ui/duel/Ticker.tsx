@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
+import { Glyph, IconText } from '../components/icons';
 import type { NoticeFx } from './fx';
 
 export interface TickerPick {
@@ -73,10 +74,12 @@ export function Ticker({ notices, onMore }: { notices: readonly NoticeFx[]; onMo
         >
           {cur.icon && (
             <span class="ticker-icon" aria-hidden="true">
-              {cur.icon}
+              <Glyph g={cur.icon} class="tint" />
             </span>
           )}
-          <span class="ticker-text">{cur.text}</span>
+          <span class="ticker-text">
+            <IconText text={cur.text} />
+          </span>
           {more > 0 && (
             <button type="button" class="ticker-more" data-testid="ticker-more" onClick={onMore} aria-label={`${more} more: open the duel log`}>
               +{more} more

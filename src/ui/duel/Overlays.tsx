@@ -9,6 +9,7 @@ import { Button } from '../components/Button';
 import { CardFace } from '../components/CardFace';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { ElementBadge } from '../components/ElementBadge';
+import { Icon, IconText } from '../components/icons';
 import { elementClasses } from '../components/elements';
 import { LotusEmblem } from '../components/LotusEmblem';
 import { RelicInfo } from '../components/RelicChip';
@@ -50,7 +51,9 @@ export function OpponentInfo({ opponent, life, relics, compact }: {
         {opponent.elements.map((e) => (
           <ElementBadge key={e} element={e} size="sm" showName />
         ))}
-        <span class="badge badge-danger">❤ {life} life</span>
+        <span class="badge badge-danger">
+          <Icon name="life" /> {life} life
+        </span>
       </div>
       {passives.length > 0 && (
         <section class="opp-passives">
@@ -131,7 +134,9 @@ export function OpeningOverlay({ opponent, duel, position, total, viewport, onKe
           </div>
           <div class="opening-foe-name title-display">{opponent.name}</div>
           <div class="opening-foe-meta">
-            <span class="badge badge-danger">❤ {duel.players.enemy.life}</span>
+            <span class="badge badge-danger">
+              <Icon name="life" /> {duel.players.enemy.life}
+            </span>
             {opponent.elements.map((e) => (
               <ElementBadge key={e} element={e} size="sm" />
             ))}
@@ -149,7 +154,7 @@ export function OpeningOverlay({ opponent, duel, position, total, viewport, onKe
       </p>
       <div class="opening-sum">
         <span class="opening-shrines" data-testid="opening-shrines">
-          <span aria-hidden="true">⛩️</span> {sum.shrines} {sum.shrines === 1 ? 'shrine' : 'shrines'}
+          <Icon name="shrine" /> {sum.shrines} {sum.shrines === 1 ? 'shrine' : 'shrines'}
         </span>
         <div class="opening-curve" role="img" aria-label={`Cost curve: ${curveText}`} data-testid="opening-curve">
           {sum.curve.map((n, i) => (
@@ -222,7 +227,7 @@ export function GameOverOverlay({ won, opponent, rebirths, result, onContinue }:
             <LotusEmblem size={120} animate />
           ) : (
             <span class="gameover-glyph" aria-hidden="true">
-              🥀
+              <Icon name="fallen" class="tint" />
             </span>
           )}
         </div>
@@ -251,7 +256,9 @@ export function GameOverOverlay({ won, opponent, rebirths, result, onContinue }:
             {result.petals !== null && (
               <div>
                 <dt>Petals</dt>
-                <dd>{resultPetals(result.petals)}</dd>
+                <dd>
+                  <IconText text={resultPetals(result.petals)} tint />
+                </dd>
               </div>
             )}
             {result.best && (
@@ -569,7 +576,9 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
         >
           <span class="vortex-swirl" />
           <span class="vortex-swirl vortex-swirl-2" />
-          <span class="vortex-core">🌀</span>
+          <span class="vortex-core">
+            <Icon name="whirl" class="tint" />
+          </span>
         </div>
       ))}
       {spots.filter((s) => s.target).map((s) => (

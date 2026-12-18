@@ -5,6 +5,7 @@
  * its text is at least 12 px. Hidden during the trigger-only says between and after blows
  * (`glimpseShown`). The life chips show each player's delta (Bars.tsx).
  */
+import { IconText } from '../components/icons';
 import { GLIMPSE } from './copy';
 import type { GlimpseMark } from './thicket';
 import { glimpseMarkText } from './thicket';
@@ -23,7 +24,7 @@ export function GlimpseMarker({ name, g }: { name: string; g: GlimpseUi }) {
   const what = g.kind === 'fall' ? GLIMPSE.fallsSpoken : g.kind === 'unsure' ? GLIMPSE.unsureSpoken : g.text;
   return (
     <span class={`glimpse-mark is-${g.kind}`} data-testid="glimpse-mark" data-kind={g.kind} role="img" aria-label={GLIMPSE.markLabel(name, what)}>
-      {g.text}
+      <IconText text={g.text} />
     </span>
   );
 }

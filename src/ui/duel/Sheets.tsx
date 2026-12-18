@@ -4,6 +4,7 @@ import { getGameDb } from '../../engine';
 import type { CardInstance, DuelState, LogEntry, OpponentDef } from '../../engine';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
+import { Glyph, Icon } from '../components/icons';
 import { CardFace } from '../components/CardFace';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { ConfirmModal, Sheet } from '../components/Sheet';
@@ -114,12 +115,12 @@ export function LogSheet({ open, log, onClose, enemyName, enemyGlyph = '👤', t
                 <p key={j} class={`log-line ${actor === 'player' ? 'is-mine' : actor === 'enemy' ? 'is-theirs' : ''}`} data-testid="log-line">
                   {actor && (
                     <span class={`log-actor is-${actor}`} aria-hidden="true">
-                      {actor === 'player' ? '🪷' : enemyGlyph}
+                      {actor === 'player' ? <Icon name="lotus" class="tint" /> : enemyGlyph}
                     </span>
                   )}
                   {icon && (
                     <span class="log-icon" aria-hidden="true">
-                      {icon}
+                      <Glyph g={icon} class="tint" />
                     </span>
                   )}
                   {logSegments(name(l)).map((seg, k) =>
@@ -303,11 +304,19 @@ export function OpponentSheet({ open, opponent, duel, onClose, onFallen }: {
       <div class="stack">
         <OpponentInfo opponent={opponent} life={ps.life} relics={ps.relics} compact />
         <div class="row center gap-sm wrap">
-          <span class="badge">✋ {ps.hand.length} in hand</span>
-          <span class="badge">🎴 {ps.deck.length} in deck</span>
-          <span class="badge">⛩️ {ps.shrines.length} {ps.shrines.length === 1 ? 'shrine' : 'shrines'}</span>
+          <span class="badge">
+            <Icon name="hand" /> {ps.hand.length} in hand
+          </span>
+          <span class="badge">
+            <Icon name="deck" /> {ps.deck.length} in deck
+          </span>
+          <span class="badge">
+            <Icon name="shrine" /> {ps.shrines.length} {ps.shrines.length === 1 ? 'shrine' : 'shrines'}
+          </span>
           {ps.talismans.length > 0 && (
-            <span class="badge">◈ {ps.talismans.length} {ps.talismans.length === 1 ? 'talisman' : 'talismans'}</span>
+            <span class="badge">
+              <Icon name="talisman" /> {ps.talismans.length} {ps.talismans.length === 1 ? 'talisman' : 'talismans'}
+            </span>
           )}
         </div>
         <Button block onClick={onFallen} icon="🥀">

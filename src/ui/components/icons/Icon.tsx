@@ -60,12 +60,14 @@ export function Glyph({ g, size, class: cls, label }: { g: string; size?: number
 
 /**
  * A line of copy with its glyphs drawn as icons ("Elk falls 🥀 · Old Ruo −4"). Text without
- * a known glyph renders unchanged, so callers can wrap any string.
+ * a known glyph renders unchanged, so callers can wrap any string. `tint` gives the icons
+ * their emoji's colour cue (styles.css).
  */
-export function IconText({ text }: { text: string }): JSX.Element {
+export function IconText({ text, tint }: { text: string; tint?: boolean }): JSX.Element {
   const parts = iconParts(text);
   if (parts.length === 1 && typeof parts[0] === 'string') return <>{parts[0]}</>;
-  const out: ComponentChildren[] = parts.map((p, i) => (typeof p === 'string' ? p : <Icon key={i} name={p.icon} class="icon-inline" />));
+  const cls = tint ? 'icon-inline tint' : 'icon-inline';
+  const out: ComponentChildren[] = parts.map((p, i) => (typeof p === 'string' ? p : <Icon key={i} name={p.icon} class={cls} />));
   return <>{out}</>;
 }
 
@@ -77,4 +79,17 @@ export function KeywordIcon({ k, size, class: cls, label }: { k: Keyword; size?:
 /** An element's icon. */
 export function ElementIcon({ e, size, class: cls, label }: { e: Element; size?: number; class?: string; label?: string }) {
   return <Icon name={ELEMENT_ICON[e]} size={size} class={cls} label={label} />;
+}
+
+/** An icon as SVG markup, for code that builds DOM by hand (the flying card back of motionDom). */
+export function iconMarkup(name: IconName, cls = ''): string {
+  const d = ICONS[name] as { t?: string; s?: string; f?: string };
+  return (
+    `<svg class="icon icon-${name}${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor"` +
+    ` stroke-width="${ICON_STROKE}" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true" data-icon="${name}">` +
+    (d.t ? `<path d="${d.t}" fill="currentColor" fill-opacity="${ICON_TINT}" stroke="none"/>` : '') +
+    (d.s ? `<path d="${d.s}"/>` : '') +
+    (d.f ? `<path d="${d.f}" fill="currentColor" stroke="none"/>` : '') +
+    '</svg>'
+  );
 }

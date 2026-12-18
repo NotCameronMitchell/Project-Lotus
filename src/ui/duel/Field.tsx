@@ -15,6 +15,7 @@ import type { JSX } from 'preact';
 import { getCardDef, KEYWORD_INFO } from '../../engine';
 import type { Keyword, PlayerId, SpiritView } from '../../engine';
 import { CardArt } from '../art/CardArt';
+import { Glyph, Icon, IconText, KeywordIcon } from '../components/icons';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { elementClasses } from '../components/elements';
 import { useLongPress } from '../components/useLongPress';
@@ -29,11 +30,7 @@ import { duplicateIndex, tileNameFit } from './tileName';
 
 /** The bramble of the Thicket chip (interim SVG, 5.6; the icon set redraws it in Drop 2). */
 export function BrambleIcon({ size = 14 }: { size?: number }) {
-  return (
-    <svg class="bramble-icon" width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path d="M2 14 C5 10 6 7 8 2 M8 2 C9 6 11 9 14 13 M4 11 L2.5 9.5 M6.4 7 L4.6 6.2 M10 6.5 L11.8 5.6 M11.8 10 L13.6 9.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-    </svg>
-  );
+  return <Icon name="thicket" size={size} class="bramble-icon" />;
 }
 
 /** Per-spirit UI state decided by the screen (selection modes, combat pairing). */
@@ -91,7 +88,12 @@ export function SpurGemButton({ state, name, onTap }: { state: 'ready' | 'sick';
       }}
     >
       <span class="spur-gem-face" aria-hidden="true">
-        ✴️{state === 'sick' && <span class="spur-gem-sick">💤</span>}
+        <Icon name="spur" />
+        {state === 'sick' && (
+          <span class="spur-gem-sick">
+            <Icon name="arrived" />
+          </span>
+        )}
       </span>
     </button>
   );
@@ -280,7 +282,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
                 <span class={`spirit-kws ${kwGrid ? 'is-grid' : ''}`} aria-hidden="true" data-testid="spirit-keywords">
                   {shownKws.map((k) => (
                     <span key={k} class={`spirit-kw ${temp.has(k) ? 'is-granted' : ''}`} title={KEYWORD_INFO[k].name}>
-                      {KEYWORD_INFO[k].glyph}
+                      <KeywordIcon k={k} />
                     </span>
                   ))}
                   {moreKws > 0 && <span class="spirit-kws-more">+{moreKws}</span>}
@@ -291,7 +293,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
                   {/* FC-20: a settling shimmer at the tile's base, and a 16 px 💤. */}
                   <span class="spirit-settle" data-testid="spirit-settle" aria-hidden="true" />
                   <span class="spirit-sleepy" data-testid="spirit-sleepy" title="Just arrived: can't attack this turn" aria-hidden="true">
-                    💤
+                    <Icon name="arrived" />
                   </span>
                 </>
               )}
@@ -331,12 +333,12 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
           {buff && <span class="spirit-buff-ring" style={{ '--fx-delay': `${buff.delay}ms` } as JSX.CSSProperties} />}
           {thorns && (
             <span class="spirit-thorns" style={{ '--fx-delay': `${thorns.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
-              🌵
+              <Icon name="nettle" class="tint" />
             </span>
           )}
           {badge && (
             <span class="spirit-badge" data-testid="notice-badge" style={{ '--fx-delay': `${badge.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
-              {badge.icon}
+              <Glyph g={badge.icon ?? ''} />
             </span>
           )}
           {fizzle && <span class="spirit-fizzle" data-testid="fizzle" style={{ '--fx-delay': `${fizzle.delay}ms` } as JSX.CSSProperties} aria-hidden="true" />}
@@ -344,12 +346,12 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
       </div>
       {ui.lifted && (
         <span class="sword-ribbon" data-testid="sword-ribbon" aria-hidden="true">
-          ⚔
+          <Icon name="attack" />
         </span>
       )}
       {ui.pair && (
         <span class={`pair-badge pair-${ui.pair.role}`} style={{ '--pair': ui.pair.color } as JSX.CSSProperties} data-testid="pair-badge">
-          <span aria-hidden="true">{ui.pair.role === 'attacker' ? '⚔' : '🛡'}</span>
+          <Icon name={ui.pair.role === 'attacker' ? 'attack' : 'block'} />
           {ui.pair.n}
         </span>
       )}
@@ -377,7 +379,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
       {ui.gem && !ghost && <SpurGemButton state={ui.gem} name={def.name} onTap={(el) => onGem?.(view.uid, el)} />}
       {ghost?.kind === 'perennial' && (
         <span class="spirit-perennial" style={{ '--ghost-delay': `${ghost.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
-          🔁
+          <Icon name="perennial" class="tint" />
         </span>
       )}
       {ghost?.dissolve !== undefined && <span class="spirit-dissolve" aria-hidden="true" />}
@@ -387,7 +389,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
           class={`float-num duel-float float-${f.cls === 'dmg' ? 'dmg' : f.cls === 'heal' ? 'heal' : 'buff'} ${f.pop ? 'is-pop' : ''}`}
           style={{ animationDelay: `${f.delay}ms`, ...(f.slot ? { '--slot': f.slot } : {}) } as JSX.CSSProperties}
         >
-          {f.text}
+          <IconText text={f.text} tint />
         </span>
       ))}
     </div>

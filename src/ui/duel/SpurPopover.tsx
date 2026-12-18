@@ -7,6 +7,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import type { CardDef } from '../../engine';
 import { Button } from '../components/Button';
+import { Icon, IconText } from '../components/icons';
 import { BUTTON, STATIC } from './copy';
 
 export interface SpurPopoverProps {
@@ -37,14 +38,16 @@ export function SpurPopover({ def, text, anchor, onSpur, onClose }: SpurPopoverP
   return (
     <div class="spur-popover" ref={ref} style={style} role="dialog" aria-label={def.name} data-testid="spur-popover">
       <div class="spur-popover-name">{def.name}</div>
-      <div class="spur-popover-text">{text}</div>
+      <div class="spur-popover-text">
+        <IconText text={text} />
+      </div>
       <div class="spur-popover-note tiny muted">{STATIC.spurReminder}</div>
       <div class="row gap-sm">
         <Button variant="ghost" size="sm" onClick={onClose}>
           {BUTTON.close}
         </Button>
         <Button variant="primary" size="sm" block onClick={onSpur} data-testid="spur-use">
-          ✴️ {BUTTON.spur}
+          <Icon name="spur" /> {BUTTON.spur}
         </Button>
       </div>
     </div>

@@ -134,6 +134,90 @@
   margin: 0 0.06em;
 }
 
+/* Opt-in tints (class "tint"): an icon standing alone where a coloured emoji stood keeps that
+   emoji's colour cue. Without "tint" an icon takes the text colour. */
+.icon.tint.icon-life {
+  color: #ff7d9b;
+}
+
+.icon.tint.icon-fallen {
+  color: #ef9ab4;
+}
+
+.icon.tint.icon-lotus {
+  color: var(--accent);
+}
+
+.icon.tint.icon-energy,
+.icon.tint.icon-spur,
+.icon.tint.icon-extraTurn,
+.icon.tint.icon-crown,
+.icon.tint.icon-cup,
+.icon.tint.icon-gift,
+.icon.tint.icon-rite,
+.icon.tint.icon-talisman {
+  color: var(--gold);
+}
+
+.icon.tint.icon-tillDawn,
+.icon.tint.icon-moonpath {
+  color: #ffe6a0;
+}
+
+.icon.tint.icon-windsown,
+.icon.tint.icon-tailwind,
+.icon.tint.icon-whirl {
+  color: #bff5ea;
+}
+
+.icon.tint.icon-handsown {
+  color: #ffd27a;
+}
+
+.icon.tint.icon-nettle,
+.icon.tint.icon-perennial,
+.icon.tint.icon-sprout,
+.icon.tint.icon-lotusTree,
+.icon.tint.icon-reseed {
+  color: #a6e8a0;
+}
+
+.icon.tint.icon-thirst,
+.icon.tint.icon-block {
+  color: #8fd3ff;
+}
+
+.icon.tint.icon-target,
+.icon.tint.icon-attack,
+.icon.tint.icon-offer {
+  color: #ff9f8f;
+}
+
+.icon.tint.icon-arrived,
+.icon.tint.icon-lock {
+  color: #c9c2e4;
+}
+
+.icon.tint.icon-bloom {
+  color: var(--bloom-a);
+}
+
+.icon.tint.icon-tide {
+  color: var(--tide-a);
+}
+
+.icon.tint.icon-shade {
+  color: #b9a2f0;
+}
+
+.icon.tint.icon-ember {
+  color: var(--ember-a);
+}
+
+.icon.tint.icon-stone {
+  color: var(--stone-a);
+}
+
 /* A glyph that has no icon (relic and opponent emoji) keeps its emoji font. */
 .glyph-text {
   font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', var(--font);
