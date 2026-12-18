@@ -6,6 +6,7 @@ import { skipPetals } from '../../run';
 import { feelState } from '../feel';
 import { actions, getState, useStore } from '../store';
 import { Button } from '../components/Button';
+import { Icon } from '../components/icons';
 import { CardFace } from '../components/CardFace';
 import { RelicInfo } from '../components/RelicChip';
 import { TopBar } from '../components/TopBar';
@@ -81,7 +82,7 @@ function Gift({ ids, mode, onOpen, onClose }: { ids: string[]; mode: 'chip' | 'r
         aria-label={`A gift from the garden: ${defs.map((u) => u.def?.name ?? u.id).join(', ')}. Show it.`}
         onClick={onOpen}
       >
-        <span aria-hidden="true">🎁</span>
+        <Icon name="gift" class="tint" />
         <span class="harvest-gift-glyphs" aria-hidden="true">
           {defs.map((u) => u.def?.glyph ?? '🔓').join('')}
         </span>
@@ -101,7 +102,7 @@ function Gift({ ids, mode, onOpen, onClose }: { ids: string[]; mode: 'chip' | 'r
       aria-label="A gift from the garden"
     >
       <div class="harvest-gift-title">
-        <span aria-hidden="true">🎁</span> A gift from the garden
+        <Icon name="gift" class="tint" /> A gift from the garden
       </div>
       {defs.map((u, i) => (
         <div
@@ -111,7 +112,7 @@ function Gift({ ids, mode, onOpen, onClose }: { ids: string[]; mode: 'chip' | 'r
           data-testid="harvest-gift-row"
         >
           <span class="unlock-glyph" aria-hidden="true">
-            {u.def?.glyph ?? '🔓'}
+            {u.def?.glyph ?? <Icon name="unlock" />}
           </span>
           <span class="grow">
             <span class="unlock-name">{u.def?.name ?? u.id}</span>
@@ -316,7 +317,7 @@ export function RewardScreen() {
     } else if (v.step === 'card') {
       what = (
         <p>
-          Skipped the card for <b class="gold">+{skipBonus} 🪷</b>.
+          Skipped the card for <b class="gold">+{skipBonus} <Icon name="lotus" class="tint" /></b>.
         </p>
       );
     } else if (v.step === 'relic') {
@@ -324,7 +325,7 @@ export function RewardScreen() {
       what = (
         <>
           <span class="harvest-flourish-glyph" aria-hidden="true">
-            {def?.glyph ?? '✨'}
+            {def?.glyph ?? <Icon name="energy" />}
           </span>
           <p>
             <b>{def?.name ?? v.id}</b> joins your relics.
@@ -336,7 +337,7 @@ export function RewardScreen() {
       what = (
         <>
           <span class="harvest-flourish-glyph" aria-hidden="true">
-            ✂️
+            <Icon name="prune" class="tint" />
           </span>
           <p>
             <b>{def?.name ?? v.id}</b> leaves your deck.
@@ -431,7 +432,7 @@ export function RewardScreen() {
     footer = (
       <div class="row gap-sm reward-card-actions">
         <Button variant="ghost" onClick={skipCard} disabled={revealing} data-testid="reward-skip">
-          Skip (+{skipBonus} 🪷)
+          Skip (+{skipBonus} <Icon name="lotus" />)
         </Button>
         <Button
           variant="primary"
@@ -535,7 +536,7 @@ export function RewardScreen() {
           )}
           {results.card && results.card.id === null && (
             <li>
-              <span class="good">✓</span> Skipped the card for <b class="gold">+{results.card.petals} 🪷</b>.
+              <span class="good">✓</span> Skipped the card for <b class="gold">+{results.card.petals} <Icon name="lotus" class="tint" /></b>.
             </li>
           )}
           {relic && (
@@ -588,7 +589,7 @@ export function RewardScreen() {
           </div>
           <div class="victory-side">
             <div class={`victory-petals ${play && beat.phase === 'petals' ? 'is-counting' : ''}`} data-testid="reward-petals">
-              +{play && (beat.phase === 'gift' || beat.phase === 'petals') ? petalsShown : reward.petals} <span aria-hidden="true">🪷</span>
+              +{play && (beat.phase === 'gift' || beat.phase === 'petals') ? petalsShown : reward.petals} <Icon name="lotus" class="tint" />
               <span class="sr-only">petals</span>
             </div>
             <div class="tiny faint victory-run">{run.petalsEarned} this run</div>

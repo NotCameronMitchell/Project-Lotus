@@ -1,6 +1,7 @@
 import type { GauntletSlot, OpponentDef } from '../../../engine';
 import { getGameDb } from '../../../engine';
 import { TIER_INFO } from './deckInfo';
+import { Glyph, Icon } from '../../components/icons';
 
 function opponent(id: string): OpponentDef | undefined {
   try {
@@ -41,7 +42,7 @@ export function GauntletPath({ gauntlet, position, onNode }: GauntletPathProps) 
               {state === 'current' && <span class="badge badge-accent">Next</span>}
               {slot.tier !== 'normal' && (
                 <span class={`badge path-tier tier-${slot.tier}`}>
-                  {tier.icon} {tier.label}
+                  <Glyph g={tier.icon} /> {tier.label}
                 </span>
               )}
             </span>
@@ -89,7 +90,7 @@ export function GauntletMini({
         return (
           <li key={i} class={`path-mini-node ${cls} tier-${slot.tier}`} title={`${i + 1}. ${o?.name ?? ''}`}>
             <span aria-hidden="true">
-              {slot.defeated ? '✓' : lost ? '✗' : slot.tier === 'boss' ? '👑' : slot.tier === 'elite' ? '⚔️' : ''}
+              {slot.defeated ? '✓' : lost ? '✗' : slot.tier === 'boss' ? <Icon name="crown" /> : slot.tier === 'elite' ? <Icon name="attack" /> : ''}
             </span>
             <span class="sr-only">
               {i + 1}. {o?.name}: {slot.defeated ? 'beaten' : lost ? 'fell here' : 'not reached'}

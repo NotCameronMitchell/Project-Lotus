@@ -10,6 +10,7 @@ import { showCardDetail } from '../components/CardDetailSheet';
 import { ElementBadge } from '../components/ElementBadge';
 import { RelicInfo } from '../components/RelicChip';
 import { Button } from '../components/Button';
+import { Glyph, Icon } from '../components/icons';
 import { Sheet } from '../components/Sheet';
 import { TopBar } from '../components/TopBar';
 import { Segmented } from './parts/Segmented';
@@ -50,7 +51,7 @@ function LockNote({ unlock }: { unlock: string }) {
   return (
     <div class="lock-note">
       <span class="lock-note-icon" aria-hidden="true">
-        🔒
+        <Icon name="lock" />
       </span>
       <div>
         <div class="small">
@@ -94,7 +95,9 @@ const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef
         <CardFace card={def} size="md" width={width} compact onClick={open} onLongPress={open}>
           {locked && (
             <span class="codex-lock" aria-label={`Locked: ${u?.name ?? ''}`}>
-              <span class="codex-lock-icon">🔒</span>
+              <span class="codex-lock-icon">
+                <Icon name="lock" />
+              </span>
               <span class="codex-lock-name">{u?.name ?? 'Locked'}</span>
             </span>
           )}
@@ -136,7 +139,7 @@ function ChoiceRow<T extends string>({
             {name === 'rarity' && o.value !== 'all' && <span class={`card-gem gem-${o.value} filter-gem`} aria-hidden="true" />}
             {o.glyph && (
               <span class="filter-glyph" aria-hidden="true">
-                {o.glyph}
+                <Glyph g={o.glyph} />
               </span>
             )}
             {o.label}
@@ -337,7 +340,11 @@ function RelicRow({ relic, locked }: { relic: RelicDef; locked: boolean }) {
     >
       <div class="codex-relic-name">
         {relic.name}
-        {locked && <span class="badge">🔒 {u?.name ?? 'Locked'}</span>}
+        {locked && (
+          <span class="badge">
+            <Icon name="lock" /> {u?.name ?? 'Locked'}
+          </span>
+        )}
       </div>
       <RelicInfo relic={relic} />
       {locked && u && <div class="tiny faint codex-relic-lock">{u.condition}</div>}

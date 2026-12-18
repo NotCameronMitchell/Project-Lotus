@@ -218,6 +218,19 @@
   color: var(--stone-a);
 }
 
+/* Icons in the meta screens' lists. */
+.card-row-rite.is-windsown {
+  color: #9ee8da;
+}
+
+.card-row-rite.is-handsown {
+  color: #ffd27a;
+}
+
+.card-row-kws .icon + .icon {
+  margin-left: 0.12em;
+}
+
 /* A glyph that has no icon (relic and opponent emoji) keeps its emoji font. */
 .glyph-text {
   font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', var(--font);

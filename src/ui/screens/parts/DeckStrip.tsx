@@ -3,6 +3,7 @@ import { ELEMENT_INFO } from '../../../engine';
 import type { RunState } from '../../../engine';
 import { deckStripStats, pickSegmentsFit } from './deckStrip';
 import { useElementWidth } from './useSize';
+import { ElementIcon, Icon } from '../../components/icons';
 import { plural } from './deckInfo';
 
 export interface DeckStripProps {
@@ -101,11 +102,11 @@ export function DeckStrip({ run, progress, onOpen, countRef }: DeckStripProps) {
         <MiniCurve curve={s.curve} />
         <span class="strip-shrines" data-testid="strip-shrines" title="Shrines">
           <span class="strip-shrine-mark" aria-hidden="true">
-            ⛩
+            <Icon name="shrine" />
           </span>
           {s.shrines.map(({ e, n }) => (
             <span key={e} class={`strip-shrine el-text-${e}`}>
-              <span aria-hidden="true">{ELEMENT_INFO[e].glyph}</span>
+              <ElementIcon e={e} />
               {n}
               <span class="sr-only"> {ELEMENT_INFO[e].name}</span>
             </span>

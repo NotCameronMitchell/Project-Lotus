@@ -3,6 +3,7 @@ import { MAX_THORN, THORN_RULES, UNLOCKS, availableDifficulties, petalMultiplier
 import type { RunState } from '../../engine';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
+import { Icon, IconText } from '../components/icons';
 import { LotusEmblem } from '../components/LotusEmblem';
 import { ConfirmModal, Sheet } from '../components/Sheet';
 import { PetalCount } from '../components/TopBar';
@@ -78,9 +79,12 @@ export function HomeScreen() {
         <div class={`panel panel-tight home-summary anim-card-pop ${summary.won ? 'panel-glow' : ''}`}>
           <div class="row between">
             <div class="grow">
-              <div class="h3">{summary.won ? '🏆 The garden is yours!' : '🥀 The run has ended'}</div>
+              <div class="h3">
+                {summary.won ? <Icon name="cup" class="tint" /> : <Icon name="fallen" class="tint" />}{' '}
+                {summary.won ? 'The garden is yours!' : 'The run has ended'}
+              </div>
               <div class="small muted">
-                {summary.duelsWon} {summary.duelsWon === 1 ? 'duel' : 'duels'} won · +{summary.petalsEarned} 🪷
+                {summary.duelsWon} {summary.duelsWon === 1 ? 'duel' : 'duels'} won · +{summary.petalsEarned} <Icon name="lotus" class="tint" />
               </div>
               {summary.newUnlocks.length > 0 && (
                 <div class="small gold">
@@ -150,7 +154,7 @@ export function HomeScreen() {
           run ? (
             <>
               Your run ({runProgress(run)}) will end.
-              {run.petalsEarned > 0 ? ` You keep the ${run.petalsEarned} 🪷 earned so far.` : ''}
+              {run.petalsEarned > 0 ? <IconText text={` You keep the ${run.petalsEarned} 🪷 earned so far.`} tint /> : ''}
             </>
           ) : undefined
         }
@@ -179,7 +183,7 @@ export function HomeScreen() {
               actions.newRun(d);
             }}
           >
-            <span class="difficulty-level">{d === 0 ? '🌸' : d}</span>
+            <span class="difficulty-level">{d === 0 ? <Icon name="sprout" class="tint" /> : d}</span>
             <span class="grow">
               <span class="list-item-title">{d === 0 ? 'Gentle garden' : `Thorn ${d}`}</span>
               <span class="list-item-sub" style={{ display: 'block' }}>

@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import { CardFace } from '../../components/CardFace';
+import { Icon } from '../../components/icons';
 import { CARD_RATIO } from './offerLayout';
 
 export interface OfferPreviewProps {
@@ -23,7 +24,7 @@ export function OfferPreview({ id, width, onOpen, hint = 'Tap a card to see it h
     return (
       <div class="offer-preview is-empty" style={box} data-testid="offer-preview">
         <div class="offer-preview-hole">
-          <span aria-hidden="true">🪷</span>
+          <Icon name="lotus" class="tint" />
           <p class="small muted">{hint}</p>
         </div>
       </div>
