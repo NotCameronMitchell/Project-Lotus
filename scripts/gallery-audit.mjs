@@ -24,9 +24,10 @@
  * the keyword) and every Handsown rite wears its timing frame, and no Windsown frame looks
  * like a Handsown one at any size (AU-02); every Spur line renders as a cost chip (no raw
  * "Spur" line is left); no card face shows an emoji the icon set draws (AU-03); names stay
- * at 12 px or more on md and lg faces (11 px on compact faces, LR-12). It also reports the
- * art window's height range per size (the art-window sizes WP-11 and WP-13 read) and how
- * many faces took the full-art frame (LR-11).
+ * at 12 px or more on md and lg faces (11 px on compact faces, LR-12); a full-art picture
+ * reaches its art window's bottom (LR-11). It also reports the art window's height range per
+ * size (the art-window sizes WP-11 and WP-13 read) and how many faces took the full-art
+ * frame (LR-11).
  *
  * Env: AUDIT_VIEWPORTS=360x640,390x844,1280x900 (comma-separated), AUDIT_SIZES=sm,md,lg,
  * AUDIT_SHOTS=1 (save a full-page screenshot per run to screenshots/gallery-audit/),
@@ -234,7 +235,16 @@ async function auditFrames(page, size) {
           if (px < floor - 0.01) problems.push(`${id}: its name is ${px} px (floor ${floor} px)`);
         }
         // The art window (reported).
-        if (card.classList.contains('frame-full')) full++;
+        if (card.classList.contains('frame-full')) {
+          full++;
+          // LR-11: the full-art picture reaches the art window's bottom (its masked fade aside),
+          // also on a face that only CSS turns compact (P8 gate).
+          const pic = card.querySelector('.card-art-full')?.getBoundingClientRect();
+          const box = card.querySelector('.card-art')?.getBoundingClientRect();
+          if (pic && box && box.height > 0 && pic.bottom < box.bottom - 0.1 * box.height) {
+            problems.push(`${id}: the full-art picture ends ${Math.round(box.bottom - pic.bottom)} px above the art window's bottom`);
+          }
+        }
         const win = card.querySelector('.card-art-full') ?? card.querySelector('.card-art');
         if (win && cw > 0) art.push(win.getBoundingClientRect().height / cw);
       }

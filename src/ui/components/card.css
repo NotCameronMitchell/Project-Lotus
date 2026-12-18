@@ -1038,6 +1038,13 @@
     margin: 1.6cqw 3cqw 0;
   }
 
+  /* A face that only CSS turns compact (no known width: the dev gallery's md grid) may still
+     carry the full-art frame (LR-11). Its top box would end mid-window, so here the picture
+     fills the whole face and shows through the compact window. */
+  .card.card-md.can-compact .card-art-full {
+    height: 100%;
+  }
+
   .card-md.can-compact .card-summary {
     display: block;
     position: relative;
