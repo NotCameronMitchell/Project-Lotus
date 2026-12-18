@@ -1518,10 +1518,15 @@ export class Scenes extends DuelBots(SmokeBase) {
         const t = document.querySelector(`[data-testid="spirit"][data-uid="${u}"]`).getBoundingClientRect();
         return t.left < row.left - 1 || t.right > row.right + 1 || t.top < 0 || t.bottom > innerHeight || t.width < 40;
       });
-      return { n: d.combat.attackers.length, hidden: hidden.length, layout: field.dataset.layout, width: Math.round(document.querySelector(`[data-uid="${d.combat.attackers[0]}"]`).getBoundingClientRect().width) };
+      // AU-08: every spirit tile shows its rarity gem (the ::before of its body), not only mythics.
+      const noGem = [...document.querySelectorAll('[data-testid="spirit"]')]
+        .filter((t) => !/\brarity-(common|uncommon|rare|mythic)\b/.test(t.className) || getComputedStyle(t.querySelector('.spirit-body'), '::before').content === 'none')
+        .map((t) => t.dataset.uid);
+      return { n: d.combat.attackers.length, hidden: hidden.length, noGem, layout: field.dataset.layout, width: Math.round(document.querySelector(`[data-uid="${d.combat.attackers[0]}"]`).getBoundingClientRect().width) };
     });
     if (r.n !== 8) fail(`${this.tag}: ${r.n} attackers, expected 8`);
     if (r.hidden) fail(`${this.tag}: ${r.hidden} of 8 attackers are off screen while you block (layout ${r.layout})`);
+    if (r.noGem.length) fail(`${this.tag}: ${r.noGem.length} spirit tiles show no rarity gem (AU-08): ${r.noGem.join(', ')}`);
     await this.checkDuelBars(`8v8 blocks at ${this.tag}`);
     await this.shot('8v8-block');
     log(`  ${this.tag} 8v8: every attacker on screen while you block (layout ${r.layout}, ${r.width} px tiles)`);
