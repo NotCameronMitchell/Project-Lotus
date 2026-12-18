@@ -46,8 +46,8 @@ export function SpurPopover({ def, text, anchor, onSpur, onClose }: SpurPopoverP
         <Button variant="ghost" size="sm" onClick={onClose}>
           {BUTTON.close}
         </Button>
-        <Button variant="primary" size="sm" block onClick={onSpur} data-testid="spur-use">
-          <Icon name="spur" /> {BUTTON.spur}
+        <Button variant="primary" size="sm" block icon={<Icon name="spur" />} onClick={onSpur} data-testid="spur-use">
+          {BUTTON.spur}
         </Button>
       </div>
     </div>

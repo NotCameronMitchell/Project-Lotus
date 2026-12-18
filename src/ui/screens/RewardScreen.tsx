@@ -432,7 +432,9 @@ export function RewardScreen() {
     footer = (
       <div class="row gap-sm reward-card-actions">
         <Button variant="ghost" onClick={skipCard} disabled={revealing} data-testid="reward-skip">
-          Skip (+{skipBonus} <Icon name="lotus" />)
+          <span>
+            Skip (+{skipBonus} <Icon name="lotus" />)
+          </span>
         </Button>
         <Button
           variant="primary"

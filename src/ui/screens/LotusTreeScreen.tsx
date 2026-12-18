@@ -56,7 +56,9 @@ function UpgradeNode({ def, meta }: { def: UpgradeDef; meta: MetaState }) {
             data-testid={`buy-${def.id}`}
             aria-label={`${level === 0 ? 'Grow' : 'Grow further'}: ${def.name} for ${cost} petals`}
           >
-            {level === 0 ? 'Grow' : `Level ${level + 1}`} · {cost} <Icon name="lotus" />
+            <span>
+              {level === 0 ? 'Grow' : `Level ${level + 1}`} · {cost} <Icon name="lotus" />
+            </span>
           </Button>
         )}
         {!maxed && !affordable && <div class="tiny faint tree-need">Needs {cost - meta.petals} more <Icon name="lotus" class="tint" /></div>}

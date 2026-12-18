@@ -24,7 +24,9 @@ export function OfferPreview({ id, width, onOpen, hint = 'Tap a card to see it h
     return (
       <div class="offer-preview is-empty" style={box} data-testid="offer-preview">
         <div class="offer-preview-hole">
-          <Icon name="lotus" class="tint" />
+          <span aria-hidden="true">
+            <Icon name="lotus" class="tint" />
+          </span>
           <p class="small muted">{hint}</p>
         </div>
       </div>
