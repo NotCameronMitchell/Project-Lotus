@@ -1354,7 +1354,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     // The Glimpse (FC-02): marks inside the tiles, at least 12 px; your life −2 (the Swan).
     // PF-01: it is worked out after the frame that changed the blocks has painted.
     await page
-      .waitForFunction((b) => [...document.querySelectorAll(`[data-uid="${b}"] [data-testid="glimpse-mark"]`)].some((m) => m.textContent === '🥀'), bison, { timeout: 3_000 })
+      .waitForFunction((b) => [...document.querySelectorAll(`[data-uid="${b}"] [data-testid="glimpse-mark"]`)].some((m) => m.querySelector('[data-icon="fallen"]')), bison, { timeout: 3_000 })
       .catch(() => {});
     const marks = await page.evaluate(() =>
       [...document.querySelectorAll('[data-testid="glimpse-mark"]')].map((m) => {
@@ -1362,7 +1362,9 @@ export class Scenes extends DuelBots(SmokeBase) {
         const r = m.getBoundingClientRect();
         return {
           uid: m.closest('[data-testid="spirit"]').dataset.uid,
+          // AU-03: the mark's glyph is an icon (🥀 is the `fallen` icon).
           text: m.textContent,
+          icon: m.querySelector('[data-icon]')?.getAttribute('data-icon') ?? null,
           px: parseFloat(getComputedStyle(m).fontSize),
           inside: r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.top >= t.top - 0.5 && r.bottom <= t.bottom + 0.5,
         };
@@ -1375,7 +1377,7 @@ export class Scenes extends DuelBots(SmokeBase) {
       if (m.px < 12) fail(`${this.tag}: a Glimpse mark is ${m.px} px (12 px floor)`);
       if (!m.inside) fail(`${this.tag}: a Glimpse mark sticks out of its tile (LR-10)`);
     }
-    if (!marks.some((m) => m.uid === bison && m.text === '🥀')) fail(`${this.tag}: the Glimpse doesn't show the Bison falling: ${JSON.stringify(marks)}`);
+    if (!marks.some((m) => m.uid === bison && m.icon === 'fallen')) fail(`${this.tag}: the Glimpse doesn't show the Bison falling: ${JSON.stringify(marks)}`);
     if (life.trim() !== '−2') fail(`${this.tag}: your life chip reads "${life}", expected −2`);
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const glimpseHint = await this.phaseText();
@@ -1406,7 +1408,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     const d = await this.duel();
     const declared = Object.entries(d.combat?.blocks ?? {}).filter(([, a]) => a === bison).length;
     if (d.combat && declared !== 2) fail(`${this.tag}: the declared Thicket holds ${declared} blockers`);
-    log(`  ${this.tag} Thicket: "${chipText}", fan of 2, illegal join "${toast}", ${marks.length} Glimpse marks (${marks.map((m) => m.text).join(' ')}), life −2`);
+    log(`  ${this.tag} Thicket: "${chipText}", fan of 2, illegal join "${toast}", ${marks.length} Glimpse marks (${marks.map((m) => m.icon ?? m.text).join(' ')}), life −2`);
   }
 
   /**
@@ -1456,7 +1458,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (n !== 5) fail(`${this.tag}: the Rake sheet has ${n} blocker rows, expected 5`);
     const texts = await rows.allInnerTexts();
     if (!texts.every((t) => /needs \d/.test(t))) fail(`${this.tag}: a Rake row has no "needs N": ${JSON.stringify(texts)}`);
-    const nettles = texts.filter((t) => t.includes('🌵')).length;
+    // AU-03: the Nettle warning carries the nettle icon (it was 🌵).
+    const nettles = await rows.evaluateAll((els) => els.filter((el) => el.querySelector('[data-icon="nettle"]')).length);
     if (nettles !== 2) fail(`${this.tag}: ${nettles} Rake rows warn of Nettle, expected 2`);
     const player = this.byTestId('rake-player');
     if ((await player.getAttribute('aria-disabled')) !== 'true') fail(`${this.tag}: the → Old Ruo row is enabled before every blocker has lethal`);
@@ -1498,7 +1501,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     const d = await this.duel();
     const rake = d.combat?.rake?.[wyrm];
     if (!rake) fail(`${this.tag}: Confirm sent no Rake (combat.rake ${JSON.stringify(d.combat?.rake)})`);
-    log(`  ${this.tag} Rake: planned → Attack ×1 → Brink; ${n} rows (${nettles} 🌵), → Old Ruo locked, split ${split.join('/')} sent${body.scrolls ? ', body scrolls' : ''}`);
+    log(`  ${this.tag} Rake: planned → Attack ×1 → Brink; ${n} rows (${nettles} with the nettle icon), → Old Ruo locked, split ${split.join('/')} sent${body.scrolls ? ', body scrolls' : ''}`);
   }
 
   /** LR-03: an 8v8 board at 360×640; he attacks with all eight and every attacker shows. */
@@ -2317,6 +2320,7 @@ export class Scenes extends DuelBots(SmokeBase) {
         shown: document.querySelector('[data-testid="enemy-life"]')?.textContent.replace(/[^\d-]+/g, ''),
         continues: conts.length,
         result: document.querySelector('[data-testid="duel-result"]')?.innerText.replace(/\s+/g, ' ').trim(),
+        petalIcons: [...document.querySelectorAll('[data-testid="duel-result"] [data-icon]')].map((i) => i.getAttribute('data-icon')),
       };
     });
     if (end.shown !== '0') fail(`${this.tag}: at ${end.engine} life his counter shows "${end.shown}", expected 0 (AF-08)`);
@@ -2324,8 +2328,10 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (!/Turns/.test(end.result ?? '') || !/Damage dealt 3/.test(end.result ?? '') || !/Cards played 1/.test(end.result ?? '') || !/Best play Cinder Arrow/.test(end.result ?? '')) {
       fail(`${this.tag}: the result card reads "${end.result}" (AF-09: turns, damage dealt, cards played, best play)`);
     }
-    // 0b: petals are 🪷 (🌸 is Bloom).
-    if (/Petals/.test(end.result ?? '') && !/Petals \+\d+ 🪷/.test(end.result ?? '')) fail(`${this.tag}: the result card's petals read "${end.result}" (0b: 🪷)`);
+    // 0b: petals are 🪷 (🌸 is Bloom); AU-03 draws it as the lotus icon.
+    if (/Petals/.test(end.result ?? '') && (!/Petals \+\d+/.test(end.result ?? '') || !end.petalIcons.includes('lotus') || end.petalIcons.includes('bloom'))) {
+      fail(`${this.tag}: the result card's petals read "${end.result}" with icons ${end.petalIcons.join(', ')} (0b: the lotus)`);
+    }
     await this.checkDuelText(`the result card at ${this.tag}`);
     await this.shot('result-card');
 
