@@ -32,7 +32,7 @@ describe('fitKey', () => {
 describe('stepFit', () => {
   it('steps while the text overflows, marks cut at the last level, then settles', () => {
     let s = fit.startFit('a|md|110|', true);
-    expect(s).toEqual({ key: 'a|md|110|', steps: 0, dots: false, cut: false, settled: false, grow: 0, growSteps: 0, growLocked: false, full: false });
+    expect(s).toEqual({ key: 'a|md|110|', steps: 0, dots: false, cut: false, settled: false, grow: 0, full: false });
     s = fit.stepFit(s, 2, laidOut(true), true);
     expect(s).toMatchObject({ steps: 1, cut: false, settled: false });
     // At the last level an overflow can't step: the box is cut (fades out), then it settles.
@@ -59,36 +59,24 @@ describe('stepFit', () => {
 describe('LR-11: the text-adaptive frame', () => {
   const fits = (slack: number, oneLine = false) => ({ laidOut: true, over: false, typeOver: false, slack, oneLine });
 
-  it('a fitting face gives its spare height to the art, re-measures, then settles with the growth', () => {
-    let s = fit.startFit('g|md|150|', true);
-    s = fit.stepFit(s, 0, fits(37.6), true);
-    expect(s).toMatchObject({ grow: 37, growSteps: 1, settled: false });
-    // After the growth the box is snug: nothing more to give.
-    s = fit.stepFit(s, 0, fits(0.4), true);
+  it('a fitting face gives its spare height to the art and settles in the same reading', () => {
+    const s = fit.stepFit(fit.startFit('g|md|150|', true), 0, fits(37.6), true);
     expect(s).toMatchObject({ grow: 37, settled: true });
+    expect(fit.fitStats().measured).toBe(1);
     // Measured once per card, size and width: a remount starts grown and settled.
     expect(fit.startFit('g|md|150|', true)).toMatchObject({ grow: 37, settled: true });
   });
 
+  it('a face that steps denser grows only from the reading where its text fits', () => {
+    let s = fit.startFit('i|md|150|', true);
+    s = fit.stepFit(s, 0, { laidOut: true, over: true, typeOver: false, slack: 0 }, true);
+    expect(s).toMatchObject({ steps: 1, grow: 0, settled: false });
+    s = fit.stepFit(s, 1, fits(9.9), true);
+    expect(s).toMatchObject({ steps: 1, grow: 9, settled: true });
+  });
+
   it('a sliver of spare height (under GROW_MIN_PX) is left alone', () => {
     const s = fit.stepFit(fit.startFit('h|md|150|', true), 0, fits(fit.GROW_MIN_PX - 1), true);
-    expect(s).toMatchObject({ grow: 0, growSteps: 0, settled: true });
-  });
-
-  it('growth stops after two steps', () => {
-    let s = fit.startFit('i|md|150|', true);
-    s = fit.stepFit(s, 0, fits(20), true);
-    s = fit.stepFit(s, 0, fits(10), true);
-    expect(s).toMatchObject({ grow: 30, growSteps: 2, settled: false });
-    s = fit.stepFit(s, 0, fits(10), true);
-    expect(s).toMatchObject({ grow: 30, settled: true });
-  });
-
-  it('a grown face that overflows drops the growth for good before any denser step', () => {
-    let s = fit.stepFit(fit.startFit('j|md|150|', true), 0, fits(12), true);
-    s = fit.stepFit(s, 0, { laidOut: true, over: true, typeOver: false }, true);
-    expect(s).toMatchObject({ grow: 0, growLocked: true, steps: 0, settled: false });
-    s = fit.stepFit(s, 0, fits(12), true);
     expect(s).toMatchObject({ grow: 0, settled: true });
   });
 
@@ -127,7 +115,7 @@ describe('the session cache', () => {
     expect(s).toMatchObject({ steps: 1, settled: true });
     expect(fit.fitStats()).toEqual({ measured: 2, cached: 1 });
     // A remount (the Herbarium opened again) starts settled at the measured level.
-    expect(fit.startFit('d|md|114|', true)).toEqual({ key: 'd|md|114|', steps: 1, dots: false, cut: false, settled: true, grow: 0, growSteps: 0, growLocked: false, full: false });
+    expect(fit.startFit('d|md|114|', true)).toEqual({ key: 'd|md|114|', steps: 1, dots: false, cut: false, settled: true, grow: 0, full: false });
     // Another width is another fit.
     expect(fit.startFit('d|md|150|', true).settled).toBe(false);
   });

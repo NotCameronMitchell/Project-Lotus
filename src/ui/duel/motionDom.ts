@@ -19,11 +19,11 @@ import type { RefObject } from 'preact';
 import { addTrauma, CALM_CROSSFADE_MS, decayTrauma, EASE, shakeAmplitude } from '../feel';
 import { beforePaint } from '../components/beforePaint';
 import { iconMarkup } from '../components/icons';
+import { lungeVector, WINDUP_PX } from './choreo';
+import type { CounterFx, DrawFx, FxState, GhostFx, LungeFx } from './fx';
 
 /** The card back's lotus (AU-03), built once. */
 const LOTUS_MARK = iconMarkup('lotus');
-import { lungeVector, WINDUP_PX } from './choreo';
-import type { CounterFx, DrawFx, FxState, GhostFx, LungeFx } from './fx';
 
 type Point = { x: number; y: number; h: number };
 
