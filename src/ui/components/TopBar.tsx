@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { withPress } from '../feel/press';
 import { useStore } from '../store';
+import { Icon } from './icons';
 
 export interface TopBarProps {
   title?: ComponentChildren;
@@ -14,7 +15,7 @@ export interface TopBarProps {
   class?: string;
 }
 
-/** Sticky screen header: back button, centered title, petal count 🪷. Respects the top safe area. */
+/** Sticky screen header: back button, centered title, petal count. Respects the top safe area. */
 export function TopBar({ title, onBack, backLabel = 'Back', petals, right, class: cls }: TopBarProps) {
   const banked = useStore((s) => s.meta.petals);
   const shown = petals === false ? null : (petals ?? banked);
@@ -36,12 +37,12 @@ export function TopBar({ title, onBack, backLabel = 'Back', petals, right, class
   );
 }
 
-/** "🪷 123" pill. */
+/** The petal count pill (the lotus icon and the number). */
 export function PetalCount({ value, class: cls }: { value: number; class?: string }) {
   return (
     <span class={`petals ${cls ?? ''}`} title="Petals" aria-label={`${value} petals`}>
       <span class="petals-glyph" aria-hidden="true">
-        🪷
+        <Icon name="lotus" />
       </span>
       <span class="petals-value">{value}</span>
     </span>

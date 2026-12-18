@@ -6,6 +6,7 @@ import { CardFace } from './CardFace';
 import { ElementBadge } from './ElementBadge';
 import { KeywordGlossary } from './KeywordChips';
 import { Sheet } from './Sheet';
+import { Icon, IconText } from './icons';
 import { STATIC } from '../duel/copy';
 
 export interface CardDetailOptions {
@@ -226,7 +227,9 @@ export function CardDetailSheet({ card, open, onClose, actions, spur, ...options
   const def = card === null ? undefined : typeof card === 'string' ? lookup(card) : card;
   const footer = spur ? (
     <div class="detail-spur" data-testid="detail-spur">
-      <div class="detail-spur-text small">{spur.text}</div>
+      <div class="detail-spur-text small">
+        <IconText text={spur.text} />
+      </div>
       <button
         type="button"
         class="btn btn-primary btn-md btn-block"
@@ -236,7 +239,7 @@ export function CardDetailSheet({ card, open, onClose, actions, spur, ...options
           spur.onSpur();
         }}
       >
-        ✴️ {spur.label}
+        <Icon name="spur" /> {spur.label}
       </button>
       {actions}
     </div>
