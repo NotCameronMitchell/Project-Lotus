@@ -17,6 +17,7 @@ import { getCardDef } from '../../engine';
 import type { CardInstance } from '../../engine';
 import { CardFace } from '../components/CardFace';
 import { CostPips } from '../components/CostPips';
+import { Glyph, Icon } from '../components/icons';
 import { BudIcon } from './BudChip';
 import { REASON_GLYPH, REASON_LABEL } from './copy';
 import { useNoScrollWhileDragging } from './drag';
@@ -205,7 +206,11 @@ const HandSlot = memo(function HandSlot(p: HandSlotProps) {
       {p.strip ? (
         <span class={`hand-tab is-strip ${p.wide ? 'is-wide' : ''} ${p.reason ? 'has-reason' : ''}`} style={{ width: `${p.stripW}px` }} data-testid="hand-tab" aria-hidden="true">
           <CostPips cost={def.cost} size="sm" showZero={def.type !== 'shrine'} class="hand-tab-pips" />
-          {p.windsown && <span class="hand-tab-glyph">🌬️</span>}
+          {p.windsown && (
+            <span class="hand-tab-glyph">
+              <Icon name="windsown" class="tint" />
+            </span>
+          )}
           <span class="hand-name" data-testid="hand-name">
             {def.name}
           </span>
@@ -219,12 +224,12 @@ const HandSlot = memo(function HandSlot(p: HandSlotProps) {
       )}
       {p.windsown && !p.strip && (
         <span class="hand-windsown" aria-hidden="true" title="Windsown">
-          🌬️
+          <Icon name="windsown" class="tint" />
         </span>
       )}
       {p.reason && (
         <span class={`hand-reason reason-${p.reason}`} title={REASON_LABEL[p.reason]} aria-label={REASON_LABEL[p.reason]} data-testid="hand-reason">
-          {p.reason === 'budFull' ? <BudIcon size={12} /> : REASON_GLYPH[p.reason]}
+          {p.reason === 'budFull' ? <BudIcon size={12} /> : <Glyph g={REASON_GLYPH[p.reason]} />}
         </span>
       )}
     </div>

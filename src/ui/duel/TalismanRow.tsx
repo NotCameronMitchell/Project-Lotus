@@ -9,6 +9,7 @@ import type { PlayerId, TalismanInPlay } from '../../engine';
 import { CardArt } from '../art/CardArt';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { elementClasses } from '../components/elements';
+import { Glyph, Icon, IconText } from '../components/icons';
 import { useLongPress } from '../components/useLongPress';
 import { SpurGemButton } from './Field';
 import type { MarkFx } from './fx';
@@ -52,12 +53,12 @@ function TalismanChip({ t, mark, badge, compact, gem, onGem, onOpen, paying }: C
       {!compact && <span class="talisman-name">{def.name}</span>}
       {badge && (
         <span class="spirit-badge talisman-badge" data-testid="notice-badge" style={{ '--fx-delay': `${badge.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
-          {badge.icon}
+          <Glyph g={badge.icon ?? ''} />
         </span>
       )}
       {makes && (
         <span class={`talisman-makes ${makes === '✨' ? 'is-any' : ''}`} aria-hidden="true">
-          {makes}
+          <IconText text={makes} />
         </span>
       )}
     </button>
@@ -82,7 +83,7 @@ export function TalismanRow({ owner, talismans, marks, gems, onGem, onOpen, payi
   return (
     <div class={`talisman-row talisman-row-${owner}`} data-testid={`talismans-${owner}`}>
       <span class="talisman-row-mark" aria-hidden="true" title="Talismans">
-        ◈
+        <Icon name="talisman" />
       </span>
       <div class="talisman-chips">
         {talismans.map((t) => (

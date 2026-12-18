@@ -65,22 +65,31 @@
   background: var(--card-frame);
 }
 
-/* corner filigree on the frame */
+/* Corner filigree on the frame. The filigree is a mask, so each rarity paints its own metal
+   through it (AU-04: --corner, --corner-size, set under "Rarity frames" below). */
 .card::before {
   content: '';
   position: absolute;
   inset: calc(var(--cw) * 0.009);
   z-index: 2;
   pointer-events: none;
-  background-image: var(--filigree-tl), var(--filigree-tr), var(--filigree-bl), var(--filigree-br);
-  background-position:
+  background: var(--corner, linear-gradient(135deg, #fff8dc, #f1dfae 60%, #c9b07a));
+  -webkit-mask-image: var(--filigree-tl), var(--filigree-tr), var(--filigree-bl), var(--filigree-br);
+  mask-image: var(--filigree-tl), var(--filigree-tr), var(--filigree-bl), var(--filigree-br);
+  -webkit-mask-position:
     top left,
     top right,
     bottom left,
     bottom right;
-  background-size: calc(var(--cw) * 0.15) calc(var(--cw) * 0.15);
-  background-repeat: no-repeat;
-  filter: drop-shadow(0 calc(var(--cw) * 0.003) calc(var(--cw) * 0.003) rgba(0, 0, 0, 0.5));
+  mask-position:
+    top left,
+    top right,
+    bottom left,
+    bottom right;
+  -webkit-mask-size: var(--corner-size, calc(var(--cw) * 0.15)) var(--corner-size, calc(var(--cw) * 0.15));
+  mask-size: var(--corner-size, calc(var(--cw) * 0.15)) var(--corner-size, calc(var(--cw) * 0.15));
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 
 .card-back::before,
@@ -335,7 +344,7 @@
 .card-art {
   position: relative;
   flex: 0 0 auto;
-  height: 49cqw;
+  height: calc(49cqw + var(--art-grow, 0px));
   margin: 1.4cqw 3.2cqw 0;
   border-radius: 1.6cqw;
   overflow: hidden;
@@ -536,7 +545,7 @@
 }
 
 .card-lg .card-art {
-  height: 53cqw;
+  height: calc(53cqw + var(--art-grow, 0px));
 }
 
 .card-lg .card-text {
@@ -564,11 +573,11 @@
 /* Long rules on a narrow card (measured in CardFace, plan LR-13): after the flavour
    and the denser text, a shorter illustration window gives the rules room. */
 .card.art-short .card-art {
-  height: 38cqw;
+  height: calc(38cqw + var(--art-grow, 0px));
 }
 
 .card.art-shorter .card-art {
-  height: 25cqw;
+  height: calc(25cqw + var(--art-grow, 0px));
 }
 
 /* long rules text: a smaller font on md cards, so narrow ones (draft at 360px, Codex) show it all */
@@ -622,7 +631,16 @@
 }
 
 .card-kw .kw-glyph {
-  font-size: 0.95em;
+  width: 1.32em;
+  height: 1.32em;
+  font-size: 1em;
+  color: #fff1c2;
+  background: color-mix(in srgb, var(--ink) 88%, transparent);
+}
+
+.card-kw .kw-glyph .icon {
+  width: 0.95em;
+  height: 0.95em;
 }
 
 .card-flavor {
@@ -630,7 +648,7 @@
   margin: 2.4cqw 0 0;
   padding-top: 2cqw;
   font-style: italic;
-  font-family: var(--font-display);
+  font-family: var(--font-serif);
   color: color-mix(in srgb, var(--ink) 72%, #f6eedb);
   font-size: 0.92em;
   line-height: 1.22;
@@ -687,7 +705,9 @@
   font-size: max(11px, 8.4cqw);
   font-size: round(down, max(11px, 8.4cqw), 0.5px);
   line-height: 1.1;
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-num);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-kerning: none;
   color: #fff;
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.8);
 }
@@ -740,7 +760,7 @@
   border: 1px solid rgba(255, 255, 255, 0.5);
   background: #2c2152;
   color: #fff;
-  font: italic 800 14px/1 var(--font-display);
+  font: italic 800 14px/1 var(--font-serif);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -771,7 +791,7 @@
 
 .card-sm::before {
   inset: calc(var(--cw) * 0.006);
-  background-size: calc(var(--cw) * 0.22) calc(var(--cw) * 0.22);
+  --corner-size: calc(var(--cw) * 0.22);
 }
 
 .card-sm .card-inner {
@@ -821,9 +841,25 @@
   border-radius: 6px;
   background: rgba(10, 6, 22, 0.6);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
-  font-size: max(9px, 13cqw);
-  font-size: round(down, max(9px, 13cqw), 0.5px);
+  font-size: max(10px, 14cqw);
+  font-size: round(down, max(10px, 14cqw), 0.5px);
   line-height: 1.1;
+  color: #fff1c2;
+}
+
+.card-kw-mini .icon {
+  display: block;
+  margin: 1px;
+}
+
+/* A Windsown spirit's seed on the sm face (AU-02): the Windsown disc's colours. */
+.card-seed-mark {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #0f4a44;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #d6f6ef 45%, #7fd3c4);
+  box-shadow: 0 0 0 1px rgba(15, 74, 68, 0.45);
 }
 
 .card-sm .card-name {
@@ -838,7 +874,9 @@
   justify-content: center;
   padding: 0 3cqw 1cqw;
   text-align: center;
-  font-family: var(--font-display);
+  /* AU-06: the display face starts at md. The sm plaque (8 to 10.5 px) keeps the narrower
+     serif, so every name still fits in two lines. */
+  font-family: var(--font-serif);
   font-size: max(10px, 14.6cqw);
   font-size: round(down, max(10px, 14.6cqw), 0.5px);
   line-height: 1.05;
@@ -868,17 +906,46 @@
   line-height: 1.15;
 }
 
+/* The sm corner disc (AU-02): a dandelion seed for Windsown rites, the sun for Handsown
+   rites, the charm for talismans. Spirits show their P/T here instead. */
 .card-type-mark {
   position: absolute;
-  right: 5cqw;
-  bottom: calc(26% + 3cqw);
+  right: 3cqw;
+  bottom: calc(26% + 2.5cqw);
   z-index: 1;
-  font-size: max(10px, 15cqw);
-  font-size: round(down, max(10px, 15cqw), 0.5px);
-  color: var(--gold);
-  text-shadow:
-    0 0 4px rgba(0, 0, 0, 0.9),
-    0 0 8px rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max(16px, 24cqw);
+  height: max(16px, 24cqw);
+  border-radius: 50%;
+  font-size: max(11px, 16cqw);
+  font-size: round(down, max(11px, 16cqw), 0.5px);
+  color: #2a1a10;
+  background: linear-gradient(160deg, #fff4cf, #d8b46a);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+    0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.card-type-mark .icon {
+  display: block;
+}
+
+.card-type-mark.mark-windsown {
+  color: #0f4a44;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #d6f6ef 45%, #7fd3c4);
+}
+
+.card-type-mark.mark-handsown {
+  color: #5a2e08;
+  background: radial-gradient(circle at 35% 30%, #fff8d8, #ffd36b 50%, #e0902a);
+}
+
+.card-type-mark.mark-talisman {
+  color: #f3e8ff;
+  background: radial-gradient(circle at 35% 30%, #c9a8ff, #7a52c8 55%, #3d2470);
 }
 
 .card-sm .card-count {
@@ -919,8 +986,10 @@
 
 .card-back-mark {
   position: relative;
+  display: flex;
   font-size: 36cqw;
   font-size: round(down, 36cqw, 0.5px);
+  color: #ffd2ec;
   opacity: 0.9;
   filter: drop-shadow(0 0 6px rgba(246, 165, 214, 0.7));
 }
@@ -1014,11 +1083,22 @@
   }
 
   .card-md.can-compact .card-kw-icon {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     min-width: 17px;
-    font-size: 13px;
-    line-height: 1.25;
-    text-align: center;
+    height: 17px;
+    font-size: 14px;
+    line-height: 1;
+    color: #fff1c2;
+  }
+
+  .card-md.can-compact .card-kw-icon.is-windsown {
+    color: #bff5ea;
+  }
+
+  .card-md.can-compact .card-kw-icon.is-handsown {
+    color: #ffd27a;
   }
 
   .card-md.can-compact .card-kw-more {
@@ -1061,30 +1141,24 @@
    then denser lines at 11 px, then a shorter illustration window.
    ========================================================================== */
 @container (min-width: 139.41px) {
-  .card.card-md .card-head .card-name {
-    font-size: max(11.5px, 7.8cqw);
-    font-size: round(down, max(11.5px, 7.8cqw), 0.5px);
-  }
-
-  .card.card-md.name-long .card-head .card-name {
-    font-size: max(11px, 7cqw);
-    font-size: round(down, max(11px, 7cqw), 0.5px);
-  }
-
+  /* AU-06: names in the display face, 12 px or more (a 24-letter name takes two lines) */
+  .card.card-md .card-head .card-name,
+  .card.card-md.name-long .card-head .card-name,
   .card.card-md.name-xl .card-head .card-name {
-    font-size: max(11px, 6.4cqw);
-    font-size: round(down, max(11px, 6.4cqw), 0.5px);
+    font-size: max(12px, 7.8cqw);
+    font-size: round(down, max(12px, 7.8cqw), 0.5px);
+    letter-spacing: 0;
   }
 
   .card.card-lg .card-head .card-name {
-    font-size: max(11.5px, 7.2cqw);
-    font-size: round(down, max(11.5px, 7.2cqw), 0.5px);
+    font-size: max(12px, 7.2cqw);
+    font-size: round(down, max(12px, 7.2cqw), 0.5px);
   }
 
   .card.card-lg.name-long .card-head .card-name,
   .card.card-lg.name-xl .card-head .card-name {
-    font-size: max(11px, 6.5cqw);
-    font-size: round(down, max(11px, 6.5cqw), 0.5px);
+    font-size: max(12px, 6.5cqw);
+    font-size: round(down, max(12px, 6.5cqw), 0.5px);
   }
 
   .card.card-md .card-typeline {
@@ -1138,10 +1212,369 @@
   }
 
   .card.card-md.art-short .card-art {
-    height: 30cqw;
+    height: calc(30cqw + var(--art-grow, 0px));
   }
 
   .card.card-md.art-shorter .card-art {
-    height: 15cqw;
+    height: calc(15cqw + var(--art-grow, 0px));
   }
+}
+
+/* ==========================================================================
+   Rarity frames (AU-04). The element stays the frame's colour; rarity sets
+   its finish and its corner metal:
+   - common: lacquered wood (a grain under the lacquer), bronze corners;
+   - uncommon: silver corners and trim;
+   - rare: gold leaf on the frame, gold corners and a glint on the top-right one;
+   - mythic: the lotus crest on the top edge (.card-crest), pearl corners and the
+     iridescent border above.
+   sm tiles also show a rarity notch in the bottom-left corner (.card-notch).
+   ========================================================================== */
+.card.rarity-common {
+  --corner: linear-gradient(135deg, #f0cf9a 0%, #b07a42 45%, #6b4220 80%, #c89558 100%);
+  --corner-size: calc(var(--cw) * 0.13);
+  --card-frame:
+    repeating-linear-gradient(91deg, rgba(60, 30, 8, 0.2) 0 calc(var(--cw) * 0.004), transparent calc(var(--cw) * 0.004) calc(var(--cw) * 0.019)),
+    repeating-linear-gradient(87deg, rgba(255, 228, 180, 0.1) 0 calc(var(--cw) * 0.003), transparent calc(var(--cw) * 0.003) calc(var(--cw) * 0.031)),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 30%, rgba(0, 0, 0, 0) 60%, rgba(0, 0, 0, 0.45)),
+    linear-gradient(180deg, rgba(120, 70, 28, 0.32), rgba(70, 36, 10, 0.4)),
+    var(--el-fill, linear-gradient(160deg, var(--none-a), var(--none-b)));
+}
+
+.card.rarity-uncommon {
+  --corner: linear-gradient(135deg, #ffffff 0%, #d3dde6 35%, #8796a4 65%, #eef3f7 100%);
+  --corner-size: calc(var(--cw) * 0.16);
+  --trim: rgba(226, 236, 246, 0.9);
+}
+
+.card.rarity-rare {
+  --corner: linear-gradient(135deg, #fff6c8 0%, #f4c24a 38%, #a8701a 70%, #ffe089 100%);
+  --corner-size: calc(var(--cw) * 0.17);
+  --card-frame:
+    radial-gradient(circle at 18% 22%, rgba(255, 236, 160, 0.35) 0 0.6%, transparent 0.9%),
+    radial-gradient(circle at 76% 64%, rgba(255, 236, 160, 0.3) 0 0.5%, transparent 0.8%),
+    linear-gradient(115deg, rgba(255, 220, 120, 0.34), rgba(255, 196, 80, 0.06) 35%, rgba(255, 220, 120, 0.22) 60%, rgba(160, 100, 20, 0.28)),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.07) 0 calc(var(--cw) * 0.006), transparent calc(var(--cw) * 0.006) calc(var(--cw) * 0.022)),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 32%, rgba(0, 0, 0, 0) 62%, rgba(0, 0, 0, 0.42)),
+    var(--el-fill, linear-gradient(160deg, var(--none-a), var(--none-b)));
+}
+
+/* the glint: a four-point star on the top-right corner that twinkles now and then */
+.card.rarity-rare::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--cw) * -0.03);
+  right: calc(var(--cw) * -0.03);
+  z-index: 3;
+  width: calc(var(--cw) * 0.13);
+  height: calc(var(--cw) * 0.13);
+  pointer-events: none;
+  background: radial-gradient(circle, #fffef4 0 12%, rgba(255, 244, 200, 0.85) 18%, rgba(255, 230, 150, 0) 60%);
+  clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
+  transform-origin: 50% 50%;
+  animation: rare-glint calc(6400ms * var(--anim) + 3200ms) ease-in-out infinite;
+}
+
+.card-sm.rarity-rare::after {
+  width: calc(var(--cw) * 0.2);
+  height: calc(var(--cw) * 0.2);
+}
+
+@keyframes rare-glint {
+  0%,
+  70%,
+  100% {
+    transform: scale(0.55) rotate(0deg);
+    opacity: 0.55;
+  }
+  80% {
+    transform: scale(1.15) rotate(45deg);
+    opacity: 1;
+  }
+  90% {
+    transform: scale(0.7) rotate(90deg);
+    opacity: 0.7;
+  }
+}
+
+:root.calm-motion .card.rarity-rare::after {
+  animation: none;
+  transform: none;
+  opacity: 0.9;
+}
+
+.card.rarity-mythic {
+  --corner: linear-gradient(135deg, #ffffff 0%, #ffd3ec 30%, #bfe9ff 55%, #fff1b8 80%, #ffffff 100%);
+  --corner-size: calc(var(--cw) * 0.17);
+}
+
+/* the lotus crest: a pearl lotus silhouette on the frame's top edge */
+.card-crest {
+  position: absolute;
+  top: calc(var(--cw) * -0.035);
+  left: 50%;
+  z-index: 5;
+  width: calc(var(--cw) * 0.3);
+  height: calc(var(--cw) * 0.12);
+  transform: translateX(-50%);
+  pointer-events: none;
+  filter: drop-shadow(0 calc(var(--cw) * 0.006) calc(var(--cw) * 0.01) rgba(0, 0, 0, 0.6));
+}
+
+.card-crest svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: #fff3fa;
+  stroke: #c9842e;
+  stroke-width: 0.9;
+  stroke-linejoin: round;
+}
+
+/* the sm rarity notch (bottom-left corner) */
+.card-notch {
+  display: none;
+}
+
+.card-sm .card-notch {
+  display: block;
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 17cqw;
+  height: 17cqw;
+  border-bottom-left-radius: calc(var(--cw) * 0.08);
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
+  background: linear-gradient(45deg, #6b4220, #c89558);
+  pointer-events: none;
+}
+
+.card-sm.rarity-uncommon .card-notch {
+  background: linear-gradient(45deg, #7f8e9c, #f3f7fa);
+}
+
+.card-sm.rarity-rare .card-notch {
+  background: linear-gradient(45deg, #a8701a, #ffe089);
+}
+
+.card-sm.rarity-mythic .card-notch {
+  background: conic-gradient(from 200deg at 30% 70%, #ff6a3a, #ffd36a, #7dffc4, #6ad8ff, #c08bff, #ff8bd0, #ff6a3a);
+}
+
+/* ==========================================================================
+   Timing frames (AU-02). A Windsown card (a rite, or a spirit with the
+   keyword) has a leaf-shaped type bar in an airy green with a dandelion-seed
+   medallion on its corner; a Handsown rite has a flat square bar in warm
+   ochre with the sun. sm tiles show the same seed or sun as a corner disc
+   (.card-type-mark) and a coloured edge on the name plaque; a compact face
+   shows it first among its icons and as a stripe on the summary line.
+   ========================================================================== */
+.card-typeline[data-timing] {
+  justify-content: flex-start;
+  padding-left: 1.2cqw;
+}
+
+.card-typeline[data-timing] .card-type-text {
+  flex: 1 1 auto;
+}
+
+.card-timing {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.55em;
+  height: 1.55em;
+  margin: -0.3em 0 -0.3em -0.5em;
+  border-radius: 50%;
+  font-size: 1em;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.6),
+    0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.card-timing .icon {
+  display: block;
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.card.timing-windsown .card-typeline {
+  border-radius: 0.6em 2.4em 0.6em 2.4em / 0.6em 1.2em 0.6em 1.2em;
+  color: #effffb;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, 0.2)),
+    linear-gradient(172deg, transparent 46%, rgba(225, 255, 247, 0.28) 49% 52%, transparent 55%),
+    linear-gradient(90deg, color-mix(in srgb, #49b9a2 52%, var(--el-b, var(--none-b))), color-mix(in srgb, #2b7f86 50%, #160e2a) 70%, color-mix(in srgb, #49b9a2 40%, #160e2a));
+  box-shadow:
+    inset 0 0 0 1px rgba(205, 255, 242, 0.85),
+    inset 0 0 0 2px rgba(0, 0, 0, 0.3),
+    0 0.8cqw 1.6cqw rgba(0, 0, 0, 0.45);
+}
+
+.card.timing-windsown .card-timing {
+  color: #0f4a44;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #d9f8f1 45%, #86d8c8);
+}
+
+.card.timing-handsown .card-typeline {
+  border-radius: 0.25cqw;
+  color: #fff6e2;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 18%),
+    linear-gradient(90deg, color-mix(in srgb, #b8741e 55%, var(--el-b, var(--none-b))), color-mix(in srgb, #7a4614 55%, #170e2a));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 214, 140, 0.85),
+    inset 0 0 0 2px rgba(0, 0, 0, 0.3),
+    0 0.8cqw 1.6cqw rgba(0, 0, 0, 0.45);
+}
+
+.card.timing-handsown .card-timing {
+  border-radius: 0.2em;
+  color: #5a2e08;
+  background: radial-gradient(circle at 35% 30%, #fff8d8, #ffd36b 50%, #e0902a);
+}
+
+.card-sm.timing-windsown .card-name {
+  box-shadow:
+    0 -2px 0 #9ae6d6,
+    0 -3px 4px rgba(0, 0, 0, 0.45);
+}
+
+.card-sm.timing-handsown .card-name {
+  box-shadow:
+    0 -2px 0 #f0b54a,
+    0 -3px 4px rgba(0, 0, 0, 0.45);
+}
+
+.card-md.can-compact.timing-windsown .card-summary {
+  border-left: 3px solid #6fd3bf;
+}
+
+.card-md.can-compact.timing-handsown .card-summary {
+  border-left: 3px solid #e9a63c;
+  border-radius: 2px;
+}
+
+/* --- the Spur cost chip (AU-02): rowel, energy and life, then the effect --- */
+.spur-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.14em;
+  margin-right: 0.12em;
+  padding: 0.05em 0.38em 0.05em 0.24em;
+  border-radius: 999px;
+  vertical-align: -0.08em;
+  font-weight: 850;
+  line-height: 1.15;
+  white-space: nowrap;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: #fff0c8;
+  background: linear-gradient(180deg, #553468, #26163c);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 210, 110, 0.75),
+    0 1px 1px rgba(0, 0, 0, 0.3);
+}
+
+.spur-chip .icon {
+  vertical-align: 0;
+}
+
+.spur-chip-rowel {
+  color: #ffd36e;
+}
+
+.spur-chip-pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.12em;
+  height: 1.12em;
+  border-radius: 50%;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+
+.spur-chip-pip .icon {
+  width: 0.8em;
+  height: 0.8em;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.6));
+}
+
+.spur-chip-life {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.05em;
+  color: #ffb7c0;
+}
+
+/* ==========================================================================
+   The full-art frame (LR-11): mythics and cards whose rules are one line
+   (measured) paint their illustration under the whole face. The window
+   keeps only its trim line, the banners turn to glass and the rules box
+   floats on the picture.
+   ========================================================================== */
+.card-art-full {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* the picture at about its own 4:3 shape, down to the type bar (taller when the art grew) */
+  height: calc(72cqw + var(--art-grow, 0px));
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 82%, transparent);
+  mask-image: linear-gradient(180deg, #000 82%, transparent);
+}
+
+.card-lg .card-art-full {
+  height: calc(76cqw + var(--art-grow, 0px));
+}
+
+.card.art-short .card-art-full {
+  height: calc(62cqw + var(--art-grow, 0px));
+}
+
+.card.art-shorter .card-art-full {
+  height: calc(50cqw + var(--art-grow, 0px));
+}
+
+.card-art-full .card-art-img {
+  object-position: 50% 60%;
+}
+
+/* a scrim under the name banner */
+.card-art-full::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 6, 22, 0.5) 0%, rgba(10, 6, 22, 0) 24%);
+}
+
+.card.frame-full .card-art {
+  background: transparent;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--trim) 55%, transparent);
+}
+
+.card.frame-full .card-art::after {
+  box-shadow: none;
+}
+
+.card.frame-full .card-head {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.2)),
+    linear-gradient(90deg, color-mix(in srgb, var(--el-a, var(--none-a)) 30%, rgba(20, 12, 40, 0.62)), color-mix(in srgb, var(--el2-b, var(--el-b, var(--none-b))) 35%, rgba(14, 8, 30, 0.62)));
+}
+
+.card.frame-full .card-text {
+  background:
+    radial-gradient(130% 90% at 20% 10%, rgba(255, 255, 255, 0.5), transparent 60%),
+    linear-gradient(160deg, color-mix(in srgb, var(--parch) 93%, transparent), color-mix(in srgb, var(--parch-2) 95%, transparent));
 }

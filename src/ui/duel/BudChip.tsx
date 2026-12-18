@@ -9,23 +9,18 @@
  *   bar (with "+N"), each a drop target. It is laid out (hidden) whenever something buds,
  *   so a drag measures its targets the moment the card is picked up.
  *
- * `BudIcon` is Drop 1's interim closed-bud SVG (0b); AU-03 redraws it in Drop 2. It is also
- * the "Bud full" reason glyph on hand cards.
+ * `BudIcon` is the closed bud of the icon set (0b, AU-03: redrawn in the set's stroke weight).
+ * It is also the "Bud full" reason glyph on hand cards.
  */
 import type { BudRow } from '../../engine';
 import { getCardDef } from '../../engine';
 import { CardArt } from '../art/CardArt';
+import { Icon } from '../components/icons';
 import { BUD, budCount } from './copy';
 
-/** The closed bud: two sepals around a pointed bud on a short stem. */
+/** The closed bud: two sepals around a pointed bud on a short stem (the set's `bud`). */
 export function BudIcon({ size = 16, class: cls }: { size?: number; class?: string }) {
-  return (
-    <svg class={`bud-icon ${cls ?? ''}`} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M12 2.5c3.2 3.1 4.6 6.4 4.6 9.3 0 3.3-2 5.7-4.6 5.7s-4.6-2.4-4.6-5.7c0-2.9 1.4-6.2 4.6-9.3z" fill="currentColor" />
-      <path d="M12 17.5c-3.6 0-6.4-2.2-7.4-5.6 2.2.6 4.2 2 5.4 3.9M12 17.5c3.6 0 6.4-2.2 7.4-5.6-2.2.6-4.2 2-5.4 3.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-      <path d="M12 17.5V22" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-    </svg>
-  );
+  return <Icon name="bud" size={size} class={`bud-icon${cls ? ` ${cls}` : ''}`} />;
 }
 
 export interface BudChipProps {

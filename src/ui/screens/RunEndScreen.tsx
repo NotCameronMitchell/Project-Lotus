@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks';
 import { deckElements, fullDeck, petalMultiplier } from '../../run';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
+import { Icon } from '../components/icons';
 import { ElementBadge } from '../components/ElementBadge';
 import { LotusEmblem } from '../components/LotusEmblem';
 import { RelicChip } from '../components/RelicChip';
@@ -44,7 +45,9 @@ export function RunEndScreen() {
       <div class="screen-body stack runend-body">
         <header class="runend-hero">
           <div class="runend-emblem anim-card-pop" aria-hidden="true">
-            {won ? <LotusEmblem size={150} /> : <span class="runend-wilt">🥀</span>}
+            {won ? <LotusEmblem size={150} /> : <span class="runend-wilt">
+                <Icon name="fallen" class="tint" />
+              </span>}
           </div>
           <div class="runend-kicker tiny">{won ? 'Run complete' : 'Run over'}</div>
           <h1 class="runend-title">{won ? 'The garden is yours' : 'The petals scatter'}</h1>
@@ -68,7 +71,7 @@ export function RunEndScreen() {
             <span class="tiny faint">duels won</span>
           </div>
           <div class="runend-stat is-petals" data-testid="run-end-petals">
-            <span class="runend-stat-val gold">+{run.petalsEarned} 🪷</span>
+            <span class="runend-stat-val gold">+{run.petalsEarned} <Icon name="lotus" class="tint" /></span>
             <span class="tiny faint">petals earned</span>
           </div>
           <div class="runend-stat">
@@ -81,7 +84,7 @@ export function RunEndScreen() {
           {run.difficulty > 0
             ? `Includes the Thorn ${run.difficulty} bonus (+${bonusPct}% petals). `
             : 'Raise the Thorn level for +20% petals per level. '}
-          Petals are banked when you return home ({banked} → {banked + run.petalsEarned} 🪷).
+          Petals are banked when you return home ({banked} → {banked + run.petalsEarned} <Icon name="lotus" class="tint" />).
         </p>
 
         {(top.length > 0 || run.relics.length > 0) && (
@@ -116,7 +119,7 @@ export function RunEndScreen() {
                 data-testid="run-end-unlock"
               >
                 <span class="unlock-glyph" aria-hidden="true">
-                  {u.def?.glyph ?? '🔓'}
+                  {u.def?.glyph ?? <Icon name="unlock" />}
                 </span>
                 <span class="grow">
                   <span class="unlock-name">{u.def?.name ?? u.id}</span>
@@ -145,7 +148,7 @@ export function RunEndScreen() {
           <Button
             variant="secondary"
             block
-            icon="🌳"
+            icon={<Icon name="lotusTree" />}
             sub={`${canGrow} can grow`}
             onClick={() => {
               actions.finishRun();

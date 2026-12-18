@@ -18,8 +18,12 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import { addTrauma, CALM_CROSSFADE_MS, decayTrauma, EASE, shakeAmplitude } from '../feel';
 import { beforePaint } from '../components/beforePaint';
+import { iconMarkup } from '../components/icons';
 import { lungeVector, WINDUP_PX } from './choreo';
 import type { CounterFx, DrawFx, FxState, GhostFx, LungeFx } from './fx';
+
+/** The card back's lotus (AU-03), built once. */
+const LOTUS_MARK = iconMarkup('lotus');
 
 type Point = { x: number; y: number; h: number };
 
@@ -255,7 +259,7 @@ export function flyDraw(root: ParentNode, layer: HTMLElement, d: DrawFx, calm: b
   const back = document.createElement('div');
   back.className = 'card card-sm card-back fx-draw-face';
   back.style.setProperty('--cw', `${to.width}px`);
-  back.innerHTML = '<div class="card-inner"><span class="card-back-mark">🪷</span></div>';
+  back.innerHTML = `<div class="card-inner"><span class="card-back-mark">${LOTUS_MARK}</span></div>`;
   const front = slot.cloneNode(true) as HTMLElement;
   front.className = `${front.className} fx-draw-face`;
   front.removeAttribute('data-testid');

@@ -20,6 +20,14 @@
  * session). The long tasks are reported, not judged, unless AUDIT_HERBARIUM_MAX_TASK is
  * set (WP-16's PF-02 budget is 100 ms).
  *
+ * Frames (WP-17), on the same pages: every Windsown card (Windsown rites and spirits with
+ * the keyword) and every Handsown rite wears its timing frame, and no Windsown frame looks
+ * like a Handsown one at any size (AU-02); every Spur line renders as a cost chip (no raw
+ * "Spur" line is left); no card face shows an emoji the icon set draws (AU-03); names stay
+ * at 12 px or more on md and lg faces (11 px on compact faces, LR-12). It also reports the
+ * art window's height range per size (the art-window sizes WP-11 and WP-13 read) and how
+ * many faces took the full-art frame (LR-11).
+ *
  * Env: AUDIT_VIEWPORTS=360x640,390x844,1280x900 (comma-separated), AUDIT_SIZES=sm,md,lg,
  * AUDIT_SHOTS=1 (save a full-page screenshot per run to screenshots/gallery-audit/),
  * AUDIT_HERBARIUM=0 (skip the Herbarium pass), AUDIT_HERBARIUM_MAX_TASK=<ms> (fail above it).
@@ -167,6 +175,85 @@ async function auditHerbarium(browser, base, viewport, failures, errors) {
   }
 }
 
+/** The emoji the icon set draws (components/icons/glyphs.ts): none may show on a card face. */
+const ICON_EMOJI = [...'🌬✴🤏🍂✋🌙☀💤💧🎯🌵🔁🕯🌸🌊🌑🔥🪨❤✨🥀🪷⛩◈✦⏳📜☰⚔🛡🎴🏡🔍🩸🌀📖⚙🌱🏆🎲🎁✂🔒🔓👑🃏↶'];
+
+/**
+ * The frames checks of WP-17 on one gallery page (see the header). Returns the problems and
+ * a summary line.
+ */
+async function auditFrames(page, size) {
+  return page.evaluate(
+    ([size, icons]) => {
+      const problems = [];
+      const timingOf = (def) => {
+        if (!def) return null;
+        if (def.type === 'rite') return def.speed === 'windsown' ? 'windsown' : 'handsown';
+        if (def.type === 'spirit' && (def.keywords ?? []).includes('windsown')) return 'windsown';
+        return null;
+      };
+      const sigs = { windsown: new Set(), handsown: new Set() };
+      const count = { windsown: 0, handsown: 0 };
+      let chips = 0;
+      let full = 0;
+      let minName = Infinity;
+      const art = [];
+      for (const cell of document.querySelectorAll('.gallery-cell')) {
+        const card = cell.querySelector('.card');
+        const id = cell.dataset.cardId ?? '';
+        if (!card) continue;
+        const def = window.__lotus.engine.getCardDef(id);
+        const want = timingOf(def);
+        const cw = card.getBoundingClientRect().width;
+        // AU-02: the timing frame.
+        const mark = size === 'sm' ? card.querySelector('[data-testid="card-timing-mark"]') : card.querySelector('.card-typeline');
+        const got = mark?.getAttribute('data-timing') ?? null;
+        if (want && got !== want) problems.push(`${id}: ${want} card without its ${want} frame (${got ?? 'none'})`);
+        if (!want && got) problems.push(`${id}: a ${got} frame on a card without that timing`);
+        if (want && got === want) {
+          count[want]++;
+          const cs = getComputedStyle(mark);
+          const icon = (size === 'sm' ? mark : card.querySelector('[data-testid="card-timing"]'))?.querySelector('[data-icon]')?.getAttribute('data-icon') ?? '';
+          sigs[want].add([icon, cs.borderRadius, cs.backgroundImage, cs.backgroundColor].join(' | '));
+        }
+        // Spur lines become cost chips (md, lg).
+        chips += card.querySelectorAll('[data-testid="spur-chip"]').length;
+        for (const rule of card.querySelectorAll('.card-rule')) {
+          if (/^\s*Spur\b/.test(rule.textContent) && !rule.querySelector('[data-testid="spur-chip"]')) problems.push(`${id}: a Spur line without its cost chip`);
+        }
+        // AU-03: no emoji the icon set draws.
+        const text = card.textContent;
+        const hit = icons.find((g) => text.includes(g));
+        if (hit) problems.push(`${id}: the face shows ${hit} as text (the icon set draws it)`);
+        // Names: 12 px, 11 on compact faces.
+        const name = card.querySelector('.card-name');
+        if (name && size !== 'sm' && getComputedStyle(name).display !== 'none') {
+          const px = parseFloat(getComputedStyle(name).fontSize);
+          minName = Math.min(minName, px);
+          const floor = cw < 139.4 ? 11 : 12;
+          if (px < floor - 0.01) problems.push(`${id}: its name is ${px} px (floor ${floor} px)`);
+        }
+        // The art window (reported).
+        if (card.classList.contains('frame-full')) full++;
+        const win = card.querySelector('.card-art-full') ?? card.querySelector('.card-art');
+        if (win && cw > 0) art.push(win.getBoundingClientRect().height / cw);
+      }
+      for (const sig of sigs.windsown) {
+        if (sigs.handsown.has(sig)) problems.push(`a Windsown frame looks like a Handsown one (${sig.slice(0, 80)})`);
+      }
+      if (count.windsown === 0 || count.handsown === 0) problems.push(`no ${count.windsown ? 'Handsown' : 'Windsown'} card to compare`);
+      if (size !== 'sm' && chips === 0) problems.push('no Spur cost chip rendered');
+      const pct = (v) => `${Math.round(v * 100)}%`;
+      const summary =
+        `frames: ${count.windsown} Windsown, ${count.handsown} Handsown; ${chips} Spur chips; ${full} full-art; ` +
+        (art.length ? `art window ${pct(Math.min(...art))}–${pct(Math.max(...art))} of the card width` : 'no art window') +
+        (Number.isFinite(minName) ? `; smallest name ${minName} px` : '');
+      return { problems, summary };
+    },
+    [size, ICON_EMOJI],
+  );
+}
+
 function stopPreview(child) {
   if (!child || child.exitCode !== null) return;
   try {
@@ -220,6 +307,9 @@ async function main() {
         const cut = report.overflow;
         log(`${where}: ${report.cards} cards, ${cut.length} cut (names ${report.counts.name}, type lines ${report.counts.type}, rules ${report.counts.text})`);
         for (const c of cut) failures.push(`${where}: ${c.id} (${c.parts.join(', ')})`);
+        const frames = await auditFrames(page, size);
+        log(`${where}: ${frames.summary}`);
+        for (const p of frames.problems) failures.push(`${where}: ${p}`);
         if (process.env.AUDIT_SHOTS) {
           await page.screenshot({ path: path.join(SHOTS, `${size}-${viewport.width}x${viewport.height}.png`), fullPage: true });
         }
@@ -238,7 +328,7 @@ async function main() {
     for (const f of failures) console.error(`  - ${f}`);
     process.exit(1);
   }
-  log('PASS: no card text is cut at', SIZES.join(', '), HERBARIUM ? '· the Herbarium measures only faces near the screen, once' : '');
+  log('PASS: no card text is cut at', SIZES.join(', '), '· timing frames, Spur chips, icons and name sizes hold', HERBARIUM ? '· the Herbarium measures only faces near the screen, once' : '');
 }
 
 main().catch((err) => {

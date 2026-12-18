@@ -1,5 +1,6 @@
 import { KEYWORD_INFO } from '../../engine/types';
 import type { Keyword } from '../../engine/types';
+import { KeywordIcon } from './icons';
 
 export interface KeywordChipsProps {
   keywords: readonly Keyword[];
@@ -19,7 +20,9 @@ export function KeywordChips({ keywords, compact, onChipClick, class: cls }: Key
         const info = KEYWORD_INFO[k];
         const content = (
           <>
-            <span class="kw-glyph">{info.glyph}</span>
+            <span class="kw-glyph">
+              <KeywordIcon k={k} />
+            </span>
             {!compact && <span class="kw-name">{info.name}</span>}
           </>
         );
@@ -56,7 +59,10 @@ export function KeywordGlossary({ keywords }: { keywords: readonly Keyword[] }) 
         return (
           <div class="kw-row" key={k}>
             <dt>
-              <span class="kw-glyph">{info.glyph}</span> {info.name}
+              <span class="kw-glyph">
+                <KeywordIcon k={k} />
+              </span>{' '}
+              {info.name}
             </dt>
             <dd>{info.text}</dd>
           </div>

@@ -8,6 +8,13 @@
  * - a face in a slot marked `data-fit-defer` (the Herbarium's `content-visibility: auto`
  *   slots) is not measured until the slot nears the screen (`whenNear`), so a mount never
  *   forces the layout of hundreds of skipped faces.
+ * LR-11 (the text-adaptive frame): once the text fits, the rules box gives its spare height to
+ * the illustration (`grow`, in px, measured below the last line and clear of the P/T shield), and
+ * a face whose rules are one line (or none) is marked `full` for the full-art frame. Both are
+ * part of the settled fit, so they too are measured once per card, size and width. The growth
+ * settles the fit in the same reading: the art takes exactly the measured spare height (the box
+ * keeps its width, so no line re-wraps), and a second reading would cost every new face one more
+ * layout and paint (PF-01: the opening hand's faces all mount within a few frames).
  * Pure apart from the cache and the observers; no DOM access at import time.
  */
 
@@ -33,6 +40,10 @@ export interface FitState {
   cut: boolean;
   /** Nothing more to change: the face is not measured again. */
   settled: boolean;
+  /** LR-11: px the illustration grows by, taken from the rules box's spare height. */
+  grow: number;
+  /** LR-11: the rules are one line or none: the full-art frame. */
+  full: boolean;
 }
 
 /** One read of a laid-out face. */
@@ -43,7 +54,14 @@ export interface FitReading {
   over: boolean;
   /** The type line overflows. */
   typeOver: boolean;
+  /** LR-11: spare px below the text (clear of the P/T shield); 0 when unknown. */
+  slack?: number;
+  /** LR-11: the rules are one line or none. */
+  oneLine?: boolean;
 }
+
+/** LR-11: spare height under this many px is left in the rules box (no re-render for a sliver). */
+export const GROW_MIN_PX = 3;
 
 /**
  * The fit key: card, size, width and the keywords shown. '' for sm faces (never fitted).
@@ -61,7 +79,7 @@ let measured = 0;
 /** The state a face starts from: the remembered fit when there is one (no measurement), else the estimate. */
 export function startFit(key: string, cacheable: boolean): FitState {
   const hit = cacheable && key ? FIT_CACHE.get(key) : undefined;
-  return hit ?? { key, steps: 0, dots: false, cut: false, settled: !key };
+  return hit ?? { key, steps: 0, dots: false, cut: false, settled: !key, grow: 0, full: false };
 }
 
 /**
@@ -70,6 +88,7 @@ export function startFit(key: string, cacheable: boolean): FitState {
  * switches the type line to dots when it overflows, and marks `cut` at the last level.
  * Once nothing changes the fit settles, and a cacheable one is remembered for the session.
  * A reading with no layout (a hidden face) changes nothing.
+ * LR-11: a face that fits with spare height grows its illustration by it and settles.
  */
 export function stepFit(fit: FitState, level: number, r: FitReading, cacheable: boolean): FitState {
   measured++;
@@ -77,10 +96,13 @@ export function stepFit(fit: FitState, level: number, r: FitReading, cacheable: 
   const textOver = r.over && level < LAST_FIT_LEVEL;
   const cut = r.over && !textOver;
   const typeOver = !fit.dots && r.typeOver;
+  const full = fit.full || (!r.over && !!r.oneLine);
   if (textOver || typeOver || cut !== fit.cut) {
-    return { ...fit, steps: fit.steps + (textOver ? 1 : 0), dots: fit.dots || typeOver, cut };
+    return { ...fit, steps: fit.steps + (textOver ? 1 : 0), dots: fit.dots || typeOver, cut, full };
   }
-  const done: FitState = { ...fit, settled: true };
+  const slack = Math.floor(r.slack ?? 0);
+  const grow = !r.over && slack >= GROW_MIN_PX ? fit.grow + slack : fit.grow;
+  const done: FitState = { ...fit, grow, full, settled: true };
   if (cacheable && fit.key) FIT_CACHE.set(fit.key, done);
   return done;
 }
@@ -195,5 +217,27 @@ export function whenNear(el: Element, fn: () => void): () => void {
     if (!set?.delete(fn) || set.size > 0) return;
     waiting.delete(el);
     io.unobserve(el);
+  };
+}
+
+/**
+ * AU-06: card names are set in the display face, which swaps in when it has loaded. A reading
+ * taken while a font is still loading would settle a fit that the swap then breaks (a name that
+ * takes a second line shrinks the rules box), so such a reading is dropped (`fontsPending`) and
+ * the face measures again once the fonts are in (`afterFonts`). Without a font API (tests) fonts
+ * count as loaded.
+ */
+export function fontsPending(): boolean {
+  return typeof document !== 'undefined' && !!document.fonts && document.fonts.status === 'loading';
+}
+
+/** Runs `fn` once the document's fonts have loaded; returns a cancel. */
+export function afterFonts(fn: () => void): () => void {
+  let live = true;
+  void document.fonts.ready.then(() => {
+    if (live) fn();
+  });
+  return () => {
+    live = false;
   };
 }

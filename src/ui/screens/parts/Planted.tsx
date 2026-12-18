@@ -7,6 +7,7 @@ import { CardFace } from '../../components/CardFace';
 import { ElementBadge } from '../../components/ElementBadge';
 import { RelicInfo } from '../../components/RelicChip';
 import { TopBar } from '../../components/TopBar';
+import { Icon } from '../../components/icons';
 import { EnergyCurve } from './EnergyCurve';
 import { FAN_CARD_W, FAN_EDGE, deckStripStats, fanByElement, fanRows, fanTurn } from './deckStrip';
 import { useElementWidth } from './useSize';
@@ -62,7 +63,7 @@ export function Planted({ run, onWalk, onHome }: { run: RunState; onWalk: () => 
       <div class="screen-body stack">
         <header class="planted-hero">
           <span class="planted-emblem anim-card-pop" aria-hidden="true">
-            🪷
+            <Icon name="lotus" class="tint" />
           </span>
           <h1 class="planted-title">Your garden is planted</h1>
           <p class="small muted">

@@ -12,6 +12,7 @@ import { useRef } from 'preact/hooks';
 import { useBeforePaint } from '../components/beforePaint';
 import type { ComponentChildren, JSX } from 'preact';
 import { Button } from '../components/Button';
+import { IconText } from '../components/icons';
 import type { CueId } from '../feel';
 import { DAY_TRACK } from './copy';
 import { duelCue } from './cues';
@@ -249,7 +250,7 @@ export function PhaseBar({ budChip, dayDot, title, hint, hintShort, tone, primar
           </span>
           {badge && (
             <span class="extra-turn-chip" title={badge.label} aria-label={badge.label} data-testid="extra-turn-chip">
-              {badge.text}
+              <IconText text={badge.text} />
             </span>
           )}
           {thinking && (
@@ -263,13 +264,15 @@ export function PhaseBar({ budChip, dayDot, title, hint, hintShort, tone, primar
         <div class="phase-hint" aria-live="polite" data-testid="phase-hint" ref={hintRef} hidden={titleHidden && !hint}>
           {hintShort ? (
             <>
-              <span class="hint-full">{hint}</span>
+              <span class="hint-full">
+                <IconText text={hint} />
+              </span>
               <span class="hint-short" aria-hidden="true">
-                {hintShort}
+                <IconText text={hintShort} />
               </span>
             </>
           ) : (
-            hint
+            <IconText text={hint} />
           )}
         </div>
       </div>

@@ -3,6 +3,7 @@ import type { OpponentDef, RunState } from '../../engine';
 import { enemyLife, enemyRelics, fullDeck, petalMultiplier, startingLives } from '../../run';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
+import { Glyph, Icon, IconText } from '../components/icons';
 import { ElementBadge } from '../components/ElementBadge';
 import { RelicChip } from '../components/RelicChip';
 import { ConfirmModal, Modal } from '../components/Sheet';
@@ -57,7 +58,7 @@ function OpponentCard({
             : `Next · duel ${index + 1} of ${run.gauntlet.length}`}
           {opponent.tier !== 'normal' && (
             <span class={`badge path-tier tier-${opponent.tier}`}>
-              {tier.icon} {tier.label}
+              <Glyph g={tier.icon} /> {tier.label}
             </span>
           )}
         </div>
@@ -65,7 +66,7 @@ function OpponentCard({
         <div class="foe-title small muted">{opponent.title}</div>
         <div class="row wrap gap-sm foe-stats">
           <span class="foe-life" title="Their starting life">
-            ❤ {life}
+            <Icon name="life" class="tint" /> {life}
             {bonus > 0 && <span class="tiny bad"> (+{bonus} Thorn)</span>}
             {relicDelta !== 0 && (
               <span class={`tiny ${relicDelta < 0 ? 'good' : 'bad'}`}>
@@ -76,7 +77,7 @@ function OpponentCard({
             )}
           </span>
           <span class="foe-life foe-life-you tiny" title="Your starting life" data-testid="your-start-life">
-            You ❤ {lives.player}
+            You <Icon name="life" class="tint" /> {lives.player}
           </span>
           {opponent.elements.map((e) => (
             <ElementBadge key={e} element={e} size="sm" showName />
@@ -147,22 +148,28 @@ export function LadderScreen() {
             <div class="status-cell" title="Rebirths: retries after a lost duel">
               <span class="status-val">
                 <span class="heart" aria-hidden="true">
-                  ❤
+                  <Icon name="life" />
                 </span>{' '}
                 {run.rebirths}
               </span>
               <span class="status-label">{run.rebirths === 1 ? 'Rebirth' : 'Rebirths'}</span>
             </div>
             <button type="button" class="status-cell" onClick={() => actions.openDeck()} title="View deck">
-              <span class="status-val">🃏 {deckSize}</span>
+              <span class="status-val">
+                <Icon name="cards" /> {deckSize}
+              </span>
               <span class="status-label">Deck</span>
             </button>
             <div class="status-cell" title={run.difficulty > 0 ? `+${bonusPct}% petals` : 'No Thorn'}>
-              <span class="status-val">🥀 {run.difficulty}</span>
+              <span class="status-val">
+                <Icon name="nettle" class="tint" /> {run.difficulty}
+              </span>
               <span class="status-label">Thorn</span>
             </div>
             <div class="status-cell" title="Petals earned this run">
-              <span class="status-val">🪷 {run.petalsEarned}</span>
+              <span class="status-val">
+                <Icon name="lotus" class="tint" /> {run.petalsEarned}
+              </span>
               <span class="status-label">Earned</span>
             </div>
           </div>
@@ -225,7 +232,7 @@ export function LadderScreen() {
         title="Abandon this run?"
         message={
           run.petalsEarned > 0
-            ? `The run ends now. You keep the ${run.petalsEarned} 🪷 earned so far.`
+            ? <IconText text={`The run ends now. You keep the ${run.petalsEarned} 🪷 earned so far.`} tint />
             : 'The run ends now. No petals have been earned yet.'
         }
         confirmLabel="Abandon run"

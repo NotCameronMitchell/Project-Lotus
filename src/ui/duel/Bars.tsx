@@ -9,6 +9,7 @@ import { RelicChip, RelicInfo } from '../components/RelicChip';
 import { Modal } from '../components/Sheet';
 import { useLongPress } from '../components/useLongPress';
 import { CardArt } from '../art/CardArt';
+import { Icon, IconText } from '../components/icons';
 import { BUTTON, GLIMPSE, STATIC } from './copy';
 import type { FinishFx, FlashFx, FloatFx, RollFx } from './fx';
 import { energyMeters, readySources, spentPips, tailwindOf } from './energyMeters';
@@ -29,7 +30,7 @@ function Floats({ floats, at }: { floats: FloatFx[]; at: string }) {
             class={`float-num duel-float float-${f.cls === 'dmg' ? 'dmg' : f.cls === 'heal' ? 'heal' : 'buff'}`}
             style={{ animationDelay: `${f.delay}ms` }}
           >
-            {f.text}
+            <IconText text={f.text} tint />
           </span>
         ))}
     </>
@@ -132,13 +133,13 @@ export function Portrait({ player, glyph, life: rawLife, maxLife, elements, targ
       <span class={`portrait-ring ${elementClasses(elements)}`}>
         <span class="portrait-face">
           <span class="portrait-glyph" aria-hidden="true">
-            {glyph}
+            {glyph === '🪷' ? <Icon name="lotus" class="tint" /> : glyph}
           </span>
         </span>
       </span>
       <span class={`portrait-life ${low ? 'is-low' : ''}`} data-testid={`${player}-life`}>
         <span class="life-heart" aria-hidden="true">
-          ❤
+          <Icon name="life" />
         </span>
         {life}
       </span>
@@ -177,7 +178,7 @@ function Counter({ icon, value, label, at, onClick, children }: {
   const content = (
     <>
       <span class={`ico ico-${icon}`} aria-hidden="true">
-        {icon === 'fallen' ? '🥀' : ''}
+        {icon === 'fallen' ? <Icon name="fallen" class="tint" /> : ''}
       </span>
       <span class="counter-num">{value}</span>
       {children}
@@ -224,7 +225,7 @@ function PoolChips({ pool, small }: { pool: ReadonlyArray<Element | 'any'>; smal
         <span key={g.key} class={`pool-chip ${g.key === 'any' ? 'is-any' : `el-${g.key}`}`}>
           +{g.n}
           <span class="pool-chip-glyph" aria-hidden="true">
-            {g.glyph}
+            <IconText text={g.glyph} />
           </span>
         </span>
       ))}
@@ -288,7 +289,7 @@ export function TillDawnPill({ on, onTap, compact }: { on: boolean; onTap: () =>
       data-testid="till-dawn"
       {...lp}
     >
-      <span aria-hidden="true">🌙</span>
+      <Icon name="tillDawn" class="tint" />
       <span class="till-dawn-label">{BUTTON.tillDawn}</span>
     </button>
   );
@@ -317,8 +318,16 @@ function RecentPlays({ plays, name, onTap }: { plays: readonly RecentPlay[]; nam
               <MountLater>
                 <CardArt def={def} variant="portrait" />
               </MountLater>
-              {PLAY_BADGE[p.status] && <span class="recent-play-badge">{PLAY_BADGE[p.status]}</span>}
-              {p.kind === 'spur' && <span class="recent-play-badge is-spur">✴️</span>}
+              {PLAY_BADGE[p.status] && (
+                <span class="recent-play-badge">
+                  <IconText text={PLAY_BADGE[p.status]} />
+                </span>
+              )}
+              {p.kind === 'spur' && (
+                <span class="recent-play-badge is-spur">
+                  <Icon name="spur" class="tint" />
+                </span>
+              )}
             </span>
           );
         })}
@@ -405,7 +414,7 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
           </span>
           {ps.extraTurns > 0 && (
             <span class="extra-turn-chip is-small" title="Extra turn coming" aria-label={`${ps.extraTurns} extra turn${ps.extraTurns === 1 ? '' : 's'} coming`}>
-              ⏳+{ps.extraTurns}
+              <Icon name="extraTurn" />+{ps.extraTurns}
             </span>
           )}
         </div>
@@ -460,10 +469,10 @@ export function PlayerBar({ duel, target, hot, glimpse, lethal, floats, flashes,
       <span class="bar-spacer" />
       {ps.relics.length > 0 && <RelicsButton relics={ps.relics} />}
       <button type="button" class="bar-btn" onClick={onLog} aria-label="Duel log" title="Duel log" data-testid="log-button">
-        <span aria-hidden="true">📜</span>
+        <Icon name="log" />
       </button>
       <button type="button" class="bar-btn" onClick={onMenu} aria-label="Menu" title="Menu" data-testid="duel-menu">
-        <span aria-hidden="true">☰</span>
+        <Icon name="menu" />
       </button>
     </div>
   );
@@ -520,7 +529,7 @@ function EnergyMeterChip({ m, flash, spending, paying }: { m: EnergyMeter; flash
       {...lp}
     >
       <span class={`energy-meter-orb ${m.key === 'any' ? 'is-any' : elementClasses(m.elements)}`} aria-hidden="true">
-        {m.glyph}
+        <IconText text={m.glyph} />
       </span>
       <span class="energy-pips" aria-hidden="true">
         {m.pips.map((p, i) => (
@@ -590,7 +599,7 @@ export function ShrineRow({
           : {})}
       >
         <span class="energy-icon" aria-hidden="true">
-          {tailwind !== null ? '🌬️' : '✦'}
+          <Icon name={tailwind !== null ? 'tailwind' : 'energy'} />
         </span>
         <span class="energy-num">{energy}</span>
         {tailwind !== null ? (

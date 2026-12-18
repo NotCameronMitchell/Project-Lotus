@@ -2,6 +2,7 @@ import type { ComponentChildren, JSX } from 'preact';
 import { withPress } from '../feel/press';
 import type { CueId } from '../feel/sfx';
 import type { HapticPattern } from '../feel/haptics';
+import { Glyph } from './icons';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
@@ -12,7 +13,7 @@ export interface ButtonProps {
   /** Full width. */
   block?: boolean;
   disabled?: boolean;
-  /** Leading glyph/emoji. */
+  /** Leading icon: a glyph string (drawn from the icon set when it has one, AU-03) or any node. */
   icon?: ComponentChildren;
   /** Second, smaller line under the label. */
   sub?: ComponentChildren;
@@ -53,7 +54,7 @@ export function Button({
   const click = disabled ? undefined : withPress(onClick, { sound, haptic: haptic === undefined ? (variant === 'primary' ? 'light' : null) : haptic });
   return (
     <button type={type} class={classes} disabled={disabled} onClick={click} {...rest}>
-      {icon !== undefined && icon !== null && <span class="btn-icon">{icon}</span>}
+      {icon !== undefined && icon !== null && <span class="btn-icon">{typeof icon === 'string' ? <Glyph g={icon} /> : icon}</span>}
       {sub !== undefined ? (
         <span class="btn-label">
           <span>{children}</span>

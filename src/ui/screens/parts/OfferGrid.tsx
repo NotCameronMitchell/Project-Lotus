@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import { Button } from '../../components/Button';
+import { Icon } from '../../components/icons';
 import { CardFace } from '../../components/CardFace';
 import { closeCardDetail, showCardDetail } from '../../components/CardDetailSheet';
 import { defOf } from './deckInfo';
@@ -33,7 +34,9 @@ export function CardBack({ width }: { width: number }) {
   return (
     <div class="card card-md card-back" style={{ '--cw': `${width}px` } as JSX.CSSProperties} aria-hidden="true">
       <div class="card-inner">
-        <span class="card-back-mark">🪷</span>
+        <span class="card-back-mark">
+          <Icon name="lotus" />
+        </span>
       </div>
     </div>
   );

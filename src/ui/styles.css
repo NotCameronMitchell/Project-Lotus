@@ -8,6 +8,34 @@
    ========================================================================== */
 
 @import './components/card.css';
+@import './components/board.css';
+
+/* ---------- display face (AU-06) ----------
+   "Lotus Display" is Fraunces (SIL Open Font License 1.1, fonts/OFL.txt; copyright 2020 The
+   Fraunces Project Authors), taken from the @fontsource-variable/fraunces npm package and
+   instanced at opsz 14, wght 700, SOFT 0, WONK 0, with its digits made tabular (one width,
+   centred) and the Latin subset the game prints (ASCII and ’ ‘ “ ” – — … · × − é), as an
+   11 KB woff2. Vite hashes it into the build manifest, so the service worker precaches it.
+   Every weight maps to the one face (nothing is synthesised); an italic asks for the
+   system's serif italic (prose quotes should use --font-serif). Body text stays in --font. */
+@font-face {
+  font-family: 'Lotus Display';
+  src: url('./fonts/lotus-display.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Lotus Display';
+  src:
+    local('Iowan Old Style Italic'), local('IowanOldStyle-Italic'), local('Georgia Italic'), local('Georgia-Italic'),
+    local('Palatino Linotype Italic'), local('PalatinoLinotype-Italic'), local('Palatino Italic'), local('Palatino-Italic'),
+    local('Noto Serif Italic'), local('NotoSerif-Italic'), local('DejaVu Serif Italic'), local('DejaVuSerif-Italic');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
 
 /* ---------- tokens ---------- */
 :root {
@@ -45,7 +73,11 @@
 
   --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif,
     'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
-  --font-display: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Noto Serif', serif;
+  /* AU-06: titles, card names and numbers; flavour and quoted prose keep the plain serif. */
+  --font-serif: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Noto Serif', serif;
+  --font-display: 'Lotus Display', var(--font-serif);
+  /* Numbers in the display face: tabular lining digits (the face's digits are tabular). */
+  --font-num: 'Lotus Display', var(--font);
 
   /* Animation speed: multiply durations by this (0.5 with "fast animations"). */
   --anim: 1;
@@ -86,6 +118,124 @@
 
 :root.fast-anim {
   --anim: 0.5;
+}
+
+/* ---------- icons (AU-03) ----------
+   The icon set (components/icons): inline SVG line icons in the text colour, 1em square, sitting
+   on the text's baseline like a glyph. */
+.icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.14em;
+  overflow: visible;
+}
+
+/* An icon inside a line of copy (IconText) keeps a hair of space from the words around it. */
+.icon-inline {
+  margin: 0 0.06em;
+}
+
+/* Opt-in tints (class "tint"): an icon standing alone where a coloured emoji stood keeps that
+   emoji's colour cue. Without "tint" an icon takes the text colour. */
+.icon.tint.icon-life {
+  color: #ff7d9b;
+}
+
+.icon.tint.icon-fallen {
+  color: #ef9ab4;
+}
+
+.icon.tint.icon-lotus {
+  color: var(--accent);
+}
+
+.icon.tint.icon-energy,
+.icon.tint.icon-spur,
+.icon.tint.icon-extraTurn,
+.icon.tint.icon-crown,
+.icon.tint.icon-cup,
+.icon.tint.icon-gift,
+.icon.tint.icon-rite,
+.icon.tint.icon-talisman {
+  color: var(--gold);
+}
+
+.icon.tint.icon-tillDawn,
+.icon.tint.icon-moonpath {
+  color: #ffe6a0;
+}
+
+.icon.tint.icon-windsown,
+.icon.tint.icon-tailwind,
+.icon.tint.icon-whirl {
+  color: #bff5ea;
+}
+
+.icon.tint.icon-handsown {
+  color: #ffd27a;
+}
+
+.icon.tint.icon-nettle,
+.icon.tint.icon-perennial,
+.icon.tint.icon-sprout,
+.icon.tint.icon-lotusTree,
+.icon.tint.icon-reseed {
+  color: #a6e8a0;
+}
+
+.icon.tint.icon-thirst,
+.icon.tint.icon-block {
+  color: #8fd3ff;
+}
+
+.icon.tint.icon-target,
+.icon.tint.icon-attack,
+.icon.tint.icon-offer {
+  color: #ff9f8f;
+}
+
+.icon.tint.icon-arrived,
+.icon.tint.icon-lock {
+  color: #c9c2e4;
+}
+
+.icon.tint.icon-bloom {
+  color: var(--bloom-a);
+}
+
+.icon.tint.icon-tide {
+  color: var(--tide-a);
+}
+
+.icon.tint.icon-shade {
+  color: #b9a2f0;
+}
+
+.icon.tint.icon-ember {
+  color: var(--ember-a);
+}
+
+.icon.tint.icon-stone {
+  color: var(--stone-a);
+}
+
+/* Icons in the meta screens' lists. */
+.card-row-rite.is-windsown {
+  color: #9ee8da;
+}
+
+.card-row-rite.is-handsown {
+  color: #ffd27a;
+}
+
+.card-row-kws .icon + .icon {
+  margin-left: 0.12em;
+}
+
+/* A glyph that has no icon (relic and opponent emoji) keeps its emoji font. */
+.glyph-text {
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', var(--font);
+  line-height: 1;
 }
 
 /* ---------- base ---------- */
@@ -447,8 +597,14 @@ p {
 }
 
 .btn-icon {
+  display: inline-flex;
+  align-items: center;
   font-size: 1.15em;
   line-height: 1;
+}
+
+.btn-icon .icon {
+  vertical-align: 0;
 }
 
 .btn-primary {
@@ -722,8 +878,10 @@ p {
 }
 
 .petals-glyph {
+  display: inline-flex;
   font-size: 16px;
   line-height: 1;
+  color: var(--accent);
 }
 
 /* ---------- elements ---------- */
@@ -819,9 +977,11 @@ p {
 }
 
 .el-badge-glyph {
-  font-size: 15px;
+  display: inline-flex;
+  font-size: 16px;
   line-height: 1;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
+  color: #fff;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.55));
 }
 
 .el-badge-sm {
@@ -830,7 +990,7 @@ p {
 }
 
 .el-badge-sm .el-badge-glyph {
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .el-badge-lg {
@@ -839,7 +999,7 @@ p {
 }
 
 .el-badge-lg .el-badge-glyph {
-  font-size: 22px;
+  font-size: 24px;
 }
 
 .el-badge-name {
@@ -869,9 +1029,11 @@ p {
   width: var(--pip);
   height: var(--pip);
   border-radius: 50%;
+  font-family: var(--font-num);
   font-weight: 900;
   font-size: calc(var(--pip) * 0.62);
   line-height: 1;
+  font-variant-numeric: lining-nums tabular-nums;
   box-shadow:
     0 0 0 max(1px, calc(var(--pip) * 0.07)) rgba(255, 238, 196, 0.85),
     0 0 0 max(1.6px, calc(var(--pip) * 0.12)) rgba(0, 0, 0, 0.5),
@@ -902,10 +1064,19 @@ p {
     radial-gradient(circle at 50% 50%, #f4effd, #d4caef 55%, #9a8fc6);
 }
 
+/* The element's icon in a pip (AU-03): white line art on the gem, with a dark halo so it reads on light gems. */
 .pip-glyph {
-  font-size: calc(var(--pip) * 0.56);
+  display: inline-flex;
+  font-size: calc(var(--pip) * 0.7);
   line-height: 1;
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.6));
+  color: #fff;
+  filter: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.9)) drop-shadow(0 0.5px 0.8px rgba(0, 0, 0, 0.5));
+}
+
+.pip.el-stone .pip-glyph,
+.pip.el-bloom .pip-glyph {
+  color: #2b1d33;
+  filter: drop-shadow(0 0 0.8px rgba(255, 255, 255, 0.7));
 }
 
 .pips-sm .pip {
@@ -966,8 +1137,13 @@ button.kw-chip {
   height: 16px;
   border-radius: 50%;
   background: rgba(10, 6, 22, 0.7);
+  color: #fff1c2;
   font-size: var(--fs-xs);
   line-height: 1;
+}
+
+.kw-glyph .icon {
+  vertical-align: 0;
 }
 
 .kw-glossary {

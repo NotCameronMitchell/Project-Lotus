@@ -4,6 +4,7 @@ import type { UpgradeDef } from '../../run';
 import type { MetaState } from '../../engine';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
+import { Icon } from '../components/icons';
 import { TopBar } from '../components/TopBar';
 import { metaMoment } from './parts/moments';
 import './screens.css';
@@ -55,10 +56,12 @@ function UpgradeNode({ def, meta }: { def: UpgradeDef; meta: MetaState }) {
             data-testid={`buy-${def.id}`}
             aria-label={`${level === 0 ? 'Grow' : 'Grow further'}: ${def.name} for ${cost} petals`}
           >
-            {level === 0 ? 'Grow' : `Level ${level + 1}`} · {cost} 🪷
+            <span>
+              {level === 0 ? 'Grow' : `Level ${level + 1}`} · {cost} <Icon name="lotus" />
+            </span>
           </Button>
         )}
-        {!maxed && !affordable && <div class="tiny faint tree-need">Needs {cost - meta.petals} more 🪷</div>}
+        {!maxed && !affordable && <div class="tiny faint tree-need">Needs {cost - meta.petals} more <Icon name="lotus" class="tint" /></div>}
       </div>
     </li>
   );
@@ -79,7 +82,7 @@ export function LotusTreeScreen() {
         <header class="tree-hero">
           <div class="tree-balance" data-testid="tree-balance">
             <span class="tree-balance-glyph" aria-hidden="true">
-              🪷
+              <Icon name="lotus" class="tint" />
             </span>
             <span class="tree-balance-num">{meta.petals}</span>
           </div>
@@ -118,7 +121,7 @@ export function LotusTreeScreen() {
               return (
                 <div class={`unlock-row ${has ? 'is-owned' : 'is-locked'}`} key={u.id} data-testid={`unlock-${u.id}`}>
                   <span class="unlock-glyph" aria-hidden="true">
-                    {has ? u.glyph : '🔒'}
+                    {has ? u.glyph : <Icon name="lock" />}
                   </span>
                   <span class="grow">
                     <span class="unlock-name">

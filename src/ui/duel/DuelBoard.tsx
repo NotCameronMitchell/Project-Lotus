@@ -19,6 +19,7 @@ import { actions, getDuelTally, getState, useStore } from '../store';
 import { buzz, buzzFor, haptics, useFeel } from '../feel';
 import { duelPetals } from '../../run';
 import { Button } from '../components/Button';
+import { Icon } from '../components/icons';
 import { showCardDetail, useCardDetailOpen } from '../components/CardDetailSheet';
 import { installRenderTasks } from '../components/renderTasks';
 import { useBackLayer } from '../backNav';
@@ -1467,7 +1468,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
             setPanel('log');
           }}
         >
-          🌙 {recap}
+          <Icon name="tillDawn" class="tint" /> {recap}
         </button>
       )}
       {popover && popSrc && (
