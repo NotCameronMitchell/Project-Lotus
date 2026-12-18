@@ -21,7 +21,9 @@ describe('the icon set', () => {
       for (const p of paths) {
         expect(p, name).toMatch(/^[Mm]/);
         // Every coordinate stays on the 24-unit canvas (a little bleed for round caps).
-        for (const n of p.match(/-?\d*\.?\d+/g) ?? []) expect(Math.abs(Number(n)), `${name}: ${n}`).toBeLessThanOrEqual(26);
+        // (An arc's rotation angle is not a coordinate.)
+        const coords = p.replace(/([Aa])\s*([\d.]+)[\s,]+([\d.]+)[\s,]+-?[\d.]+/g, '$1$2 $3');
+        for (const n of coords.match(/-?\d*\.?\d+/g) ?? []) expect(Math.abs(Number(n)), `${name}: ${n}`).toBeLessThanOrEqual(26);
       }
     }
   });
