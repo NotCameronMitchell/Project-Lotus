@@ -102,20 +102,20 @@ function useArtSrc(def: CardDef, variant: ArtVariant, img: { current: HTMLImageE
   const last = useRef<{ id: string; variant: ArtVariant; url: string } | null>(null);
   const held = last.current && last.current.id === def.id && last.current.variant === variant ? last.current.url : null;
 
-  // Measure the box before the first paint, then follow its size (layout size: transforms don't re-bucket).
+  // Follow the box's size (layout size: transforms don't re-bucket). The observer reports
+  // after layout and before paint, so nothing is measured mid-commit (no forced layouts
+  // between CardFace's own fit measurements) and the first paint already has its bucket.
   useLayoutEffect(() => {
     const el = img.current;
     if (!cache || !el) return;
-    const pick = (w: number, h: number) => {
-      if (w > 0 && h > 0) setBucket(bucketFor(variant, w, h, dpr()));
-    };
-    pick(el.clientWidth, el.clientHeight);
     const ro = sizeObserver();
     if (!ro) {
       setBucket((b) => (b === undefined ? null : b));
       return;
     }
-    sizeListeners.set(el, pick);
+    sizeListeners.set(el, (w, h) => {
+      if (w > 0 && h > 0) setBucket(bucketFor(variant, w, h, dpr()));
+    });
     ro.observe(el);
     return () => {
       ro.unobserve(el);
