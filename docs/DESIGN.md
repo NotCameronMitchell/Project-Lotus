@@ -5,15 +5,16 @@
 > attack and block. Lose too often and the run ends; what you earn carries
 > into the next run.
 
-Status: **v0.3.0 — the Bud (Drop 1)**. v0.1 was the first playable; v0.2 added
+Status: **v0.3.1 — the Bud (Drop 2)**. v0.1 was the first playable; v0.2 added
 procedural card art, drag-to-play, a much larger card library and a rebalance.
 v0.3.0 brings the Bud: played cards and abilities wait before they happen, so
 either player can answer. It also adds Windsown cards, Spurs, Nips, Thickets,
 the 17 cards of the **Small Hours** set, 40-card decks, sound and haptics, and
 renames six keywords, 51 cards and the meta screens (see the glossary,
-section 10). Balance is in [BALANCE.md](BALANCE.md). Drop 2 (v0.3.1) adds the
-new art, rarity frames and the Almanac rulebook; until then this document is
-the rules page that Settings links to.
+section 10). Balance is in [BALANCE.md](BALANCE.md). v0.3.1 (Drop 2) adds
+new card art (9.1) and the **Almanac**, the rulebook inside the game, with
+one-time notes in duels (9). The Almanac is the rules page players read now;
+this document is the full design and the reference it is written from.
 
 Everything here is original: element names, keywords, card names and rules
 terms are our own. The game belongs to the "duel card game" genre (resources,
@@ -670,9 +671,19 @@ add 9–10 cards each, and *elder spirits* adds 15 big rare spirits.
   cast: a nipped rite still costs them."
 - **The duel menu** holds the turn number, the duel log, the wake setting and
   the feel options, without leaving the duel.
+- **The Almanac** is the game's rulebook: the rules of duels and runs in
+  eleven sections, from First steps to Notes, with a real card beside each
+  keyword. It opens from Home, from Settings, from a note's `Read more` (at
+  that rule), and as the Herbarium's third tab. It works offline.
+- **Notes:** the first time something new happens in a duel (the Bud, a Nip,
+  a Thicket, the Rake…), a short note explains it, once. `Got it` closes it;
+  `Read more` opens the Almanac at that rule. The Almanac keeps every note,
+  and *Tips* in Settings turns them off. On a new save, Home shows a
+  three-page welcome; a save from v0.3.0 sees "What's new in the Bud" once.
 - **Settings:** *Feel* (sound and volume, music, haptics, calm motion, fast
-  animations), *Duel* (Wake me: Light sleep or Wide awake; Auto-end), *Data*
-  (export the save, reset progress), and this rules page.
+  animations), *Duel* (Wake me: Light sleep or Wide awake; Auto-end; Tips),
+  *Data* (export the save, reset progress), and *About* (the version and the
+  Almanac).
 - **Sound and haptics.** Every play, blow and fall has its own synthesized
   sound. Your own taps, drags and confirms get the iPhone's haptic tick
   (iOS 18+); enemy moments get sound and a visual pulse instead, because an
@@ -682,7 +693,7 @@ add 9–10 cards each, and *elder spirits* adds 15 big rare spirits.
   safe-area insets respected; no hover-only UI; works offline, and a toast
   offers `Refresh` when a new version is ready.
 
-### 9.1 Procedural card art
+### 9.1 Card art
 Every card has its own illustration, generated in code as an SVG
 (`src/ui/art/`) and cached as a data URL per card id. It depends only on the
 id, so a card always looks the same. A scene is layered from about 60 scenery
@@ -694,8 +705,24 @@ Everlasting rings, Phantom after-images, Nettle brambles, and so on); rares get
 light rays, mythics an aurora, sparkles and a sweep of light over the frame.
 Board and hand tiles use a tighter "portrait" crop. The hidden gallery
 `?gallery` (modes `=sm|md|lg|art|portrait`, filters `&el=`, `&type=`,
-`&rarity=`, `&q=`) shows every card for visual review. Drop 2 (v0.3.1) relights
-every card and adds hand-drawn subjects.
+`&rarity=`, `&q=`) shows every card for visual review.
+
+v0.3.1 (Drop 2) relights every scene and adds:
+- **110 hand-drawn subjects** in place of the glyph: the 20 mythics, the Spur
+  cards, people and faces, modern objects, and 24 rites. They load as their
+  own small chunk; until it arrives (or if it can't), a card shows its glyph.
+- **Motifs** behind rites, **sigils and vistas** for shrines and a **still
+  life** for talismans.
+- **Frames** by rarity (a gem on every face and spirit tile) and by timing:
+  Windsown and Handsown cards look different at a glance.
+- **Drawn icons** for the game's own symbols, the **card back**, and the duel
+  **playmat**.
+- The **Lotus Display** typeface for titles (from Fraunces, under the SIL Open
+  Font License; the licence ships beside the font).
+
+Drawn faces are turned into images once and kept in the browser's storage,
+so they come back at once on the next visit. A card still looks the same
+every time.
 
 ## 10. Glossary
 
@@ -792,7 +819,19 @@ The game's own words, with the reminder each shows in play.
   motion, the update toast and offline play of every screen.
 - **Rebalance** for the new rules and deck size: see [BALANCE.md](BALANCE.md).
 
-### 11.4 Card counts (v0.3.0)
+### 11.4 v0.3.1 additions (Drop 2)
+- **Art:** 110 hand-drawn subjects, rite motifs, shrine sigils and vistas,
+  talisman still lifes, rarity and timing frames, drawn icons, the card back,
+  the playmat and the Lotus Display typeface (9.1).
+- **The Almanac** and one-time **notes** in duels, the welcome page for new
+  players and "What's new in the Bud" for v0.3.0 saves (9).
+- **Meta polish:** the versus row and win chips on the Moonpath, a Pressed
+  leaf on the run end, the last Thorn remembered, and locked cards in the
+  Herbarium shown greyed with how to unlock them.
+- No rule, card or AI change: balance is as in v0.3.0
+  ([BALANCE.md](BALANCE.md)), and v0.3.0 saves load, mid-duel too.
+
+### 11.5 Card counts (v0.3.1, as in v0.3.0)
 369 cards in all: 359 draftable, plus 5 basic shrines and 5 tokens. 63
 draftable cards are gated behind unlocks (seed packs 9–10 per element, elder
 spirits 15). v0.2 had 352 (342 draftable); Small Hours adds 17: Bloom 2,
