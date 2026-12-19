@@ -136,6 +136,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       'dragLinks',
       // WP-15
       'readability',
+      // P10 fixes
+      'longNames',
       // WP-19
       'playmat',
       'lowLife',
@@ -2618,6 +2620,60 @@ export class Scenes extends DuelBots(SmokeBase) {
    * - FC-10: his Swan in the recent-plays strip, which opens the log, whose card chips open cards.
    * The bar, 12 px and 44 px lints run at each load (`checkDuelBars`).
    */
+  /**
+   * P10-ART-02, P10-ART-03, P10-ART-05: whole hand cards with long names (two 4-card hands). Each
+   * name line keeps clear of the corner disc and the P/T, and sits on the face's own plaque; a
+   * three-line plaque shows its name whole. Then the 11-card hand: no strip shows a bare letter.
+   */
+  async longNamesScene() {
+    const { page } = this;
+    const report = [];
+    for (const name of ['longNames', 'longNames2']) {
+      await this.load(name, { hold: true });
+      await page.waitForFunction(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.settled === 'true');
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => {
+        const bad = [];
+        let three = 0;
+        const over = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        for (const slot of document.querySelectorAll('[data-testid="hand-card"]:not(.is-strip)')) {
+          const id = slot.dataset.uid;
+          const lines = [...slot.querySelectorAll('.hand-tab.is-plaque .hand-name-line')].map((l) => l.getBoundingClientRect());
+          const name = slot.querySelector('[data-testid="hand-name"]');
+          if (slot.classList.contains('is-plaque3')) {
+            three++;
+            if (name?.dataset.cut === 'true') bad.push(`${id}: three plaque lines and still cut ("${name.textContent}")`);
+          }
+          for (const sel of ['.card-type-mark', '.card-pt']) {
+            const el = slot.querySelector(sel);
+            if (!el || getComputedStyle(el).visibility === 'hidden') continue;
+            const b = el.getBoundingClientRect();
+            const hit = lines.reduce((a, l) => a + over(l, b), 0);
+            if (hit > 1) bad.push(`${id}: its name runs under ${sel} (${hit.toFixed(0)} px²)`);
+          }
+          const plaque = slot.querySelector('.card-sm .card-name')?.getBoundingClientRect();
+          const top = Math.min(...lines.map((l) => l.top));
+          if (plaque && lines.length && top < plaque.top - 1) bad.push(`${id}: its first name line sits ${(plaque.top - top).toFixed(0)} px above the face's plaque`);
+        }
+        return { bad, three, cards: document.querySelectorAll('[data-testid="hand-card"]:not(.is-strip)').length };
+      });
+      for (const b of r.bad) fail(`${this.tag}: ${name}: ${b}`);
+      report.push(`${name}: ${r.cards} whole cards, ${r.three} three-line plaques`);
+      await this.shot(`hand-${name}`);
+    }
+    // P10-ART-05: in the 11-card hand no strip shows a bare initial: a cut line keeps two letters.
+    await this.load('readability', { hold: true });
+    await page.waitForFunction(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.settled === 'true');
+    const strips = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="hand-card"].is-strip [data-testid="hand-name"]')].map((n) => ({
+        text: n.textContent.replace(/\s+/g, ''),
+        cut: n.dataset.cut === 'true',
+      })),
+    );
+    for (const s of strips) if (s.cut && [...s.text].length < 2) fail(`${this.tag}: a hand strip shows "${s.text}" (a bare letter, no sign of the cut)`);
+    log(`  ${this.tag} hand plaques: ${report.join('; ')}; ${strips.length} strip names, ${strips.filter((s) => s.cut).length} cut`);
+  }
+
   async readabilityScene() {
     const { page } = this;
     await this.load('readability', { hold: true });
@@ -2628,7 +2684,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       const tabs = [...document.querySelectorAll('[data-testid="hand-tab"]')].map((t) => {
         const name = t.querySelector('[data-testid="hand-name"]');
         const pips = [...t.querySelectorAll('.pip')].filter((p) => p.getBoundingClientRect().width > 0).map((p) => p.getBoundingClientRect().width);
-        return { strip: t.classList.contains('is-strip'), px: name ? parseFloat(getComputedStyle(name).fontSize) : 0, minPip: pips.length ? Math.min(...pips) : null };
+        // P10-ART-05: a strip too short for two letters and "…" shows its pips alone (no name).
+        return { strip: t.classList.contains('is-strip'), px: name ? parseFloat(getComputedStyle(name).fontSize) : null, minPip: pips.length ? Math.min(...pips) : null };
       });
       // P6-PROD-04: the whole front card is read without a peek: its cost digits and P/T at 12 px or more.
       const front = [...document.querySelectorAll('[data-testid="hand-card"]:not(.is-strip)')].flatMap((slot) =>
@@ -2652,7 +2709,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     const strips = hand.tabs.filter((t) => t.strip);
     if (strips.length < 8) fail(`${this.tag}: only ${strips.length} hand strips carry a name tab`);
     for (const t of hand.tabs) {
-      if (t.px < 12) fail(`${this.tag}: a hand name tab is ${t.px} px (12 wanted)`);
+      if (t.px !== null && t.px < 12) fail(`${this.tag}: a hand name tab is ${t.px} px (12 wanted)`);
       if (t.strip && t.minPip !== null && t.minPip < 13.5) fail(`${this.tag}: a hand strip's cost pip is ${t.minPip.toFixed(1)} px (14 wanted)`);
     }
     await this.shot('readability');
@@ -2864,7 +2921,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await page.locator('.overlay').waitFor({ state: 'detached' });
     await page.evaluate(() => window.__lotus.store.actions.resetStops?.());
     log(
-      `  ${this.tag} readability: fan ${hand.fan}, ${strips.length} strips (tabs ≥ ${Math.min(...hand.tabs.map((t) => t.px))} px), peek "${peek.name}", pick-up on a rise; ` +
+      `  ${this.tag} readability: fan ${hand.fan}, ${strips.length} strips (tabs ≥ ${Math.min(...hand.tabs.filter((t) => t.px !== null).map((t) => t.px))} px, ${hand.tabs.filter((t) => t.px === null).length} with no name), peek "${peek.name}", pick-up on a rise; ` +
         `bow ${field.bowDeg}°, dots ${field.dups.join('/')}, sleep glyph ${field.sleepyPx} px; meters ${energy.meters.join(' ')}; ` +
         `banners in the bar (${rec.hiddenUnder} frames over hidden contents), ticker ${JSON.stringify(rec.ticker)}, recent ${plays.join(',')}, log chips ${logView.chips.length}`,
     );
@@ -3032,6 +3089,62 @@ export class Scenes extends DuelBots(SmokeBase) {
   }
 
   /**
+   * P10-PROD-04: the Almanac opens at `rate`× throttle with no long task over 100 ms: as a sheet
+   * from Home, and as the Herbarium's tab. Each is timed from the tap until every section is in
+   * (it mounts a section a frame) and a second after.
+   */
+  async almanacPerf(rate) {
+    const { page } = this;
+    await page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+    await this.byTestId('nav-almanac').waitFor();
+    // The session's first gesture starts its audio (feel/audio.ts), whatever it taps: Home's
+    // cost, not the Almanac's, so it happens here, before the clock (as in the duel trace).
+    await page.mouse.click(1, 1);
+    await page.waitForTimeout(1_500);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    const all = async () => {
+      await this.byTestId('almanac').waitFor({ timeout: 15_000 });
+      await page.waitForFunction(() => document.querySelectorAll('.almanac-section').length >= 11, null, { timeout: 15_000 });
+      await page.waitForTimeout(1_000);
+    };
+    const report = [];
+    try {
+      for (const [what, open] of [
+        ['from Home', async () => this.tap(this.byTestId('nav-almanac'))],
+        [
+          'as the Herbarium tab',
+          async () => {
+            await this.tap(this.byTestId('sheet-close'));
+            await this.byTestId('almanac').waitFor({ state: 'detached', timeout: 5_000 });
+            await page.evaluate(() => window.__lotus.store.actions.navigate('codex'));
+            await this.byTestId('codex-tab-almanac').waitFor();
+            await page.waitForTimeout(3_000);
+            return 'mark';
+          },
+        ],
+      ]) {
+        let mark = await page.evaluate(() => performance.now());
+        if ((await open()) === 'mark') {
+          mark = await page.evaluate(() => performance.now());
+          await this.tap(this.byTestId('codex-tab-almanac'));
+        }
+        await all();
+        const long = await page.evaluate((m) => (window.__longTasks ?? []).filter((t) => t.at >= m), mark);
+        const over = long.filter((t) => t.ms > 100);
+        report.push(`${what}: ${long.length ? long.map((t) => t.ms).join(', ') : 'none'}`);
+        if (over.length) fail(`the Almanac ${what} has ${over.length} long tasks over 100 ms at ${rate}× (${over.map((t) => t.ms).join(', ')} ms)`);
+      }
+      log(`  the Almanac at ${rate}×, long tasks (> 50 ms): ${report.join('; ')}`);
+    } finally {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+      await cdp.detach().catch(() => {});
+    }
+    await page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+    await this.byTestId('home-screen').waitFor();
+  }
+
+  /**
    * P9-PROD-01: a boss duel's entry from the Ladder at `rate`× throttle with full-speed
    * animations (fastAnimations off), on a fresh page: a run the store builds (its Sowing taken by
    * the first offers), its ladder moved on to the boss rung in the saved run, a reload, then the
@@ -3119,6 +3232,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     if ((await page.evaluate(() => window.__longTasks)) === null) fail('the perf trace needs the Long Tasks API (PerformanceObserver "longtask")');
 
     await this.homePerf(rate);
+    await this.almanacPerf(rate);
 
     // PF-01: the same duel with the AI in the worker and in-thread (unthrottled: a check of play, not time).
     const same = await page.evaluate(() => window.__lotusDev.aiSameDuel(20261215));

@@ -115,6 +115,7 @@ export class Smoke extends DuelBots(SmokeBase) {
       await this.checkServiceWorker();
       await this.almanacChecks();
       await this.whatsNewAndOffline();
+      await this.whatsNewMidRun();
       await this.notesTour();
       this.checkErrors();
       return;
@@ -176,6 +177,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.proxyRuns();
     await this.almanacChecks();
     await this.whatsNewAndOffline();
+    await this.whatsNewMidRun();
     await this.notesTour();
     this.checkErrors();
   }
@@ -2270,6 +2272,78 @@ export class Smoke extends DuelBots(SmokeBase) {
    * with its Almanac link; then, with the network off, the Almanac (sheet and Herbarium tab)
    * still opens from the service worker's cache.
    */
+  /**
+   * P10-PROD-09: a v0.3.0 save with a run on the Moonpath. On a short screen (700 px or less)
+   * What's new is a one-line banner, 8 px or more above the next foe's card, and Home fits the
+   * screen with its menu; Read opens the four lines. On a tall screen the full card shows.
+   */
+  async whatsNewMidRun() {
+    const vp = this.page.viewportSize();
+    const context = await this.page.context().browser().newContext({ viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    page.setDefaultTimeout(20_000);
+    const errors = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.goto(this.url, { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.__lotus?.store);
+      await page.evaluate(() => {
+        const s = window.__lotus.store;
+        s.actions.newRun(0);
+        for (let i = 0; i < 100 && s.getState().run?.stage === 'draft'; i++) s.actions.draftPick(s.getState().run.draft.offer[0]);
+        const meta = structuredClone(s.getState().meta);
+        meta.petals = 23;
+        meta.stats = { ...meta.stats, runsStarted: 3 };
+        meta.seenNotes = [];
+        localStorage.setItem('lotus.meta.v1', JSON.stringify(meta));
+      });
+      await page.waitForTimeout(400);
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.__lotus?.store);
+      await page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+      const card = page.getByTestId('whats-new');
+      await card.waitFor({ timeout: 10_000 }).catch(() => fail(`a v0.3.0 save mid-run did not show "What's new in the Bud"`));
+      await page.waitForTimeout(500);
+      const m = await page.evaluate(() => {
+        const box = (sel) => document.querySelector(sel)?.getBoundingClientRect() ?? null;
+        const wn = box('[data-testid="whats-new"]');
+        const band = box('.home-band');
+        return {
+          brief: document.querySelector('[data-testid="whats-new"]')?.dataset.brief === 'true',
+          gap: wn && band ? Math.round(band.top - wn.bottom) : null,
+          height: document.scrollingElement.scrollHeight,
+          settings: box('[data-testid="nav-settings"]')?.bottom ?? 0,
+          band: !!band,
+        };
+      });
+      const short = vp.height <= 700;
+      if (!m.band) fail(`What's new mid-run at ${vp.width}x${vp.height}: no next-foe card on Home`);
+      if (m.brief !== short) fail(`What's new mid-run at ${vp.width}x${vp.height}: ${m.brief ? 'a banner' : 'the full card'} (the banner only at 700 px or less)`);
+      if (m.gap !== null && m.gap < 8) fail(`What's new mid-run at ${vp.width}x${vp.height}: ${m.gap} px above the next foe's card (8 wanted)`);
+      if (short && (m.height > vp.height || m.settings > vp.height)) fail(`What's new mid-run at ${vp.width}x${vp.height}: Home is ${m.height} px tall, Settings ends at ${Math.round(m.settings)} px`);
+      this.shotCount += 1;
+      await page.screenshot({ path: path.join(SHOTS, `${String(this.shotCount).padStart(2, '0')}-whats-new-midrun.png`) });
+      if (short) {
+        await page.getByTestId('whats-new-read').tap();
+        await page.waitForTimeout(400);
+        const lines = await card.locator('li').count();
+        if (lines !== 4) fail(`What's new's Read opened ${lines} lines, expected 4`);
+      }
+      await page.getByTestId('welcome-done').tap();
+      await page.waitForTimeout(300);
+      if (await page.getByTestId('whats-new').count()) fail(`What's new mid-run stayed after Got it`);
+      const h = await page.evaluate(() => document.scrollingElement.scrollHeight);
+      if (short && h > vp.height) fail(`the mid-run Home is ${h} px tall at ${vp.width}x${vp.height} (fits the screen wanted)`);
+      if (errors.length) fail(`What's new mid-run: console errors: ${errors.join(' | ')}`);
+      log(`What's new mid-run at ${vp.width}x${vp.height}: ${m.brief ? 'a banner' : 'the full card'}, ${m.gap} px above the next foe; Home ${m.height} px, then ${h} px after Got it`);
+    } finally {
+      await context.close();
+    }
+  }
+
   async whatsNewAndOffline() {
     const vp = this.page.viewportSize();
     const context = await this.page.context().browser().newContext({ viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -2336,7 +2410,8 @@ export class Smoke extends DuelBots(SmokeBase) {
       await page.getByTestId('home-screen').waitFor();
       await page.getByTestId('nav-almanac').tap();
       await page.getByTestId('almanac').waitFor({ timeout: 10_000 }).catch(() => fail('offline, the Almanac did not open from Home'));
-      if (!(await page.getByTestId('almanac-note-energy').count())) fail('offline, the Almanac shows no notes');
+      // Sections mount a few frames apart (P10-PROD-04), so wait for the notes section.
+      await page.getByTestId('almanac-note-energy').waitFor({ state: 'attached', timeout: 5_000 }).catch(() => fail('offline, the Almanac shows no notes'));
       await page.waitForTimeout(500);
       await shot('almanac-offline');
       await page.getByTestId('sheet-close').tap();
@@ -2565,7 +2640,42 @@ class NotesTour extends Scenes {
     const seenNow = await page.evaluate(() => window.__lotusNotes.saved());
     if (!seenNow.includes('energy')) fail(`${this.tag}: the note read through Read more was not saved as seen`);
     log(`  ${this.tag}: none shown again with every note seen, none with Tips off; with Tips on the energy note shows and Read more opens the Almanac at it`);
+    await this.ringUnderNote();
     this.checkErrors();
+  }
+
+  /**
+   * FC-11 with 5.11 (P10-ALM-01): with Auto-end on (the default), a note that shows when nothing
+   * is left to do stops the ring. The turn never ends behind the card, and closing it doesn't
+   * start the ring again in that step: the player ends the turn.
+   */
+  async ringUnderNote() {
+    const { page } = this;
+    await this.isolate('bud');
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ autoEnd: true }));
+    await this.loadScene('endTurnArm');
+    await this.cast('mistveil_swan');
+    const card = this.byTestId('note-card');
+    await card.waitFor({ timeout: 15_000 }).catch(() => fail(`${this.tag}: with Auto-end on, the bud note never showed`));
+    const at = async () =>
+      page.evaluate(() => {
+        const d = window.__lotusDev.getDuel();
+        return { turn: d.turn, phase: d.phase, active: d.active, ring: !!document.querySelector('.auto-end-ring') };
+      });
+    const a = await at();
+    await page.waitForTimeout(2_000);
+    const b = await at();
+    if (a.turn !== b.turn || a.phase !== b.phase || a.active !== b.active) fail(`${this.tag}: the auto-end ring ended the turn behind the note (${JSON.stringify(a)} -> ${JSON.stringify(b)})`);
+    if (b.ring) fail(`${this.tag}: the auto-end ring runs under the note card`);
+    if (!(await card.count())) fail(`${this.tag}: the note card closed on its own`);
+    await this.shot('ring-under-note', { settle: 0 });
+    await this.tap(this.byTestId('note-got-it'));
+    await card.waitFor({ state: 'detached', timeout: 5_000 });
+    await page.waitForTimeout(1_800);
+    const c = await at();
+    if (c.turn !== a.turn || c.phase !== a.phase || c.active !== a.active || c.ring) fail(`${this.tag}: after Got it the ring ended the turn on its own (${JSON.stringify(a)} -> ${JSON.stringify(c)})`);
+    await page.evaluate(() => window.__lotus.store.actions.setSettings({ autoEnd: false }));
+    log(`  ${this.tag}: Auto-end on: the note stops the ring (turn ${a.turn} ${a.phase} held 2 s under it, and after Got it)`);
   }
 
   // ---- helpers ---------------------------------------------------------------
@@ -2576,6 +2686,7 @@ class NotesTour extends Scenes {
   }
 
   async afterScene() {
+    if (await this.byTestId('preview-close').count()) await this.tap(this.byTestId('preview-close'));
     await this.page.evaluate(() => {
       const a = window.__lotus.store.actions;
       a.setSettings({ wake: 'light' });
@@ -2819,13 +2930,23 @@ class NotesTour extends Scenes {
     await this.loadScene('bud');
   }
 
-  /** 3: a Handsown card refused outside your main phase (woken on his turn, you try a Swan). */
+  /**
+   * 3: a Handsown card refused outside your main phase (woken on his turn, you tap a Swan). The
+   * tap path, the phone's main gesture: the preview shows the reason with Play disabled and no
+   * toast, and the note still fires (P10-ALM-02).
+   */
   async scene_handsown() {
+    const { page } = this;
     await this.loadScene('slipIn', { hold: true }, `d.players.player.hand.push({ uid: 'note-swan', defId: 'mistveil_swan', owner: 'player' });`);
-    await this.page.evaluate(() => window.__lotus.store.actions.slipIn(true));
+    await page.evaluate(() => window.__lotus.store.actions.slipIn(true));
     await this.release();
     await this.wokenOnTheirTurn();
-    if (await this.act({ type: 'cast', player: 'player', uid: 'note-swan' })) fail(`${this.tag}: a Handsown Swan was cast on his turn`);
+    await this.settle();
+    await this.tap(page.locator('[data-testid="hand-card"][data-uid="note-swan"]'));
+    await this.byTestId('preview-reason').waitFor({ timeout: 5_000 }).catch(() => fail(`${this.tag}: the Swan's preview shows no reason on his turn`));
+    if (!(await this.byTestId('play-card').isDisabled())) fail(`${this.tag}: Play is enabled for a Handsown Swan on his turn`);
+    const toast = await page.evaluate(() => window.__lotus.store.getState().toast);
+    if (toast) fail(`${this.tag}: the Handsown tap raised a toast ("${toast}"): the scene must test the preview path`);
   }
 
   /** 6: a Spur you can use now. */

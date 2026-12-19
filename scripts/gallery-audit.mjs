@@ -156,11 +156,24 @@ async function auditHerbarium(browser, base, viewport, failures, errors) {
         { timeout: 60_000, polling: 100 },
       );
       await page.waitForTimeout(1000);
-      return page.evaluate((before) => ({
-        tasks: window.__auditTasks.slice(),
-        faces: document.querySelectorAll('[data-testid="codex-card"]').length,
-        measured: window.__lotus.ui.fitStats().measured - before,
-      }), before);
+      return page.evaluate((before) => {
+        // P10-ART-01: the drawn faces of each Herbarium row share one summary plate line.
+        let rows = 0;
+        const bad = [];
+        for (const row of document.querySelectorAll('.codex-row')) {
+          const tops = [...row.querySelectorAll('.card-summary')].map((g) => g.getBoundingClientRect().top);
+          if (tops.length < 2) continue;
+          rows++;
+          if (Math.max(...tops) - Math.min(...tops) > 1) bad.push([...row.querySelectorAll('[data-testid="codex-card"]')].map((c) => c.dataset.cardId).join('+'));
+        }
+        return {
+          tasks: window.__auditTasks.slice(),
+          faces: document.querySelectorAll('[data-testid="codex-card"]').length,
+          measured: window.__lotus.ui.fitStats().measured - before,
+          rows,
+          bad,
+        };
+      }, before);
     };
     const first = await open();
     await page.getByTestId('topbar-back').tap();
@@ -169,6 +182,8 @@ async function auditHerbarium(browser, base, viewport, failures, errors) {
     const again = await open();
     const fmt = (r) => `longest task ${Math.max(0, ...r.tasks)} ms (${r.tasks.length} over 50 ms), ${r.measured} of ${r.faces} faces measured`;
     log(`${where}: first open ${fmt(first)}; again ${fmt(again)}`);
+    if (first.bad.length) failures.push(`${where}: Herbarium rows whose summary plates do not line up: ${first.bad.slice(0, 5).join(', ')}`);
+    log(`${where}: ${first.rows} drawn Herbarium rows, each with one plate line`);
     if (first.measured > first.faces / 4) failures.push(`${where}: opening measured ${first.measured} of ${first.faces} faces (off-screen faces must wait)`);
     if (again.measured !== 0) failures.push(`${where}: opening again measured ${again.measured} faces (fits are kept for the session)`);
     if (HERBARIUM_MAX_TASK > 0) {
@@ -206,7 +221,8 @@ async function auditFrames(page, size) {
       let minName = Infinity;
       let heads = 0;
       const art = [];
-      const gists = { shown: 0, cut: 0, three: 0 };
+      const gists = { shown: 0, cut: 0, three: 0, trimmed: 0 };
+      const rows = new Map();
       for (const cell of document.querySelectorAll('.gallery-cell')) {
         const card = cell.querySelector('.card');
         const id = cell.dataset.cardId ?? '';
@@ -214,16 +230,26 @@ async function auditFrames(page, size) {
         const def = window.__lotus.engine.getCardDef(id);
         const want = timingOf(def);
         const cw = card.getBoundingClientRect().width;
-        // AU-02: the timing frame.
-        const mark = size === 'sm' ? card.querySelector('[data-testid="card-timing-mark"]') : card.querySelector('.card-typeline');
-        const got = mark?.getAttribute('data-timing') ?? null;
+        // AU-02: the timing frame. A compact face (the md grid at phone widths draws its faces at
+        // their width, as the game does: P10-ART-01) has no type line: its summary plate carries
+        // the timing's edge and its rail the rite's timing icon.
+        const compact = card.classList.contains('is-compact');
+        const mark = size === 'sm' ? card.querySelector('[data-testid="card-timing-mark"]') : compact ? card.querySelector('.card-summary') : card.querySelector('.card-typeline');
+        const got = compact
+          ? card.classList.contains('timing-windsown')
+            ? 'windsown'
+            : card.classList.contains('timing-handsown')
+              ? 'handsown'
+              : null
+          : (mark?.getAttribute('data-timing') ?? null);
         if (want && got !== want) problems.push(`${id}: ${want} card without its ${want} frame (${got ?? 'none'})`);
         if (!want && got) problems.push(`${id}: a ${got} frame on a card without that timing`);
         if (want && got === want) {
           count[want]++;
           const cs = getComputedStyle(mark);
-          const icon = (size === 'sm' ? mark : card.querySelector('[data-testid="card-timing"]'))?.querySelector('[data-icon]')?.getAttribute('data-icon') ?? '';
-          sigs[want].add([icon, cs.borderRadius, cs.backgroundImage, cs.backgroundColor].join(' | '));
+          const iconAt = size === 'sm' ? mark : compact ? card.querySelector(`.card-kw-icon.is-${want}`) : card.querySelector('[data-testid="card-timing"]');
+          const icon = iconAt?.querySelector('[data-icon]')?.getAttribute('data-icon') ?? '';
+          sigs[want].add([icon, cs.borderRadius, cs.backgroundImage, cs.backgroundColor, compact ? cs.borderLeftColor : ''].join(' | '));
         }
         // Spur lines become cost chips (md, lg).
         chips += card.querySelectorAll('[data-testid="spur-chip"]').length;
@@ -257,6 +283,29 @@ async function auditFrames(page, size) {
             if (!/[\p{L}\p{N}/+)]…$/u.test(t)) problems.push(`${id}: its cut summary does not end at a word ("${t}")`);
           } else if (t.endsWith('…')) problems.push(`${id}: its summary ends in "…" but is not marked cut`);
           if (gist.closest('.gist-l3')) gists.three++;
+          // P10-PROD-02: a gist of the first sentence and its costs only (tiers 3 and 4, uncut).
+          if ([3, 4].includes(Number(gist.dataset.tier))) gists.trimmed++;
+          // P10-ART-01: the faces of one grid row share one summary plate (rowGistLines), so their
+          // art windows end on one line and their P/T shields line up (a name of more lines
+          // still starts its window lower).
+          const top = Math.round(cell.getBoundingClientRect().top);
+          rows.set(top, [...(rows.get(top) ?? []), [id, gist.getBoundingClientRect().top - card.getBoundingClientRect().top]]);
+          // P10-ART-01: a full-art picture is at most a quarter under the plate.
+          const pic = card.classList.contains('frame-full') ? card.querySelector('.card-art-full')?.getBoundingClientRect() : null;
+          if (pic && pic.height > 0) {
+            const g = gist.getBoundingClientRect();
+            const under = Math.max(0, Math.min(pic.bottom, g.bottom) - Math.max(pic.top, g.top)) * Math.max(0, Math.min(pic.right, g.right) - Math.max(pic.left, g.left));
+            const share = under / (pic.width * pic.height);
+            if (share > 0.25) problems.push(`${id}: ${Math.round(share * 100)}% of its full-art picture is under the summary plate (at most 25%)`);
+          }
+          // P10-ART-04: the rarity gem keeps clear of the keyword rail.
+          const gem = card.querySelector('.card-gem-art');
+          const rail = card.querySelector('.card-kw-icons');
+          if (gem && rail && getComputedStyle(gem).display !== 'none' && getComputedStyle(rail).display !== 'none') {
+            const a = gem.getBoundingClientRect();
+            const b = rail.getBoundingClientRect();
+            if (a.right > b.left + 0.5 && a.left < b.right - 0.5 && a.bottom > b.top + 0.5 && a.top < b.bottom - 0.5) problems.push(`${id}: the rarity gem meets the keyword rail`);
+          }
         }
         // The art window (reported).
         if (card.classList.contains('frame-full')) {
@@ -298,13 +347,19 @@ async function auditFrames(page, size) {
       if (count.windsown === 0 || count.handsown === 0) problems.push(`no ${count.windsown ? 'Handsown' : 'Windsown'} card to compare`);
       if (size !== 'sm' && chips === 0) problems.push('no Spur cost chip rendered');
       if (gists.shown > 0 && gists.cut > gists.shown * 0.05) problems.push(`${gists.cut} of ${gists.shown} compact summaries are cut (at most 5%)`);
+      for (const faces of rows.values()) {
+        const tops = faces.map(([, t]) => t);
+        if (Math.max(...tops) - Math.min(...tops) > 1) problems.push(`a grid row's summary plates do not line up (${faces.map(([id, t]) => `${id} at ${Math.round(t)}`).join(', ')} px)`);
+      }
       const pct = (v) => `${Math.round(v * 100)}%`;
       const summary =
         `frames: ${count.windsown} Windsown, ${count.handsown} Handsown; ${chips} Spur chips; ${full} full-art; ` +
         (art.length ? `art window ${pct(Math.min(...art))}–${pct(Math.max(...art))} of the card width` : 'no art window') +
         (Number.isFinite(minName) ? `; smallest name ${minName} px` : '') +
         (size !== 'sm' ? `; ${heads} drawn spirits with their heads clear of the pips` : '') +
-        (gists.shown > 0 ? `; ${gists.shown} compact summaries, ${gists.cut} cut at a word, ${gists.three} in three lines` : '');
+        (gists.shown > 0
+          ? `; ${gists.shown} compact summaries, ${gists.cut} cut at a word, ${gists.three} in three lines, ${gists.trimmed} first sentence only; ${rows.size} rows with one plate line`
+          : '');
       return { problems, summary };
     },
     [size, ICON_EMOJI],
