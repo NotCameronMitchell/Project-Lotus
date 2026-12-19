@@ -118,15 +118,4 @@ export const ALL_TARGETS: readonly string[] = [...new Set(Object.values(SUBJECT_
  * v0.3.x with 7.2 step 7. subjects.test.ts checks this list is exactly the targets
  * without a drawing, so it shrinks as subjects land.
  */
-export const DEFERRED: readonly string[] = [
-  'sh_pale_lantern_drinker',
-  'sh_masquer_of_stolen_dreams',
-  'em_ashcloak_zealot',
-  'st_pebblefist_initiate',
-  'ec_ti_rainchant_disciple',
-  'ec_sh_gravemoor_troll',
-  'ec_sh_countess_of_the_unlit_hall',
-  'ec_em_cinderstep_adept',
-  'ec_em_twinlance_outrider',
-  'mu_gourdflame_specter',
-];
+export const DEFERRED: readonly string[] = [];

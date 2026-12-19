@@ -98,6 +98,16 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   sparkcaller_imp: 1,
   ti_foamcaller_mystic: 1,
   whirlpool_adept: 1,
+  ec_em_cinderstep_adept: 1,
+  ec_em_twinlance_outrider: 1,
+  ec_sh_countess_of_the_unlit_hall: 1,
+  ec_sh_gravemoor_troll: 1,
+  ec_ti_rainchant_disciple: 1,
+  em_ashcloak_zealot: 1,
+  mu_gourdflame_specter: 1,
+  sh_masquer_of_stolen_dreams: 1,
+  sh_pale_lantern_drinker: 1,
+  st_pebblefist_initiate: 1,
 };
 
 /**
