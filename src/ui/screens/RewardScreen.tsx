@@ -6,7 +6,7 @@ import { skipPetals } from '../../run';
 import { feelState } from '../feel';
 import { actions, getState, useStore } from '../store';
 import { Button } from '../components/Button';
-import { Icon } from '../components/icons';
+import { Glyph, Icon } from '../components/icons';
 import { CardFace } from '../components/CardFace';
 import { RelicInfo } from '../components/RelicChip';
 import { TopBar } from '../components/TopBar';
@@ -84,7 +84,7 @@ function Gift({ ids, mode, onOpen, onClose }: { ids: string[]; mode: 'chip' | 'r
       >
         <Icon name="gift" class="tint" />
         <span class="harvest-gift-glyphs" aria-hidden="true">
-          {defs.map((u) => u.def?.glyph ?? '🔓').join('')}
+          {defs.map((u, i) => (u.def?.glyph ? <Glyph key={i} g={u.def.glyph} class="tint" /> : <Icon key={i} name="unlock" />))}
         </span>
         <b class="ellipsis">{one}</b>
         <span class="harvest-gift-more" aria-hidden="true">
@@ -112,7 +112,7 @@ function Gift({ ids, mode, onOpen, onClose }: { ids: string[]; mode: 'chip' | 'r
           data-testid="harvest-gift-row"
         >
           <span class="unlock-glyph" aria-hidden="true">
-            {u.def?.glyph ?? <Icon name="unlock" />}
+            {u.def?.glyph ? <Glyph g={u.def.glyph} class="tint" /> : <Icon name="unlock" />}
           </span>
           <span class="grow">
             <span class="unlock-name">{u.def?.name ?? u.id}</span>

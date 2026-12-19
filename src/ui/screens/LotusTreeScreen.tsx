@@ -4,7 +4,7 @@ import type { UpgradeDef } from '../../run';
 import type { MetaState } from '../../engine';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
-import { Icon } from '../components/icons';
+import { Glyph, Icon } from '../components/icons';
 import { TopBar } from '../components/TopBar';
 import { metaMoment } from './parts/moments';
 import './screens.css';
@@ -121,12 +121,17 @@ export function LotusTreeScreen() {
               return (
                 <div class={`unlock-row ${has ? 'is-owned' : 'is-locked'}`} key={u.id} data-testid={`unlock-${u.id}`}>
                   <span class="unlock-glyph" aria-hidden="true">
-                    {has ? u.glyph : <Icon name="lock" />}
+                    {has ? <Glyph g={u.glyph} class="tint" /> : <Icon name="lock" />}
                   </span>
                   <span class="grow">
                     <span class="unlock-name">
                       {u.name}
-                      {!has && <span class="unlock-glyph-faint"> {u.glyph}</span>}
+                      {!has && (
+                        <span class="unlock-glyph-faint">
+                          {' '}
+                          <Glyph g={u.glyph} />
+                        </span>
+                      )}
                     </span>
                     <span class="unlock-text">{has ? u.reward : u.condition}</span>
                     {!has && <span class="unlock-reward tiny faint">Gives: {u.reward}</span>}

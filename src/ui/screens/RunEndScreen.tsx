@@ -3,7 +3,7 @@ import { useEffect } from 'preact/hooks';
 import { deckElements, fullDeck, petalMultiplier } from '../../run';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
-import { Icon } from '../components/icons';
+import { Glyph, Icon } from '../components/icons';
 import { ElementBadge } from '../components/ElementBadge';
 import { LotusEmblem } from '../components/LotusEmblem';
 import { RelicChip } from '../components/RelicChip';
@@ -119,7 +119,7 @@ export function RunEndScreen() {
                 data-testid="run-end-unlock"
               >
                 <span class="unlock-glyph" aria-hidden="true">
-                  {u.def?.glyph ?? <Icon name="unlock" />}
+                  {u.def?.glyph ? <Glyph g={u.def.glyph} class="tint" /> : <Icon name="unlock" />}
                 </span>
                 <span class="grow">
                   <span class="unlock-name">{u.def?.name ?? u.id}</span>

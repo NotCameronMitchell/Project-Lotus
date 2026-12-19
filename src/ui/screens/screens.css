@@ -2645,7 +2645,8 @@ button.status-cell:active {
 
 .harvest-gift-glyphs {
   flex: none;
-  letter-spacing: 1px;
+  display: inline-flex;
+  gap: 2px;
 }
 
 .harvest-gift-more {

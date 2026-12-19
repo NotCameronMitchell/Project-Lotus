@@ -1281,6 +1281,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     const first = await read();
     if (first.open !== 'true' || first.reveal !== 'done' || first.rows !== gift || first.offer !== 0) fail(`under calm motion the Harvest did not open on its gift (${JSON.stringify(first)}, ${gift} unlocks)`);
     if (first.cut.length) fail(`the gift cuts a name: ${first.cut.join(', ')}`);
+    await this.checkUnlockIcons('Harvest gift');
     await this.shotFirst('harvest-gift-calm');
     await this.tap(this.byTestId('harvest-gift-close'));
     await this.byTestId('reward-card').first().waitFor();
@@ -1558,6 +1559,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     const { page } = this;
     await this.byTestId('run-end').waitFor();
     await this.shot('run-end', { settle: 800 });
+    await this.checkUnlockIcons('run end');
     await this.runEndCues();
     await this.checkGrowCta();
     await this.tap(this.byTestId('run-finish'));
@@ -1585,6 +1587,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('nav-tree'));
     await this.byTestId('tree-screen').waitFor();
     await this.shot('tree');
+    await this.checkUnlockIcons('Lotus Tree');
     const buyable = page.locator('[data-testid^="buy-"]:not([disabled])');
     if ((await buyable.count()) === 0) fail('no Lotus Tree upgrade affordable even after extra runs');
     const buy = buyable.first();
@@ -1684,6 +1687,30 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.byTestId('run-end').waitFor();
     await this.expectCues('Run end, second visit', mark, want, 300);
     log(`run end: petals ×${want['petals.count']}, unlock ×${want.unlock}; quiet on a second visit`);
+  }
+
+  /**
+   * P8-PROD-03: unlock rows (the run end, the Harvest gift, the Lotus Tree) draw an element's
+   * or a Thorn's glyph as its icon, as "Your elements" does; no mapped emoji is left as text.
+   * Relic and upgrade glyphs (🐉, 🏺, 🎀) stay emoji by design (WP-17). On the Lotus Tree,
+   * every element's Seeds row (owned or locked) shows that element's icon.
+   */
+  async checkUnlockIcons(where) {
+    const r = await this.page.evaluate(() => {
+      const mapped = /[\u{1F338}\u{1F30A}\u{1F311}\u{1F525}\u{1FAA8}\u{1F940}]/u;
+      const raw = [...document.querySelectorAll('.unlock-glyph, .unlock-glyph-faint, .harvest-gift-glyphs')]
+        .filter((el) => mapped.test(el.textContent ?? ''))
+        .map((el) => (el.textContent ?? '').trim());
+      const seeds = ['bloom', 'tide', 'shade', 'ember', 'stone'].map((e) => {
+        const row = document.querySelector(`[data-testid="unlock-${e}_seeds"]`);
+        return { e, row: !!row, icon: !!row?.querySelector(`svg[data-icon="${e}"]`) };
+      });
+      return { raw, rows: document.querySelectorAll('.unlock-glyph').length, seeds };
+    });
+    if (r.raw.length) fail(`${where}: an unlock row still prints its glyph as an emoji: ${r.raw.join(', ')}`);
+    const noIcon = r.seeds.filter((s) => s.row && !s.icon).map((s) => s.e);
+    if (noIcon.length) fail(`${where}: these Seeds rows show no element icon: ${noIcon.join(', ')}`);
+    log(`${where}: ${r.rows} unlock rows, element and Thorn glyphs drawn as icons`);
   }
 
   /** FC-17: the run end offers Grow the Lotus Tree exactly when the banked petals can buy an upgrade. */
