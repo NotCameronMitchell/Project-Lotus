@@ -7,7 +7,7 @@
  * (`driverScript`), so its decisions keep their beats and the bar, the Bud and the stops
  * behave exactly as in play.
  */
-import { applyAction, createDuel, getOpponentDef, hasSay, whoMustAct } from '../../engine';
+import { applyAction, createDuel, getCardDef, getOpponentDef, hasSay, whoMustAct } from '../../engine';
 import type { AiStyle, DuelState, PlayerId } from '../../engine';
 import { build } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
@@ -18,6 +18,8 @@ import { aiClient } from './aiClient';
 import type { AiClient } from './aiClient';
 import { resetPacingStats } from './driver';
 import type { ScriptedEnemyAction } from './hooks';
+import { buildScene } from '../art/scene';
+import { loadSubjects } from '../art/subjects/registry';
 
 const shrines = (id: string, n: number, exhausted = false) => Array.from({ length: n }, () => ({ defId: id, exhausted }));
 const deckOf = (id: string, n = 12) => Array.from({ length: n }, () => id);
@@ -604,6 +606,14 @@ const dev = {
   },
   /** Distinct ability batches that budded since `resetCues`. */
   abilityBatches: (): number => abilityBatches.size,
+  /**
+   * A drawn subject's marked boxes (a spirit's heads, a rite's main read) in scene units, once
+   * the subject chunk is in (the reveal scenes check them against the cost pips: R2-ART-01).
+   */
+  artHeads: async (id: string): Promise<Array<[number, number, number, number]> | null> => {
+    await loadSubjects();
+    return buildScene(getCardDef(id)).subject.heads ?? null;
+  },
 };
 
 /** A short fingerprint of a long text (FNV-1a). */

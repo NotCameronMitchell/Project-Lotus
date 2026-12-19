@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'ec_bl_trailfinders_call',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.35,
   top: -40,
   floats: true,
+  head: [[-30, -28, 32, 22]],
   draw(k) {
     let o = '';
     // fern fronds behind

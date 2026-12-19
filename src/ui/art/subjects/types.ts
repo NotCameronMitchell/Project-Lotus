@@ -49,7 +49,9 @@ export interface SubjectDef {
   /**
    * The heads' boxes, one per head: (x0, y0, x1, y1) in the drawing's own units, unmirrored,
    * hair, horns and crest included. A spirit that marks them keeps each one clear of the md
-   * cost pips (P9-ART-02).
+   * cost pips (P9-ART-02). A rite marks its main read instead (the horn's bell, the cairn,
+   * the drum's head): it is kept clear of the pips on the smallest faces (R2-ART-01) and
+   * inside the sm crop.
    */
   head?: readonly HeadBox[];
 }

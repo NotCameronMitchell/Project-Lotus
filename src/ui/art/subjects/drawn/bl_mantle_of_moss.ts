@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'bl_mantle_of_moss',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.35,
   top: -46,
   floats: true,
+  head: [[-16, -47, 16, -20]],
   draw(k) {
     let o = '';
     const moss = k.lg([[0, '#b8e88a'], [0.5, '#5fa64a'], [1, '#2f6a32']], 0.1, 0, 0.9, 1);

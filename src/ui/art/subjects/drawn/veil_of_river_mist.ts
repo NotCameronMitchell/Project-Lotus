@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'veil_of_river_mist',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.35,
   top: -34,
   floats: true,
+  head: [[-44, -14, 44, 28]],
   draw(k) {
     let o = '';
     const red = k.lg([[0, '#ff9a7a'], [0.5, '#d8402a'], [1, '#8a1e18']], 0, 0, 0, 1);

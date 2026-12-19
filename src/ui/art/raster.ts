@@ -30,8 +30,9 @@ declare global {
  * Bump whenever the art code changes how cards look: it is part of every raster key.
  * a5 (WP-20): the subject kit's back rim and halo, and lighter dark subjects on night scenes.
  * a6: drawn subjects for the 24 rites whose emoji looked out of place on an iPhone.
+ * a7 (R2): drawn rites keep their main read clear of the cost pips; six rites redrawn.
  */
-export const ART_VERSION = 'a6';
+export const ART_VERSION = 'a7';
 
 export type ArtVariantKey = 'full' | 'portrait';
 

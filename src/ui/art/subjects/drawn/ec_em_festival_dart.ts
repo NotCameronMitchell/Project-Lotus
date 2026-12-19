@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'ec_em_festival_dart',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.4,
   top: -44,
   floats: true,
+  head: [[-40, -44, 50, 30]],
   draw(k) {
     let o = '';
     // the spark trail behind it

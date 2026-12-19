@@ -3,10 +3,12 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'em_cinderstorm_revel',
-  version: 1,
+  version: 2, // R2-ART-01: marks the drum's head, the drawing a step left so it clears the cost pips
   scale: 1.35,
   top: -46,
   floats: true,
+  // the drum's hide head (R2-ART-01); the drawing is moved 4 left below, so this is too
+  head: [[-31, -14, 0, 36]],
   draw(k) {
     let o = '';
     // cinders whirling round it
@@ -34,6 +36,7 @@ export const subject: SubjectDef = {
     o += k.P('M14,-4L16,-1L-6,-32L-8,-35Z', k.mat('wood', 0, 0, 1, 1), k.inked(1.1));
     o += k.flame(6, -30, 14, 7) + k.flame(-8, -32, 13, 6.5);
     o += k.rim('M-25,6C-25,-4 -20,-10 -14,-11', 1.3);
-    return o;
+    // sit it a little to the left, so the drum's head clears the cost pips on the smallest faces
+    return k.g('translate(-4 0)', o);
   },
 };

@@ -3,10 +3,15 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'st_oath_of_ten_thousand_stones',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.35,
   top: -44,
   floats: true,
+  // the cairn's three top stones and the corded one under them (R2-ART-01)
+  head: [
+    [-10, -32, 12, -2],
+    [-16, -2, 12, 12],
+  ],
   draw(k) {
     let o = '';
     const stone = (x: number, y: number, rx: number, ry: number, base = '#a39a90') => {

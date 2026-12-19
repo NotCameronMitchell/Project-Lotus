@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'ec_sh_moonless_errand',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.4,
   top: -46,
   floats: true,
+  head: [[-34, -18, 32, 36], [-30, -42, -10, -22]],
   draw(k) {
     let o = '';
     // the new moon: no light of its own, only a thin rim

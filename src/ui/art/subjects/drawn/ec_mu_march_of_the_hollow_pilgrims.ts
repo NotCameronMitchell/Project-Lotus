@@ -3,15 +3,17 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'ec_mu_march_of_the_hollow_pilgrims',
-  version: 1,
+  version: 2, // R2-ART-01: the lead pilgrim a step to the left, the back one a step lower and smaller
   scale: 1.4,
   top: -46,
   floats: true,
+  // the lead pilgrim's hat and the lights under it (R2-ART-01)
+  head: [[-41, -10, 3, 10]],
   draw(k) {
     let o = '';
     // flat stone steps climbing to the right
     const slab = (x0: number, x1: number, y: number) => k.P(`M${x0},${y}C${x0},${y - 2} ${x0 + 2},${y - 3} ${x0 + 4},${y - 3}H${x1 - 4}C${x1 - 2},${y - 3} ${x1},${y - 2} ${x1},${y}V${y + 3}H${x0}Z`, k.mat('stone', 0, 0, 0.4, 1), k.inked(1.2));
-    o += slab(-40, 2, 44) + slab(-2, 24, 36) + slab(14, 42, 28);
+    o += slab(-40, 2, 44) + slab(-2, 24, 38) + slab(12, 40, 32);
     const robe = k.lg([[0, '#f0ecf6'], [0.55, '#bab4ca'], [1, '#7e7896']], 0.1, 0, 0.9, 1);
     const hat = k.lg([[0, '#f6e2a8'], [0.5, '#d8b070'], [1, '#8a6a3a']], 0.1, 0, 0.9, 1);
     const pilgrim = (x: number, ground: number, s: number, back: boolean) => {
@@ -35,8 +37,8 @@ export const subject: SubjectDef = {
       p += k.rim(`M${X(-10)},${Y(24)}C${X(-12)},${Y(14)} ${X(-13)},${Y(6)} ${X(-12)},${Y(1)}`, 1.2, back ? 0.5 : 0.8);
       return p;
     };
-    o += pilgrim(22, 33, 0.9, true);
-    o += pilgrim(-14, 41, 1.22, false);
+    o += pilgrim(24, 37, 0.84, true);
+    o += pilgrim(-19, 41, 1.22, false);
     return o;
   },
 };

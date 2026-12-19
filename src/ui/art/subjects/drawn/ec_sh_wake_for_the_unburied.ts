@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'ec_sh_wake_for_the_unburied',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.35,
   top: -46,
   floats: true,
+  head: [[-19, -14, 19, 26], [-15, -46, 5, -14]],
   draw(k) {
     let o = '';
     // ripples on the water under it

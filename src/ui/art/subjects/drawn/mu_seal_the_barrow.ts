@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'mu_seal_the_barrow',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.3,
   top: -34,
   floats: true,
+  head: [[-26, 2, 20, 44]],
   draw(k) {
     let o = '';
     // the mound

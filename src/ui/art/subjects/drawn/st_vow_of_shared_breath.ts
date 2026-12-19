@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'st_vow_of_shared_breath',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.4,
   top: -46,
   floats: true,
+  head: [[-14, -46, 14, 6], [-30, 2, 30, 26]],
   draw(k) {
     let o = '';
     // two breaths rising, braided: one cool (in), one warm (out)

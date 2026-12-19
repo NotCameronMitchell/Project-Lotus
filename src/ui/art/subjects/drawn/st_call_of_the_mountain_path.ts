@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'st_call_of_the_mountain_path',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.35,
   top: -46,
   floats: true,
+  head: [[-8, -48, 12, -26]],
   draw(k) {
     let o = '';
     // the crag

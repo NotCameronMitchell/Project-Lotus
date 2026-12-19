@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CARDS } from '../../../data/cards';
 import { cardArtSvg, clearCardArtCache } from '../CardArt';
-import { CAPS, MD_PIPS, mdPipRow, pipCount } from '../integration';
+import { CAPS, MD_PIPS, RITE_PIPS, mdPipRow, pipCount, ritePipBottom, ritePipLeft } from '../integration';
 import { buildScene } from '../scene';
 import { Svg } from '../svg';
 import { Kit } from './kit';
@@ -145,6 +145,12 @@ describe('drawn subjects', () => {
       // the crop shows the subject's top (a little cut is allowed for the tallest) and its feet
       expect(y).toBeLessThanOrEqual(scene.subject.top + 0.1 * (scene.subject.ground - scene.subject.top));
       expect(y + h).toBeGreaterThanOrEqual(scene.subject.ground - 2);
+      // and its width keeps every marked head (a spirit's heads, a rite's main read: R2-ART-05)
+      const [x, , w] = scene.portrait;
+      for (const head of scene.subject.heads ?? []) {
+        expect(head[0], `${id}: head ${head.map(Math.round).join(',')} in the sm crop from x ${Math.round(x)}`).toBeGreaterThanOrEqual(x - 1);
+        expect(head[2], `${id}: head ${head.map(Math.round).join(',')} in the sm crop to x ${Math.round(x + w)}`).toBeLessThanOrEqual(x + w + 1);
+      }
     }
   });
 
@@ -191,6 +197,41 @@ describe('drawn subjects', () => {
     expect(pipCount({ generic: 3, pips: ['bloom', 'bloom'] })).toBe(3);
     expect(mdPipRow(byId.get('pr_gardenmother_peacock')!)[0]).toBe(163);
     expect(SUBJECT_VERSIONS.pr_lamp_bound_bargainer).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keep every drawn rite's main read clear of the cost pips on the smallest faces (R2-ART-01)", () => {
+    const rites = SUBJECT_TARGETS.rite.map((id) => byId.get(id)!);
+    expect(rites.length).toBe(24);
+    for (const def of rites) {
+      const marked = CHUNK.SUBJECTS[def.id]?.head ?? [];
+      expect(marked.length, `${def.id} marks its main read`).toBeGreaterThan(0);
+      const scene = buildScene(def);
+      const heads = scene.subject.heads!;
+      expect(heads.length).toBe(marked.length);
+      const left = ritePipLeft(def) - RITE_PIPS.clear;
+      const bottom = ritePipBottom(scene.subject.top);
+      const g = [...scene.svg.render('0 0 320 240').matchAll(/<g (?:id="[^"]*" )?transform="translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+) ([-\d.]+)\)">/g)].pop()!;
+      const [tx, ty, ax, ay] = g.slice(1, 5).map(Number);
+      heads.forEach((head, i) => {
+        const clear = head[2] <= left || head[1] >= bottom;
+        expect(clear, `${def.id}: main read ${head.map(Math.round).join(',')} vs pips from x ${left}, down to y ${Math.round(bottom)}`).toBe(true);
+        expect(head[0], `${def.id} stays in the picture`).toBeGreaterThanOrEqual(0);
+        // the box is where the drawing is
+        const h = marked[i]!;
+        const xs = [tx + h[0] * ax, tx + h[2] * ax].sort((a, b) => a - b);
+        for (const [got, want] of [
+          [head[0], xs[0]],
+          [head[2], xs[1]],
+          [head[1], ty + h[1] * ay],
+        ])
+          expect(Math.abs(got - want), def.id).toBeLessThan(3);
+      });
+    }
+    // the model is the measured row on the compact md face at 360x640 (107 px): three discs start at x 124
+    expect(ritePipLeft(byId.get('ec_bl_hornblast_of_the_wild')!)).toBe(124);
+    // the rites the review found under the pips, and the six redrawn ones, moved past their first version
+    for (const id of ['ec_bl_hornblast_of_the_wild', 'st_oath_of_ten_thousand_stones', 'em_cinderstorm_revel', 'bd_mouth_of_the_koi', 'ec_sh_blackpetal_kiss', 'ti_riding_the_swell', 'seal_of_stillness', 'ec_sh_gnawed_memory', 'oath_of_the_terraces'])
+      expect(SUBJECT_VERSIONS[id], id).toBeGreaterThanOrEqual(2);
   });
 
   it('draw with the element ink, never pure black outlines', () => {

@@ -4,10 +4,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'bd_mouth_of_the_koi',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.35,
   top: -46,
   floats: true,
+  head: [[-28, -46, -2, -22]],
   draw(k) {
     let o = '';
     // the splash it leaps from

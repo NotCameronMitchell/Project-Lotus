@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'mu_sparkseed_festival',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.4,
   top: -56,
   floats: true,
+  head: [[-14, -28, 14, -2]],
   draw(k) {
     let o = '';
     const cx = 0;

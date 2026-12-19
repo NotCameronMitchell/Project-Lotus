@@ -16,6 +16,7 @@ import {
   EMOJI_FONT_STACK,
   HEAD_LINE,
   MD_PIPS,
+  RITE_PIPS,
   ambientColor,
   castShadow,
   emojiPresentation,
@@ -29,6 +30,8 @@ import {
   lightDir,
   mdPipRow,
   rimOpacity,
+  ritePipBottom,
+  ritePipLeft,
   subjectSize,
 } from './integration';
 import { BASE, resolvePalette } from './palettes';
@@ -92,6 +95,10 @@ interface Ctx {
   sigil?: boolean;
   /** the drawn subject's group id, when something (a phantom's after-images) reuses it */
   subjectRef?: string;
+  /** a drawn rite's share of its size, when it shrank to keep its main read clear of the pips (R2-ART-01) */
+  shrink: number;
+  /** a drawn rite's own ground line (scene y), once it is drawn */
+  drawnGround?: number;
 }
 
 type BiomeDraw = (c: Ctx) => void;
@@ -787,6 +794,73 @@ function clearOfPips(def: CardDef, heads: readonly HeadBox[], k: number, sx: num
   return sx - turned <= sx - kept - 8 ? [turned, W - lightX] : [kept, lightX];
 }
 
+/** The most a drawn rite steps left to keep its main read clear of the cost pips (scene units). */
+const RITE_STEP_MAX = 56;
+
+/** The sizes a drawn rite may shrink to, in turn, when stepping left is not enough (R2-ART-01). */
+const RITE_SHRINK = [1, 0.92, 0.85] as const;
+
+interface RitePlace {
+  x: number;
+  lightX: number;
+  shrink: number;
+  /** where the drawing's middle floats (scene y) */
+  cy: number;
+  /** how far the main read still reaches under the pips (0 when clear) */
+  over: number;
+}
+
+/**
+ * Keep a drawn rite's main read (SubjectDef.head) clear of the cost pips on the smallest
+ * faces (RITE_PIPS, R2-ART-01). The rite floats with its drawing's middle at cy. A box that
+ * reaches under the pip row steps the rite left, by up to RITE_STEP_MAX; the light may move
+ * to the other side of the sky when the mirrored drawing needs a shorter step (as for
+ * spirits), or low into the left sky. When no step is enough, the drawing shrinks a step
+ * at a time, its ground line kept, so it also sinks under the row on a full window.
+ */
+function riteClearOfPips(def: CardDef, subj: SubjectDef, size: number, sx: number, cy: number, lightX: number): RitePlace {
+  const heads = subj.head ?? [];
+  const span = 44 - (subj.top ?? -50);
+  const k0 = drawnScale(subj, size);
+  const ground = cy + (span / 2) * k0;
+  const limit = ritePipLeft(def) - RITE_PIPS.clear;
+  let best: RitePlace | null = null;
+  for (const shrink of RITE_SHRINK) {
+    const k = k0 * shrink;
+    const bottom = ritePipBottom(ground - span * k);
+    const overAt = (x: number, lx: number): number => {
+      let over = 0;
+      for (const head of heads) {
+        const box = headBox(head, k, x, ground, lx);
+        if (box[1] < bottom) over = Math.max(over, box[2] - limit);
+      }
+      return over;
+    };
+    const place = (lx: number): [number, number] => {
+      let x = sx;
+      // a step left can turn the drawing (the light is then on its right), so settle again
+      for (let i = 0; i < 3; i++) {
+        const over = overAt(x, lx);
+        if (over <= 0) break;
+        x = Math.max(sx - RITE_STEP_MAX, x - over);
+      }
+      return [x, Math.max(0, overAt(x, lx))];
+    };
+    // the light where it was, on the other side of the sky, or low in the left sky (where a
+    // step far left still leaves the drawing lit from its left, as drawn)
+    let [x, over] = place(lightX);
+    let lx = lightX;
+    for (const other of [W - lightX, 30 + (Math.min(lightX, W - lightX) - 30) * 0.4]) {
+      const [ox, oOver] = place(other);
+      if (oOver < over || (oOver === over && ox >= x + 8)) [x, over, lx] = [ox, oOver, other];
+    }
+    const here: RitePlace = { x, lightX: lx, shrink, cy: ground - (span / 2) * k, over };
+    if (over <= 0) return here;
+    if (!best || over < best.over) best = here;
+  }
+  return best!;
+}
+
 /**
  * A drawn subject (7.2 step 2) standing on `ground` at x: mirrored when the light is
  * on the right, with a cast shadow for spirits. Returns nothing; adds to the scene.
@@ -952,11 +1026,12 @@ function riteSubject(c: Ctx): void {
   // the floating subject: its drawing, or the integration-pass glyph
   aura(c, sx, c.cy, c.size * 1.05, color, 0.4);
   if (c.drawn) {
-    const k = drawnScale(c.drawn, c.size);
+    const k = drawnScale(c.drawn, c.size * c.shrink);
     // the drawing's middle (between its top and its ground line) floats where the glyph would
     const ground = c.cy + ((44 - (c.drawn.top ?? -50)) / 2) * k;
-    drawSubject(c, c.drawn, sx, ground, c.size, false);
+    drawSubject(c, c.drawn, sx, ground, c.size * c.shrink, false);
     c.top = ground - (44 - (c.drawn.top ?? -50)) * k;
+    c.drawnGround = ground;
   } else {
     drawGlyph(c, sx, c.cy, c.size, null);
     c.top = c.cy - c.size * 0.5;
@@ -1608,7 +1683,7 @@ export interface SubjectInfo {
   sigil: boolean;
   /** share of the subject's height above the head line (HEAD_LINE; 7.4 caps it at 8%) */
   overflow: number;
-  /** a drawn spirit's head boxes (x0, y0, x1, y1) in scene units, when its drawing marks them (P9-ART-02) */
+  /** a drawn spirit's head boxes, or a drawn rite's main read (x0, y0, x1, y1), in scene units, when its drawing marks them (P9-ART-02, R2-ART-01) */
   heads?: Box[];
 }
 
@@ -1664,6 +1739,9 @@ export function buildScene(def: CardDef): Scene {
   const lightY = sc.rr(rng, 26, horizon - 40);
   // a drawn spirit's head stays clear of the md cost pips (P9-ART-02): it steps left, or turns
   if (drawn?.head && def.type === 'spirit') [sx, lightX] = clearOfPips(def, drawn.head, drawnScale(drawn, size), sx, groundY - lift, lightX);
+  // so does a drawn rite's main read, on the smallest faces (R2-ART-01): it steps left, turns or shrinks
+  let shrink = 1;
+  if (drawn?.head && def.type === 'rite') ({ x: sx, lightX, shrink, cy } = riteClearOfPips(def, drawn, size, sx, cy, lightX));
   const top = drawn && def.type === 'spirit' ? groundY - lift - (44 - (drawn.top ?? -50)) * drawnScale(drawn, size) : cy - size * 0.46;
 
   const c: Ctx = {
@@ -1692,6 +1770,7 @@ export function buildScene(def: CardDef): Scene {
     simple,
     floating,
     keywords,
+    shrink,
   };
 
   // 1. sky
@@ -1788,7 +1867,12 @@ export function buildScene(def: CardDef): Scene {
       motif: !!c.motif,
       sigil: !!c.sigil,
       overflow: def.type === 'spirit' ? Math.max(0, HEAD_LINE - c.top) / height : 0,
-      heads: c.drawn?.head && def.type === 'spirit' ? c.drawn.head.map((h) => headBox(h, drawnScale(c.drawn!, c.size), sx, ground, c.lightX)) : undefined,
+      heads:
+        c.drawn?.head && def.type === 'spirit'
+          ? c.drawn.head.map((h) => headBox(h, drawnScale(c.drawn!, c.size), sx, ground, c.lightX))
+          : c.drawn?.head && def.type === 'rite' && c.drawnGround !== undefined
+            ? c.drawn.head.map((h) => headBox(h, drawnScale(c.drawn!, c.size * c.shrink), sx, c.drawnGround!, c.lightX))
+            : undefined,
     },
   };
 }

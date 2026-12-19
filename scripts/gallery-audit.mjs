@@ -26,7 +26,8 @@
  * "Spur" line is left); no card face shows an emoji the icon set draws (AU-03); names stay
  * at 12 px or more on md and lg faces (11 px on compact faces, LR-12); a full-art picture
  * reaches its art window's bottom (LR-11); a drawn spirit's head is never under the cost pips
- * on md and lg faces (P9-ART-02). It also reports the art window's height range per
+ * on md and lg faces (P9-ART-02), and neither is a drawn rite's main read, compact faces
+ * included (R2-ART-01). It also reports the art window's height range per
  * size (the art-window sizes WP-11 and WP-13 read) and how many faces took the full-art
  * frame (LR-11).
  *
@@ -219,7 +220,7 @@ async function auditFrames(page, size) {
       let chips = 0;
       let full = 0;
       let minName = Infinity;
-      let heads = 0;
+      const heads = { spirit: 0, rite: 0 };
       const art = [];
       const gists = { shown: 0, cut: 0, three: 0, trimmed: 0 };
       const rows = new Map();
@@ -321,7 +322,7 @@ async function auditFrames(page, size) {
         const win = card.querySelector('.card-art-full') ?? card.querySelector('.card-art');
         if (win && cw > 0) art.push(win.getBoundingClientRect().height / cw);
         // P9-ART-02: a drawn spirit's heads (each box mapped through the cover-fit picture) are
-        // never under the cost pips, on md and lg faces.
+        // never under the cost pips, on md and lg faces; R2-ART-01: nor is a drawn rite's main read.
         const boxes = size !== 'sm' ? window.__galleryArt?.heads(id) : null;
         const img = card.querySelector('.card-art-full .card-art-img') ?? card.querySelector('.card-art .card-art-img');
         const pips = [...card.querySelectorAll('.card-cost .pip')].map((p) => p.getBoundingClientRect());
@@ -333,10 +334,12 @@ async function auditFrames(page, size) {
             const ox = e.left + (e.width - 320 * k) * px;
             const oy = e.top + (e.height - 240 * k) * py;
             const [l, t, r, b] = [Math.min(...pips.map((p) => p.left)), Math.min(...pips.map((p) => p.top)), Math.max(...pips.map((p) => p.right)), Math.max(...pips.map((p) => p.bottom))];
-            heads++;
+            const rite = card.classList.contains('card-type-rite');
+            heads[rite ? 'rite' : 'spirit']++;
             for (const head of boxes) {
               const [x0, y0, x1, y1] = [ox + head[0] * k, oy + head[1] * k, ox + head[2] * k, oy + head[3] * k];
-              if (x1 > l && x0 < r && y1 > t && y0 < b) problems.push(`${id}: a head is under the cost pips (${Math.round(Math.min(x1 - l, r - x0, y1 - t, b - y0))} px into the row)`);
+              const what = rite ? "the rite's main read" : 'a head';
+              if (x1 > l && x0 < r && y1 > t && y0 < b) problems.push(`${id}: ${what} is under the cost pips (${Math.round(Math.min(x1 - l, r - x0, y1 - t, b - y0))} px into the row)`);
             }
           }
         }
@@ -356,7 +359,7 @@ async function auditFrames(page, size) {
         `frames: ${count.windsown} Windsown, ${count.handsown} Handsown; ${chips} Spur chips; ${full} full-art; ` +
         (art.length ? `art window ${pct(Math.min(...art))}–${pct(Math.max(...art))} of the card width` : 'no art window') +
         (Number.isFinite(minName) ? `; smallest name ${minName} px` : '') +
-        (size !== 'sm' ? `; ${heads} drawn spirits with their heads clear of the pips` : '') +
+        (size !== 'sm' ? `; ${heads.spirit} drawn spirits with their heads and ${heads.rite} drawn rites with their main read clear of the pips` : '') +
         (gists.shown > 0
           ? `; ${gists.shown} compact summaries, ${gists.cut} cut at a word, ${gists.three} in three lines, ${gists.trimmed} first sentence only; ${rows.size} rows with one plate line`
           : '');

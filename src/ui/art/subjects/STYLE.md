@@ -22,6 +22,14 @@ scene's, so drawn and emoji cards sit side by side in a hand.
   past their line (`HEAD_LINE`, 99) by 8% of its height at most (P8-ART-01).
   Most subjects use 1.05–1.2. A thin or tall subject needs more to read at sm.
 - `floats: true` for subjects that hover (no contact shadow on the ground).
+- `head` marks what must stay readable, as boxes in these units: a spirit's heads
+  (P9-ART-02), a rite's main read (R2-ART-01: the horn's bell, the cairn, the
+  drum's head). Every drawn rite marks one. The scene keeps a rite's main read
+  clear of the cost pips on the smallest faces (a compact md face at 360x640,
+  where three pips start at x 124): it steps the rite left, turns the light, or
+  shrinks it. Plan for it: keep a rite's main read **left of centre or low**,
+  and narrow (the upper half of a 3-pip rite has about 15 units right of its
+  centre). Keep the marked boxes inside the sm crop's width too.
 
 ## Style rules
 
@@ -93,7 +101,7 @@ The WP-13 people share one build so a hand of them reads as one cast:
 2. Add the id to `SUBJECT_VERSIONS` in `registry.ts` with version 1. The main
    chunk reads only this map, so it knows which cards wait for the chunk.
 3. Run `npm test` (`subjects.test.ts` checks the registry, the chunk, the frame
-   cap, the sm crop, no emoji left, and that `targets.ts` has no target without a
+   cap, the sm crop, the heads and a rite's main read against the pips, no emoji left, and that `targets.ts` has no target without a
    drawing outside `DEFERRED`), then review it in
    `?gallery=art&strip&ids=<card_id>` at sm, md and lg.
 4. **Changing a drawing later:** bump its version in the file and in

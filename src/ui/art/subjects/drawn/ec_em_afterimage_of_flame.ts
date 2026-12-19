@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'ec_em_afterimage_of_flame',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.4,
   top: -44,
   floats: true,
+  head: [[-32, -40, 42, 40]],
   draw(k) {
     let o = '';
     const blade = 'M-16,18C-2,4 14,-14 30,-38C24,-18 8,4 -10,24Z';

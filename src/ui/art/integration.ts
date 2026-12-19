@@ -99,6 +99,27 @@ export function mdPipRow(def: CardDef): [number, number, number, number] {
   return [MD_PIPS.right - MD_PIPS.step * pipCount(def.cost), MD_PIPS.top, MD_PIPS.right, MD_PIPS.bottom];
 }
 
+/**
+ * The cost-pip row a drawn rite keeps its main read clear of (R2-ART-01), in scene units.
+ * Measured on the smallest faces that show pips over a rite's art: the compact md faces at
+ * 360x640 (107 px wide, 18 px discs). There the discs end at x 310 and take 62 units each,
+ * so three discs start at x 124 (on a 150 px face they start at 163: MD_PIPS). The row starts
+ * about 9 units under the window's top and ends `band` units under it. A full window's top is
+ * at most `top` (the standard md window), and a short window starts at the subject's focus
+ * (its top less 8), so the row reaches down to max(top + band, subject top - 8 + band).
+ */
+export const RITE_PIPS = { right: 310, step: 62, top: 49, band: 64, clear: 10 } as const;
+
+/** Where the rite pip row starts (scene x), by the card's cost. */
+export function ritePipLeft(def: CardDef): number {
+  return RITE_PIPS.right - RITE_PIPS.step * pipCount(def.cost);
+}
+
+/** How far down the rite pip row reaches (scene y), for a subject whose top is at `top`. */
+export function ritePipBottom(top: number): number {
+  return Math.max(RITE_PIPS.top, top - 8) + RITE_PIPS.band;
+}
+
 // ---------------------------------------------------------------------------
 // Subject size
 // ---------------------------------------------------------------------------

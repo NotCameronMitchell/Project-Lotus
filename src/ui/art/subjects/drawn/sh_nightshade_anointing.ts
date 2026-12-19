@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'sh_nightshade_anointing',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.45,
   top: -44,
   floats: true,
+  head: [[-26, -46, 2, -16], [8, -10, 30, 10]],
   draw(k) {
     let o = '';
     // the stem, rising and arching over to the right

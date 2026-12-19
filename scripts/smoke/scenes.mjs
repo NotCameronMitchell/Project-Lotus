@@ -104,6 +104,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       'compactGems',
       // fix-p8
       'bigReveal',
+      // R2 fixes
+      'riteReveal',
       'tillDawn',
       // WP-21
       'bigDecks',
@@ -644,6 +646,69 @@ export class Scenes extends DuelBots(SmokeBase) {
       if (!m.short && m.head < m.pipMid) fail(`${this.tag}: the ${id} reveal (${m.w} px, window ${m.win}) has the cost pips on the subject's face: its top is ${m.head.toFixed(1)} px into the window, above the pip row's middle (${m.pipMid.toFixed(1)} px)`);
       await this.shotOf(face, `reveal-${id}`);
       log(`  ${this.tag} big reveal ${id}: ${m.w} px face, window ${m.win}${m.short ? ' (short)' : ''}, head ${m.head.toFixed(1)} px into it, pip row middle at ${m.pipMid.toFixed(1)} px`);
+    }
+  }
+
+  /**
+   * R2-ART-01: a drawn rite keeps its main read (the boxes its drawing marks: the horn's bell,
+   * the cairn, the drum's head) clear of the cost pips in his cast reveal, the smallest md face
+   * that shows a rite's pips at 360x640 (96 px). Each box is mapped through the picture's
+   * cover fit and object position (as gallery-audit.mjs does) and must not meet the pip row.
+   */
+  async riteRevealScene() {
+    const { page } = this;
+    for (const id of ['ec_bl_hornblast_of_the_wild', 'st_oath_of_ten_thousand_stones', 'em_cinderstorm_revel']) {
+      await this.settle();
+      // the drawn subjects first, so the face draws its rite and the boxes match it
+      const heads = await page.evaluate((cardId) => window.__lotusDev.artHeads(cardId), id);
+      if (!heads?.length) fail(`${this.tag}: the ${id} drawing marks no main read`);
+      await page.evaluate((cardId) => {
+        const D = window.__lotusDev;
+        const d = structuredClone(D.loadFixture('tillDawn', { hold: true }));
+        const E = d.players.enemy;
+        const def = window.__lotus.engine.getCardDef(cardId);
+        const shrine = E.shrines[0];
+        E.shrines = Array.from({ length: 8 }, (_, i) => ({ ...shrine, uid: `rite-sh${i}`, defId: `shrine_${def.elements[0]}`, exhausted: false }));
+        E.hand = [{ ...E.hand[0], defId: cardId, uid: 'rite-cast' }];
+        D.loadFixture(d, { hold: true });
+        D.enemyAction((s) => (s.players.enemy.hand.some((c) => c.uid === 'rite-cast') ? { type: 'cast', player: 'enemy', uid: 'rite-cast' } : null));
+        D.holdEnemy(false);
+      }, id);
+      const face = page.locator('[data-testid="enemy-cast"] .card').first();
+      try {
+        await face.waitFor({ timeout: 10_000 });
+      } catch {
+        fail(`${this.tag}: his scripted ${id} cast showed no reveal`);
+      }
+      // the face's fit (LR-11) settles a frame or two after it mounts
+      await page.waitForTimeout(250);
+      const m = await face.evaluate((card, boxes) => {
+        const img = card.querySelector('.card-art > .card-art-img');
+        const pips = [...card.querySelectorAll('.card-cost .pip')].map((p) => p.getBoundingClientRect());
+        if (!img || !pips.length) return null;
+        // the picture's placement repeats card.css (see bigRevealScene): cover at the window's
+        // width, centred across, 68% down, and a short window moved up to `--art-top`
+        const e = img.getBoundingClientRect();
+        const k = e.width / 320;
+        const short = card.classList.contains('art-short') || card.classList.contains('art-shorter');
+        const artTop = Number(img.style.getPropertyValue('--art-top'));
+        const placed = 0.68 * (e.height - 240 * k);
+        const ox = e.left;
+        const oy = e.top + (short && Number.isFinite(artTop) ? Math.max(placed, -artTop * k) : placed);
+        const [l, t, r, b] = [Math.min(...pips.map((p) => p.left)), Math.min(...pips.map((p) => p.top)), Math.max(...pips.map((p) => p.right)), Math.max(...pips.map((p) => p.bottom))];
+        let gap = Infinity;
+        let under = 0;
+        for (const h of boxes) {
+          const [x0, y0, x1, y1] = [ox + h[0] * k, oy + h[1] * k, ox + h[2] * k, oy + h[3] * k];
+          if (x1 > l && x0 < r && y1 > t && y0 < b) under = Math.max(under, Math.min(x1 - l, r - x0, y1 - t, b - y0));
+          else gap = Math.min(gap, Math.max(l - x1, y0 - b, 0));
+        }
+        return { w: Math.round(card.getBoundingClientRect().width), pips: pips.length, short, under, gap };
+      }, heads);
+      if (!m) fail(`${this.tag}: the ${id} reveal has no art window or cost pips`);
+      if (m.under > 0) fail(`${this.tag}: the ${id} reveal (${m.w} px${m.short ? ', short window' : ''}) has its main read ${m.under.toFixed(1)} px under the cost pips`);
+      await this.shotOf(face, `reveal-${id}`);
+      log(`  ${this.tag} rite reveal ${id}: ${m.w} px face${m.short ? ' (short window)' : ''}, ${m.pips} pips, main read ${m.gap.toFixed(1)} px clear of them`);
     }
   }
 

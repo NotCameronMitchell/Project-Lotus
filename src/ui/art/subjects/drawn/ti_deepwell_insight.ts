@@ -3,10 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'ti_deepwell_insight',
-  version: 1,
+  version: 2, // R2-ART-01: marks its main read, which the scene keeps clear of the cost pips
   scale: 1.45,
   top: -48,
   floats: true,
+  head: [[-24, -33, 24, 19]],
   draw(k) {
     let o = '';
     // the well's stone rim below
