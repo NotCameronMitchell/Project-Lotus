@@ -3,11 +3,11 @@
  * (FC-24), the grow petals (AF-16), the keepsake (AF-15) and the deck's swipe down (FC-25).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { initGameDb } from '../../../data';
+import { CARDS, initGameDb } from '../../../data';
 import { newMeta } from '../../../run/meta';
 import type { GauntletSlot } from '../../../engine';
 import { UNLOCKS } from '../../../run/meta';
-import { lockLine, milestoneProgress, nearMilestones, winsToSeeds, winsToTier } from './milestones';
+import { lockLine, lockLineShort, milestoneProgress, nearMilestones, winsToSeeds, winsToTier } from './milestones';
 import type { RunLike } from './milestones';
 import { defaultThorn, loadLastThorn, saveLastThorn, thornName, LAST_THORN_KEY } from './thornMemory';
 import { GROW_FX, landsAt, petalPath, tweenValue } from './growFx';
@@ -65,6 +65,18 @@ describe('milestones (FC-23, LR-20)', () => {
     expect(lockLine('elder_spirits')).toBe('Beat an elite');
     expect(lockLine('thorn_3')).toBe('Win a run at Thorn 2');
     expect(lockLine('tide_seeds' as never)).toMatch(/^Win 2 duels in one run with /);
+  });
+
+  it('gives compact faces a one-line lock line that fits a 114 px face (P9 fix)', () => {
+    for (const u of UNLOCKS) {
+      const line = lockLineShort(u.id);
+      expect(line.length, u.id).toBeGreaterThan(5);
+      expect(line.length, u.id).toBeLessThanOrEqual(14);
+    }
+    expect(lockLineShort('bloom_seeds' as never)).toBe('Win 2 · Bloom');
+    expect(lockLineShort('elder_spirits')).toBe('Beat an elite');
+    // Every card unlock has a short line (a two-element card's badges alone can't say which Seeds).
+    for (const c of CARDS) if (c.unlock) expect(lockLineShort(c.unlock), c.id).not.toBe('Locked');
   });
 });
 

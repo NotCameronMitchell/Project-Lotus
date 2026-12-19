@@ -2591,6 +2591,42 @@ button.status-cell:active {
   color: var(--gold);
 }
 
+/* P9 fix: on a compact face (the 3-column Herbarium on a phone) the art window is small, so
+   the plaque sits low, over the summary band, with one short line: at most a quarter of the
+   card, and most of the silhouette stays in view. */
+.codex-lock.is-compact {
+  left: 3cqw;
+  right: 3cqw;
+  bottom: 3cqw;
+  min-height: 0;
+  max-height: 25%;
+  gap: 1px;
+  padding: 3px 3px 4px;
+  border-radius: 1.6cqw;
+  overflow: hidden;
+}
+
+.codex-lock.is-compact .codex-lock-icon {
+  font-size: 13px;
+}
+
+.codex-lock.is-compact .el-badge-sm {
+  width: 16px;
+  height: 16px;
+}
+
+.codex-lock.is-compact .el-badge-sm .el-badge-glyph {
+  font-size: 11px;
+}
+
+.codex-lock.is-compact .codex-lock-cond {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 .lock-note {
   display: flex;
   align-items: center;

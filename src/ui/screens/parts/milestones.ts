@@ -132,3 +132,20 @@ export function lockLine(id: UnlockId): string {
   if (thorn) return `Win a run at Thorn ${Number(thorn[1]) - 1}`;
   return UNLOCKS.find((u) => u.id === id)?.condition ?? 'Locked';
 }
+
+/**
+ * The lock line for a compact Herbarium face (LR-20, P9 fix): one short line (at most 88 px
+ * at 12 px, the width of a 110 px face's plaque), so the plaque stays off the art window.
+ * The card's details keep the full condition.
+ */
+export function lockLineShort(id: UnlockId): string {
+  const seeds = /^(\w+)_seeds$/.exec(id);
+  if (seeds && (ELEMENTS as readonly string[]).includes(seeds[1]!)) {
+    const name = UNLOCKS.find((u) => u.id === id)?.name.replace(/ Seeds$/, '') ?? seeds[1]!;
+    return `Win 2 · ${name}`;
+  }
+  if (id === 'ancient_relics') return 'Beat a boss';
+  const thorn = /^thorn_(\d)$/.exec(id);
+  if (thorn) return `Win at Thorn ${Number(thorn[1]) - 1}`;
+  return lockLine(id);
+}

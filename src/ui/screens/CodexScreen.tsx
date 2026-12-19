@@ -4,7 +4,7 @@ import { CARDS, CARD_SET_NAME, RELICS, cardSetOf } from '../../data';
 import { ELEMENTS, ELEMENT_INFO } from '../../engine';
 import type { CardDef, Element, MetaState, Rarity, RelicDef } from '../../engine';
 import { actions, useStore } from '../store';
-import { CardFace } from '../components/CardFace';
+import { CardFace, isCompactFace } from '../components/CardFace';
 import { FIT_DEFER_ATTR } from '../components/cardFit';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { ElementBadge } from '../components/ElementBadge';
@@ -16,7 +16,7 @@ import { TopBar } from '../components/TopBar';
 import { Segmented } from './parts/Segmented';
 import { useElementWidth } from './parts/useSize';
 import { unlockDef } from './parts/deckInfo';
-import { lockLine } from './parts/milestones';
+import { lockLine, lockLineShort } from './parts/milestones';
 import {
   activeFilterCount,
   cardMatches,
@@ -84,6 +84,9 @@ const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef
     showCardDetail(def, setName || lock ? { actions: <>{setName && <SetNote name={setName} />}{lock}</> } : {});
   };
   const u = def.unlock ? unlockDef(def.unlock) : undefined;
+  // P9 fix: a compact face has a small art window, so its plaque is one short line over the
+  // summary band (the full condition is in the aria-label and the card's details).
+  const compactLock = locked && isCompactFace('md', width, true);
   return (
     <div
       ref={ref}
@@ -98,7 +101,12 @@ const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef
         <CardFace card={def} size="md" width={width} compact onClick={open} onLongPress={open}>
           {locked && (
             // LR-20: a silhouette that keeps the name, the element and the unlock condition.
-            <span class="codex-lock" data-testid="codex-lock" role="img" aria-label={`Locked. ${u?.condition ?? ''}`}>
+            <span
+              class={`codex-lock ${compactLock ? 'is-compact' : ''}`}
+              data-testid="codex-lock"
+              role="img"
+              aria-label={`Locked. ${u?.condition ?? ''}`}
+            >
               <span class="codex-lock-top" aria-hidden="true">
                 <span class="codex-lock-icon">
                   <Icon name="lock" />
@@ -108,7 +116,7 @@ const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef
                 ))}
               </span>
               <span class="codex-lock-cond" data-testid="codex-lock-cond" aria-hidden="true">
-                {def.unlock ? lockLine(def.unlock) : 'Locked'}
+                {def.unlock ? (compactLock ? lockLineShort(def.unlock) : lockLine(def.unlock)) : 'Locked'}
               </span>
             </span>
           )}

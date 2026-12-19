@@ -1972,6 +1972,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     const r = await this.page.evaluate(() => {
       const slots = [...document.querySelectorAll('[data-testid="codex-card"][data-locked]')].filter((s) => s.querySelector('.card'));
       const bad = [];
+      const covers = [];
       for (const s of slots.slice(0, 12)) {
         const lock = s.querySelector('[data-testid="codex-lock"]');
         const cond = s.querySelector('[data-testid="codex-lock-cond"]');
@@ -1982,15 +1983,33 @@ export class Smoke extends DuelBots(SmokeBase) {
         if (!lock?.querySelector('.element-badge, [class*="el-"]')) bad.push(`${s.dataset.cardId}: no element on the plaque`);
         if (!name || getComputedStyle(name).visibility === 'hidden' || !name.textContent.trim()) bad.push(`${s.dataset.cardId}: the name is hidden`);
         if (art && !/grayscale/.test(getComputedStyle(art).filter)) bad.push(`${s.dataset.cardId}: the art is not a silhouette`);
+        // P9 fix: the silhouette must show. The plaque may cover at most 40% of the art
+        // window (the 3-column compact faces on a phone had 64% covered), and its own text
+        // must not be cut by its box.
+        const win = s.querySelector('.card-art');
+        if (lock && win && cond) {
+          const a = win.getBoundingClientRect();
+          const l = lock.getBoundingClientRect();
+          const ix = Math.max(0, Math.min(a.right, l.right) - Math.max(a.left, l.left));
+          const iy = Math.max(0, Math.min(a.bottom, l.bottom) - Math.max(a.top, l.top));
+          const cover = (ix * iy) / Math.max(1, a.width * a.height);
+          if (cover > 0.4) bad.push(`${s.dataset.cardId}: the lock plaque covers ${(cover * 100).toFixed(0)}% of the art window`);
+          if (lock.scrollHeight > lock.clientHeight + 1 || cond.scrollWidth > cond.clientWidth + 1)
+            bad.push(`${s.dataset.cardId}: the lock plaque cuts its text ("${cond.textContent}")`);
+          covers.push(cover);
+        }
         if (!/^Locked\. ./.test(lock?.getAttribute('aria-label') ?? '')) bad.push(`${s.dataset.cardId}: aria-label "${lock?.getAttribute('aria-label')}"`);
       }
-      return { n: slots.length, bad, sample: slots[0]?.querySelector('[data-testid="codex-lock-cond"]')?.textContent ?? '' };
+      const card = slots[0]?.querySelector('.card')?.getBoundingClientRect().width ?? 0;
+      return { n: slots.length, bad, card, cover: Math.max(0, ...covers), sample: slots[0]?.querySelector('[data-testid="codex-lock-cond"]')?.textContent ?? '' };
     });
     if (r.bad.length) fail(`Herbarium locked cards (LR-20):\n  ${r.bad.slice(0, 8).join('\n  ')}`);
     if (total > 0 && r.n === 0) fail(`Herbarium: ${total} locked cards, none drawn near the screen to check (LR-20)`);
     // Back to the top for the checks that follow.
     await this.page.evaluate(() => document.querySelector('[data-testid="codex-card"]')?.scrollIntoView({ block: 'start' }));
-    log(`Herbarium: ${total} locked cards; ${r.n} drawn near the screen, laid out as silhouettes ("${r.sample}")`);
+    log(
+      `Herbarium: ${total} locked cards; ${r.n} drawn near the screen, laid out as silhouettes ("${r.sample}"; ${r.card.toFixed(0)} px faces, plaque over at most ${(r.cover * 100).toFixed(0)}% of the art)`,
+    );
   }
 
   /** AF-15 and LR-21: the run end shows a keepsake card and names each relic. */
