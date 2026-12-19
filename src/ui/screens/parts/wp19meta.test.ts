@@ -3,15 +3,16 @@
  * (FC-24), the grow petals (AF-16), the keepsake (AF-15) and the deck's swipe down (FC-25).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CARDS, initGameDb } from '../../../data';
+import { CARDS, OPPONENTS, RELICS, initGameDb } from '../../../data';
+import { ELEMENTS } from '../../../engine';
 import { newMeta } from '../../../run/meta';
 import type { GauntletSlot } from '../../../engine';
-import { UNLOCKS } from '../../../run/meta';
+import { UNLOCKS, UPGRADES } from '../../../run/meta';
 import { lockLine, lockLineShort, milestoneProgress, nearMilestones, winsToSeeds, winsToTier } from './milestones';
 import type { RunLike } from './milestones';
 import { defaultThorn, loadLastThorn, saveLastThorn, thornName, LAST_THORN_KEY } from './thornMemory';
 import { GROW_FX, landsAt, petalPath, tweenValue } from './growFx';
-import { keepsakeFor, loadKeepsake, saveKeepsake, KEEPSAKE_KEY } from './keepsake';
+import { keepsakeFor, loadKeepsake, saveKeepsake, KEEPSAKE_KEY, KEEPSAKE_LABEL } from './keepsake';
 import { SWIPE_CLOSE, swipeCloses } from './swipeDown';
 
 beforeAll(() => initGameDb());
@@ -135,6 +136,18 @@ describe('the keepsake (AF-15)', () => {
     expect(keepsakeFor(run, null)).toEqual({ defId: 'mistveil_swan', from: 'newest' });
     expect(keepsakeFor(run, { seed: 8, position: 3, defId: 'ember_flick' })).toEqual({ defId: 'mistveil_swan', from: 'newest' });
     expect(keepsakeFor({ ...run, deck: ['shrine_ember'] }, null)).toBeNull();
+  });
+
+  it('has its own name, not the Keepsake upgrade or any other name in the game (0b.5, 0b.6)', () => {
+    const label = KEEPSAKE_LABEL.toLowerCase();
+    expect(KEEPSAKE_LABEL.length).toBeLessThanOrEqual(12);
+    expect(KEEPSAKE_LABEL.split(' ').length).toBeLessThanOrEqual(3);
+    const names = [...UPGRADES, ...UNLOCKS, ...RELICS, ...OPPONENTS, ...CARDS].map((x) => x.name.toLowerCase());
+    expect(names).not.toContain(label);
+    expect(names.filter((n) => n.includes('keepsake'))).toEqual(['keepsake']);
+    const words = label.split(' ');
+    const reserved = ['bud', 'spur', 'thicket', 'rake', 'rustle', 'brink', 'dusk', 'glimpse', 'tailwind', 'nip', 'stake', 'windsown', 'handsown', 'unfurl', 'petal', 'keepsake'];
+    for (const w of [...reserved, ...ELEMENTS]) expect(words, w).not.toContain(w);
   });
 });
 

@@ -12,6 +12,13 @@ import { defOf } from './deckInfo';
 
 export const KEEPSAKE_KEY = 'lotus.keepsake';
 
+/**
+ * What the run end calls this card (0b.6, P9 fix). Not "Keepsake": that is the Lotus Tree
+ * upgrade and the relic it gives at the end of the Sowing. A pressed leaf is what a
+ * herbarium keeps. No other surface uses this term.
+ */
+export const KEEPSAKE_LABEL = 'Pressed leaf';
+
 export interface KeepsakeRecord {
   seed: number;
   position: number;

@@ -554,9 +554,12 @@ export class Smoke extends DuelBots(SmokeBase) {
         const pick = await this.page.evaluate(() => ({
           last: localStorage.getItem('lotus.lastThorn'),
           start: document.querySelector('[data-testid="difficulty-start"]')?.textContent ?? '',
+          label: document.querySelector('[data-testid="difficulty-start"] .btn-label > span:first-child')?.textContent ?? '',
           marked: [...document.querySelectorAll('[data-testid^="difficulty-"] .difficulty-last')].map((b) => b.closest('[data-testid]').dataset.testid),
         }));
         if (pick.last !== null && !pick.start.includes(pick.last === '0' ? 'Gentle garden' : `Thorn ${pick.last}`)) fail(`the Thorn picker's Begin reads "${pick.start}" though the last Thorn was ${pick.last}`);
+        // 0b.5: a button label is at most three words and 12 characters (the Thorn goes in the sub line).
+        if (pick.label.length > 12 || pick.label.trim().split(/\s+/).length > 3) fail(`the Thorn picker's button label "${pick.label}" breaks 0b.5 (at most 3 words, 12 characters)`);
         if (pick.last !== null && pick.marked.join() !== `difficulty-${pick.last}`) fail(`"Last time" marks ${JSON.stringify(pick.marked)}, expected difficulty-${pick.last}`);
         await this.tap(this.byTestId('difficulty-0'));
         await this.waitUntil(() => localStorage.getItem('lotus.lastThorn') === '0');
@@ -1907,9 +1910,14 @@ export class Smoke extends DuelBots(SmokeBase) {
       const row = document.querySelector('[data-testid="versus-row"]');
       const life = document.querySelector('[data-testid="your-start-life"]')?.textContent ?? '';
       const chips = [...document.querySelectorAll('[data-testid="milestone-chip"]')].map((c) => ({ text: c.textContent.trim(), px: parseFloat(getComputedStyle(c).fontSize) }));
-      return { row: !!row, life, chips };
+      // LR-21: no text in the versus row is cut short (a long foe name read "The Stone A…" at 360).
+      const cut = [...(row?.querySelectorAll('.versus-name, .versus-life, .versus-note') ?? [])]
+        .filter((e) => e.scrollWidth > e.clientWidth + 1)
+        .map((e) => e.textContent.trim());
+      return { row: !!row, life, chips, cut };
     });
     if (!v.row) fail('the ladder has no versus row (FC-23)');
+    if (v.cut.length) fail(`the ladder's versus row cuts ${JSON.stringify(v.cut)}`);
     if (!/\d/.test(v.life)) fail(`the versus row's start life reads "${v.life}"`);
     if (v.chips.length > 2) fail(`the ladder shows ${v.chips.length} milestone chips (2 at most)`);
     for (const c of v.chips) {
@@ -2020,13 +2028,16 @@ export class Smoke extends DuelBots(SmokeBase) {
       const els = [...document.querySelectorAll('[data-testid="run-end"] .relic-chip, [data-testid="run-end"] [data-testid="relic-chip"]')];
       const chips = els.map((c) => c.textContent.trim());
       const small = els.map((c) => c.getBoundingClientRect()).filter((b) => b.height < 43.5 || b.width < 43.5).length;
-      return { keep: keep?.dataset.cardId ?? null, deck: run?.deck ?? [], relics: run?.relics?.length ?? 0, chips, small };
+      const kicker = document.querySelector('[data-testid="run-end-keepsake-kicker"]')?.textContent.trim() ?? '';
+      return { keep: keep?.dataset.cardId ?? null, deck: run?.deck ?? [], relics: run?.relics?.length ?? 0, chips, small, kicker };
     });
+    // 0b.6: "Keepsake" is the Lotus Tree upgrade (and its relic on the planted screen), so the run end's card has its own name.
+    if (r.keep && (!r.kicker || /keepsake/i.test(r.kicker))) fail(`the run end's card is titled "${r.kicker}" (it must not reuse the Keepsake upgrade's name)`);
     if (r.small) fail(`${r.small} relic chips on the run end are under 44 px to tap`);
     if (r.deck.length && !r.keep) fail('the run end shows no keepsake card (AF-15)');
     if (r.keep && !r.deck.includes(r.keep)) fail(`the keepsake ${r.keep} is not in the run's deck`);
     if (r.relics > 0 && (r.chips.length < r.relics || r.chips.some((t) => t.length < 3))) fail(`the run end's relics read ${JSON.stringify(r.chips)} for ${r.relics} relics (each named, LR-21)`);
-    log(`run end: keepsake ${r.keep}, relics ${JSON.stringify(r.chips)}`);
+    log(`run end: "${r.kicker}" ${r.keep}, relics ${JSON.stringify(r.chips)}`);
   }
 
   async checkHerbariumFaces() {

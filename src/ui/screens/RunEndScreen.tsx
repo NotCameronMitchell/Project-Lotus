@@ -11,7 +11,7 @@ import { RelicChip } from '../components/RelicChip';
 import { GauntletMini, lookupOpponent } from './parts/GauntletPath';
 import { defOf, plural, unlockDef } from './parts/deckInfo';
 import { canGrowAfterBanking } from './parts/growth';
-import { keepsakeFor, loadKeepsake } from './parts/keepsake';
+import { KEEPSAKE_LABEL, keepsakeFor, loadKeepsake } from './parts/keepsake';
 import { metaMomentOnce } from './parts/moments';
 import { useHideUnlockToast } from './parts/useHarvest';
 import './screens.css';
@@ -97,12 +97,12 @@ export function RunEndScreen() {
         <GauntletMini gauntlet={run.gauntlet} position={run.position} fell={!won} lightUp />
 
         {keepsake && keepDef && (
-          <section class="runend-keepsake" aria-label="Keepsake" data-testid="run-end-keepsake" data-card-id={keepsake.defId}>
+          <section class="runend-keepsake" aria-label={KEEPSAKE_LABEL} data-testid="run-end-keepsake" data-card-id={keepsake.defId}>
             <div class="runend-keepsake-card">
               <CardFace card={keepDef} size="sm" />
             </div>
             <div class="runend-keepsake-text">
-              <span class="runend-keepsake-kicker tiny">Keepsake</span>
+              <span class="runend-keepsake-kicker tiny" data-testid="run-end-keepsake-kicker">{KEEPSAKE_LABEL}</span>
               <span class="runend-keepsake-name">{keepDef.name}</span>
               <span class="tiny muted">{keepsake.from === 'best' ? 'Your best play in the final duel' : 'The last card you took'}</span>
             </div>

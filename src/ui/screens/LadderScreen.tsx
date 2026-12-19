@@ -87,7 +87,10 @@ function OpponentCard({
             <span class="versus-glyph" aria-hidden="true">
               {opponent.glyph}
             </span>
-            <span class="versus-name">{opponent.name}</span>
+            {/* The title above names the foe; here the short "Foe" never needs an ellipsis (P9 fix). */}
+            <span class="versus-name" title={opponent.name}>
+              Foe
+            </span>
           </span>
           <span class="versus-life" title="Their starting life">
             <Icon name="life" class="tint" /> {life}

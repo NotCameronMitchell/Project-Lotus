@@ -247,7 +247,8 @@ export function HomeScreen() {
           <Button
             variant="primary"
             block
-            sub={lastThorn !== null ? 'As last time' : undefined}
+            // 0b.5: the label stays one word; the sub line names the Thorn it begins at.
+            sub={preferred === lastThorn ? `${thornName(preferred)} · as last time` : thornName(preferred)}
             onClick={() => {
               metaMoment('thorn.pick');
               setPickDifficulty(false);
@@ -255,7 +256,7 @@ export function HomeScreen() {
             }}
             data-testid="difficulty-start"
           >
-            Begin · {thornName(preferred)}
+            Begin
           </Button>
         }
       >
