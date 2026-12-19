@@ -184,14 +184,16 @@ export class SmokeBase {
 
   /**
    * P8-ART-02: text painted with `background-clip: text` (the gradient titles: Home's wordmark,
-   * the duel's Victory, the Harvest's and the run end's titles) shows only inside its own box,
-   * so a descender below the box is cut off (the display face's j and y reach 0.233 em below
-   * the baseline). On every screenshot, each such element on screen must hold its text's
-   * content area (the font's ascent to its descent, which holds the ink) inside its box.
+   * the duel's Victory, the Harvest's and the run end's titles, a mythic's name in a list) shows
+   * only inside its own box, so a descender below the box is cut off (the display face's j and y
+   * reach 0.233 em below the baseline). On every screenshot, the ink of each such element on
+   * screen must sit inside its box: each line's baseline comes from its Range rect (the font's
+   * ascent below the rect's top) and the ink's reach from canvas measureText in the same font.
    */
   async clippedGradientText() {
     return this.page.evaluate(() => {
       const out = [];
+      const ctx = document.createElement('canvas').getContext('2d');
       for (const el of document.querySelectorAll('body *')) {
         if (!el.firstChild) continue;
         const cs = getComputedStyle(el);
@@ -202,11 +204,20 @@ export class SmokeBase {
         range.selectNodeContents(el);
         const lines = [...range.getClientRects()].filter((r) => r.height > 0);
         if (!lines.length) continue;
-        const top = Math.min(...lines.map((r) => r.top));
-        const bottom = Math.max(...lines.map((r) => r.bottom));
-        if (top < box.top - 0.75 || bottom > box.bottom + 0.75) {
+        let text = el.textContent ?? '';
+        if (cs.textTransform === 'uppercase') text = text.toUpperCase();
+        ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const m = ctx.measureText(text);
+        let inkTop = Infinity;
+        let inkBottom = -Infinity;
+        for (const r of lines) {
+          const baseline = r.top + m.fontBoundingBoxAscent;
+          inkTop = Math.min(inkTop, baseline - m.actualBoundingBoxAscent);
+          inkBottom = Math.max(inkBottom, baseline + m.actualBoundingBoxDescent);
+        }
+        if (inkTop < box.top - 0.75 || inkBottom > box.bottom + 0.75) {
           const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).join('.') : el.tagName;
-          out.push(`"${(el.textContent ?? '').trim().slice(0, 30)}" (.${cls}): text ${top.toFixed(1)}–${bottom.toFixed(1)}, box ${box.top.toFixed(1)}–${box.bottom.toFixed(1)}`);
+          out.push(`"${text.trim().slice(0, 30)}" (.${cls}): ink ${inkTop.toFixed(1)}–${inkBottom.toFixed(1)}, box ${box.top.toFixed(1)}–${box.bottom.toFixed(1)}`);
         }
       }
       return out;
