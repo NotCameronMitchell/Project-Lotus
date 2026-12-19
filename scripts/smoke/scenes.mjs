@@ -654,21 +654,19 @@ export class Scenes extends DuelBots(SmokeBase) {
    * the cairn, the drum's head) clear of the cost pips in his cast reveal, the smallest md face
    * that shows a rite's pips at 360x640 (96 px). Each box is mapped through the picture's
    * cover fit and object position (as gallery-audit.mjs does) and must not meet the pip row.
+   * R2: the reveal's type line shows whole ("Handsown rite ●", not "Handsown ri…"), for these
+   * three, a Windsown rite and a rite of two elements.
    */
   async riteRevealScene() {
     const { page } = this;
-    for (const id of ['ec_bl_hornblast_of_the_wild', 'st_oath_of_ten_thousand_stones', 'em_cinderstorm_revel']) {
-      await this.settle();
-      // the drawn subjects first, so the face draws its rite and the boxes match it
-      const heads = await page.evaluate((cardId) => window.__lotusDev.artHeads(cardId), id);
-      if (!heads?.length) fail(`${this.tag}: the ${id} drawing marks no main read`);
+    const reveal = async (id) => {
       await page.evaluate((cardId) => {
         const D = window.__lotusDev;
         const d = structuredClone(D.loadFixture('tillDawn', { hold: true }));
         const E = d.players.enemy;
         const def = window.__lotus.engine.getCardDef(cardId);
         const shrine = E.shrines[0];
-        E.shrines = Array.from({ length: 8 }, (_, i) => ({ ...shrine, uid: `rite-sh${i}`, defId: `shrine_${def.elements[0]}`, exhausted: false }));
+        E.shrines = Array.from({ length: 8 }, (_, i) => ({ ...shrine, uid: `rite-sh${i}`, defId: `shrine_${def.elements[i % def.elements.length]}`, exhausted: false }));
         E.hand = [{ ...E.hand[0], defId: cardId, uid: 'rite-cast' }];
         D.loadFixture(d, { hold: true });
         D.enemyAction((s) => (s.players.enemy.hand.some((c) => c.uid === 'rite-cast') ? { type: 'cast', player: 'enemy', uid: 'rite-cast' } : null));
@@ -680,8 +678,24 @@ export class Scenes extends DuelBots(SmokeBase) {
       } catch {
         fail(`${this.tag}: his scripted ${id} cast showed no reveal`);
       }
-      // the face's fit (LR-11) settles a frame or two after it mounts
+      // the face's fit (LR-11, LR-13) settles a frame or two after it mounts
       await page.waitForTimeout(250);
+      const type = await face.evaluate((card) => {
+        const t = card.querySelector('.card-type-text');
+        return t ? { over: t.scrollWidth - t.clientWidth, text: t.getAttribute('title') ?? t.textContent, medal: !!card.querySelector('.card-timing') } : null;
+      });
+      if (!type) fail(`${this.tag}: the ${id} reveal has no type line`);
+      if (type.over > 0) fail(`${this.tag}: the ${id} reveal cuts its type line "${type.text}" (${type.over} px over)`);
+      return { face, type };
+    };
+    const lines = [];
+    for (const id of ['ec_bl_hornblast_of_the_wild', 'st_oath_of_ten_thousand_stones', 'em_cinderstorm_revel']) {
+      await this.settle();
+      // the drawn subjects first, so the face draws its rite and the boxes match it
+      const heads = await page.evaluate((cardId) => window.__lotusDev.artHeads(cardId), id);
+      if (!heads?.length) fail(`${this.tag}: the ${id} drawing marks no main read`);
+      const { face, type } = await reveal(id);
+      lines.push(`${type.text}${type.medal ? '' : ' (no medallion)'}`);
       const m = await face.evaluate((card, boxes) => {
         const img = card.querySelector('.card-art > .card-art-img');
         const pips = [...card.querySelectorAll('.card-cost .pip')].map((p) => p.getBoundingClientRect());
@@ -710,6 +724,13 @@ export class Scenes extends DuelBots(SmokeBase) {
       await this.shotOf(face, `reveal-${id}`);
       log(`  ${this.tag} rite reveal ${id}: ${m.w} px face${m.short ? ' (short window)' : ''}, ${m.pips} pips, main read ${m.gap.toFixed(1)} px clear of them`);
     }
+    for (const id of ['ec_sh_blackpetal_kiss', 'mu_monsoon_blessing']) {
+      await this.settle();
+      const { face, type } = await reveal(id);
+      lines.push(`${type.text}${type.medal ? '' : ' (no medallion)'}`);
+      await this.shotOf(face, `reveal-${id}`);
+    }
+    log(`  ${this.tag} rite reveal type lines whole: ${lines.join('; ')}`);
   }
 
   /** Till dawn (5.8, R-P8): no wake, no alert, no haptic through his turn. */

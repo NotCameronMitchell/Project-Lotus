@@ -1434,6 +1434,26 @@
   height: 1.15em;
 }
 
+/* The narrowest faces (the enemy's cast reveal at 360x640, ~94 px): even with element dots the
+   type line didn't fit, so the fit dropped the medallion (cardFit.ts `bare`). The bar's shape
+   and colour and the word still show the timing. It sits a little tighter, with two element
+   dots overlapping like coins, so "Handsown rite" and its dots show whole (R2). */
+.card-typeline.is-bare {
+  gap: 1cqw;
+}
+
+.card-typeline.is-bare .card-type-text.has-dots {
+  letter-spacing: 0;
+}
+
+.card-typeline.is-bare .card-type-dots {
+  gap: 0;
+}
+
+.card-typeline.is-bare .card-el-dot + .card-el-dot {
+  margin-left: -0.2em;
+}
+
 .card.timing-windsown .card-typeline {
   border-radius: 0.6em 2.4em 0.6em 2.4em / 0.6em 1.2em 0.6em 1.2em;
   color: #effffb;

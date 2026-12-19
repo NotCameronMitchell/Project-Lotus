@@ -36,6 +36,12 @@ export interface FitState {
   steps: number;
   /** The type line shows element dots instead of names (it didn't fit). */
   dots: boolean;
+  /**
+   * Even with dots the type line didn't fit: it drops its timing medallion (AU-02). The bar's
+   * shape and colour and the word ("Windsown rite") still show the timing (R2: the enemy's
+   * cast reveal at 360x640 cut every rite to "Handsown ri…").
+   */
+  bare: boolean;
   /** Still overflowing at the last level: the box fades its bottom out (full text: long-press). */
   cut: boolean;
   /** Nothing more to change: the face is not measured again. */
@@ -54,6 +60,8 @@ export interface FitReading {
   over: boolean;
   /** The type line overflows. */
   typeOver: boolean;
+  /** The type line has a timing medallion it can drop (a rite, or a spirit with Windsown). */
+  typeIcon?: boolean;
   /** LR-11: spare px below the text (clear of the P/T shield); 0 when unknown. */
   slack?: number;
   /** LR-11: the rules are one line or none. */
@@ -79,13 +87,14 @@ let measured = 0;
 /** The state a face starts from: the remembered fit when there is one (no measurement), else the estimate. */
 export function startFit(key: string, cacheable: boolean): FitState {
   const hit = cacheable && key ? FIT_CACHE.get(key) : undefined;
-  return hit ?? { key, steps: 0, dots: false, cut: false, settled: !key, grow: 0, full: false };
+  return hit ?? { key, steps: 0, dots: false, bare: false, cut: false, settled: !key, grow: 0, full: false };
 }
 
 /**
  * The verdict of one measurement of a face rendered at `level` (the estimate plus
  * `fit.steps`): the next state. Steps on while the text overflows below the last level,
- * switches the type line to dots when it overflows, and marks `cut` at the last level.
+ * switches the type line to dots when it overflows (then, if it still does, drops its timing
+ * medallion), and marks `cut` at the last level.
  * Once nothing changes the fit settles, and a cacheable one is remembered for the session.
  * A reading with no layout (a hidden face) changes nothing.
  * LR-11: a face that fits with spare height grows its illustration by it and settles.
@@ -95,10 +104,12 @@ export function stepFit(fit: FitState, level: number, r: FitReading, cacheable: 
   if (!r.laidOut) return fit;
   const textOver = r.over && level < LAST_FIT_LEVEL;
   const cut = r.over && !textOver;
-  const typeOver = !fit.dots && r.typeOver;
+  // The type line's steps, one per reading: element dots first, then no medallion.
+  const toDots = r.typeOver && !fit.dots;
+  const toBare = r.typeOver && fit.dots && !fit.bare && !!r.typeIcon;
   const full = fit.full || (!r.over && !!r.oneLine);
-  if (textOver || typeOver || cut !== fit.cut) {
-    return { ...fit, steps: fit.steps + (textOver ? 1 : 0), dots: fit.dots || typeOver, cut, full };
+  if (textOver || toDots || toBare || cut !== fit.cut) {
+    return { ...fit, steps: fit.steps + (textOver ? 1 : 0), dots: fit.dots || toDots, bare: fit.bare || toBare, cut, full };
   }
   const slack = Math.floor(r.slack ?? 0);
   const grow = !r.over && slack >= GROW_MIN_PX ? fit.grow + slack : fit.grow;

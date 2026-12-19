@@ -32,7 +32,7 @@ describe('fitKey', () => {
 describe('stepFit', () => {
   it('steps while the text overflows, marks cut at the last level, then settles', () => {
     let s = fit.startFit('a|md|110|', true);
-    expect(s).toEqual({ key: 'a|md|110|', steps: 0, dots: false, cut: false, settled: false, grow: 0, full: false });
+    expect(s).toEqual({ key: 'a|md|110|', steps: 0, dots: false, bare: false, cut: false, settled: false, grow: 0, full: false });
     s = fit.stepFit(s, 2, laidOut(true), true);
     expect(s).toMatchObject({ steps: 1, cut: false, settled: false });
     // At the last level an overflow can't step: the box is cut (fades out), then it settles.
@@ -47,6 +47,29 @@ describe('stepFit', () => {
     expect(s).toMatchObject({ steps: 0, dots: true, settled: false });
     s = fit.stepFit(s, 1, laidOut(false, true), true);
     expect(s).toMatchObject({ dots: true, settled: true });
+  });
+
+  it('a timed type line that still overflows with dots drops its medallion, then settles (R2)', () => {
+    // The enemy's cast reveal at 360x640 (a 94 px face): "Handsown rite ●" plus the sun medallion
+    // was 6-7 px too wide for every rite, so each showed "Handsown ri…".
+    const timed = { laidOut: true, over: false, typeOver: true, typeIcon: true };
+    let s = fit.stepFit(fit.startFit('e|md|94|', true), 1, timed, true);
+    expect(s).toMatchObject({ dots: true, bare: false, settled: false });
+    s = fit.stepFit(s, 1, timed, true);
+    expect(s).toMatchObject({ dots: true, bare: true, settled: false });
+    // Without the medallion it fits: settled, and remembered for this card and width.
+    s = fit.stepFit(s, 1, laidOut(), true);
+    expect(s).toMatchObject({ dots: true, bare: true, settled: true });
+    expect(fit.startFit('e|md|94|', true)).toMatchObject({ dots: true, bare: true, settled: true });
+  });
+
+  it('keeps the medallion while dots are enough, and an untimed type line has none to drop', () => {
+    let s = fit.stepFit(fit.startFit('f|md|120|', true), 1, { laidOut: true, over: false, typeOver: true, typeIcon: true }, true);
+    s = fit.stepFit(s, 1, laidOut(), true);
+    expect(s).toMatchObject({ dots: true, bare: false, settled: true });
+    let u = fit.stepFit(fit.startFit('g|md|94|', true), 1, laidOut(false, true), true);
+    u = fit.stepFit(u, 1, laidOut(false, true), true);
+    expect(u).toMatchObject({ dots: true, bare: false, settled: true });
   });
 
   it('a face with no layout (hidden) learns nothing and remembers nothing', () => {
@@ -115,7 +138,7 @@ describe('the session cache', () => {
     expect(s).toMatchObject({ steps: 1, settled: true });
     expect(fit.fitStats()).toEqual({ measured: 2, cached: 1 });
     // A remount (the Herbarium opened again) starts settled at the measured level.
-    expect(fit.startFit('d|md|114|', true)).toEqual({ key: 'd|md|114|', steps: 1, dots: false, cut: false, settled: true, grow: 0, full: false });
+    expect(fit.startFit('d|md|114|', true)).toEqual({ key: 'd|md|114|', steps: 1, dots: false, bare: false, cut: false, settled: true, grow: 0, full: false });
     // Another width is another fit.
     expect(fit.startFit('d|md|150|', true).settled).toBe(false);
   });

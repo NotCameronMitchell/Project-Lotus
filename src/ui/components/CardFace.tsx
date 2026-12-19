@@ -367,7 +367,7 @@ export function CardFace(props: CardFaceProps) {
     let stop: (() => void) | null = null;
     const measure = () => {
       const type = typeRef.current;
-      const reading = { ...readBody(body), typeOver: !!type && type.scrollWidth > type.clientWidth };
+      const reading = { ...readBody(body), typeOver: !!type && type.scrollWidth > type.clientWidth, typeIcon: !!def && cardTiming(def) !== null };
       // AU-06: a layout in the fallback face would settle a fit the display face then breaks.
       if (fontsPending()) {
         stop = afterFonts(measure);
@@ -375,7 +375,7 @@ export function CardFace(props: CardFaceProps) {
       }
       const next = stepFit(fit, levelRef.current, reading, cacheable);
       // Settling changes nothing on screen: no re-render for it.
-      if (next.steps !== fit.steps || next.dots !== fit.dots || next.cut !== fit.cut || next.grow !== fit.grow || next.full !== fit.full) setFitState(next);
+      if (next.steps !== fit.steps || next.dots !== fit.dots || next.bare !== fit.bare || next.cut !== fit.cut || next.grow !== fit.grow || next.full !== fit.full) setFitState(next);
     };
     // PF-01: measured before the next paint, not inside the task that rendered the face; in a
     // frame that is already long it waits for the next one (`canWait`).
@@ -394,7 +394,7 @@ export function CardFace(props: CardFaceProps) {
       cancel();
       stop?.();
     };
-  }, [key, fit.steps, fit.dots, fit.cut, fit.settled, fit.grow, fit.full]);
+  }, [key, fit.steps, fit.dots, fit.bare, fit.cut, fit.settled, fit.grow, fit.full]);
 
   if (!def) {
     return (
@@ -643,8 +643,8 @@ export function CardFace(props: CardFaceProps) {
           <CostPips cost={def.cost} size={size === 'lg' ? 'md' : 'sm'} class="card-cost" showZero={freeShown} />
           {compactBits}
         </div>
-        <div class="card-typeline" data-timing={timing ?? undefined}>
-          {timing && (
+        <div class={`card-typeline${fit.bare ? ' is-bare' : ''}`} data-timing={timing ?? undefined}>
+          {timing && !fit.bare && (
             <span class="card-timing" data-testid="card-timing" role="img" aria-label={TIMING_NAME[timing]}>
               <Icon name={TIMING_ICON[timing]} />
             </span>
