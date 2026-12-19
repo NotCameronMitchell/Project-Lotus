@@ -49,6 +49,8 @@ window.__lotus = debugHook;
 // production bundle holds neither the module nor the name.
 if (import.meta.env.MODE === 'smoke') {
   void import('./ui/duel/devHooks').then((m) => m.installDevHooks());
+  // The Almanac notes tour's switch and probes (WP-18): `window.__lotusNotes`.
+  void import('./ui/almanac/smokeHooks').then((m) => m.installNotesHooks());
 }
 
 if (new URLSearchParams(location.search).has('sfx')) {

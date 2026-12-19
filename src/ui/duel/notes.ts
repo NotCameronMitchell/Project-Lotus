@@ -56,8 +56,8 @@ export const NOTE_RANK: readonly NoteId[] = [
   'order',
   'stake',
   'resumeSay',
-  'thicket',
   'block',
+  'thicket',
   'rake',
   'brink',
   'nip',
@@ -155,18 +155,18 @@ export function holds(id: NoteId, s: DuelState): boolean {
 const has = (events: readonly GameEvent[], pred: (e: GameEvent) => boolean): boolean => events.some(pred);
 
 /**
- * The notes whose moment the step from `prev` to `next` brings, in `NOTE_IDS` order. `prev`
- * is null for the first state the layer sees (its events are still read: they are the
- * action that led to it).
+ * The `info` notes the step from `prev` to `next` brings: what the last action did (its
+ * events), what is budding, and a refused card's toast. `prev` is null for the first state
+ * the layer sees (its events are still read: they are the action that led to it).
  */
-export function notesFor(prev: DuelState | null, next: DuelState, ctx: NoteCtx = {}): NoteId[] {
+export function eventNotes(prev: DuelState | null, next: DuelState, ctx: NoteCtx = {}): NoteId[] {
   if (next.phase === 'mulligan') return [];
   const out = new Set<NoteId>();
-  const fresh = prev !== next;
-  const ev = fresh ? next.events : [];
-  if (fresh) {
+  if (prev !== next) {
+    const ev = next.events;
     if (has(ev, (e) => e.type === 'budAdded') || next.bud.length > 0) out.add('bud');
-    if (has(ev, (e) => e.type === 'budAdded' && e.item.source.kind === 'trigger') || next.bud.some((b) => b.source.kind === 'trigger')) out.add('ability');
+    if (has(ev, (e) => e.type === 'budAdded' && e.item.source.kind === 'trigger') || next.bud.some((b) => b.source.kind === 'trigger'))
+      out.add('ability');
     if (bothSidesBatch(next)) out.add('both');
     if (has(ev, (e) => e.type === 'dropped')) out.add('drop');
     if (has(ev, (e) => e.type === 'nipped')) out.add('nip');
@@ -175,7 +175,18 @@ export function notesFor(prev: DuelState | null, next: DuelState, ctx: NoteCtx =
     if (!next.winner && next.active === 'enemy') out.add('tillDawn');
   }
   if (ctx.toast && REFUSED_TOASTS.includes(ctx.toast)) out.add('handsown');
-  for (const id of NOTE_IDS) if (NOTE_KIND[id] === 'now' && holds(id, next)) out.add(id);
+  return NOTE_IDS.filter((id) => out.has(id));
+}
+
+/** The `now` notes whose moment holds in `s`, skipping those `want` turns down (seen ones). */
+export function momentNotes(s: DuelState, want: (id: NoteId) => boolean = () => true): NoteId[] {
+  if (s.phase === 'mulligan' || s.winner) return [];
+  return NOTE_IDS.filter((id) => NOTE_KIND[id] === 'now' && want(id) && holds(id, s));
+}
+
+/** Both kinds at once, in `NOTE_IDS` order (the tests read it this way). */
+export function notesFor(prev: DuelState | null, next: DuelState, ctx: NoteCtx = {}): NoteId[] {
+  const out = new Set<NoteId>([...eventNotes(prev, next, ctx), ...momentNotes(next)]);
   return NOTE_IDS.filter((id) => out.has(id));
 }
 

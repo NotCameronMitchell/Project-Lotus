@@ -50,7 +50,12 @@ describe('note data', () => {
 
 describe('the basics on the first duel (item 13)', () => {
   const mine = fresh({
-    player: { hand: ['mistveil_swan'], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['pillar_sage'] },
+    player: {
+      hand: ['mistveil_swan'],
+      shrines: shrines('shrine_tide', 2),
+      deck: deckOf('shrine_tide'),
+      spirits: ['pillar_sage'],
+    },
     enemy: { shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
   });
 
@@ -68,20 +73,36 @@ describe('the basics on the first duel (item 13)', () => {
   it('blocking when they attack (LR-22), and the Fallen pile when a spirit falls', () => {
     let s = fresh({
       active: 'enemy',
-      player: { shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan'] },
-      enemy: { shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan'] },
+      player: {
+        shrines: shrines('shrine_tide', 2),
+        deck: deckOf('shrine_tide'),
+        spirits: ['mistveil_swan'],
+      },
+      enemy: {
+        shrines: shrines('shrine_tide', 2),
+        deck: deckOf('shrine_tide'),
+        spirits: ['mistveil_swan'],
+      },
     });
     const theirs = uidOf(s, 'enemy', 'mistveil_swan', 'spirits');
     const swan = uidOf(s, 'player', 'mistveil_swan', 'spirits');
     s = act(s, { type: 'goToCombat', player: 'enemy' });
     s = passUntil(s, (x) => x.phase === 'declareAttackers');
-    s = act(s, { type: 'declareAttackers', player: 'enemy', attackers: [theirs] });
+    s = act(s, {
+      type: 'declareAttackers',
+      player: 'enemy',
+      attackers: [theirs],
+    });
     s = passUntil(s, (x) => x.phase === 'declareBlockers');
     expect(s.phase).toBe('declareBlockers');
     expect(notesFor(null, s)).toContain('block');
     expect(canMakeThicket(s)).toBe(false);
     const prev = s;
-    s = act(s, { type: 'declareBlockers', player: 'player', blocks: { [swan]: theirs } });
+    s = act(s, {
+      type: 'declareBlockers',
+      player: 'player',
+      blocks: { [swan]: theirs },
+    });
     s = passUntil(s, (x) => x.phase === 'main2' || x.players.player.graveyard.length > 0);
     expect(s.players.player.graveyard.length + s.players.enemy.graveyard.length).toBeGreaterThan(0);
     expect(notesFor(prev, s)).toContain('fallen');
@@ -91,19 +112,37 @@ describe('the basics on the first duel (item 13)', () => {
 
 describe('the Bud (items 1, 2, 3, 7, 8, 10, 11, 12)', () => {
   const budSpec: BuildSpec = {
-    player: { hand: ['cinder_arrow', 'ec_ti_tea_leaf_augury'], shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_tide', 1)], deck: deckOf('shrine_ember') },
-    enemy: { hand: ['bd_lost_among_the_reeds'], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+    player: {
+      hand: ['cinder_arrow', 'ec_ti_tea_leaf_augury'],
+      shrines: [...shrines('shrine_ember', 2), ...shrines('shrine_tide', 1)],
+      deck: deckOf('shrine_ember'),
+    },
+    enemy: {
+      hand: ['bd_lost_among_the_reeds'],
+      shrines: shrines('shrine_tide', 2),
+      deck: deckOf('shrine_tide'),
+    },
   };
 
   it('something budding (1), a Windsown card in hand (2), then a Nip (8)', () => {
     const s0 = fresh(budSpec);
     expect(notesFor(null, s0)).toContain('windsown');
     expect(notesFor(null, s0)).not.toContain('bud');
-    const s1 = act(s0, { type: 'cast', player: 'player', uid: uidOf(s0, 'player', 'cinder_arrow'), target: { kind: 'player', player: 'enemy' } });
+    const s1 = act(s0, {
+      type: 'cast',
+      player: 'player',
+      uid: uidOf(s0, 'player', 'cinder_arrow'),
+      target: { kind: 'player', player: 'enemy' },
+    });
     expect(s1.bud.length).toBe(1);
     expect(notesFor(s0, s1)).toContain('bud');
     const reeds = uidOf(s1, 'enemy', 'bd_lost_among_the_reeds');
-    const s2 = act(s1, { type: 'cast', player: 'enemy', uid: reeds, target: { kind: 'bud', id: s1.bud[0].id } as never });
+    const s2 = act(s1, {
+      type: 'cast',
+      player: 'enemy',
+      uid: reeds,
+      target: { kind: 'bud', id: s1.bud[0].id } as never,
+    });
     const s3 = passUntil(s2, (x) => x.events.some((e) => e.type === 'nipped'));
     expect(notesFor(s2, s3)).toContain('nip');
   });
@@ -117,9 +156,15 @@ describe('the Bud (items 1, 2, 3, 7, 8, 10, 11, 12)', () => {
 
   it('a drop (7) and an offering (12) come from the events', () => {
     const s = fresh(budSpec);
-    const dropped = { ...s, events: [{ type: 'dropped', id: 'b1', player: 'player', defId: 'cinder_arrow' }] } as DuelState;
+    const dropped = {
+      ...s,
+      events: [{ type: 'dropped', id: 'b1', player: 'player', defId: 'cinder_arrow' }],
+    } as DuelState;
     expect(notesFor(s, dropped)).toContain('drop');
-    const offered = { ...s, events: [{ type: 'offered', uid: 'c1', defId: 'pillar_sage', owner: 'player' }] } as DuelState;
+    const offered = {
+      ...s,
+      events: [{ type: 'offered', uid: 'c1', defId: 'pillar_sage', owner: 'player' }],
+    } as DuelState;
     expect(notesFor(s, offered)).toContain('offering');
     // The same state seen again brings no event notes.
     expect(notesFor(dropped, dropped)).not.toContain('drop');
@@ -128,14 +173,28 @@ describe('the Bud (items 1, 2, 3, 7, 8, 10, 11, 12)', () => {
   it('Tailwind (10) and Till dawn (11) on their turn', () => {
     const s = fresh({
       active: 'enemy',
-      player: { hand: ['ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['mistveil_swan'] },
-      enemy: { hand: ['cinder_arrow'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_tide') },
+      player: {
+        hand: ['ember_flick'],
+        shrines: shrines('shrine_ember', 2),
+        deck: deckOf('shrine_ember'),
+        spirits: ['mistveil_swan'],
+      },
+      enemy: {
+        hand: ['cinder_arrow'],
+        shrines: shrines('shrine_ember', 2),
+        deck: deckOf('shrine_tide'),
+      },
     });
     const ids = notesFor(null, s);
     expect(ids).toContain('tillDawn');
     // Tailwind shows only while you hold the say on their turn.
     expect(holds('tailwind', s)).toBe(false);
-    const cast = act(s, { type: 'cast', player: 'enemy', uid: uidOf(s, 'enemy', 'cinder_arrow'), target: { kind: 'player', player: 'player' } });
+    const cast = act(s, {
+      type: 'cast',
+      player: 'enemy',
+      uid: uidOf(s, 'enemy', 'cinder_arrow'),
+      target: { kind: 'player', player: 'player' },
+    });
     expect(whoMustAct(cast)).toBe('player');
     expect(notesFor(s, cast)).toContain('tailwind');
   });
@@ -149,12 +208,27 @@ describe('Spurs and arrivals (item 6, FC-20)', () => {
         deck: deckOf('shrine_bloom'),
         spirits: ['bd_where_the_bees_winter', { defId: 'mistveil_swan', arrivedThisTurn: true }],
       },
-      enemy: { shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+      enemy: {
+        shrines: shrines('shrine_tide', 2),
+        deck: deckOf('shrine_tide'),
+      },
     });
     const ids = notesFor(null, s);
     expect(ids).toContain('spur');
     expect(ids).toContain('arrived');
-    const settled = { ...s, players: { ...s.players, player: { ...s.players.player, spirits: s.players.player.spirits.map((x) => ({ ...x, arrivedThisTurn: false })) } } };
+    const settled = {
+      ...s,
+      players: {
+        ...s.players,
+        player: {
+          ...s.players.player,
+          spirits: s.players.player.spirits.map((x) => ({
+            ...x,
+            arrivedThisTurn: false,
+          })),
+        },
+      },
+    };
     expect(holds('arrived', settled)).toBe(false);
   });
 });
@@ -163,13 +237,25 @@ describe('combat (items 4, 5, 9)', () => {
   it('a Thicket you can make (4)', () => {
     let s = fresh({
       active: 'enemy',
-      player: { shrines: shrines('shrine_bloom', 2), deck: deckOf('shrine_bloom'), spirits: ['ec_bl_needlecrown_saguaro', 'ec_sh_hollowhorn_stalker', 'pillar_sage'] },
-      enemy: { shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['em_scorchhorn_bison', 'mistveil_swan'] },
+      player: {
+        shrines: shrines('shrine_bloom', 2),
+        deck: deckOf('shrine_bloom'),
+        spirits: ['ec_bl_needlecrown_saguaro', 'ec_sh_hollowhorn_stalker', 'pillar_sage'],
+      },
+      enemy: {
+        shrines: shrines('shrine_ember', 2),
+        deck: deckOf('shrine_ember'),
+        spirits: ['em_scorchhorn_bison', 'mistveil_swan'],
+      },
     });
     const bison = uidOf(s, 'enemy', 'em_scorchhorn_bison', 'spirits');
     s = act(s, { type: 'goToCombat', player: 'enemy' });
     s = passUntil(s, (x) => x.phase === 'declareAttackers');
-    s = act(s, { type: 'declareAttackers', player: 'enemy', attackers: [bison] });
+    s = act(s, {
+      type: 'declareAttackers',
+      player: 'enemy',
+      attackers: [bison],
+    });
     s = passUntil(s, (x) => x.phase === 'declareBlockers');
     expect(canMakeThicket(s)).toBe(true);
     expect(notesFor(null, s)).toEqual(expect.arrayContaining(['block', 'thicket']));
@@ -178,13 +264,26 @@ describe('combat (items 4, 5, 9)', () => {
   it('the Rake chip (5) and a Brink wake (9)', () => {
     let s = fresh({
       // Ember Flick in hand: a play that fits the Brink, so the game wakes you there.
-      player: { hand: ['ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['wildfire_wyrm'] },
-      enemy: { shrines: shrines('shrine_bloom', 2), deck: deckOf('shrine_bloom'), spirits: ['pillar_sage', 'pillar_sage', 'pillar_sage'] },
+      player: {
+        hand: ['ember_flick'],
+        shrines: shrines('shrine_ember', 2),
+        deck: deckOf('shrine_ember'),
+        spirits: ['wildfire_wyrm'],
+      },
+      enemy: {
+        shrines: shrines('shrine_bloom', 2),
+        deck: deckOf('shrine_bloom'),
+        spirits: ['pillar_sage', 'pillar_sage', 'pillar_sage'],
+      },
     });
     const wyrm = uidOf(s, 'player', 'wildfire_wyrm', 'spirits');
     s = act(s, { type: 'goToCombat', player: 'player' });
     s = passUntil(s, (x) => x.phase === 'declareAttackers');
-    s = act(s, { type: 'declareAttackers', player: 'player', attackers: [wyrm] });
+    s = act(s, {
+      type: 'declareAttackers',
+      player: 'player',
+      attackers: [wyrm],
+    });
     s = passUntil(s, (x) => x.phase === 'declareBlockers');
     const blocks = Object.fromEntries(s.players.enemy.spirits.map((b) => [b.uid, wyrm]));
     s = act(s, { type: 'declareBlockers', player: 'enemy', blocks });
@@ -198,29 +297,67 @@ describe('combat (items 4, 5, 9)', () => {
 
 describe('round 2 (items 14–18)', () => {
   it('an ability buds (14)', () => {
-    const s = fresh({ player: { shrines: shrines('shrine_bloom', 2), deck: deckOf('shrine_bloom') }, enemy: { deck: deckOf('shrine_tide') } });
-    const item = { id: 'b9', batch: 'b9', controller: 'enemy' as const, source: { kind: 'trigger', uid: 'c1', defId: 'pillar_sage', index: 0 } };
-    const budded = { ...s, bud: [item], events: [{ type: 'budAdded', item, player: 'enemy' }] } as unknown as DuelState;
+    const s = fresh({
+      player: {
+        shrines: shrines('shrine_bloom', 2),
+        deck: deckOf('shrine_bloom'),
+      },
+      enemy: { deck: deckOf('shrine_tide') },
+    });
+    const item = {
+      id: 'b9',
+      batch: 'b9',
+      controller: 'enemy' as const,
+      source: { kind: 'trigger', uid: 'c1', defId: 'pillar_sage', index: 0 },
+    };
+    const budded = {
+      ...s,
+      bud: [item],
+      events: [{ type: 'budAdded', item, player: 'enemy' }],
+    } as unknown as DuelState;
     expect(notesFor(s, budded)).toEqual(expect.arrayContaining(['bud', 'ability']));
     expect(bothSidesBatch(budded)).toBe(false);
   });
 
   it("both sides' abilities in one batch (16)", () => {
-    const s = fresh({ player: { deck: deckOf('shrine_bloom') }, enemy: { deck: deckOf('shrine_tide') } });
-    const mk = (id: string, controller: PlayerId) => ({ id, batch: 'b1', controller, source: { kind: 'trigger', uid: 'c1', defId: 'pillar_sage', index: 0 } });
-    const both = { ...s, bud: [mk('b1', 'player'), mk('b2', 'enemy')] } as unknown as DuelState;
+    const s = fresh({
+      player: { deck: deckOf('shrine_bloom') },
+      enemy: { deck: deckOf('shrine_tide') },
+    });
+    const mk = (id: string, controller: PlayerId) => ({
+      id,
+      batch: 'b1',
+      controller,
+      source: { kind: 'trigger', uid: 'c1', defId: 'pillar_sage', index: 0 },
+    });
+    const both = {
+      ...s,
+      bud: [mk('b1', 'player'), mk('b2', 'enemy')],
+    } as unknown as DuelState;
     expect(bothSidesBatch(both)).toBe(true);
     expect(notesFor(s, both)).toContain('both');
   });
 
   it('the order sheet (15), the stake prompt (17) and a trigger-only say (18) are now-notes', () => {
-    const s = fresh({ player: { deck: deckOf('shrine_bloom') }, enemy: { deck: deckOf('shrine_tide') } });
-    const order = { ...s, choices: [{ kind: 'order', player: 'player', ids: ['b1', 'b2'] }] } as DuelState;
+    const s = fresh({
+      player: { deck: deckOf('shrine_bloom') },
+      enemy: { deck: deckOf('shrine_tide') },
+    });
+    const order = {
+      ...s,
+      choices: [{ kind: 'order', player: 'player', ids: ['b1', 'b2'] }],
+    } as DuelState;
     expect(notesFor(s, order)).toContain('order');
     expect(holds('order', s)).toBe(false);
-    const theirOrder = { ...s, choices: [{ kind: 'order', player: 'enemy', ids: ['b1', 'b2'] }] } as DuelState;
+    const theirOrder = {
+      ...s,
+      choices: [{ kind: 'order', player: 'enemy', ids: ['b1', 'b2'] }],
+    } as DuelState;
     expect(holds('order', theirOrder)).toBe(false);
-    const stake = { ...s, choices: [{ kind: 'stake', player: 'player', id: 'b1', amount: 2, by: 'enemy' }] } as unknown as DuelState;
+    const stake = {
+      ...s,
+      choices: [{ kind: 'stake', player: 'player', id: 'b1', amount: 2, by: 'enemy' }],
+    } as unknown as DuelState;
     expect(notesFor(s, stake)).toContain('stake');
   });
 
@@ -228,8 +365,16 @@ describe('round 2 (items 14–18)', () => {
     let s = build({
       active: 'enemy',
       phase: 'main2',
-      player: { hand: ['sap_surge'], shrines: shrines('shrine_bloom', 2), deck: deckOf('shrine_bloom'), spirits: ['pillar_sage'] },
-      enemy: { shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+      player: {
+        hand: ['sap_surge'],
+        shrines: shrines('shrine_bloom', 2),
+        deck: deckOf('shrine_bloom'),
+        spirits: ['pillar_sage'],
+      },
+      enemy: {
+        shrines: shrines('shrine_ember', 2),
+        deck: deckOf('shrine_ember'),
+      },
     });
     s = act(s, { type: 'endTurn', player: 'enemy' });
     s = passUntil(s, (x) => x.resume !== null || x.active === 'player');

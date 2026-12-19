@@ -227,6 +227,12 @@ export const STATIC = {
   tailwindReminder: "Ready energy you're holding that can carry a Windsown card or Spur in.",
 } as const;
 
+/** The reminder lines of the two wake settings (0b term table): Settings, the duel menu and the Almanac. */
+export const WAKE_REMINDER = {
+  light: 'Default: the game wakes you only when you hold a play that fits this moment, and sleeps through the rest.',
+  wide: 'Wake me at every moment I could cast or Spur anything.',
+} as const;
+
 /** Bud sheet title and row labels. */
 export const BUD = {
   title: 'The Bud',
@@ -635,7 +641,7 @@ export function allLabels(): string[] {
 
 /** Every reminder line (0b.5: at most 120 characters). */
 export function allReminders(): string[] {
-  return [...Object.values(STATIC), ...noteLines()];
+  return [...Object.values(STATIC), ...Object.values(WAKE_REMINDER), ...noteLines()];
 }
 
 /** Every note line and second line (the reminder limit applies to both). */

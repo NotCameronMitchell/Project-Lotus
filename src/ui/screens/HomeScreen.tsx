@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { MAX_THORN, THORN_RULES, UNLOCKS, availableDifficulties, enemyLife, petalMultiplier } from '../../run';
 import type { RunState } from '../../engine';
 import { actions, useStore } from '../store';
@@ -16,6 +16,15 @@ import { TIER_INFO } from './parts/deckInfo';
 import { canGrowCount } from './parts/growth';
 import { metaMoment } from './parts/moments';
 import { defaultThorn, loadLastThorn, saveLastThorn, thornName } from './parts/thornMemory';
+import { ALMANAC_LABEL, openAlmanac } from '../almanac/nav';
+import { rememberSeen, seenNote, welcomeOn } from '../almanac/seen';
+import { WELCOME_IDS, welcomeKind } from '../almanac/welcomeKind';
+import type { WelcomeKind } from '../almanac/welcomeKind';
+import { chunkFailed } from './parts/appUpdate';
+
+type WelcomeCardComp = typeof import('../almanac/Welcome').WelcomeCard;
+/** The welcome page's code: its own chunk, loaded only on the launch that shows it. */
+let welcomeCard: WelcomeCardComp | null = null;
 
 const STAGE_LABEL: Record<RunState['stage'], string> = {
   draft: 'Sowing',
@@ -83,6 +92,11 @@ function NextFoe({ run }: { run: RunState }) {
   );
 }
 
+/** Renders the lazily loaded welcome card. */
+function WelcomeCardSlot({ card: Card, ...props }: { card: WelcomeCardComp } & Parameters<WelcomeCardComp>[0]) {
+  return <Card {...props} />;
+}
+
 /** Title screen: continue / new run (with Thorn picker), Lotus Tree, Herbarium, Settings, stats. */
 export function HomeScreen() {
   const meta = useStore((s) => s.meta);
@@ -90,6 +104,43 @@ export function HomeScreen() {
   const summary = useStore((s) => s.summary);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [pickDifficulty, setPickDifficulty] = useState(false);
+
+  // FC-01, 5.11: the welcome page (or "What's new in the Bud") once, on the first launch of
+  // this version. Leaving Home counts as seen, so it never comes back.
+  const [welcome, setWelcome] = useState<WelcomeKind | null>(() =>
+    welcomeOn() && !WELCOME_IDS.some(seenNote) ? welcomeKind(meta, run) : null,
+  );
+  const welcomeShown = useRef(welcome !== null);
+  const [, setWelcomeReady] = useState(welcomeCard !== null);
+  useEffect(() => {
+    if (!welcome || welcomeCard) return undefined;
+    let live = true;
+    import('../almanac/Welcome').then(
+      (m) => {
+        welcomeCard = m.WelcomeCard;
+        if (live) setWelcomeReady(true);
+      },
+      (err: unknown) => {
+        // Offline with a missing chunk: skip the page this time (it shows on a later launch).
+        chunkFailed(err);
+        if (live) setWelcome(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [welcome]);
+  const finishWelcome = () => {
+    welcomeShown.current = false;
+    rememberSeen(WELCOME_IDS);
+    setWelcome(null);
+  };
+  useEffect(
+    () => () => {
+      if (welcomeShown.current) rememberSeen(WELCOME_IDS);
+    },
+    [],
+  );
 
   const difficulties = availableDifficulties(meta);
   // FC-24: the picker starts on the last Thorn (while it is still open).
@@ -124,16 +175,35 @@ export function HomeScreen() {
         <PetalCount value={meta.petals} />
       </div>
 
-      <div class="home-hero">
-        <div class="home-emblem-wrap">
-          <HomePond />
-          <div class="home-emblem">
-            <LotusEmblem size={176} />
+      {welcome ? (
+        welcomeCard && (
+          <WelcomeCardSlot
+            card={welcomeCard}
+            kind={welcome}
+            onDone={finishWelcome}
+            onAlmanac={() => {
+              finishWelcome();
+              openAlmanac({ section: 'start' });
+            }}
+          />
+        )
+      ) : (
+        <div class="home-hero">
+          <div class="home-emblem-wrap">
+            <HomePond />
+            <div class="home-emblem">
+              <LotusEmblem size={176} />
+            </div>
+          </div>
+          <h1 class="home-title">Project Lotus</h1>
+          <p class="home-tagline">A spirit-garden card duel</p>
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '6px' }}>
+            <Button variant="ghost" size="sm" icon={<Icon name="almanac" />} onClick={() => openAlmanac()} data-testid="nav-almanac">
+              {ALMANAC_LABEL}
+            </Button>
           </div>
         </div>
-        <h1 class="home-title">Project Lotus</h1>
-        <p class="home-tagline">A spirit-garden card duel</p>
-      </div>
+      )}
 
       {band && (
         <div class="home-band">
