@@ -383,6 +383,20 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     player: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['em_scorchhorn_bison', 'wildfire_wyrm'] },
     enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
   }),
+  /**
+   * Low life (AF-14): your main phase at 4 life. His Swan can't finish you, so the alarm is
+   * low: the cracked heart, a faint vignette and the heartbeat. A shrine in your hand for the
+   * FC-21 drag (the shrine row lights as its target).
+   */
+  lowLife: () => ({
+    player: { life: 4, hand: ['shrine_ember', 'ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan'] },
+  }),
+  /** Low life with lethal on the board (AF-14): his Scorchhorn Bison (5) could end the duel at 4. */
+  lowLifeLethal: () => ({
+    player: { life: 4, hand: ['ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['em_scorchhorn_bison'] },
+  }),
 };
 
 /** A scene fixture's spec by name (for the unit tests that pin a scene's premise), or null. */

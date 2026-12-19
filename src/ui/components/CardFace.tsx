@@ -731,22 +731,5 @@ function keywordIconName(k: Keyword): IconName {
   return KEYWORD_ICON[k];
 }
 
-/** Face-down card (enemy hand, deck piles). Same sizes as CardFace. */
-export function CardBack({ size = 'sm', width, class: cls, children }: {
-  size?: CardSize;
-  width?: number;
-  class?: string;
-  children?: ComponentChildren;
-}) {
-  const style = width ? ({ '--cw': `${width}px` } as JSX.CSSProperties) : undefined;
-  return (
-    <div class={`card card-${size} card-back ${cls ?? ''}`} style={style} aria-label="Face-down card">
-      <div class="card-inner">
-        <span class="card-back-mark" aria-hidden="true">
-          <Icon name="lotus" />
-        </span>
-      </div>
-      {children}
-    </div>
-  );
-}
+/** The face-down card lives in CardBack.tsx (AU-11); re-exported for older imports. */
+export { CardBack } from './CardBack';

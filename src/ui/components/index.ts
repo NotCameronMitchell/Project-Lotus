@@ -1,7 +1,8 @@
 /** UI component kit (import from 'src/ui/components'). */
 export { Button, IconButton } from './Button';
 export type { ButtonProps, ButtonVariant } from './Button';
-export { CardFace, CardBack } from './CardFace';
+export { CardFace } from './CardFace';
+export { CardBack, cardBackSvg, cardBackUrl } from './CardBack';
 export type { CardFaceProps, CardSize } from './CardFace';
 export {
   CardDetailSheet,

@@ -217,6 +217,8 @@ export const ICONS = {
   // ---------------------------------------------------------------- counters and bars
   /** Life. */
   life: { t: HEART, s: HEART },
+  /** Life at its last few points (AF-14): the heart with a crack down its middle. */
+  lifeCracked: { t: HEART, s: `${HEART} M12 7.3L10.4 10.6L13.3 12.8L11.3 16.4L12.4 18.4` },
   /** Energy of any element (and plain "energy"): a four-pointed glint. */
   energy: {
     t: 'M10.6 3C11.2 7.6 13.2 9.6 17.8 10.2C13.2 10.8 11.2 12.8 10.6 17.4C10 12.8 8 10.8 3.4 10.2C8 9.6 10 7.6 10.6 3Z',

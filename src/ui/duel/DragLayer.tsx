@@ -14,6 +14,10 @@ export interface DragLayerProps {
   ok: boolean;
   /** Why not (short), shown on the card while it is held. */
   reason?: string;
+  /** FC-21: what a release does ("Release to summon"), shown above the held card. */
+  label?: string;
+  /** The release would play it now (the label lights). */
+  hot?: boolean;
 }
 
 const SPARKS = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -27,7 +31,7 @@ function burstClass(defId: string): string {
   }
 }
 
-export function DragLayer({ drag, ok, reason }: DragLayerProps) {
+export function DragLayer({ drag, ok, reason, label, hot }: DragLayerProps) {
   const v = drag.view;
   const h = v ? v.width * 1.4 : 0;
   return (
@@ -37,7 +41,7 @@ export function DragLayer({ drag, ok, reason }: DragLayerProps) {
           ref={drag.ghostRef}
           key={`${v.uid}`}
           class={`drag-ghost phase-${v.phase} over-${v.hover.kind} ${ok ? 'is-ok' : 'is-bad'}`}
-          style={{ transform: `translate3d(${(v.x0 - v.width / 2).toFixed(1)}px, ${(v.y0 - h / 2).toFixed(1)}px, 0)` } as JSX.CSSProperties}
+          style={{ transform: `translate3d(${(v.x0 - v.width / 2).toFixed(1)}px, ${(v.y0 - h / 2).toFixed(1)}px, 0)`, '--gx': `${Math.round(v.x0 - v.width / 2)}px`, '--gw': `${Math.round(v.width)}px` } as JSX.CSSProperties}
           data-testid="drag-ghost"
           data-ok={ok ? 'true' : 'false'}
           data-hover={v.hover.kind}
@@ -45,6 +49,11 @@ export function DragLayer({ drag, ok, reason }: DragLayerProps) {
           <div class="drag-ghost-inner">
             <CardFace card={v.defId} size="sm" width={v.width} onLongPress={false} noFoil />
           </div>
+          {ok && label && v.phase === 'drag' && v.hover.kind !== 'hand' && (
+            <div class={`drag-ghost-label ${hot ? 'is-hot' : ''}`} data-testid="drag-label">
+              {label}
+            </div>
+          )}
           {!ok && reason && v.phase === 'drag' && (
             <div class="drag-ghost-reason" data-testid="drag-reason">
               {reason}

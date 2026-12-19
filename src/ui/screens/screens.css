@@ -319,31 +319,14 @@
   }
 }
 
-/* A face-down card (the Harvest deal). */
-.card.card-back {
+/* A face-down card (the Harvest deal): CardBack's lacquer back at the offer's width. */
+.offer-slot .card.card-back {
   --cw: 104px;
   width: var(--cw);
   height: calc(var(--cw) * 1.4);
-  border-radius: calc(var(--cw) * 0.07);
-  background:
-    radial-gradient(circle at 50% 42%, rgba(246, 165, 214, 0.35), transparent 55%),
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.05) 0 6px, transparent 6px 12px),
-    linear-gradient(160deg, var(--plum), var(--indigo));
   box-shadow:
     inset 0 0 0 2px rgba(246, 213, 142, 0.55),
     0 4px 14px rgba(0, 0, 0, 0.5);
-}
-
-.card.card-back .card-inner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-}
-
-.card-back-mark {
-  font-size: calc(var(--cw) * 0.34);
-  filter: drop-shadow(0 0 8px rgba(246, 165, 214, 0.7));
 }
 
 /* The large preview of the selected card (LR-12): at least 150 px wide, above Take. */

@@ -1,7 +1,7 @@
 import type { JSX } from 'preact';
 import { Button } from '../../components/Button';
-import { Icon } from '../../components/icons';
 import { CardFace } from '../../components/CardFace';
+import { CardBack } from '../../components/CardBack';
 import { closeCardDetail, showCardDetail } from '../../components/CardDetailSheet';
 import { defOf } from './deckInfo';
 
@@ -29,18 +29,6 @@ export interface OfferGridProps {
   glint?: boolean;
 }
 
-/** A face-down card (the Harvest deal, before its flip). */
-export function CardBack({ width }: { width: number }) {
-  return (
-    <div class="card card-md card-back" style={{ '--cw': `${width}px` } as JSX.CSSProperties} aria-hidden="true">
-      <div class="card-inner">
-        <span class="card-back-mark">
-          <Icon name="lotus" />
-        </span>
-      </div>
-    </div>
-  );
-}
 
 /** Open a card's details with Close and Take in the footer. */
 export function openOfferDetail(id: string, onTake: (id: string) => void) {
@@ -113,7 +101,7 @@ export function OfferGrid({ offer, selected, onSelect, onTake, testId, owned, de
               </div>
             ) : (
               <div class="offer-face" key="down">
-                <CardBack width={cardW} />
+                <CardBack size="md" width={cardW} label={null} />
               </div>
             )}
             {up && have > 0 && <span class="offer-owned tiny">{have} in deck</span>}
