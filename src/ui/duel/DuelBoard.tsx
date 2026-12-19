@@ -124,16 +124,21 @@ type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | 'bud' 
 /**
  * The duel's staged arrival (see `arrival` in DuelBoard), one step a frame: how many opening-hand
  * faces the first steps draw (all from the step after), then the step each part of the board
- * joins at. The last step has everything. P9-PROD-01: a boss duel's entry at 4x throttle still
- * reached 100 ms in the faces' last step, the bars' step and the fields' step, so each of those
- * is split in two (the bars first, then the rows on the board; the enemy's field, then yours).
+ * joins at, then how many cards of your hand the next steps hold. The last step has everything.
+ * P9-PROD-01: a boss duel's entry at 4x throttle still reached 100 ms in the faces' steps (the
+ * paint of a drawn face's art), the bars' step, the fields' step and the hand's step. So the
+ * faces come one a step, the bars before the rows on the board, the enemy's field before yours,
+ * and the hand two cards a step. The opening hand covers the board meanwhile, so only its own
+ * faces are seen arriving.
  */
-const ARRIVAL_FACES = [2, 4, 6];
-const ARRIVAL_BARS = 4;
-const ARRIVAL_ROWS = 5;
-const ARRIVAL_FIELD_ENEMY = 6;
-const ARRIVAL_FIELD_PLAYER = 7;
-const ARRIVAL_DONE = 8;
+const ARRIVAL_FACES = [1, 2, 3, 4, 5, 6];
+const ARRIVAL_BARS = ARRIVAL_FACES.length + 1;
+const ARRIVAL_ROWS = ARRIVAL_BARS + 1;
+const ARRIVAL_FIELD_ENEMY = ARRIVAL_ROWS + 1;
+const ARRIVAL_FIELD_PLAYER = ARRIVAL_FIELD_ENEMY + 1;
+const ARRIVAL_HAND_AT = ARRIVAL_FIELD_PLAYER + 1;
+const ARRIVAL_HAND = [2, 4, 6];
+const ARRIVAL_DONE = ARRIVAL_HAND_AT + ARRIVAL_HAND.length;
 
 const FALLBACK_OPPONENT: OpponentDef = {
   id: 'unknown',
@@ -460,10 +465,10 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   // PF-01 with AF-11 (the P6 gate): the ladder's view transition renders the duel's arrival in
   // one task, which at 4x throttle came to 200-250 ms with the whole board in it. A duel opens
   // under its opening hand, which covers the board, so the board joins in steps, a task and a
-  // frame apart (ARRIVAL_*): the opening hand's faces a few at a time, then the bars, then the
-  // fields, then the hand. The hand measures itself on mount, which lays it out in its render's
-  // task, so its paint is the next frame's alone. A duel shown past its opening hand (a reload)
-  // mounts everything at once.
+  // frame apart (ARRIVAL_*): the opening hand's faces one at a time, then the bars, the rows,
+  // the fields, and the hand two cards at a time. The hand measures itself on mount, which lays
+  // it out in its render's task, so its paint is the next frame's alone. A duel shown past its
+  // opening hand (a reload) mounts everything at once.
   const [arrival, setArrival] = useState(() => (opening ? 0 : ARRIVAL_DONE));
   useEffect(() => {
     if (arrival < ARRIVAL_DONE) setArrival(arrival + 1);
@@ -473,7 +478,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const rowsIn = arrival >= ARRIVAL_ROWS;
   const enemyFieldIn = arrival >= ARRIVAL_FIELD_ENEMY;
   const playerFieldIn = arrival >= ARRIVAL_FIELD_PLAYER;
-  const handIn = arrival >= ARRIVAL_DONE;
+  const handIn = arrival >= ARRIVAL_HAND_AT;
+  const handShown = arrival >= ARRIVAL_DONE ? hand : hand.slice(0, ARRIVAL_HAND[arrival - ARRIVAL_HAND_AT] ?? 0);
   const detailOpen = useCardDetailOpen();
   // The enemy waits while the player reads something (any sheet or menu is open),
   // so nothing happens unseen behind it.
@@ -1496,7 +1502,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       <Hand
         key={`hand-${lastWheel.current}`}
         preview={lifted}
-        cards={hand}
+        cards={handShown}
         cardWidth={handW}
         selected={sel}
         looks={looks}
