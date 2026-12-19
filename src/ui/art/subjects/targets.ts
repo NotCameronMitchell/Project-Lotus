@@ -7,8 +7,13 @@
  * - the cards whose emoji is a face or a person (the emoji differs most between
  *   vendors there, and often does not match the card);
  * - modern objects that do not fit the world (a curling stone for a pebble, a
- *   school backpack, a top hat, a padlock);
+ *   school backpack, a top hat);
  * - the 10 new Spur cards and the 6 Spur retrofits.
+ *
+ * Spirits and talismans only: a rite keeps its emoji over its drawn motif, so the
+ * rites with a person, hand or modern-object emoji (a padlock, a map, a test tube)
+ * are not covered here. The Drop 2 stop list (carry notes, P9-ART-04) names all 21
+ * for the 7.2 step 7 Apple check.
  *
  * A card in a list without a drawing yet is one the time-box (K12) moved to v0.3.x
  * with 7.2 step 7; subjects.test.ts names them, so the list stays honest.
