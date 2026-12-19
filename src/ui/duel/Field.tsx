@@ -509,20 +509,66 @@ export function edgeShift(left: number, right: number, lo: number, hi: number): 
   return 0;
 }
 
-/** Slide each Thicket (fan and chip) of a field back inside the field and the screen. */
-function keepThicketsIn(root: HTMLElement): void {
+export interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const overlaps = (a: Rect, b: Rect): boolean => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+
+/**
+ * Drop 2 carry: whether an enemy attacker's Thicket goes above its tile. Below the tile (Close
+ * V1) it sits on the phase bar's top edge at 360x640, where his row meets the bar. It goes up
+ * when it would touch the bar there, and the room above (below his bar, clear of other tiles)
+ * holds it whole.
+ */
+export function thicketAbove(below: Rect, above: Rect, bar: Rect | null, ceiling: number, tiles: readonly Rect[]): boolean {
+  if (!bar || !overlaps(below, bar)) return false;
+  return above.top >= ceiling + 1 && !tiles.some((t) => overlaps(above, t));
+}
+
+/**
+ * Place each Thicket (fan and chip) of a field: above an enemy tile when below would sit on the
+ * phase bar (`thicketAbove`), then slid back inside the field and the screen.
+ */
+function keepThicketsIn(root: HTMLElement, owner: PlayerId): void {
   const els = root.querySelectorAll<HTMLElement>('.thicket');
   if (els.length === 0) return;
   // Measured at rest: the board's shake (AF-01) moves the field a few px, not the screen's edge.
   const shake = { translate: root.style.translate, rotate: root.style.rotate };
   root.style.removeProperty('translate');
   root.style.removeProperty('rotate');
+  for (const el of els) {
+    el.style.removeProperty('--thicket-dx');
+    el.classList.remove('is-above');
+  }
+  if (owner === 'enemy') {
+    const box = (el: Element): Rect => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    };
+    const barEl = document.querySelector('[data-testid="phase-bar"]');
+    const bar = barEl ? box(barEl) : null;
+    const below = Array.from(els, box);
+    const touching = Array.from(els).filter((_, i) => bar && overlaps(below[i], bar));
+    if (touching.length && bar) {
+      const enemyBar = document.querySelector('.enemy-bar');
+      const ceiling = enemyBar ? enemyBar.getBoundingClientRect().bottom : root.getBoundingClientRect().top;
+      for (const el of touching) el.classList.add('is-above');
+      const tiles = Array.from(root.querySelectorAll('[data-testid="spirit"]'), box);
+      const stay = touching.map((el) => thicketAbove(below[Array.prototype.indexOf.call(els, el)], box(el), bar, ceiling, tiles));
+      touching.forEach((el, i) => {
+        if (!stay[i]) el.classList.remove('is-above');
+      });
+    }
+  }
   const fr = root.getBoundingClientRect();
   const vw = document.documentElement.clientWidth || window.innerWidth;
   const lo = Math.max(fr.left, 0) + EDGE_ROOM;
   const hi = Math.min(fr.right, vw) - EDGE_ROOM;
   // All reads, then all writes: one layout, not one per Thicket.
-  for (const el of els) el.style.removeProperty('--thicket-dx');
   const shifts = Array.from(els, (el) => {
     const r = el.getBoundingClientRect();
     return Math.round(edgeShift(r.left, r.right, lo, hi));
@@ -652,7 +698,7 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
     .map(({ view, ghost }) => (ghost ? `g${ghost.id}` : `${view.uid}${uiFor(view).thicket?.count ?? ''}`))
     .join(',');
   useBeforePaint(() => {
-    if (ref.current) keepThicketsIn(ref.current);
+    if (ref.current) keepThicketsIn(ref.current, owner);
   }, [thicketKey, w, size.width]);
   useFlip(rowRef, ref, `${items.map(({ view, ghost }) => (ghost ? `g${ghost.id}` : view.uid)).join(',')}|${w}|${layout.rows}`);
   // Block mode: bring the attackers into view (LR-03). Only as the focus starts (or the row

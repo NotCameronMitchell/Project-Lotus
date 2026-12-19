@@ -5108,6 +5108,36 @@
   top: 100%;
 }
 
+/* Drop 2 carry: at 360x640 an enemy attacker's Thicket sat on the phase bar's top edge. Where it
+   would, and his row has the room above (Field.tsx `thicketAbove`), it sits over the tile instead,
+   its chip on one line, clear of the tile's top ornament. */
+.spirit .thicket.is-above {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.thicket.is-above .thicket-chip {
+  flex-direction: row;
+  gap: 4px;
+  padding: 2px 5px;
+}
+
+.thicket.is-above .thicket-chip-vs::before {
+  content: '·';
+  margin-right: 4px;
+  opacity: 0.75;
+}
+
+.thicket.is-above .thicket-fan-card {
+  width: 13px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+.thicket.is-above .thicket-fan-card + .thicket-fan-card {
+  margin-left: -5px;
+}
+
 .thicket-fan {
   display: inline-flex;
   align-items: center;

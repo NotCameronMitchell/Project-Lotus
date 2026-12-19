@@ -338,7 +338,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.checkDuelBars(`the Bud scene, budding, at ${this.tag}`);
     // Close V3: his cast over his empty half hides "Old Ruo has no spirits yet" (it showed in the
     // gap between the card and its caption), and the Nip's mark on the Bud chip leaves its label
-    // ("Bud", the glyph, "×2") clear (it sat on "Bud", and hid the glyph at 360×640).
+    // ("Bud", the glyph, "×2") clear (it sat on "Bud", and hid the glyph at 360×640), and the
+    // day track's dots too (at the chip's top-right it covered the first dot).
     await page.waitForSelector('[data-testid="target-line"] circle', { timeout: 5_000 });
     const clash = await page.evaluate(() => {
       const out = [];
@@ -357,6 +358,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       }
       const icon = chip.querySelector('.bud-icon');
       if (icon) boxes.push({ what: 'the bud glyph', r: icon.getBoundingClientRect() });
+      // Drop 2 carry: and clear of the day track's dots beside the chip (it covered the first).
+      for (const [i, dot] of [...document.querySelectorAll('[data-testid="day-track"] i')].entries()) boxes.push({ what: `day dot ${i + 1}`, r: dot.getBoundingClientRect() });
       const inside = (x, y, pad) => boxes.find((b) => x > b.r.left - pad && x < b.r.right + pad && y > b.r.top - pad && y < b.r.bottom + pad);
       for (const svg of document.querySelectorAll('[data-testid="target-line"]')) {
         const c = svg.querySelector('circle');
@@ -1393,9 +1396,12 @@ export class Scenes extends DuelBots(SmokeBase) {
       const under = [...document.querySelectorAll('[data-testid="spirit"], [data-testid="pair-badge"]')]
         .filter((el) => hit(el.getBoundingClientRect()))
         .map((el) => el.dataset.uid ?? el.textContent);
-      return { top: Math.round(r.top), bottom: Math.round(r.bottom), under, taps: getComputedStyle(t).pointerEvents };
+      // Drop 2 carry: nor over his bar (name, life, counters), when the hand area has room.
+      const bar = document.querySelector('.enemy-bar')?.getBoundingClientRect();
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), under, taps: getComputedStyle(t).pointerEvents, overBar: !!bar && hit(bar) };
     });
     if (toastBox.under.length) fail(`${this.tag}: the reason toast (${toastBox.top}–${toastBox.bottom}) covers ${toastBox.under.join(', ')}`);
+    if (toastBox.overBar) fail(`${this.tag}: the reason toast (${toastBox.top}–${toastBox.bottom}) covers his bar`);
     if (toastBox.taps !== 'none') fail(`${this.tag}: the reason toast in the duel catches taps (pointer-events ${toastBox.taps})`);
     await this.tap(this.tile(sage)); // drop the pending blocker
     // The Thicket: two blockers on the Bison.
@@ -1407,6 +1413,15 @@ export class Scenes extends DuelBots(SmokeBase) {
     await chip.waitFor({ timeout: 5_000 });
     const chipText = await chip.getAttribute('data-text');
     if (chipText !== 'Thicket ×2 · 5 vs 6') fail(`${this.tag}: the Thicket chip reads "${chipText}"`);
+    // Drop 2 carry: the Thicket never sits on the phase bar's top edge (at 360x640 it goes above
+    // the Bison), nor under his bar.
+    const thicketPlace = await page.evaluate((b) => {
+      const th = document.querySelector(`[data-uid="${b}"] [data-testid="thicket"]`).getBoundingClientRect();
+      const bar = document.querySelector('[data-testid="phase-bar"]').getBoundingClientRect();
+      const top = document.querySelector('.enemy-bar').getBoundingClientRect();
+      return { top: Math.round(th.top), bottom: Math.round(th.bottom), onBar: th.bottom > bar.top + 0.5, underHisBar: th.top < top.bottom - 0.5 };
+    }, bison);
+    if (thicketPlace.onBar || thicketPlace.underHisBar) fail(`${this.tag}: the Thicket (${thicketPlace.top}–${thicketPlace.bottom}) sits on ${thicketPlace.onBar ? 'the phase bar' : 'his bar'}`);
     const fan = await page.locator(`[data-uid="${bison}"] .thicket-fan-card`).count();
     if (fan !== 2) fail(`${this.tag}: the Thicket fans ${fan} blockers, expected 2`);
     // The Glimpse (FC-02): marks inside the tiles, at least 12 px; your life −2 (the Swan).

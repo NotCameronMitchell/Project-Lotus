@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Keyword } from '../../engine';
-import { edgeShift, focusStarts, inView, tileKeywords } from './Field';
+import { edgeShift, focusStarts, inView, thicketAbove, tileKeywords } from './Field';
 
 const KWS: Keyword[] = ['swift', 'drift', 'ward', 'thorns', 'venom', 'vigil', 'kindle'];
 
@@ -54,5 +54,26 @@ describe('focusStarts / inView (Drop 1 stop list: the attack step does not re-sc
     expect(inView(view, 231, 70)).toBe(true);
     expect(inView(view, 240, 70)).toBe(false);
     expect(inView(view, 60, 70)).toBe(false);
+  });
+});
+
+describe('thicketAbove (Drop 2 carry: an enemy Thicket off the phase bar at 360x640)', () => {
+  const r = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+  const bar = r(8, 212, 352, 283);
+  const below = r(90, 208, 170, 234);
+  const above = r(90, 62, 170, 80);
+
+  it('goes above when below would sit on the bar and the room above holds it', () => {
+    expect(thicketAbove(below, above, bar, 58, [r(80, 84, 178, 208)])).toBe(true);
+  });
+
+  it('stays below when it clears the bar (390x844), or there is no bar', () => {
+    expect(thicketAbove(r(90, 258, 170, 284), r(90, 100, 170, 118), r(8, 298, 382, 374), 62, [])).toBe(false);
+    expect(thicketAbove(below, above, null, 58, [])).toBe(false);
+  });
+
+  it('stays below when his bar or another tile takes the room above', () => {
+    expect(thicketAbove(below, above, bar, 70, [])).toBe(false);
+    expect(thicketAbove(below, above, bar, 20, [r(80, 0, 178, 70)])).toBe(false);
   });
 });
