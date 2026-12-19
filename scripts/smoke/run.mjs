@@ -2353,12 +2353,13 @@ export class Smoke extends DuelBots(SmokeBase) {
   /**
    * R2: the Welcome chunk fails to load (offline, or a deploy removed it). Home shows without
    * the page and leaving Home must not save it as seen, so it shows once it can load. The
-   * service worker is blocked here, so the failed request really reaches the network.
+   * service worker is blocked here, so the failed request really reaches the network. The next
+   * launch is a new tab in the same profile (a reload of the routed tab was aborted once).
    */
   async welcomeChunkFails() {
     const vp = this.page.viewportSize();
     const context = await this.page.context().browser().newContext({ viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-    const page = await context.newPage();
+    let page = await context.newPage();
     page.setDefaultTimeout(20_000);
     try {
       let aborted = 0;
@@ -2378,8 +2379,10 @@ export class Smoke extends DuelBots(SmokeBase) {
       await page.getByTestId('home-screen').waitFor();
       const seen = await page.evaluate(() => window.__lotus.store.getState().meta.seenNotes);
       if (WELCOME_IDS.some((id) => seen.includes(id))) fail(`the welcome page never showed (chunk missing) but was saved as seen: ${JSON.stringify(seen)}`);
-      await page.unroute(/\/assets\/Welcome-[^/]*\.js$/);
-      await page.reload({ waitUntil: 'load' });
+      await page.close();
+      page = await context.newPage();
+      page.setDefaultTimeout(20_000);
+      await page.goto(this.url, { waitUntil: 'load' });
       await page.getByTestId('welcome').waitFor({ timeout: 10_000 }).catch(() => fail('the welcome page did not show on the launch after its chunk failed'));
       log(`welcome page: with its chunk missing Home shows without it, it is not saved as seen, and it shows on the next launch`);
     } finally {
