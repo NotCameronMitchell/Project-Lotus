@@ -4,7 +4,7 @@
  * import it, so it sits in the main chunk; the Almanac and the note layer load lazily.
  */
 import { actions, getState } from '../store';
-import { hasSeenNote, markNotesSeen } from '../../run/meta';
+import { hasSeenNote } from '../../run/meta';
 
 /**
  * Smoke builds keep notes and the welcome page off until a scene turns them on
@@ -43,28 +43,12 @@ export function seenNote(id: string): boolean {
   return session.has(id) || hasSeenNote(getState().meta, id);
 }
 
-type WithMark = typeof actions & {
-  markNotesSeen?: (ids: readonly string[]) => void;
-};
-
 /** Remembers notes as seen, in the save. */
 export function rememberSeen(ids: readonly string[]): void {
   const fresh = ids.filter((id) => !seenNote(id));
   if (fresh.length === 0) return;
   for (const id of fresh) session.add(id);
-  const store = actions as WithMark;
-  if (typeof store.markNotesSeen === 'function') {
-    store.markNotesSeen(fresh);
-  } else {
-    // Until the store has its own action (notes/wp-18-gate-store.patch): add the ids to the
-    // current meta's list, then save it through setSettings, which writes the whole meta.
-    const meta = getState().meta;
-    const next = markNotesSeen(meta, fresh);
-    if (next !== meta) {
-      meta.seenNotes.splice(0, meta.seenNotes.length, ...next.seenNotes);
-      actions.setSettings({});
-    }
-  }
+  actions.markNotesSeen(fresh);
   for (const fn of listeners) fn();
 }
 
