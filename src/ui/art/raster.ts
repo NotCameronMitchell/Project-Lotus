@@ -27,7 +27,7 @@ declare global {
 }
 
 /** Bump whenever the art code changes how cards look: it is part of every raster key. */
-export const ART_VERSION = 'a2';
+export const ART_VERSION = 'a3';
 
 export type ArtVariantKey = 'full' | 'portrait';
 

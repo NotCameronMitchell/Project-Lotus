@@ -382,6 +382,15 @@
   object-position: 50% 50%;
 }
 
+/* A short window (art-short, art-shorter) moves up to the subject's head, never down
+   (P8-ART-01). CardArt sets --art-top: the scene y to show from (scene units, 320 to the
+   image's width). The window is 93.6cqw wide, so one unit is 0.2925cqw. With no
+   --art-top the 68% placement holds. The full-art frame keeps its own placement. */
+.card.art-short .card-art > .card-art-img.art-full,
+.card.art-shorter .card-art > .card-art-img.art-full {
+  object-position: 50% max(68%, calc(var(--art-top, 999) * -0.2925cqw));
+}
+
 /* legacy glyph art (kept for callers that still render .card-glyph) */
 .card-glyph {
   font-size: 25cqw;

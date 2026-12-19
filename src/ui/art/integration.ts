@@ -11,7 +11,8 @@
  * - a thin keyline in the element's ink (60%), an outline of the glyph's alpha;
  * - grass and particles drawn over the subject's feet;
  * - a subject size from the card's cost and power/toughness, set from the em size
- *   with a 0.92 factor and an 8% cap on how far a big spirit breaks the frame.
+ *   with a 0.92 factor; a big spirit is pressed into the room under the cost pips
+ *   and may reach past their line by 8% of its height at most (P8-ART-01).
  *
  * Apple Color Emoji is glossy and fills more of its em box than Noto or Twemoji,
  * which this sandbox renders. The caps below are the ones that look right on both
@@ -36,7 +37,7 @@ export const CAPS = {
   keylineOpacity: 0.6,
   /** Glyph em size = subject size × this. */
   emFactor: 0.92,
-  /** A big spirit may break the top of the frame by this share of its height, at most. */
+  /** A big spirit may reach above the head line (HEAD_LINE) by this share of its height, at most. */
   overflow: 0.08,
 } as const;
 
@@ -63,10 +64,21 @@ export const MD_UNITS_PER_PX = W / 140;
 /**
  * The top of the md reference window in scene units: a window of aspect 1.91
  * (49cqw tall, 93.6cqw wide) crops the 4:3 scene to 167.5 units of height, placed
- * at `object-position: 50% 68%`. Big spirits "break the frame" against this line.
- * Taller windows (plan LR-11) show more sky, so the subject then fits whole.
+ * at `object-position: 50% 68%`. Taller windows (plan LR-11) show more sky.
  */
 export const FRAME_TOP = Math.round((H - W / 1.91) * 0.68);
+
+/**
+ * The cost pips' band at the top of the md window, in scene units (P8-ART-01). On a
+ * 150 px face the pip row covers about the top 0.3 of the window's 168 units, from the
+ * right edge to the middle (three discs) or further. Its line is the "frame" a big
+ * spirit breaks: a head above it sits under the pips, and a short window (art-short)
+ * that shows the subject's top would show the pips on its face.
+ */
+export const PIP_BAND = 50;
+
+/** The line a spirit's head stays under, by at most CAPS.overflow of its height (scene y). */
+export const HEAD_LINE = FRAME_TOP + PIP_BAND;
 
 // ---------------------------------------------------------------------------
 // Subject size
@@ -86,8 +98,14 @@ export function spiritHeft(def: CardDef): number {
   return Math.max(0, Math.min(1, v));
 }
 
-/** Smallest and largest spirit sizes (scene units, before the frame cap). */
+/** Smallest and largest spirit sizes (scene units, before the head-line fit). */
 export const SPIRIT_SIZE = { min: 66, span: 140 } as const;
+
+/**
+ * Spirits up to this size keep their heft size. Bigger ones are pressed into the room
+ * left under the head line, in order, so a 6/6 is still bigger than a 3/3 (P8-ART-01).
+ */
+export const SIZE_KNEE = 90;
 
 /** Subject size (scene units) by type, cost and power/toughness: a 1/1 is small, a 6/6 breaks the frame. */
 export function subjectSize(def: CardDef): number {
@@ -111,19 +129,31 @@ export function subjectSize(def: CardDef): number {
 }
 
 /**
- * The size at which a spirit standing at `groundY` (raised by `lift`) breaks the
- * reference frame by exactly the cap. The glyph spans `groundY - lift - 0.9 × size`
+ * The size at which an emoji spirit standing at `groundY` (raised by `lift`) reaches
+ * above the head line by exactly the cap. The glyph spans `groundY - lift - 0.9 × size`
  * (top) to about the ground line.
  */
 export function frameCapSize(groundY: number, lift: number): number {
-  // top = groundY - lift - 0.9·size; allowed: top ≥ FRAME_TOP - overflow·em, em = emFactor·size
-  return (groundY - lift - FRAME_TOP) / (0.9 - CAPS.overflow * CAPS.emFactor);
+  // top = groundY - lift - 0.9·size; allowed: top ≥ HEAD_LINE - overflow·em, em = emFactor·size
+  return (groundY - lift - HEAD_LINE) / (0.9 - CAPS.overflow * CAPS.emFactor);
 }
 
-/** Share of the glyph's height above the reference frame (0 when it fits). */
+/** Share of the glyph's height above the head line (0 when it fits). */
 export function frameOverflow(groundY: number, lift: number, size: number): number {
   const top = groundY - lift - 0.9 * size;
-  return Math.max(0, FRAME_TOP - top) / (size * CAPS.emFactor);
+  return Math.max(0, HEAD_LINE - top) / (size * CAPS.emFactor);
+}
+
+/**
+ * A spirit's size in a scene whose room allows `cap` at most (P8-ART-01). Sizes up to
+ * SIZE_KNEE stay. Bigger ones ease toward the cap (a soft clip with slope 1 at the knee),
+ * so a mid spirit keeps most of its size, the biggest come close to the cap, and heft
+ * order is kept. When the room is below the knee (a high float), the cap simply holds.
+ */
+export function fitSpiritSize(size: number, cap: number): number {
+  if (size <= SIZE_KNEE || cap <= SIZE_KNEE) return Math.min(size, cap);
+  const room = cap - SIZE_KNEE;
+  return cap - room * Math.exp(-(size - SIZE_KNEE) / room);
 }
 
 // ---------------------------------------------------------------------------

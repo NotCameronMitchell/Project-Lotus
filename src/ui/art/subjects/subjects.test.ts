@@ -82,7 +82,7 @@ describe('drawn subjects', () => {
     }
   });
 
-  it('break the md frame by at most 8% and keep the sm crop around them', () => {
+  it('reach past the pip line (HEAD_LINE) by at most 8% and keep the sm crop around them', () => {
     for (const id of ids) {
       const scene = buildScene(byId.get(id)!);
       expect(scene.subject.overflow).toBeLessThanOrEqual(CAPS.overflow + 1e-9);

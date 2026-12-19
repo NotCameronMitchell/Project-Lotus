@@ -20,6 +20,11 @@ export type { ArtVariant } from './scene';
  */
 
 const urlCache = new Map<string, string>();
+const focusCache = new Map<string, number>();
+
+function focusKey(def: CardDef): string {
+  return `${renderedVersion(def.id)}:${def.id}`;
+}
 
 /** The card's illustration as a standalone SVG document (deterministic per card id and subject state; not cached). */
 export function cardArtSvg(def: CardDef, variant: ArtVariant = 'full'): string {
@@ -39,15 +44,33 @@ export function cardArtUrl(def: CardDef, variant: ArtVariant = 'full'): string {
   const key = `${renderedVersion(def.id)}:${variant}:${def.id}`;
   let url = urlCache.get(key);
   if (url === undefined) {
-    url = `data:image/svg+xml;charset=utf-8,${encodeSvg(cardArtSvg(def, variant))}`;
+    const scene = buildScene(def);
+    focusCache.set(focusKey(def), Math.round(scene.subject.focus));
+    url = `data:image/svg+xml;charset=utf-8,${encodeSvg(renderScene(scene, variant))}`;
     urlCache.set(key, url);
   }
   return url;
 }
 
+/**
+ * The scene y a short art window shows from (SubjectInfo.focus), memoized like the URL.
+ * CardArt passes it to card.css as `--art-top`: an art-short or art-shorter window moves
+ * up to it, never down, so a big spirit keeps its head (P8-ART-01).
+ */
+export function cardArtFocus(def: CardDef): number {
+  const key = focusKey(def);
+  let y = focusCache.get(key);
+  if (y === undefined) {
+    y = Math.round(buildScene(def).subject.focus);
+    focusCache.set(key, y);
+  }
+  return y;
+}
+
 /** Drop cached art (dev tools / tests). */
 export function clearCardArtCache(): void {
   urlCache.clear();
+  focusCache.clear();
 }
 
 // One ResizeObserver for every CardArt on the page.
@@ -196,6 +219,7 @@ export function CardArt({ def, variant = 'full', class: cls, foil = false, alt =
     <img
       ref={ref}
       class={`card-art-img art-${variant}${cls ? ` ${cls}` : ''}`}
+      style={variant === 'full' ? `--art-top:${cardArtFocus(def)}` : undefined}
       src={src ?? undefined}
       alt={alt}
       loading="lazy"

@@ -14,10 +14,11 @@ import { mix, tone } from './color';
 import {
   CAPS,
   EMOJI_FONT_STACK,
-  FRAME_TOP,
+  HEAD_LINE,
   ambientColor,
   castShadow,
   emojiPresentation,
+  fitSpiritSize,
   frameCapSize,
   frontGrass,
   frontParticles,
@@ -1380,9 +1381,18 @@ export interface SubjectInfo {
   /** the subject's top and the line it stands on (scene y) */
   top: number;
   ground: number;
+  /** the subject box's centre and width (scene x; the emoji's em box, or a drawing's) */
+  x: number;
+  width: number;
+  /**
+   * The scene y a short art window shows from, so the subject keeps its head: its top
+   * (or a Looming shadow's eyes) less a margin, never below 0 (P8-ART-01). CardArt
+   * hands it to card.css as `--art-top`.
+   */
+  focus: number;
   /** a drawn subject (7.2 step 2) rather than the integration-pass emoji */
   drawn: boolean;
-  /** share of the subject's height above the md reference frame (7.4 caps it at 8%) */
+  /** share of the subject's height above the head line (HEAD_LINE; 7.4 caps it at 8%) */
   overflow: number;
 }
 
@@ -1414,20 +1424,23 @@ export function buildScene(def: CardDef): Scene {
   // A floating spirit hovers (the same draws as v0.3.0, so the scenery stays where it was).
   const lift = floating ? sc.rr(rng, 14, 22) : 0;
   const drawn = loadedSubject(def.id);
-  // Subject size by type, cost and power/toughness (7.2 step 1), capped so a big spirit
-  // breaks the reference frame by at most 8% of its height (7.4).
+  // Subject size by type, cost and power/toughness (7.2 step 1). A big spirit is pressed
+  // into the room under the cost pips, so its head reaches past their line by at most 8%
+  // of its height (7.4, P8-ART-01) and heft order is kept.
   let size = subjectSize(def);
+  const dread = keywords.includes('dread');
   if (def.type === 'spirit') {
+    let cap: number;
     if (drawn) {
-      const k = drawnScale(drawn, size);
-      const h = (44 - (drawn.top ?? -50)) * k;
-      const maxH = (groundY - lift - FRAME_TOP) / (1 - CAPS.overflow);
-      if (h > maxH) size *= maxH / h;
+      // a drawing is (44 - top) subject units tall at drawnScale per unit of size
+      const perSize = (44 - (drawn.top ?? -50)) * drawnScale(drawn, 1);
+      cap = (groundY - lift - HEAD_LINE) / (1 - CAPS.overflow) / perSize;
     } else {
-      size = Math.min(size, frameCapSize(groundY, lift));
+      cap = frameCapSize(groundY, lift);
     }
-    // Looming (dread) draws its shadow and eyes above the subject: keep them inside the md frame.
-    if (keywords.includes('dread')) size = Math.min(size, (groundY - lift - FRAME_TOP - 12) / 1.16);
+    // Looming (dread) draws its shadow and eyes above the subject: the eyes stay under the line too.
+    if (dread) cap = Math.min(cap, (groundY - lift - HEAD_LINE) / 1.16);
+    size = fitSpiritSize(size, cap);
   }
   let cy = groundY - size * 0.44 - lift;
   if (def.type === 'rite') cy = groundY - size * 0.95;
@@ -1540,6 +1553,9 @@ export function buildScene(def: CardDef): Scene {
   const ground = def.type === 'spirit' ? groundY - lift : c.groundY;
   // the visible height: a drawn subject's own, or the emoji's em box (Apple fills all of it)
   const height = Math.max(1, c.drawn ? ground - c.top : c.size * CAPS.emFactor);
+  const width = c.size * CAPS.emFactor * (c.drawn?.scale ?? 1);
+  // a Looming spirit's eyes (keywordsBack) sit above its top, with a glow of 12 units
+  const eyes = dread && def.type === 'spirit' ? c.cy - c.size * 0.72 - 12 : c.top;
   return {
     svg: s,
     portrait: portraitCrop(c),
@@ -1547,8 +1563,11 @@ export function buildScene(def: CardDef): Scene {
       size: c.size,
       top: c.top,
       ground,
+      x: sx,
+      width,
+      focus: Math.max(0, Math.min(c.top, eyes) - 8),
       drawn: !!c.drawn,
-      overflow: def.type === 'spirit' ? Math.max(0, FRAME_TOP - c.top) / height : 0,
+      overflow: def.type === 'spirit' ? Math.max(0, HEAD_LINE - c.top) / height : 0,
     },
   };
 }

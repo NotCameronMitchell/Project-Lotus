@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CARDS } from '../../data/cards';
 import type { CardDef } from '../../engine/types';
@@ -6,9 +7,13 @@ import {
   CAPS,
   EMOJI_FONT_STACK,
   FRAME_TOP,
+  HEAD_LINE,
   KEYLINE_SD,
   MD_UNITS_PER_PX,
+  PIP_BAND,
+  SIZE_KNEE,
   emojiPresentation,
+  fitSpiritSize,
   gradeMatrix,
   rimOpacity,
   spiritHeft,
@@ -117,7 +122,7 @@ describe('integration pass: subject scale', () => {
     expect(subjectSize(spirit(2, 2, 2, { rarity: 'mythic' }))).toBeGreaterThan(subjectSize(spirit(2, 2, 2)));
   });
 
-  it('grows with heft across the real spirits, and big ones break the frame by at most 8%', () => {
+  it('grows with heft across the real spirits, and big ones reach past the pip line by at most 8%', () => {
     const spirits = CARDS.filter((c) => c.type === 'spirit' && !c.token && c.rarity !== 'mythic' && !(c.keywords ?? []).includes('dread'));
     const rows = spirits.map((c) => ({ heft: spiritHeft(c), size: subjectSize(c) }));
     rows.sort((a, b) => a.heft - b.heft);
@@ -129,6 +134,68 @@ describe('integration pass: subject scale', () => {
       if (subject.overflow > 0) breaking++;
     }
     expect(breaking).toBeGreaterThan(0);
+  });
+
+  // P8-ART-01: big spirits lost their heads to the cost pips and to short windows.
+  it('keeps every spirit’s head under the cost pips (the head line)', () => {
+    expect(HEAD_LINE).toBe(FRAME_TOP + PIP_BAND);
+    // the pip row covers about the top 0.3 of the md window's 168 units
+    expect(PIP_BAND).toBeGreaterThanOrEqual(0.3 * 160);
+    const ems: number[] = [];
+    for (const c of CARDS) {
+      if (c.type !== 'spirit') continue;
+      const { subject } = buildScene(c);
+      const height = subject.drawn ? subject.ground - subject.top : subject.size * CAPS.emFactor;
+      expect(subject.top, c.id).toBeGreaterThanOrEqual(HEAD_LINE - CAPS.overflow * height - 1e-6);
+      ems.push(subject.size * CAPS.emFactor);
+    }
+    // still a clear range: the biggest spirit is well over half again the smallest
+    expect(Math.max(...ems) / Math.min(...ems)).toBeGreaterThan(1.6);
+  });
+
+  it('presses big spirits into the room in heft order', () => {
+    for (const cap of [80, 100, 117, 132]) {
+      let last = 0;
+      for (let size = 60; size <= 220; size += 2) {
+        const v = fitSpiritSize(size, cap);
+        expect(v).toBeLessThanOrEqual(cap + 1e-9);
+        expect(v).toBeGreaterThanOrEqual(last - 1e-9);
+        if (size <= SIZE_KNEE && size <= cap) expect(v).toBe(size);
+        last = v;
+      }
+    }
+  });
+
+  it('fits every spirit in the compact window (about 216 of 320 units across)', () => {
+    for (const c of CARDS) {
+      if (c.type !== 'spirit') continue;
+      const { subject } = buildScene(c);
+      // the emoji's ink runs a little past its em box: allow 5%
+      const half = (subject.width * 1.05) / 2;
+      expect(subject.x - half, c.id).toBeGreaterThanOrEqual(52);
+      expect(subject.x + half, c.id).toBeLessThanOrEqual(268);
+    }
+  });
+
+  it('shows the head in the art-short and art-shorter windows at md', () => {
+    // card.css moves a short window up to --art-top (scene units, 0.2925cqw each in a
+    // 93.6cqw window), never down from its 68% placement
+    const css = readFileSync(new URL('../components/card.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.card\.art-short \.card-art > \.card-art-img\.art-full,\s*\.card\.art-shorter \.card-art > \.card-art-img\.art-full \{\s*object-position: 50% max\(68%, calc\(var\(--art-top, 999\) \* -0\.2925cqw\)\);/);
+    expect(93.6 / 320).toBeCloseTo(0.2925, 6);
+    // md at 150 px and wider: art-short is 30cqw tall, art-shorter 15cqw (93.6cqw wide)
+    for (const tall of [30, 15]) {
+      const shown = (320 * tall) / 93.6;
+      const placed = 0.68 * (240 - shown);
+      for (const c of CARDS) {
+        if (c.type !== 'spirit') continue;
+        const { subject } = buildScene(c);
+        const windowTop = Math.min(placed, subject.focus);
+        expect(windowTop, `${c.id} at ${tall}cqw`).toBeLessThanOrEqual(subject.top);
+        // the window never shows past the scene's bottom
+        expect(windowTop + shown).toBeLessThanOrEqual(240);
+      }
+    }
   });
 
   it('keeps the sm crop around every subject', () => {

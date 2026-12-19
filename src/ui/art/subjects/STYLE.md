@@ -11,15 +11,16 @@ scene's, so drawn and emoji cards sit side by side in a hand.
 - A 100-unit box. The origin is the subject's centre. x runs from -50 to 50.
 - The ground line is **y = 44**. Feet, bases and tails rest on it.
 - The top is `top` in the definition (default -50). Antlers, flames and crowns
-  may go higher (to about -65); say so in `top`, because the frame cap and the
+  may go higher (to about -65); say so in `top`, because the head-line cap and the
   sm crop use it.
 - Lit from the **upper left**. The scene mirrors the drawing when its light is
   on the right, so never draw text, writing or anything that reads wrong
   mirrored.
 - `scale` (default 1) sizes the drawing against the card's subject size, which
-  comes from its type, cost and power/toughness (a 1/1 is small, a 6/6 breaks
-  the frame by up to 8%). Most subjects use 1.05–1.2. A thin or tall subject
-  needs more to read at sm.
+  comes from its type, cost and power/toughness (a 1/1 is small, a 6/6 is big).
+  A big subject is pressed into the room under the cost pips: its top reaches
+  past their line (`HEAD_LINE`, 99) by 8% of its height at most (P8-ART-01).
+  Most subjects use 1.05–1.2. A thin or tall subject needs more to read at sm.
 - `floats: true` for subjects that hover (no contact shadow on the ground).
 
 ## Style rules

@@ -102,6 +102,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       'talismanGem',
       // fix-p6
       'compactGems',
+      // fix-p8
+      'bigReveal',
       'tillDawn',
       // WP-21
       'bigDecks',
@@ -559,6 +561,62 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('spur-popover').locator('button', { hasText: 'Close' }));
     await this.byTestId('spur-popover').waitFor({ state: 'detached', timeout: 5_000 });
     log(`  ${this.tag} compact gems: layout ${layout}, a gem ${gap} px below its tile's middle; ${chosen} of ${uids.length} tiles chosen by a tap on the middle, the gem opens its Spur`);
+  }
+
+  /**
+   * P8-ART-01: a big spirit keeps its head in his cast reveal (an md face: 150 px at 390x844,
+   * 96 px at 360x640). Elder Solcinder (a full window) had the cost pips on its face; the
+   * Countess of the Unlit Hall (a short window: her name takes two lines) lost her head above
+   * the window's top. The subject's top (CardArt's `--art-top` + 8, in scene units) must be
+   * inside the window, and in a full window also below the middle of the pip row. The window's
+   * placement repeats card.css: cover at the window's width, 68% down, and a short window moved
+   * up to `--art-top` (never down).
+   */
+  async bigRevealScene() {
+    const { page } = this;
+    for (const id of ['elder_solcinder', 'ec_sh_countess_of_the_unlit_hall']) {
+      await this.settle();
+      await page.evaluate((cardId) => {
+        const D = window.__lotusDev;
+        const d = structuredClone(D.loadFixture('tillDawn', { hold: true }));
+        const E = d.players.enemy;
+        const def = window.__lotus.engine.getCardDef(cardId);
+        const shrine = E.shrines[0];
+        E.shrines = Array.from({ length: 8 }, (_, i) => ({ ...shrine, uid: `big-sh${i}`, defId: `shrine_${def.elements[0]}`, exhausted: false }));
+        E.hand = [{ ...E.hand[0], defId: cardId, uid: 'big-cast' }];
+        D.loadFixture(d, { hold: true });
+        D.enemyAction((s) => (s.players.enemy.hand.some((c) => c.uid === 'big-cast') ? { type: 'cast', player: 'enemy', uid: 'big-cast' } : null));
+        D.holdEnemy(false);
+      }, id);
+      const face = page.locator('[data-testid="enemy-cast"] .card').first();
+      try {
+        await face.waitFor({ timeout: 10_000 });
+      } catch {
+        fail(`${this.tag}: his scripted ${id} cast showed no reveal`);
+      }
+      // the face's fit (LR-11) settles a frame or two after it mounts
+      await page.waitForTimeout(250);
+      const m = await face.evaluate((card) => {
+        const img = card.querySelector('.card-art > .card-art-img');
+        const cost = card.querySelector('.card-cost');
+        if (!img || !cost) return null;
+        const b = img.getBoundingClientRect();
+        const s = b.width / 320;
+        const short = card.classList.contains('art-short') || card.classList.contains('art-shorter');
+        const artTop = Number(img.style.getPropertyValue('--art-top'));
+        const placed = 0.68 * (b.height - 240 * s);
+        const offset = short && Number.isFinite(artTop) ? Math.max(placed, -artTop * s) : placed;
+        const head = offset + (artTop + 8) * s;
+        const p = cost.getBoundingClientRect();
+        return { short, w: Math.round(card.getBoundingClientRect().width), win: `${Math.round(b.width)}×${Math.round(b.height)}`, head, pipMid: (p.top + p.bottom) / 2 - b.top, hasTop: img.style.getPropertyValue('--art-top') !== '' };
+      });
+      if (!m) fail(`${this.tag}: the ${id} reveal has no art window or cost pips`);
+      if (!m.hasTop) fail(`${this.tag}: the ${id} reveal's art has no --art-top`);
+      if (m.head < -0.5) fail(`${this.tag}: the ${id} reveal (${m.w} px, window ${m.win}${m.short ? ', short' : ''}) cuts the subject's head: its top is ${(-m.head).toFixed(1)} px above the window`);
+      if (!m.short && m.head < m.pipMid) fail(`${this.tag}: the ${id} reveal (${m.w} px, window ${m.win}) has the cost pips on the subject's face: its top is ${m.head.toFixed(1)} px into the window, above the pip row's middle (${m.pipMid.toFixed(1)} px)`);
+      await this.shotOf(face, `reveal-${id}`);
+      log(`  ${this.tag} big reveal ${id}: ${m.w} px face, window ${m.win}${m.short ? ' (short)' : ''}, head ${m.head.toFixed(1)} px into it, pip row middle at ${m.pipMid.toFixed(1)} px`);
+    }
   }
 
   /** Till dawn (5.8, R-P8): no wake, no alert, no haptic through his turn. */
