@@ -130,25 +130,32 @@ describe('drawn subjects', () => {
     const spirits = ids.map((id) => byId.get(id)!).filter((d) => d.rarity === 'mythic' && d.type === 'spirit');
     expect(spirits.length).toBe(8);
     for (const def of spirits) {
-      expect(CHUNK.SUBJECTS[def.id]?.head, `${def.id} marks its head`).toBeDefined();
+      const marked = CHUNK.SUBJECTS[def.id]?.head ?? [];
+      expect(marked.length, `${def.id} marks its heads`).toBeGreaterThan(0);
       const scene = buildScene(def);
-      const head = scene.subject.head!;
+      const heads = scene.subject.heads!;
+      expect(heads.length).toBe(marked.length);
       const [x0, y0, x1, y1] = mdPipRow(def);
-      const clear = head[2] <= x0 - MD_PIPS.clear || head[0] >= x1 || head[3] < y0 || head[1] > y1;
-      expect(clear, `${def.id}: head ${head.map(Math.round).join(',')} vs pips ${[x0, y0, x1, y1].join(',')}`).toBe(true);
-      expect(head[0], `${def.id} stays in the picture`).toBeGreaterThanOrEqual(0);
-      // the box is where the drawing is: the subject group's own translate and scale (its scale is printed to 0.1, so within 3 units)
+      // the subject group's own translate and scale (its scale is printed to 0.1, so within 3 units)
       const g = [...scene.svg.render('0 0 320 240').matchAll(/<g transform="translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+) ([-\d.]+)\)">/g)].pop()!;
       const [tx, ty, ax, ay] = g.slice(1, 5).map(Number);
-      const h = CHUNK.SUBJECTS[def.id]!.head!;
-      const xs = [tx + h[0] * ax, tx + h[2] * ax].sort((a, b) => a - b);
-      for (const [got, want] of [
-        [head[0], xs[0]],
-        [head[2], xs[1]],
-        [head[1], ty + h[1] * ay],
-      ])
-        expect(Math.abs(got - want), def.id).toBeLessThan(3);
+      heads.forEach((head, i) => {
+        const clear = head[2] <= x0 - MD_PIPS.clear || head[0] >= x1 || head[3] < y0 || head[1] > y1;
+        expect(clear, `${def.id}: head ${head.map(Math.round).join(',')} vs pips ${[x0, y0, x1, y1].join(',')}`).toBe(true);
+        expect(head[0], `${def.id} stays in the picture`).toBeGreaterThanOrEqual(0);
+        // the box is where the drawing is
+        const h = marked[i]!;
+        const xs = [tx + h[0] * ax, tx + h[2] * ax].sort((a, b) => a - b);
+        for (const [got, want] of [
+          [head[0], xs[0]],
+          [head[2], xs[1]],
+          [head[1], ty + h[1] * ay],
+        ])
+          expect(Math.abs(got - want), def.id).toBeLessThan(3);
+      });
     }
+    // the Nesting Guardian marks its three dolls' heads one by one
+    expect(CHUNK.SUBJECTS.ec_mu_lacquered_nesting_guardian?.head?.length).toBe(3);
     // the model is the measured row: three discs on a 150 px face start at x 163
     expect(pipCount({ generic: 3, pips: ['bloom', 'bloom'] })).toBe(3);
     expect(mdPipRow(byId.get('pr_gardenmother_peacock')!)[0]).toBe(163);

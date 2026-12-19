@@ -7,7 +7,7 @@ export const subject: SubjectDef = {
   scale: 1.14,
   top: -52,
   /** the head, crown and beak included; it stays clear of the md cost pips (P9-ART-02) */
-  head: [-32, -51, -6, -40],
+  head: [[-32, -51, -6, -40]],
   draw(k) {
     let o = '';
     const white = k.lg([[0, '#ffffff'], [0.6, '#eef0f4'], [1, '#a8b0c0']], 0.2, 0, 0.8, 1);

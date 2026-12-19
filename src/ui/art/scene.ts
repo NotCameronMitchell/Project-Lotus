@@ -39,7 +39,7 @@ import { riteMotifKind } from './motifs/kind';
 import { shrineSigil } from './sigils';
 import type { MotifPlace } from './motifs/types';
 import { loadedSubject, subjectChunk } from './subjects/registry';
-import type { SubjectDef } from './subjects/types';
+import type { HeadBox, SubjectDef } from './subjects/types';
 import { Svg, esc, f, polyPath } from './svg';
 
 export type ArtVariant = 'full' | 'portrait';
@@ -747,8 +747,8 @@ function facing(x: number, lightX: number): 1 | -1 {
 
 type Box = [number, number, number, number];
 
-/** A drawn subject's head box (SubjectDef.head) in scene units, standing on `ground` at x at scale k. */
-function headBox(head: readonly [number, number, number, number], k: number, x: number, ground: number, lightX: number): Box {
+/** One of a drawn subject's head boxes (SubjectDef.head) in scene units, standing on `ground` at x at scale k. */
+function headBox(head: HeadBox, k: number, x: number, ground: number, lightX: number): Box {
   const flip = facing(x, lightX);
   const a = x + head[0] * k * flip;
   const b = x + head[2] * k * flip;
@@ -759,21 +759,26 @@ function headBox(head: readonly [number, number, number, number], k: number, x: 
 const PIP_STEP_MAX = 40;
 
 /**
- * Keep a drawn spirit's head clear of the md cost pips (P9-ART-02). Returns the spirit's x
- * and the scene's light x. A head that reaches under the pip row (MD_PIPS) steps left by the
- * overlap. When facing the other way saves 8 units or more of that step, the light moves to
- * the other side of the sky instead, so the spirit is still lit from the side it faces.
+ * Keep a drawn spirit's heads clear of the md cost pips (P9-ART-02). Returns the spirit's x
+ * and the scene's light x. A head that reaches under the pip row (MD_PIPS) steps the spirit
+ * left by the overlap. When facing the other way saves 8 units or more of that step, the
+ * light moves to the other side of the sky instead, so the spirit is still lit from the side
+ * it faces.
  */
-function clearOfPips(def: CardDef, head: readonly [number, number, number, number], k: number, sx: number, ground: number, lightX: number): [number, number] {
+function clearOfPips(def: CardDef, heads: readonly HeadBox[], k: number, sx: number, ground: number, lightX: number): [number, number] {
   const [x0, y0, , y1] = mdPipRow(def);
   const limit = x0 - MD_PIPS.clear;
   const place = (lx: number): number => {
     let x = sx;
     // a step left can turn the spirit (the light is then on its right), so settle again
     for (let i = 0; i < 3; i++) {
-      const box = headBox(head, k, x, ground, lx);
-      if (box[3] < y0 || box[1] > y1 || box[2] <= limit) break;
-      x = Math.max(sx - PIP_STEP_MAX, x - (box[2] - limit));
+      let over = 0;
+      for (const head of heads) {
+        const box = headBox(head, k, x, ground, lx);
+        if (box[3] >= y0 && box[1] <= y1) over = Math.max(over, box[2] - limit);
+      }
+      if (over <= 0) break;
+      x = Math.max(sx - PIP_STEP_MAX, x - over);
     }
     return x;
   };
@@ -1603,8 +1608,8 @@ export interface SubjectInfo {
   sigil: boolean;
   /** share of the subject's height above the head line (HEAD_LINE; 7.4 caps it at 8%) */
   overflow: number;
-  /** a drawn spirit's head box (x0, y0, x1, y1) in scene units, when its drawing marks one (P9-ART-02) */
-  head?: [number, number, number, number];
+  /** a drawn spirit's head boxes (x0, y0, x1, y1) in scene units, when its drawing marks them (P9-ART-02) */
+  heads?: Box[];
 }
 
 export interface Scene {
@@ -1783,7 +1788,7 @@ export function buildScene(def: CardDef): Scene {
       motif: !!c.motif,
       sigil: !!c.sigil,
       overflow: def.type === 'spirit' ? Math.max(0, HEAD_LINE - c.top) / height : 0,
-      head: c.drawn?.head && def.type === 'spirit' ? headBox(c.drawn.head, drawnScale(c.drawn, c.size), sx, ground, c.lightX) : undefined,
+      heads: c.drawn?.head && def.type === 'spirit' ? c.drawn.head.map((h) => headBox(h, drawnScale(c.drawn!, c.size), sx, ground, c.lightX)) : undefined,
     },
   };
 }

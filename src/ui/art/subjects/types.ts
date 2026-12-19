@@ -8,6 +8,9 @@ import type { Kit } from './kit';
 
 export type { Kit } from './kit';
 
+/** A head's box (x0, y0, x1, y1) in a drawing's own units (SubjectDef.head). */
+export type HeadBox = readonly [number, number, number, number];
+
 /** What the scene tells a subject about where it stands (all colours are hex strings). */
 export interface SubjectMeta {
   /** the card's first element ('none' for colourless) */
@@ -44,10 +47,11 @@ export interface SubjectDef {
   /** a floating subject keeps no cast shadow on the ground (default: the card's own drift) */
   floats?: boolean;
   /**
-   * The head's box (x0, y0, x1, y1) in the drawing's own units, unmirrored: hair, horns
-   * and crest included. A spirit that has one keeps it clear of the md cost pips (P9-ART-02).
+   * The heads' boxes, one per head: (x0, y0, x1, y1) in the drawing's own units, unmirrored,
+   * hair, horns and crest included. A spirit that marks them keeps each one clear of the md
+   * cost pips (P9-ART-02).
    */
-  head?: readonly [number, number, number, number];
+  head?: readonly HeadBox[];
 }
 
 /** The lazy chunk's exports. */

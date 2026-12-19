@@ -8,7 +8,7 @@ export const subject: SubjectDef = {
   scale: 1.12,
   top: -50,
   /** the head: horns, eyes and maw (head and shoulders are one); it stays clear of the md cost pips (P9-ART-02) */
-  head: [-31, -50, 30, -4],
+  head: [[-31, -50, 30, -4]],
   draw(k) {
     let o = '';
     const shadow = k.lg([[0, '#7a5ab0'], [0.45, '#34205e'], [1, '#120a24']], 0.2, 0, 0.8, 1);

@@ -7,7 +7,7 @@ export const subject: SubjectDef = {
   scale: 1.22,
   top: -42,
   /** the head: the front of the body, from snout to brow; it stays clear of the md cost pips (P9-ART-02) */
-  head: [-50, -28, -18, 5],
+  head: [[-50, -28, -18, 5]],
   floats: true,
   draw(k) {
     let o = '';

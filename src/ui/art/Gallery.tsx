@@ -107,8 +107,8 @@ export interface GalleryArt {
   url(id: string, variant?: 'full' | 'portrait'): string;
   /** load the art-subjects chunk; resolves true once drawn subjects render */
   subjects(): Promise<boolean>;
-  /** a drawn spirit's head box in scene units (SubjectInfo.head), or null (P9-ART-02) */
-  head(id: string): [number, number, number, number] | null;
+  /** a drawn spirit's head boxes in scene units (SubjectInfo.heads), or null (P9-ART-02) */
+  heads(id: string): [number, number, number, number][] | null;
 }
 
 declare global {
@@ -354,7 +354,7 @@ export function Gallery() {
       ids: cards.map((c) => c.id),
       url: (id, variant = 'full') => cardArtUrl(byId[id], variant),
       subjects: () => loadSubjects().then((m) => m !== null),
-      head: (id) => (byId[id] ? (buildScene(byId[id]).subject.head ?? null) : null),
+      heads: (id) => (byId[id] ? (buildScene(byId[id]).subject.heads ?? null) : null),
     };
   });
 

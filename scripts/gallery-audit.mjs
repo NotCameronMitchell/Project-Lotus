@@ -249,22 +249,24 @@ async function auditFrames(page, size) {
         }
         const win = card.querySelector('.card-art-full') ?? card.querySelector('.card-art');
         if (win && cw > 0) art.push(win.getBoundingClientRect().height / cw);
-        // P9-ART-02: a drawn spirit's head (its box, mapped through the cover-fit picture) is
+        // P9-ART-02: a drawn spirit's heads (each box mapped through the cover-fit picture) are
         // never under the cost pips, on md and lg faces.
-        const head = size !== 'sm' ? window.__galleryArt?.head(id) : null;
+        const boxes = size !== 'sm' ? window.__galleryArt?.heads(id) : null;
         const img = card.querySelector('.card-art-full .card-art-img') ?? card.querySelector('.card-art .card-art-img');
         const pips = [...card.querySelectorAll('.card-cost .pip')].map((p) => p.getBoundingClientRect());
-        if (head && img && pips.length) {
+        if (boxes && img && pips.length) {
           const e = img.getBoundingClientRect();
           const [px, py] = getComputedStyle(img).objectPosition.split(' ').map((v) => (v.endsWith('%') ? parseFloat(v) / 100 : NaN));
           if (Number.isFinite(px) && Number.isFinite(py) && e.width > 0) {
             const k = Math.max(e.width / 320, e.height / 240);
             const ox = e.left + (e.width - 320 * k) * px;
             const oy = e.top + (e.height - 240 * k) * py;
-            const [x0, y0, x1, y1] = [ox + head[0] * k, oy + head[1] * k, ox + head[2] * k, oy + head[3] * k];
             const [l, t, r, b] = [Math.min(...pips.map((p) => p.left)), Math.min(...pips.map((p) => p.top)), Math.max(...pips.map((p) => p.right)), Math.max(...pips.map((p) => p.bottom))];
             heads++;
-            if (x1 > l && x0 < r && y1 > t && y0 < b) problems.push(`${id}: the head is under the cost pips (${Math.round(x1 - l)} px into the row)`);
+            for (const head of boxes) {
+              const [x0, y0, x1, y1] = [ox + head[0] * k, oy + head[1] * k, ox + head[2] * k, oy + head[3] * k];
+              if (x1 > l && x0 < r && y1 > t && y0 < b) problems.push(`${id}: a head is under the cost pips (${Math.round(Math.min(x1 - l, r - x0, y1 - t, b - y0))} px into the row)`);
+            }
           }
         }
       }
@@ -278,7 +280,7 @@ async function auditFrames(page, size) {
         `frames: ${count.windsown} Windsown, ${count.handsown} Handsown; ${chips} Spur chips; ${full} full-art; ` +
         (art.length ? `art window ${pct(Math.min(...art))}–${pct(Math.max(...art))} of the card width` : 'no art window') +
         (Number.isFinite(minName) ? `; smallest name ${minName} px` : '') +
-        (size !== 'sm' ? `; ${heads} drawn heads clear of the pips` : '');
+        (size !== 'sm' ? `; ${heads} drawn spirits with their heads clear of the pips` : '');
       return { problems, summary };
     },
     [size, ICON_EMOJI],

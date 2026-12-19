@@ -8,7 +8,7 @@ export const subject: SubjectDef = {
   scale: 1.14,
   top: -50,
   /** the head, ears and topknot included; it stays clear of the md cost pips (P9-ART-02) */
-  head: [-27, -54, 9, -21],
+  head: [[-27, -54, 9, -21]],
   draw(k) {
     let o = '';
     const smoke = k.lg([[0, '#c8b0f8'], [0.5, '#7a58c8'], [1, '#2e1a5a']], 0.2, 0, 0.8, 1);
