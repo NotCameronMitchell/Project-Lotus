@@ -177,7 +177,40 @@ export class SmokeBase {
     const file = path.join(SHOTS, `${this.shotPrefix ?? ''}${String(this.shotCount).padStart(2, '0')}-${name}.png`);
     if (settle) await this.page.waitForTimeout(settle); // let enter animations finish
     await this.page.screenshot({ path: file });
+    const clipped = await this.clippedGradientText();
+    if (clipped.length) fail(`${name}: gradient text cut by its own box (P8-ART-02):\n  ${clipped.join('\n  ')}`);
     return file;
+  }
+
+  /**
+   * P8-ART-02: text painted with `background-clip: text` (the gradient titles: Home's wordmark,
+   * the duel's Victory, the Harvest's and the run end's titles) shows only inside its own box,
+   * so a descender below the box is cut off (the display face's j and y reach 0.233 em below
+   * the baseline). On every screenshot, each such element on screen must hold its text's
+   * content area (the font's ascent to its descent, which holds the ink) inside its box.
+   */
+  async clippedGradientText() {
+    return this.page.evaluate(() => {
+      const out = [];
+      for (const el of document.querySelectorAll('body *')) {
+        if (!el.firstChild) continue;
+        const cs = getComputedStyle(el);
+        if (cs.backgroundClip !== 'text' && cs.webkitBackgroundClip !== 'text') continue;
+        const box = el.getBoundingClientRect();
+        if (box.width < 1 || box.height < 1) continue;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = [...range.getClientRects()].filter((r) => r.height > 0);
+        if (!lines.length) continue;
+        const top = Math.min(...lines.map((r) => r.top));
+        const bottom = Math.max(...lines.map((r) => r.bottom));
+        if (top < box.top - 0.75 || bottom > box.bottom + 0.75) {
+          const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).join('.') : el.tagName;
+          out.push(`"${(el.textContent ?? '').trim().slice(0, 30)}" (.${cls}): text ${top.toFixed(1)}–${bottom.toFixed(1)}, box ${box.top.toFixed(1)}–${box.bottom.toFixed(1)}`);
+        }
+      }
+      return out;
+    });
   }
 
   /** Screenshot one element (`locator`), numbered like `shot`. */

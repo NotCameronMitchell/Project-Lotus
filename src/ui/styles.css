@@ -1712,6 +1712,10 @@ button.kw-chip {
   font-weight: 700;
   letter-spacing: 0.03em;
   line-height: 1.05;
+  /* A gradient title (background-clip: text) is painted only inside its box: room for the
+     display face's ascent and descent (the j's hook), with no change to the layout (P8-ART-02). */
+  padding-block: 0.15em;
+  margin-block: -0.15em;
   background: linear-gradient(180deg, #fff6fd 10%, #f6c3e6 55%, #b48cff 100%);
   -webkit-background-clip: text;
   background-clip: text;

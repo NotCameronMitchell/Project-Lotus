@@ -1443,6 +1443,9 @@ button.status-cell:active {
   font-weight: 700;
   line-height: 1.1;
   letter-spacing: 0.02em;
+  /* Room for descenders under the gradient (background-clip: text), layout unchanged (P8-ART-02). */
+  padding-block: 0.15em;
+  margin-block: -0.15em;
   background: linear-gradient(180deg, #fffbe9 15%, var(--gold) 60%, #e7a95b);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1634,6 +1637,9 @@ button.status-cell:active {
   font-size: 31px;
   font-weight: 700;
   line-height: 1.12;
+  /* Room for descenders under the gradient (background-clip: text), layout unchanged (P8-ART-02). */
+  padding-block: 0.15em;
+  margin-block: -0.15em;
   background: linear-gradient(180deg, #fff6fd 10%, #f6c3e6 55%, #b48cff 100%);
   -webkit-background-clip: text;
   background-clip: text;

@@ -2394,6 +2394,9 @@
 .gameover-title {
   font-size: 44px;
   line-height: 1;
+  /* Room for the y's tail under the gradient (background-clip: text), layout unchanged (P8-ART-02). */
+  padding-block: 0.15em;
+  margin-block: -0.15em;
 }
 
 .is-win .gameover-title {
