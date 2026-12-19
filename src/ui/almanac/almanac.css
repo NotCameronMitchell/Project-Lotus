@@ -128,6 +128,9 @@
   /* The sm face's size (72 px, 5:7), kept by the slot before the face mounts (P10-PROD-04). */
   min-width: 72px;
   min-height: 100.8px;
+  /* The face's badges and frame corners stack inside the slot, so they scroll under the
+     sticky chips instead of over them (R2). */
+  isolation: isolate;
 }
 
 .almanac-entry-text {

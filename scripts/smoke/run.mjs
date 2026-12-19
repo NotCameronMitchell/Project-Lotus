@@ -2240,6 +2240,8 @@ export class Smoke extends DuelBots(SmokeBase) {
     const wrongTag = NOTE_IDS.filter((id) => notes[id].unmet === seen.includes(id));
     if (wrongTag.length) fail(`the Almanac's "Not met yet" tags are wrong for: ${wrongTag.join(', ')}`);
     await this.shot('almanac-notes', { settle: 0 });
+    let covered = await almanacNavCovered(page);
+    if (covered.length) fail(`the Almanac's chip row has cards drawn over it: ${covered.join('; ')}`);
     await this.tap(this.byTestId('sheet-close'));
     await this.byTestId('almanac').waitFor({ state: 'detached', timeout: 5_000 });
 
@@ -2262,9 +2264,11 @@ export class Smoke extends DuelBots(SmokeBase) {
     bad = await surfaceProblems(page, '[data-testid="codex-screen"]');
     if (bad.length) fail(`the Herbarium's Almanac tab: ${bad.join('; ')}`);
     await this.shot('almanac-herbarium', { settle: 0 });
+    covered = await almanacNavCovered(page);
+    if (covered.length) fail(`the Herbarium's Almanac chip row has cards drawn over it: ${covered.join('; ')}`);
     await page.evaluate(() => window.__lotus.store.actions.navigate('home'));
     await this.byTestId('home-screen').waitFor();
-    log(`Almanac: opens from Home, Settings (Tips shown) and the Herbarium tab; all ${NOTE_IDS.length} notes listed, ${NOTE_IDS.length - seen.filter((id) => NOTE_IDS.includes(id)).length} tagged "Not met yet"`);
+    log(`Almanac: opens from Home, Settings (Tips shown) and the Herbarium tab; all ${NOTE_IDS.length} notes listed, ${NOTE_IDS.length - seen.filter((id) => NOTE_IDS.includes(id)).length} tagged "Not met yet"; cards scroll under the chip row`);
   }
 
   /**
@@ -2545,6 +2549,41 @@ async function surfaceProblems(page, selector) {
     }
     return [...new Set(out)].slice(0, 12);
   }, selector);
+}
+
+/**
+ * Scrolls the keyword cards under the Almanac's sticky chip row and reports any spot in the
+ * row where something else is on top (R2: a card's badges and frame corners drew over it).
+ */
+async function almanacNavCovered(page) {
+  await page.waitForFunction(() => document.getElementById('almanac-keywords'), null, { timeout: 10_000 });
+  await page.evaluate(() => document.getElementById('almanac-keywords').scrollIntoView({ block: 'start' }));
+  await page.waitForFunction(() => document.querySelectorAll('[data-section="keywords"] .almanac-card > *').length >= 3, null, { timeout: 10_000 });
+  return page.evaluate(async () => {
+    const nav = document.querySelector('.almanac-nav');
+    if (!nav) return ['no chip row'];
+    let scroller = nav.parentElement;
+    while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement;
+    if (!scroller) return ['no scrolling box'];
+    const before = scroller.scrollTop;
+    const out = [];
+    for (const card of [...document.querySelectorAll('[data-section="keywords"] .almanac-card')].slice(0, 3)) {
+      for (const f of [0.15, 0.5, 0.85]) {
+        const c = card.getBoundingClientRect();
+        scroller.scrollTop += c.top - (nav.getBoundingClientRect().bottom - c.height * f);
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const r = nav.getBoundingClientRect();
+        for (let y = r.top + 2; y < r.bottom - 2; y += 6) {
+          for (let x = Math.max(r.left, 0) + 2; x < Math.min(r.right, innerWidth) - 2; x += 6) {
+            const el = document.elementFromPoint(x, y);
+            if (el && !el.closest('.almanac-nav')) out.push(`${el.getAttribute('class') || el.tagName} at ${Math.round(x)},${Math.round(y)}`);
+          }
+        }
+      }
+    }
+    scroller.scrollTop = before;
+    return [...new Set(out)].slice(0, 6);
+  });
 }
 
 /** The Almanac's note entries on screen: id → { unmet } (the "Not met yet" tag). */
