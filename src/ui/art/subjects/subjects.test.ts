@@ -117,6 +117,15 @@ describe('drawn subjects', () => {
     }
   });
 
+  it('dress Pebblefist Initiate in its own idiom, not a famous fighter (P9-ART-03)', () => {
+    const svg = cardArtSvg(byId.get('st_pebblefist_initiate')!);
+    // no red headband, no white training gi, no speed streaks
+    expect(svg).not.toContain('#c8322a');
+    expect(svg).not.toContain('#e0dcd0');
+    expect(SUBJECT_VERSIONS.st_pebblefist_initiate).toBeGreaterThanOrEqual(2);
+    expect(CHUNK.SUBJECTS.st_pebblefist_initiate?.version).toBe(SUBJECT_VERSIONS.st_pebblefist_initiate);
+  });
+
   it('draw with the element ink, never pure black outlines', () => {
     for (const id of ids) {
       const svg = cardArtSvg(byId.get(id)!);

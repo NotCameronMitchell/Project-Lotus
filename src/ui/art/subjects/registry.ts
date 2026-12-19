@@ -107,7 +107,7 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   mu_gourdflame_specter: 1,
   sh_masquer_of_stolen_dreams: 1,
   sh_pale_lantern_drinker: 1,
-  st_pebblefist_initiate: 1,
+  st_pebblefist_initiate: 2,
 };
 
 /**
