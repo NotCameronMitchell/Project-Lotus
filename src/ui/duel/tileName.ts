@@ -418,6 +418,69 @@ export function stripNameFit(name: string, s: StripSpec): StripNameFit {
 }
 
 /**
+ * Close 2 V2: a talisman chip's name room (px). A lone chip has the row to itself; two share it,
+ * less room when the row holds Spur talismans (their 44 px gems stand beside the chips: a 360 px
+ * row holds two named chips and their gems). Three or more chips are compact and show no name.
+ */
+export function chipNameRoom(count: number, vw: number, spurs = false): number {
+  if (count <= 1) return 140;
+  if (spurs) return vw <= 380 ? 70 : 92;
+  return vw <= 380 ? 86 : 100;
+}
+
+/** The ellipsis a cut name ends in. */
+const ELLIPSIS = '\u2026';
+/** Words a cut name never ends on. */
+const WEAK_WORDS = new Set(['a', 'an', 'the', 'of', 'to', 'in', 'on', 'at', 'and', 'or', 'that', 'by', 'for', 'with']);
+
+/**
+ * Close 2 V2: a talisman chip's name in the bold UI face at the 12 px floor: one line when it fits,
+ * else two broken between words (squeezed a little if need be, then at a compound's join). A name
+ * that still can't fit ends its second line after a whole word, with an ellipsis: never mid-word
+ * ("Patient Wate…", "Bone Wind-C…" before).
+ */
+export function chipNameFit(name: string, room: number): PlaqueNameFit {
+  const px = NAME_FLOOR_PX;
+  const ok = atFloor(
+    name,
+    room,
+    px,
+    [
+      [1, 1],
+      [1, MIN_SQUEEZE],
+      [2, 1],
+      [2, MIN_SQUEEZE],
+    ],
+    TILE_FACE,
+  );
+  if (ok) return { lines: ok.lines, hy: ok.hy, squeeze: squeezes(ok, room, px, TILE_FACE), cut: false };
+  // Cut: the first line takes whole pieces while they fit (squeezed), the second while they
+  // fit with the ellipsis after them.
+  const ps = pieces(name, false);
+  const join = (from: number, to: number): string => {
+    let t = '';
+    for (let i = from; i < to; i++) t += ps[i].text + (i < to - 1 && ps[i].glue === ' ' ? ' ' : '');
+    return t;
+  };
+  // (the ellipsis measured as three dots: the table has no "…", and it runs wide in the bold face)
+  const fitsRoom = (t: string) => textWidth(t.replace(ELLIPSIS, '...'), px, TILE_FACE) * MIN_SQUEEZE <= room;
+  let n1 = 1;
+  while (n1 < ps.length && fitsRoom(join(0, n1 + 1))) n1++;
+  let n2 = n1;
+  while (n2 < ps.length && fitsRoom(join(n1, n2 + 1) + ELLIPSIS)) n2++;
+  // A cut never ends on a small word ("First Coin of / the…" reads as "First Coin…").
+  const weak = (i: number) => ps[i].glue === ' ' && WEAK_WORDS.has(ps[i].text.toLowerCase());
+  while (n2 > n1 && weak(n2 - 1)) n2--;
+  if (n2 === n1) {
+    while (n1 > 1 && (weak(n1 - 1) || !fitsRoom(join(0, n1) + ELLIPSIS))) n1--;
+    n2 = n1;
+  }
+  const lines = n2 > n1 ? [join(0, n1), join(n1, n2) + ELLIPSIS] : [join(0, n1) + ELLIPSIS];
+  const measured: Wrapped = { lines: lines.map((l) => l.replace(ELLIPSIS, '...')), hy: lines.map(() => false) };
+  return { lines, hy: measured.hy, squeeze: squeezes(measured, room, px, TILE_FACE), cut: true };
+}
+
+/**
  * The duplicate index of each spirit (by uid) among those on one side that share a card: 1, 2, …
  * in board order. Spirits with no twin get no index.
  */

@@ -1437,7 +1437,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       <div class="board" ref={boardRef}>
         <Playmat boardRef={boardRef} enemy={opponent.elements} player={matPlayer} />
         {rowsIn && <Ticker notices={fx.notices} onMore={() => setPanel('log')} />}
-        {rowsIn && <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} />}
+        {rowsIn && <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} vw={viewport.width} />}
         {enemyFieldIn && (
         <Field
           owner="enemy"
@@ -1487,6 +1487,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           onGem={onGem}
           onOpen={onTalismanOpen}
           paying={paying}
+          vw={viewport.width}
         />
         )}
         <BlockLines boardRef={boardRef} pairs={pairs} attackerSide={duel.active === 'enemy' ? 'enemy' : 'player'} />

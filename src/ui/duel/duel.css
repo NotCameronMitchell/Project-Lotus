@@ -3485,7 +3485,7 @@
   gap: 5px;
   flex: 0 0 auto;
   height: 30px;
-  max-width: 168px;
+  /* no max-width: the name's room is set by TalismanRow (Close 2 V2) */
   padding: 2px 7px 2px 2px;
   border-radius: 10px;
   border: 1px solid var(--panel-border-strong);
@@ -3523,19 +3523,35 @@
   inset: 0;
 }
 
+/* Close 2 V2: the name's room comes from TalismanRow (chipNameRoom: a lone chip has the row,
+   two named chips and their Spur gems fit a 360 px row). One line, else two broken between
+   words (tileName.ts chipNameFit); each line is its own box, its ellipsis only a safety net. */
 .talisman-name {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  max-width: 92px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: left;
 }
 
-/* Two named chips with their Spur gems fit a 360 px row. */
-@media (max-width: 380px) {
-  .talisman-name {
-    max-width: 70px;
-  }
+.talisman-name.is-two {
+  line-height: 1.04;
+}
+
+.talisman-name-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.talisman-name-line.is-sq {
+  width: calc(100% / var(--sq));
+  transform: scaleX(var(--sq));
+  transform-origin: 0 50%;
+}
+
+.talisman-name-line.is-hy::after {
+  content: '-';
 }
 
 .talisman-makes {

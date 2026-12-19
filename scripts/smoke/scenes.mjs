@@ -109,6 +109,7 @@ export class Scenes extends DuelBots(SmokeBase) {
       'tillDawn',
       // Close 2 fixes
       'targetLine',
+      'talismanNames',
       // WP-21
       'bigDecks',
       // WP-14
@@ -833,6 +834,95 @@ export class Scenes extends DuelBots(SmokeBase) {
       notes.push(`${cardId} → your ${kind} (${m.pieces} pieces)`);
     }
     log(`  ${this.tag} target line: under the phase bar and your energy row, ring on the target, clear of P/T, names and life: ${notes.join('; ')}`);
+  }
+
+  /**
+   * Close 2 V2: talisman names on the duel board. One or two chips in a row show their names
+   * (three or more are compact, no name). A name shows whole, on one or two lines, or is cut
+   * after a whole word with "…" (it was cut mid-word by the chip's edge: "Bone Wind-C…",
+   * "Patient Wate…"). No line runs past its box, the text keeps the 12 px floor, the rows don't
+   * scroll and every chip keeps a 44 px tap area (beside its Spur gem, if it has one).
+   */
+  async talismanNamesScene() {
+    const { page } = this;
+    const sets = [
+      // [your talismans, his talismans]: the review's two names, then the longest names.
+      [['ta_patient_water_clock', 'bd_bone_wind_chime'], ['ta_teapot_of_second_steeping']],
+      [['st_helm_of_the_first_defender'], ['pr_first_coin_of_the_mountain', 'ec_mu_the_hungering_standard']],
+      [['bd_the_bell_that_says_wait', 'ta_emberglass_alembic'], ['ta_wanderers_satchel', 'ta_teapot_of_second_steeping']],
+    ];
+    const whole = new Set();
+    let cuts = 0;
+    for (const [si, [mine, his]] of sets.entries()) {
+      await this.settle();
+      await page.evaluate(
+        ([mine, his]) => {
+          const D = window.__lotusDev;
+          const d = structuredClone(D.loadFixture('talismanGems', { hold: true }));
+          const base = d.players.player.talismans[0];
+          const mk = (owner, ids) => ids.map((id, i) => ({ ...base, uid: `names-${owner}-${i}`, defId: id, owner, exhausted: false, sick: false }));
+          d.players.player.talismans = mk('player', mine);
+          d.players.enemy.talismans = mk('enemy', his);
+          D.loadFixture(d, { hold: true });
+        },
+        [mine, his],
+      );
+      await page.waitForFunction((n) => document.querySelectorAll('[data-testid="talisman"]').length === n, mine.length + his.length, { timeout: 10_000 });
+      await this.settle();
+      await this.checkDuelBars(`talisman names, set ${si + 1}, at ${this.tag}`);
+      const m = await page.evaluate(() => {
+        const chips = [...document.querySelectorAll('[data-testid="talisman"]')].map((chip) => {
+          const name = chip.querySelector('.talisman-name');
+          const r = chip.getBoundingClientRect();
+          const gem = chip.closest('.talisman-slot')?.querySelector('[data-testid="spur-gem"]')?.getBoundingClientRect();
+          const covered = gem ? Math.max(0, Math.min(r.right, gem.right) - Math.max(r.left, gem.left)) : 0;
+          // His chips draw 34 px with a 44 px tap area (LR-08: an ::after reaching 5 px out).
+          const after = getComputedStyle(chip, '::after');
+          const reach = after.content !== 'none' ? Math.max(0, -parseFloat(after.top) || 0) + Math.max(0, -parseFloat(after.bottom) || 0) : 0;
+          const out = { label: chip.getAttribute('aria-label') ?? chip.getAttribute('title') ?? '', w: r.width - covered, h: r.height + reach };
+          if (!name) return out;
+          const lines = [...name.querySelectorAll('.talisman-name-line')];
+          const boxes = lines.length ? lines : [name];
+          let shown = '';
+          for (const b of boxes) {
+            const t = b.textContent;
+            shown += shown && !shown.endsWith('-') && !b.previousElementSibling?.classList.contains('is-hy') ? ` ${t}` : t;
+          }
+          return {
+            ...out,
+            shown,
+            over: boxes.filter((b) => b.scrollWidth > b.clientWidth + 0.5).map((b) => `"${b.textContent}" ${b.scrollWidth}/${b.clientWidth}`),
+            px: Math.min(...boxes.map((b) => parseFloat(getComputedStyle(b).fontSize))),
+            sq: Math.min(...boxes.map((b) => parseFloat(getComputedStyle(b).getPropertyValue('--sq')) || 1)),
+          };
+        });
+        const rows = [...document.querySelectorAll('.talisman-chips')].map((row) => [row.scrollWidth, row.clientWidth]);
+        return { chips, rows };
+      });
+      const names = await page.evaluate((ids) => ids.map((id) => window.__lotus.engine.getCardDef(id).name), [...mine, ...his]);
+      for (const [sw, cw] of m.rows) if (sw > cw + 1) fail(`${this.tag}: set ${si + 1}: a talisman row scrolls (${sw} px in ${cw})`);
+      for (const c of m.chips) {
+        if (c.w < 44 || c.h < 44) fail(`${this.tag}: set ${si + 1}: a talisman chip keeps only ${Math.round(c.w)}×${Math.round(c.h)} px to tap (44 wanted)`);
+        if (c.shown === undefined) continue;
+        const name = names.find((n) => c.label.includes(n)) ?? names.find((n) => n.startsWith(c.shown.replace(/…$/, '')));
+        if (!name) fail(`${this.tag}: set ${si + 1}: the talisman name "${c.shown}" is none of ${names.join(', ')}`);
+        if (c.over.length) fail(`${this.tag}: set ${si + 1}: "${name}" runs past its box: ${c.over.join('; ')}`);
+        if (c.px < 12) fail(`${this.tag}: set ${si + 1}: "${name}" shows at ${c.px} px (12 px floor)`);
+        if (c.shown === name) {
+          whole.add(name);
+          continue;
+        }
+        const head = c.shown.endsWith('…') ? c.shown.slice(0, -1) : null;
+        const next = head === null ? '' : name.charAt(head.length);
+        if (head === null || !head || !name.startsWith(head) || (next !== ' ' && !head.endsWith('-'))) {
+          fail(`${this.tag}: set ${si + 1}: "${name}" shows as "${c.shown}" (whole, or cut after a whole word with "…")`);
+        }
+        cuts += 1;
+      }
+      await this.shot(`talisman-names-${si + 1}`);
+    }
+    for (const n of ['Bone Wind-Chime', 'Patient Water-Clock']) if (!whole.has(n)) fail(`${this.tag}: "${n}" is not shown whole on its chip`);
+    log(`  ${this.tag} talisman names: ${whole.size} whole (${[...whole].join(', ')}), ${cuts} cut after a whole word; no line past its box, rows don't scroll, chips keep 44 px`);
   }
 
   /** Till dawn (5.8, R-P8): no wake, no alert, no haptic through his turn. */
