@@ -50,8 +50,13 @@ export function useViewport(): Size {
  * shake (AF-01) rotates the fields a little, and a rotated box's bounding rect is a few px
  * wider. Measured mid-shake, that width would size the tiles for a field wider than the screen,
  * and no resize would come to correct it.
+ *
+ * `readNow` (default true): read the size as the element mounts, which lays the page out in
+ * that task. P9-PROD-01: a box that draws nothing that depends on its size yet (an empty field
+ * in a duel's staged arrival) passes false, and its first size comes from the observer, after
+ * the frame's own layout and before its paint, with no forced layout.
  */
-export function useElementSize<T extends HTMLElement>(ref: RefObject<T>): Size {
+export function useElementSize<T extends HTMLElement>(ref: RefObject<T>, readNow = true): Size {
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
@@ -60,7 +65,7 @@ export function useElementSize<T extends HTMLElement>(ref: RefObject<T>): Size {
       const s = { width: el.offsetWidth, height: el.offsetHeight };
       setSize((cur) => (cur.width === s.width && cur.height === s.height ? cur : s));
     };
-    measure();
+    if (readNow || typeof ResizeObserver === 'undefined') measure();
     if (typeof ResizeObserver === 'undefined') {
       window.addEventListener('resize', measure);
       return () => window.removeEventListener('resize', measure);

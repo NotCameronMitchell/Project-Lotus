@@ -660,13 +660,14 @@ function useFlip(rowRef: { current: HTMLElement | null }, rootRef: { current: HT
 export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, emptyText, class: cls, drop, onGem, focus }: FieldProps) {
   const ref = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
-  const size = useElementSize(ref);
+  const items = withGhosts(views, ghosts, owner);
+  // An empty field (a duel's start) has no tiles to size: no forced layout as it mounts (P9-PROD-01).
+  const size = useElementSize(ref, items.length > 0);
   // Stable callbacks for the memoized tiles (they call the latest handlers).
   const handlers = useRef({ onTap, onGem });
   handlers.current = { onTap, onGem };
   const tap = useCallback((uid: string) => handlers.current.onTap(uid, owner), [owner]);
   const gem = useCallback((uid: string, el: HTMLElement) => handlers.current.onGem?.(uid, el), []);
-  const items = withGhosts(views, ghosts, owner);
   const n = Math.max(1, items.length);
   const rowsNow = useRef(1);
   const layout = fitTiles(n, size.width, size.height, rowsNow.current);

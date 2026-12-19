@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { OpponentDef, RunState } from '../../engine';
 import { enemyLife, enemyRelics, fullDeck, petalMultiplier, startingLives } from '../../run';
 import { actions, useStore } from '../store';
@@ -15,6 +15,8 @@ import { TIER_INFO, plural } from './parts/deckInfo';
 import { loadPlantedSeed, savePlantedSeed, showPlanted } from './parts/deckStrip';
 import { nearMilestones } from './parts/milestones';
 import { Planted } from './parts/Planted';
+import { prewarmOrder } from './parts/artPrewarm';
+import { prewarmCardArt } from '../art/CardArt';
 import './screens.css';
 
 /** Who goes first (LR-21): a rising sun on the side that starts, a moon on the other. */
@@ -147,6 +149,14 @@ export function LadderScreen() {
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
   const [plantedSeen, setPlantedSeen] = useState(() => loadPlantedSeed());
+  // P9-PROD-01: build the deck's art in idle time while the Ladder is read, so the duel's
+  // opening frames show scenes that are already built (and the art chunk is already in).
+  const warmKey = run ? `${run.seed}:${run.position}:${run.deck.length}` : '';
+  useEffect(() => {
+    if (!run) return undefined;
+    const slotNow = run.gauntlet[run.position];
+    return prewarmCardArt(prewarmOrder(run, slotNow ? lookupOpponent(slotNow.opponentId) : undefined));
+  }, [warmKey]);
 
   if (!run) return <div class="screen" />;
   // Once per run, straight after the Sowing: the garden planted (FC-22).

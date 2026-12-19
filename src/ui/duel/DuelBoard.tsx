@@ -124,12 +124,16 @@ type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | 'bud' 
 /**
  * The duel's staged arrival (see `arrival` in DuelBoard), one step a frame: how many opening-hand
  * faces the first steps draw (all from the step after), then the step each part of the board
- * joins at. The last step has everything.
+ * joins at. The last step has everything. P9-PROD-01: a boss duel's entry at 4x throttle still
+ * reached 100 ms in the faces' last step, the bars' step and the fields' step, so each of those
+ * is split in two (the bars first, then the rows on the board; the enemy's field, then yours).
  */
-const ARRIVAL_FACES = [2, 4];
-const ARRIVAL_BARS = 3;
-const ARRIVAL_FIELDS = 4;
-const ARRIVAL_DONE = 5;
+const ARRIVAL_FACES = [2, 4, 6];
+const ARRIVAL_BARS = 4;
+const ARRIVAL_ROWS = 5;
+const ARRIVAL_FIELD_ENEMY = 6;
+const ARRIVAL_FIELD_PLAYER = 7;
+const ARRIVAL_DONE = 8;
 
 const FALLBACK_OPPONENT: OpponentDef = {
   id: 'unknown',
@@ -466,7 +470,9 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   }, [arrival]);
   const openingFaces = arrival < ARRIVAL_FACES.length ? ARRIVAL_FACES[arrival] : undefined;
   const barsIn = arrival >= ARRIVAL_BARS;
-  const fieldsIn = arrival >= ARRIVAL_FIELDS;
+  const rowsIn = arrival >= ARRIVAL_ROWS;
+  const enemyFieldIn = arrival >= ARRIVAL_FIELD_ENEMY;
+  const playerFieldIn = arrival >= ARRIVAL_FIELD_PLAYER;
   const handIn = arrival >= ARRIVAL_DONE;
   const detailOpen = useCardDetailOpen();
   // The enemy waits while the player reads something (any sheet or menu is open),
@@ -1408,9 +1414,9 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       )}
       <div class="board" ref={boardRef}>
         <Playmat boardRef={boardRef} enemy={opponent.elements} player={matPlayer} />
-        {barsIn && <Ticker notices={fx.notices} onMore={() => setPanel('log')} />}
-        {barsIn && <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} />}
-        {fieldsIn && (
+        {rowsIn && <Ticker notices={fx.notices} onMore={() => setPanel('log')} />}
+        {rowsIn && <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} />}
+        {enemyFieldIn && (
         <Field
           owner="enemy"
           views={enemyViews}
@@ -1423,8 +1429,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           focus={blockMode ? combatAttackers : undefined}
         />
         )}
-        {barsIn && <BudFan rows={budRows} open={budTargets.size > 0} targets={budTargets} hot={hotKey} onTap={(id) => tryTarget({ kind: 'bud', id })} />}
-        {barsIn && (
+        {rowsIn && <BudFan rows={budRows} open={budTargets.size > 0} targets={budTargets} hot={hotKey} onTap={(id) => tryTarget({ kind: 'bud', id })} />}
+        {rowsIn && (
         <PhaseBar
           budChip={budChip}
           dayDot={duel.phase === 'mulligan' ? null : model.dayDot}
@@ -1435,7 +1441,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           banner={fx.banners.length ? fx.banners[fx.banners.length - 1] : null}
         />
         )}
-        {fieldsIn && (
+        {playerFieldIn && (
         <Field
           owner="player"
           views={playerViews}
@@ -1450,7 +1456,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           focus={attackMode ? liveAttackers : undefined}
         />
         )}
-        {barsIn && (
+        {rowsIn && (
         <TalismanRow
           owner="player"
           talismans={duel.players.player.talismans}

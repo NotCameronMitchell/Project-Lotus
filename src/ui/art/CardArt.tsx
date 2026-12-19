@@ -3,7 +3,7 @@ import type { CardDef } from '../../engine/types';
 import { bucketFor, finalVersion, rasterCache, rasterKey, rasterSize, renderedVersion } from './raster';
 import type { Bucket } from './raster';
 import { buildScene, renderScene } from './scene';
-import type { ArtVariant } from './scene';
+import type { ArtVariant, Scene } from './scene';
 import { loadSubjects, needsChunk, onSubjectsLoaded, subjectsLoaded } from './subjects/registry';
 
 export type { ArtVariant } from './scene';
@@ -26,6 +26,25 @@ function focusKey(def: CardDef): string {
   return `${renderedVersion(def.id)}:${def.id}`;
 }
 
+/**
+ * The last few built scenes (P9-PROD-01): a card is often shown in both variants close
+ * together (the opening hand's md face, then the hand's sm face), and building the scene is
+ * the costly part. Keyed like the focus; small, so memory stays flat.
+ */
+const SCENE_KEEP = 48;
+const sceneCache = new Map<string, Scene>();
+
+function sceneFor(def: CardDef): Scene {
+  const key = focusKey(def);
+  let scene = sceneCache.get(key);
+  if (scene === undefined) {
+    scene = buildScene(def);
+    sceneCache.set(key, scene);
+    if (sceneCache.size > SCENE_KEEP) sceneCache.delete(sceneCache.keys().next().value as string);
+  }
+  return scene;
+}
+
 /** The card's illustration as a standalone SVG document (deterministic per card id and subject state; not cached). */
 export function cardArtSvg(def: CardDef, variant: ArtVariant = 'full'): string {
   return renderScene(buildScene(def), variant);
@@ -45,7 +64,7 @@ export function cardArtUrl(def: CardDef, variant: ArtVariant = 'full'): string {
   const key = `${renderedVersion(def.id)}:${variant}:${def.id}`;
   let url = urlCache.get(key);
   if (url === undefined) {
-    const scene = buildScene(def);
+    const scene = sceneFor(def);
     focusCache.set(focusKey(def), Math.round(scene.subject.focus));
     url = `data:image/svg+xml;charset=utf-8,${encodeSvg(renderScene(scene, variant))}`;
     urlCache.set(key, url);
@@ -62,7 +81,7 @@ export function cardArtFocus(def: CardDef): number {
   const key = focusKey(def);
   let y = focusCache.get(key);
   if (y === undefined) {
-    y = Math.round(buildScene(def).subject.focus);
+    y = Math.round(sceneFor(def).subject.focus);
     focusCache.set(key, y);
   }
   return y;
@@ -72,6 +91,58 @@ export function cardArtFocus(def: CardDef): number {
 export function clearCardArtCache(): void {
   urlCache.clear();
   focusCache.clear();
+  sceneCache.clear();
+}
+
+/** Whether both variants of the card's current art are already built. */
+export function artIsWarm(def: CardDef): boolean {
+  const v = renderedVersion(def.id);
+  return urlCache.has(`${v}:full:${def.id}`) && urlCache.has(`${v}:portrait:${def.id}`);
+}
+
+type IdleFn = (cb: (d: { timeRemaining(): number; didTimeout: boolean }) => void, o?: { timeout: number }) => number;
+
+/**
+ * Build cards' art ahead of time, in idle slices (P9-PROD-01). The Ladder calls it with
+ * the run's deck: the duel then opens on scenes that are already built, instead of building
+ * the drawn subjects, sigils and vistas of the opening hand inside its first frames. It
+ * loads the art-subjects chunk first (so no card is built twice, as its emoji stand-in and
+ * then as the drawing), then builds the full and portrait art of one card per slice, in the
+ * order given. Returns a cancel function.
+ */
+export function prewarmCardArt(defs: readonly CardDef[]): () => void {
+  let live = true;
+  const w = globalThis as typeof globalThis & { requestIdleCallback?: IdleFn; cancelIdleCallback?: (h: number) => void };
+  let handle: number | null = null;
+  const queue = defs.slice();
+  const step = (d?: { timeRemaining(): number; didTimeout: boolean }) => {
+    handle = null;
+    if (!live) return;
+    // one card at a time, and only with room in this slice (a card can take a few ms at 4x)
+    while (queue.length && (!d || d.didTimeout || d.timeRemaining() > 8)) {
+      const def = queue.shift()!;
+      if (artIsWarm(def)) continue;
+      cardArtUrl(def, 'full');
+      cardArtUrl(def, 'portrait');
+      cardArtFocus(def);
+      break;
+    }
+    if (queue.length) schedule();
+  };
+  const schedule = () => {
+    if (typeof w.requestIdleCallback === 'function') handle = w.requestIdleCallback(step, { timeout: 2000 });
+    else handle = setTimeout(() => step(), 30) as unknown as number;
+  };
+  const start = () => live && schedule();
+  if (defs.some((d) => needsChunk(d.id)) && !subjectsLoaded()) void loadSubjects().then(start, start);
+  else start();
+  return () => {
+    live = false;
+    if (handle !== null) {
+      if (typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(handle);
+      else clearTimeout(handle);
+    }
+  };
 }
 
 // One ResizeObserver for every CardArt on the page.

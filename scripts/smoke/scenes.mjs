@@ -3002,6 +3002,74 @@ export class Scenes extends DuelBots(SmokeBase) {
     }
   }
 
+  /**
+   * P9-PROD-01: a boss duel's entry from the Ladder at `rate`× throttle with full-speed
+   * animations (fastAnimations off), on a fresh page: a run the store builds (its Sowing taken by
+   * the first offers), its ladder moved on to the boss rung in the saved run, a reload, then the
+   * Ladder at `rate`× for 3 s (where the duel's art is built ahead) and Begin, and 4 s of the
+   * opening hand. Returns the long tasks (> 50 ms) from the Ladder on, each with its offset from
+   * the tap on Begin; the caller fails on any over 100 ms.
+   */
+  async ladderEntryOnce(rate = 4) {
+    const { page } = this;
+    await page.addInitScript(() => {
+      window.__entryTasks = [];
+      try {
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) window.__entryTasks.push({ at: Math.round(e.startTime), ms: Math.round(e.duration) });
+        }).observe({ type: 'longtask', buffered: true });
+      } catch {
+        window.__entryTasks = null;
+      }
+    });
+    await page.goto(this.url, { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__lotus?.store, null, { timeout: 20_000 });
+    if ((await page.evaluate(() => window.__entryTasks)) === null) fail('the Ladder entry trace needs the Long Tasks API');
+    const foe = await page.evaluate(() => {
+      const L = window.__lotus;
+      L.store.actions.setSettings({ fastAnimations: false, autoEnd: false });
+      L.store.actions.newRun(0);
+      for (let i = 0; i < 60; i++) {
+        const r = L.store.getState().run;
+        if (!r || r.stage !== 'draft') break;
+        L.store.actions.draftPick(r.draft.offer[0]);
+      }
+      const run = JSON.parse(localStorage.getItem('lotus.run.v1') ?? 'null');
+      if (!run || run.stage !== 'ladder') return null;
+      const at = run.gauntlet.findIndex((g) => g.tier === 'boss');
+      run.gauntlet.forEach((g, i) => (g.defeated = i < at));
+      run.position = at;
+      localStorage.setItem('lotus.run.v1', JSON.stringify(run));
+      return run.gauntlet[at].opponentId;
+    });
+    if (!foe) fail(`${this.tag}: the store-built run did not reach its ladder`);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__lotus?.store, null, { timeout: 20_000 });
+    // The session's first gesture starts its audio (as on Home in real play), before the trace.
+    await page.mouse.click(1, 1);
+    await page.waitForTimeout(300);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    try {
+      await page.evaluate(() => {
+        window.__entryTasks.length = 0;
+        window.__lotus.store.actions.continueRun();
+      });
+      await this.byTestId('ladder-screen').waitFor();
+      await page.waitForTimeout(3_000);
+      const tap = await page.evaluate(() => performance.now());
+      await this.tap(this.byTestId('begin-duel-ladder'));
+      await this.byTestId('duel-screen').waitFor();
+      await this.byTestId('opening-hand').waitFor();
+      await page.waitForTimeout(4_000);
+      const tasks = await page.evaluate((t) => window.__entryTasks.map((x) => ({ ...x, at: Math.round(x.at - t) })), tap);
+      return { foe, tasks };
+    } finally {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+      await cdp.detach().catch(() => {});
+    }
+  }
+
   async perfTrace() {
     const { page } = this;
     const rate = Number(process.env.SMOKE_PERF_RATE ?? 4) || 4;
