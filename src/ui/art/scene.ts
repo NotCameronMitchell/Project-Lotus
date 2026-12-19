@@ -33,6 +33,8 @@ import { BASE, resolvePalette } from './palettes';
 import type { Palette, PaletteKey, Time } from './palettes';
 import * as sc from './scenery';
 import { H, W, rr } from './scenery';
+import { riteMotifKind } from './motifs/kind';
+import type { MotifPlace } from './motifs/types';
 import { loadedSubject, subjectChunk } from './subjects/registry';
 import type { SubjectDef } from './subjects/types';
 import { Svg, esc, f, polyPath } from './svg';
@@ -81,6 +83,8 @@ interface Ctx {
   simple: boolean;
   floating: boolean;
   keywords: Keyword[];
+  /** a rite drew its motif (the chunk is loaded) */
+  motif?: boolean;
 }
 
 type BiomeDraw = (c: Ctx) => void;
@@ -811,6 +815,33 @@ const EFFECT_TINT: Partial<Record<Effect['kind'], string>> = {
   addEnergy: '#fff2a8',
 };
 
+/**
+ * The rite's motif (7.2 step 4, AU-05): drawn by the lazy chunk on the sigil circle,
+ * in a box with its origin at the circle's centre and a unit of size / 100. Adds what
+ * goes behind the floating subject and returns what goes in front (or '' before the
+ * chunk is in). It draws no random numbers, so the scenery stays where it was.
+ */
+function riteMotif(c: Ctx, color: string, cy0: number, rx: number, ry: number): string {
+  const chunk = subjectChunk();
+  const motif = chunk?.MOTIFS[riteMotifKind(c.def)];
+  if (!chunk || !motif) return '';
+  const u = c.size / 100;
+  const place: MotifPlace = {
+    color,
+    bright: tone(color, 0.55),
+    rx: rx / u,
+    ry: ry / u,
+    subjectY: (c.cy - cy0) / u,
+    subjectR: 46,
+    seed: (hashString(c.def.id) % 997) / 997,
+  };
+  const parts = motif.draw(chunk.makeKit(c.s, subjectMeta(c)), place);
+  const open = `<g transform="translate(${f(c.sx)} ${f(cy0)}) scale(${f(Math.round(u * 1000) / 1000)})">`;
+  if (parts.back) c.s.add(open + parts.back + '</g>');
+  c.motif = true;
+  return parts.front ? open + parts.front + '</g>' : '';
+}
+
 function riteSubject(c: Ctx): void {
   const { s, rng, sx } = c;
   const first = c.def.effects?.[0]?.kind;
@@ -862,10 +893,21 @@ function riteSubject(c: Ctx): void {
       (k === 0 ? 'l1.5,-2.5l1.5,2.5' : k === 1 ? 'm1.5,-2.6v3.2m-1.3,-1.6h2.6' : k === 2 ? 'm0,-2h2.8l-2.8,2h2.8' : 'm.3,-2.2l2.4,2.4m0,-2.4l-2.4,2.4');
   }
   s.add(`<path d="${runes}" stroke="${tone(color, 0.45)}" stroke-width=".9" fill="none"/>`);
-  // floating glyph
+  // the rite's motif on the circle (7.2 step 4), once the art-subjects chunk is in
+  const front = riteMotif(c, color, cy0, rx, ry);
+  // the floating subject: its drawing, or the integration-pass glyph
   aura(c, sx, c.cy, c.size * 1.05, color, 0.4);
-  drawGlyph(c, sx, c.cy, c.size, null);
-  c.top = c.cy - c.size * 0.5;
+  if (c.drawn) {
+    const k = drawnScale(c.drawn, c.size);
+    // the drawing's middle (between its top and its ground line) floats where the glyph would
+    const ground = c.cy + ((44 - (c.drawn.top ?? -50)) / 2) * k;
+    drawSubject(c, c.drawn, sx, ground, c.size, false);
+    c.top = ground - (44 - (c.drawn.top ?? -50)) * k;
+  } else {
+    drawGlyph(c, sx, c.cy, c.size, null);
+    c.top = c.cy - c.size * 0.5;
+  }
+  if (front) s.add(front);
   // orbiting motes
   const orbit: Array<[number, number]> = [];
   for (let i = 0; i < 5; i++) {
@@ -1392,6 +1434,8 @@ export interface SubjectInfo {
   focus: number;
   /** a drawn subject (7.2 step 2) rather than the integration-pass emoji */
   drawn: boolean;
+  /** a rite whose motif is drawn on its circle (7.2 step 4) */
+  motif: boolean;
   /** share of the subject's height above the head line (HEAD_LINE; 7.4 caps it at 8%) */
   overflow: number;
 }
@@ -1567,6 +1611,7 @@ export function buildScene(def: CardDef): Scene {
       width,
       focus: Math.max(0, Math.min(c.top, eyes) - 8),
       drawn: !!c.drawn,
+      motif: !!c.motif,
       overflow: def.type === 'spirit' ? Math.max(0, HEAD_LINE - c.top) / height : 0,
     },
   };

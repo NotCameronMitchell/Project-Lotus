@@ -4,7 +4,7 @@ import { bucketFor, finalVersion, rasterCache, rasterKey, rasterSize, renderedVe
 import type { Bucket } from './raster';
 import { buildScene, renderScene } from './scene';
 import type { ArtVariant } from './scene';
-import { hasDrawnSubject, loadSubjects, onSubjectsLoaded, subjectsLoaded } from './subjects/registry';
+import { loadSubjects, needsChunk, onSubjectsLoaded, subjectsLoaded } from './subjects/registry';
 
 export type { ArtVariant } from './scene';
 
@@ -38,7 +38,8 @@ function encodeSvg(svg: string): string {
 
 /**
  * Memoized `data:image/svg+xml` URL of the card's illustration (for <img src> or CSS url()).
- * A card with a drawn subject shows its emoji until the art-subjects chunk loads, then the drawing.
+ * A card with a drawn subject shows its emoji until the art-subjects chunk loads, then the drawing;
+ * a rite gets its motif then.
  */
 export function cardArtUrl(def: CardDef, variant: ArtVariant = 'full'): string {
   const key = `${renderedVersion(def.id)}:${variant}:${def.id}`;
@@ -93,11 +94,11 @@ function dpr(): number {
   return typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
 }
 
-/** Re-render when the art-subjects chunk arrives (only cards that have a drawn subject ask for it). */
+/** Re-render when the art-subjects chunk arrives (only cards with a drawn subject or a rite motif ask for it). */
 function useSubjectChunk(id: string): void {
   const [, setLoaded] = useState(subjectsLoaded());
   useEffect(() => {
-    if (!hasDrawnSubject(id) || subjectsLoaded()) return;
+    if (!needsChunk(id) || subjectsLoaded()) return;
     const off = onSubjectsLoaded(() => setLoaded(true));
     void loadSubjects();
     return off;

@@ -10,7 +10,7 @@ const byId = new Map(CARDS.map((c) => [c.id, c]));
 const ids = Object.keys(SUBJECT_VERSIONS);
 
 function useChunk(): void {
-  setSubjectChunk({ SUBJECTS: CHUNK.SUBJECTS, makeKit: CHUNK.makeKit });
+  setSubjectChunk({ SUBJECTS: CHUNK.SUBJECTS, MOTIFS: CHUNK.MOTIFS, makeKit: CHUNK.makeKit });
   clearCardArtCache();
 }
 

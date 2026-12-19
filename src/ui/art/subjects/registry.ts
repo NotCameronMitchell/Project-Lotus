@@ -1,18 +1,19 @@
 /**
  * The subject registry (plan 7.2): which cards have a drawn subject, and the lazy
- * `art-subjects` chunk that holds the drawings.
+ * `art-subjects` chunk that holds the drawings and the rite motifs.
  *
  * The main chunk only knows the ids and their versions (SUBJECT_VERSIONS, a few
- * hundred bytes). Until the chunk arrives, those cards render with the integration
- * pass emoji, so there is never blank art; once it loads, every listener re-renders
- * (CardArt does). The service worker precaches the chunk from the build manifest
- * (it is a dynamic import), so it also loads offline.
+ * hundred bytes) and MOTIF_VERSION. Until the chunk arrives, those cards (and every
+ * rite) render with the integration pass emoji, so there is never blank art; once it
+ * loads, every listener re-renders (CardArt does). The service worker precaches the
+ * chunk from the build manifest (it is a dynamic import), so it also loads offline.
  *
  * Adding a subject (WP-13): add its file under drawn/, list it in art-subjects.ts,
  * and add its id here with version 1. Bump the version whenever the drawing
  * changes; it is part of the raster cache key. subjects.test.ts checks that this
  * list and the chunk agree.
  */
+import { tryGetCardDef } from '../../../engine/db';
 import type { SubjectChunk, SubjectDef } from './types';
 
 /** Card id → drawing version, for every card with a drawn subject. */
@@ -26,9 +27,48 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   ta_patient_water_clock: 1,
 };
 
+/**
+ * The rite motifs' version (motifs/motifs.ts): bump it whenever a motif's drawing
+ * changes. Every rite's raster key carries it, so players see the new motif at once.
+ */
+export const MOTIF_VERSION = 1;
+
 /** Whether the card has a drawn subject (loaded or not). */
 export function hasDrawnSubject(id: string): boolean {
   return Object.prototype.hasOwnProperty.call(SUBJECT_VERSIONS, id);
+}
+
+const riteIds = new Map<string, boolean>();
+
+/** Whether the id is a rite of the registered game database (rites draw a motif from the chunk). */
+export function isRiteId(id: string): boolean {
+  let rite = riteIds.get(id);
+  if (rite === undefined) {
+    let def;
+    try {
+      def = tryGetCardDef(id);
+    } catch {
+      return false; // no database yet: ask again later
+    }
+    rite = def?.type === 'rite';
+    riteIds.set(id, rite);
+  }
+  return rite;
+}
+
+/**
+ * What the lazy chunk adds to the card's art, as a version tag: `s2` for a drawn
+ * subject at version 2, `m1` for a rite motif, both for a drawn rite, '' for nothing.
+ * The raster cache key carries it (raster.ts).
+ */
+export function chunkTag(id: string): string {
+  const s = hasDrawnSubject(id) ? `s${SUBJECT_VERSIONS[id]}` : '';
+  return isRiteId(id) ? `${s}m${MOTIF_VERSION}` : s;
+}
+
+/** Whether the card's art changes once the chunk arrives (a drawn subject or a rite motif). */
+export function needsChunk(id: string): boolean {
+  return hasDrawnSubject(id) || isRiteId(id);
 }
 
 let chunk: SubjectChunk | null = null;
@@ -81,7 +121,7 @@ export function loadSubjects(): Promise<SubjectChunk | null> {
   if (!loading) {
     loading = import('./art-subjects')
       .then((mod) => {
-        setSubjectChunk({ SUBJECTS: mod.SUBJECTS, makeKit: mod.makeKit });
+        setSubjectChunk({ SUBJECTS: mod.SUBJECTS, MOTIFS: mod.MOTIFS, makeKit: mod.makeKit });
         return chunk;
       })
       .catch(() => {

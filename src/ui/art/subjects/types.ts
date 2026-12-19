@@ -48,5 +48,7 @@ export interface SubjectDef {
 /** The lazy chunk's exports. */
 export interface SubjectChunk {
   SUBJECTS: Readonly<Record<string, SubjectDef>>;
+  /** the 15 rite motifs (plan 7.2 step 4), by kind */
+  MOTIFS: Readonly<Record<import('../motifs/kind').MotifKind, import('../motifs/types').MotifDef>>;
   makeKit: (svg: import('../svg').Svg, meta: SubjectMeta) => Kit;
 }

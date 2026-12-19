@@ -36,6 +36,31 @@ export const MATERIALS = {
 
 export type Material = keyof typeof MATERIALS;
 
+/** Skin and hide tones for figures (base colours; `tones()` makes the 3-tone fill). */
+export const SKIN = {
+  fair: '#f6d2ae',
+  warm: '#e8a878',
+  tan: '#c27c4e',
+  deep: '#8a5434',
+  ghost: '#dfe8ff',
+  ash: '#b8b0c8',
+  oni: '#e0583e',
+  moss: '#93b878',
+  stone: '#b8aa98',
+} as const;
+
+/** How a figure's face looks (Kit.face). */
+export interface FaceOpts {
+  /** 'closed' arcs (calm), 'smile' (closed, curved up), 'open' dots, 'glow' lit eyes, 'none' */
+  eyes?: 'closed' | 'smile' | 'open' | 'glow' | 'none';
+  /** eye colour for 'glow' and 'open' */
+  eyeColor?: string;
+  mouth?: 'smile' | 'open' | 'flat' | 'grin' | 'none';
+  blush?: boolean;
+  /** eye spacing as a share of the head radius (default .42) */
+  spread?: number;
+}
+
 /** A sampled spine: points, normals and a radius per point (serpents, tails, tentacles, vines). */
 export interface Spine {
   pts: Array<[number, number]>;
@@ -225,6 +250,108 @@ export class Kit {
       pts.map((p, i): [number, number] => [p[0] + nor[i][0] * (rad(i) * scale * s + off * s), p[1] + nor[i][1] * (rad(i) * scale * s + off * s)]);
     const band = (a: ReadonlyArray<Pt>, b: ReadonlyArray<Pt>) => pathOf(a) + 'L' + b.slice().reverse().map((p) => `${f(p[0])},${f(p[1])}`).join('L') + 'Z';
     return { pts, nor, rad, side, band, outline: () => band(side(1), side(-1)) };
+  }
+
+  // -- figures ---------------------------------------------------------------
+
+  /** A head: an egg of `skin` tones with a keyline, and a face (see FaceOpts). */
+  head(x: number, y: number, r: number, skin: string, o: FaceOpts = {}): string {
+    let h = this.E(x, y, r, r * 1.1, this.tones(skin, 0.2, 0, 0.8, 1), this.inked(Math.max(1, r * 0.13)));
+    h += this.face(x, y, r, o);
+    return h;
+  }
+
+  /** A face on a head of radius `r` centred on (x, y). */
+  face(x: number, y: number, r: number, o: FaceOpts = {}): string {
+    const sp = r * (o.spread ?? 0.42);
+    const ey = y + r * 0.08;
+    const w = r * 0.26;
+    let h = '';
+    switch (o.eyes ?? 'closed') {
+      case 'closed':
+        h += this.S(`M${f(x - sp - w)},${f(ey)}q${f(w)},${f(w * 0.75)} ${f(w * 2)},0M${f(x + sp - w)},${f(ey)}q${f(w)},${f(w * 0.75)} ${f(w * 2)},0`, this.ink, Math.max(0.7, r * 0.11));
+        break;
+      case 'smile':
+        h += this.S(`M${f(x - sp - w)},${f(ey + w * 0.3)}q${f(w)},${f(-w)} ${f(w * 2)},0M${f(x + sp - w)},${f(ey + w * 0.3)}q${f(w)},${f(-w)} ${f(w * 2)},0`, this.ink, Math.max(0.7, r * 0.11));
+        break;
+      case 'open':
+        for (const ex of [x - sp, x + sp]) {
+          h += this.E(ex, ey, r * 0.15, r * 0.2, o.eyeColor ?? '#2a1a2e') + this.C(ex - r * 0.05, ey - r * 0.07, r * 0.06, '#ffffff');
+        }
+        break;
+      case 'glow':
+        for (const ex of [x - sp, x + sp]) h += this.E(ex, ey, r * 0.2, r * 0.13, o.eyeColor ?? '#ffe08a', ` stroke="${this.ink}" stroke-width="${f(r * 0.05)}"`) + this.C(ex, ey, r * 0.06, '#ffffff');
+        break;
+      case 'none':
+        break;
+    }
+    if (o.blush !== false) h += this.C(x - sp - r * 0.05, ey + r * 0.32, r * 0.2, '#ff7a6a', ' opacity=".35"') + this.C(x + sp + r * 0.05, ey + r * 0.32, r * 0.2, '#ff7a6a', ' opacity=".35"');
+    const my = y + r * 0.52;
+    switch (o.mouth ?? 'smile') {
+      case 'smile':
+        h += this.S(`M${f(x - r * 0.18)},${f(my)}q${f(r * 0.18)},${f(r * 0.14)} ${f(r * 0.36)},0`, this.ink, Math.max(0.6, r * 0.09));
+        break;
+      case 'open':
+        h += this.E(x, my + r * 0.04, r * 0.14, r * 0.17, '#6a1e24', ` stroke="${this.ink}" stroke-width="${f(r * 0.06)}"`);
+        break;
+      case 'flat':
+        h += this.S(`M${f(x - r * 0.14)},${f(my)}h${f(r * 0.28)}`, this.ink, Math.max(0.6, r * 0.09));
+        break;
+      case 'grin':
+        h += this.P(`M${f(x - r * 0.34)},${f(my - r * 0.06)}Q${f(x)},${f(my + r * 0.4)} ${f(x + r * 0.34)},${f(my - r * 0.06)}Z`, '#5a141c', this.inked(Math.max(0.6, r * 0.07))) + this.P(`M${f(x - r * 0.28)},${f(my - r * 0.04)}H${f(x + r * 0.28)}L${f(x + r * 0.2)},${f(my + r * 0.08)}H${f(x - r * 0.2)}Z`, '#ffffff');
+        break;
+      case 'none':
+        break;
+    }
+    return h;
+  }
+
+  /**
+   * A robe or body from the shoulders down to the hem: shoulders `sw` wide at y `top`,
+   * hem `hw` wide at `hem` (default the ground line), with a keyline, a core shadow on
+   * the right and a rim light on the left.
+   */
+  robe(top: number, sw: number, hw: number, fill: string, o: { hem?: number; neck?: number; flare?: number; trim?: string; wave?: boolean } = {}): string {
+    const hem = o.hem ?? 44;
+    const n = o.neck ?? sw * 0.35;
+    const fl = o.flare ?? 0.5;
+    const mid = top + (hem - top) * 0.45;
+    const body =
+      `M${f(-n)},${f(top - 2)}C${f(-sw * 0.8)},${f(top - 1)} ${f(-sw)},${f(top + 3)} ${f(-sw)},${f(top + 8)}C${f(-sw - (hw - sw) * fl * 0.3)},${f(mid)} ${f(-hw)},${f(hem - 10)} ${f(-hw)},${f(hem)}` +
+      (o.wave ? this.waveHem(-hw, hw, hem) : `L${f(hw)},${f(hem)}`) +
+      `C${f(hw)},${f(hem - 10)} ${f(sw + (hw - sw) * fl * 0.3)},${f(mid)} ${f(sw)},${f(top + 8)}C${f(sw)},${f(top + 3)} ${f(sw * 0.8)},${f(top - 1)} ${f(n)},${f(top - 2)}Z`;
+    let o2 = this.P(body, fill, this.inked());
+    o2 += this.coreShadow(`M${f(sw * 0.45)},${f(top + 4)}C${f(sw)},${f(top + 6)} ${f(hw * 0.95)},${f(hem - 14)} ${f(hw)},${f(hem)}L${f(hw * 0.55)},${f(hem)}C${f(hw * 0.6)},${f(mid)} ${f(sw * 0.6)},${f(top + 12)} ${f(sw * 0.45)},${f(top + 4)}Z`, 0.22);
+    o2 += this.rim(`M${f(-sw + 1)},${f(top + 9)}C${f(-sw - (hw - sw) * fl * 0.3 + 1)},${f(mid)} ${f(-hw + 1.5)},${f(hem - 10)} ${f(-hw + 1.5)},${f(hem - 2)}`, 1.2, 0.7);
+    if (o.trim) o2 += this.S(`M${f(-hw + 1)},${f(hem - 3)}L${f(hw - 1)},${f(hem - 3)}`, o.trim, 1.6) + this.S(`M${f(-n)},${f(top - 1)}Q0,${f(top + 8)} ${f(n)},${f(top - 1)}`, o.trim, 1.4);
+    return o2;
+  }
+
+  /** A wavy hem from x0 to x1 at y (path continuation, no M). */
+  waveHem(x0: number, x1: number, y: number, n = 5): string {
+    let d = '';
+    const step = (x1 - x0) / n;
+    for (let i = 1; i <= n; i++) d += `Q${f(x0 + step * (i - 0.5))},${f(y + (i % 2 ? 2.6 : -1.4))} ${f(x0 + step * i)},${f(y)}`;
+    return d;
+  }
+
+  /**
+   * A limb (sleeve or leg) along the points, `w0` wide at the start tapering to `w1`,
+   * with a hand (or paw) of `hand` tones at the end when given.
+   */
+  limb(pts: ReadonlyArray<Pt>, w0: number, w1: number, fill: string, hand?: string, handR = w1 * 0.62): string {
+    const sp = this.spine(pts, w0 / 2, w1 / 2, 8, 1);
+    let o = this.P(sp.outline(), fill, this.inked(1.2));
+    if (hand) {
+      const [x, y] = pts[pts.length - 1];
+      o += this.C(x, y, handR, this.tones(hand), this.inked(1));
+    }
+    return o;
+  }
+
+  /** A simple almond eye with an iris and catchlight, for animals and masks (smaller than `eye`). */
+  dotEye(x: number, y: number, r: number, iris = '#2a1a2e'): string {
+    return this.E(x, y, r, r * 1.2, iris, this.inked(Math.max(0.5, r * 0.25))) + this.C(x - r * 0.3, y - r * 0.4, r * 0.35, '#ffffff');
   }
 
   /** A trim line (gold by default) along `d`. */

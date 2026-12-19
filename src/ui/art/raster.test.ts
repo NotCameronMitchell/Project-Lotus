@@ -76,7 +76,7 @@ describe('raster keys', () => {
     expect(finalVersion('ember_fox')).toBe(ART_VERSION);
     expect(finalVersion(id)).toBe(`${ART_VERSION}.s${SUBJECT_VERSIONS[id]}`);
     expect(renderedVersion(id)).toBe(`${ART_VERSION}.e`);
-    setSubjectChunk({ SUBJECTS: SUBJECTS.SUBJECTS, makeKit: SUBJECTS.makeKit });
+    setSubjectChunk({ SUBJECTS: SUBJECTS.SUBJECTS, MOTIFS: SUBJECTS.MOTIFS, makeKit: SUBJECTS.makeKit });
     expect(renderedVersion(id)).toBe(finalVersion(id));
     expect(renderedVersion('ember_fox')).toBe(ART_VERSION);
   });

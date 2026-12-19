@@ -1,0 +1,114 @@
+/**
+ * The cards that get a drawn subject in Drop 2 (plan 7.2 step 3, WP-13), by the
+ * reason they were picked. Tests and the gallery read it; the game does not (the
+ * registry's SUBJECT_VERSIONS is what renders).
+ *
+ * - the 20 mythics (no mythic may show an emoji subject);
+ * - the cards whose emoji is a face or a person (the emoji differs most between
+ *   vendors there, and often does not match the card);
+ * - modern objects that do not fit the world (a curling stone for a pebble, a
+ *   school backpack, a top hat, a padlock);
+ * - the 10 new Spur cards and the 6 Spur retrofits.
+ *
+ * A card in a list without a drawing yet is one the time-box (K12) moved to v0.3.x
+ * with 7.2 step 7; subjects.test.ts names them, so the list stays honest.
+ */
+export const SUBJECT_TARGETS = {
+  mythic: [
+    'pr_gardenmother_peacock',
+    'pr_moonsinger_of_the_deep',
+    'pr_lamp_bound_bargainer',
+    'ec_bl_grandmother_neverfell',
+    'ec_sh_umbravore_the_lantern_eater',
+    'ec_em_bonfire_hearted_oni',
+    'ec_st_thousand_year_crane',
+    'ec_mu_lacquered_nesting_guardian',
+    'pr_everspring_peach',
+    'pr_tear_of_the_still_sea',
+    'pr_midnight_inkstone',
+    'pr_shard_of_the_noon_sun',
+    'pr_first_coin_of_the_mountain',
+    'pr_starpetal_offering',
+    'pr_moonwell_revelation',
+    'pr_second_moonrise',
+    'pr_the_great_returning',
+    'pr_starfall_inferno',
+    'pr_silence_of_the_summit',
+    'ec_ti_the_ebb_before_the_flood',
+  ],
+  spur: [
+    // the 10 new Spur cards (plan 3.2)
+    'bd_where_the_bees_winter',
+    'bd_the_gourd_half_full',
+    'bd_she_knows_the_ford',
+    'bd_the_bell_that_says_wait',
+    'bd_the_wick_trimmer',
+    'bd_bone_wind_chime',
+    'bd_okuma_sells_fireworks',
+    'bd_the_brazier_keeps_faith',
+    'bd_the_bridge_sitter',
+    'bd_the_gong_that_holds',
+    // the 6 retrofits (plan 3.3)
+    'everbud_sapling',
+    'shrinegate_golem',
+    'ti_coralward_crab',
+    'sh_mournscarab',
+    'ta_patient_water_clock',
+    'ec_em_lanternfair_juggler',
+  ],
+  person: [
+    'kilnborn_shaman',
+    'whirlpool_adept',
+    'pactbound_shadow',
+    'lanternbearer_ghost',
+    'hollow_reaper',
+    'sparkcaller_imp',
+    'pillar_sage',
+    'lilypad_sage',
+    'pyre_wraith',
+    'bl_sapwell_dryad',
+    'ti_foamcaller_mystic',
+    'sh_restless_revenant',
+    'sh_pale_lantern_drinker',
+    'sh_masquer_of_stolen_dreams',
+    'em_pyre_dancer',
+    'em_ashcloak_zealot',
+    'em_flameblade_duelist',
+    'st_pebblefist_initiate',
+    'st_gatehouse_spearman',
+    'ec_ti_rainchant_disciple',
+    'ec_ti_foamborn_pilgrim',
+    'ec_sh_dusk_debt_collector',
+    'ec_sh_gravemoor_troll',
+    'ec_sh_countess_of_the_unlit_hall',
+    'ec_em_coalknuckle_brawler',
+    'ec_em_cinderstep_adept',
+    'ec_em_twinlance_outrider',
+    'ec_st_beadcounting_novice',
+    'mu_gourdflame_specter',
+  ],
+  modern: [
+    'token_pebble',
+    'riverborn_trickster',
+    'shrine_gardener',
+    'terrace_mason',
+    'ti_pearlseeker_diver',
+    'ec_ti_veilfin_minnow',
+    'ec_ti_sandghost_crab',
+    'ec_sh_barrowlight_necromancer',
+    'ec_st_ten_thousand_year_tortoise',
+    'ta_wanderers_satchel',
+    'ta_mourners_ledger',
+    'ta_warbanner_of_the_pyre',
+    'ta_doorstone_of_welcome',
+    'st_helm_of_the_first_defender',
+    'ec_mu_the_hungering_standard',
+    'ec_mu_wind_step_sandals',
+    'em_dawnflare_horn',
+  ],
+  /** the art spike's six (7.1), ported by WP-11; two are also in the lists above */
+  spike: ['sh_hushwing_owl', 'templeback_elephant', 'kilnborn_shaman', 'blossom_matriarch', 'tidecrown_serpent', 'ta_patient_water_clock'],
+} as const satisfies Record<string, readonly string[]>;
+
+/** Every target id, once. */
+export const ALL_TARGETS: readonly string[] = [...new Set(Object.values(SUBJECT_TARGETS).flat())];

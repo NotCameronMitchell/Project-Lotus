@@ -10,7 +10,7 @@
  * Everything degrades to the SVG data URL: no DOM (tests), no IndexedDB (private
  * mode), a canvas that will not encode, or `?raster=0`.
  */
-import { SUBJECT_VERSIONS, hasDrawnSubject, subjectsLoaded } from './subjects/registry';
+import { chunkTag, subjectsLoaded } from './subjects/registry';
 
 /** Dev and bench hooks on `window.__lotusArt` (only where rasters are on). */
 export interface LotusArtDebug {
@@ -65,13 +65,15 @@ export function rasterSize(variant: ArtVariantKey, bucket: Bucket): [number, num
  * still shows its emoji: CardArt never rasterizes that stand-in, it shows the stored final raster or the SVG).
  */
 export function renderedVersion(id: string): string {
-  if (!hasDrawnSubject(id)) return ART_VERSION;
-  return subjectsLoaded() ? `${ART_VERSION}.s${SUBJECT_VERSIONS[id]}` : `${ART_VERSION}.e`;
+  const tag = chunkTag(id);
+  if (!tag) return ART_VERSION;
+  return subjectsLoaded() ? `${ART_VERSION}.${tag}` : `${ART_VERSION}.e`;
 }
 
 /** The final version of a card's art (what a stored raster must have). */
 export function finalVersion(id: string): string {
-  return hasDrawnSubject(id) ? `${ART_VERSION}.s${SUBJECT_VERSIONS[id]}` : ART_VERSION;
+  const tag = chunkTag(id);
+  return tag ? `${ART_VERSION}.${tag}` : ART_VERSION;
 }
 
 export function rasterKey(version: string, variant: ArtVariantKey, bucket: Bucket, id: string): string {
