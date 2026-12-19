@@ -193,10 +193,15 @@ export const ICONS = {
     t: 'M2.6 15.4C5.2 15.4 6.2 12 8.6 9.4C10.6 7.2 13.4 6.6 15.8 7.6C13.4 8.4 12.4 10.6 13.4 12.6C14.2 14.2 16.4 14.6 18 13.6C19.2 14.8 20.4 15.4 21.4 15.4V18.6H2.6Z',
     s: 'M2.6 15.4C5.2 15.4 6.2 12 8.6 9.4C10.6 7.2 13.4 6.6 15.8 7.6C13.4 8.4 12.4 10.6 13.4 12.6C14.2 14.2 16.4 14.6 18 13.6C19.2 14.8 20.4 15.4 21.4 15.4M2.6 19.6C4.6 19.6 5.6 18.4 7.4 18.4C9.2 18.4 10.2 19.6 12 19.6C13.8 19.6 14.8 18.4 16.6 18.4C18.4 18.4 19.4 19.6 21.4 19.6',
   },
-  /** Shade: a moon in shadow. */
+  /**
+   * Shade: a moon in shadow. The shadowed body is solid (the left half and a gibbous bulge past
+   * the middle), and only a thin lit crescent on the right shows the tint, so at pip size
+   * (8 px) it reads as a moon in shadow, never as an empty ring beside a spent pip (P8-ART-03).
+   */
   shade: {
     t: circle(12, 12, 8.4),
-    s: `${circle(12, 12, 8.4)} M14.6 4.8C17.2 6.4 18.6 9.2 18.6 12C18.6 14.8 17.2 17.6 14.6 19.2`,
+    s: circle(12, 12, 8.4),
+    f: 'M12 3.6A8.4 8.4 0 0 0 12 20.4A2.4 8.4 0 0 0 12 3.6Z',
   },
   /** Ember: a flame. */
   ember: {

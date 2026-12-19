@@ -43,6 +43,141 @@ describe('the icon set', () => {
   });
 });
 
+/**
+ * The area a path's closed outline encloses (shoelace over each subpath, arcs and curves
+ * flattened), for the absolute and relative M, L, H, V, C, Q, A and Z commands the set uses.
+ */
+function pathArea(d: string): number {
+  const tokens = d.match(/[MmLlHhVvCcQqAaZz]|-?\d*\.?\d+(?:e-?\d+)?/g) ?? [];
+  let i = 0;
+  let cmd = '';
+  let x = 0;
+  let y = 0;
+  let sx = 0;
+  let sy = 0;
+  let pts: Array<[number, number]> = [];
+  let total = 0;
+  const close = () => {
+    let a = 0;
+    for (let k = 0; k < pts.length; k++) {
+      const [x1, y1] = pts[k];
+      const [x2, y2] = pts[(k + 1) % pts.length];
+      a += x1 * y2 - x2 * y1;
+    }
+    total += Math.abs(a) / 2;
+    pts = [];
+  };
+  const num = () => Number(tokens[i++]);
+  while (i < tokens.length) {
+    if (/[A-Za-z]/.test(tokens[i])) cmd = tokens[i++];
+    const rel = cmd === cmd.toLowerCase();
+    const ox = rel ? x : 0;
+    const oy = rel ? y : 0;
+    switch (cmd.toUpperCase()) {
+      case 'M':
+        if (pts.length) close();
+        x = ox + num();
+        y = oy + num();
+        sx = x;
+        sy = y;
+        pts.push([x, y]);
+        cmd = rel ? 'l' : 'L';
+        break;
+      case 'L':
+        x = ox + num();
+        y = oy + num();
+        pts.push([x, y]);
+        break;
+      case 'H':
+        x = ox + num();
+        pts.push([x, y]);
+        break;
+      case 'V':
+        y = oy + num();
+        pts.push([x, y]);
+        break;
+      case 'C':
+      case 'Q': {
+        const n = cmd.toUpperCase() === 'C' ? 3 : 2;
+        const c: Array<[number, number]> = [[x, y]];
+        for (let k = 0; k < n; k++) c.push([ox + num(), oy + num()]);
+        for (let t = 1; t <= 16; t++) {
+          let layer = c.map((p) => [...p] as [number, number]);
+          while (layer.length > 1) layer = layer.slice(1).map((p, k) => [layer[k][0] + (p[0] - layer[k][0]) * (t / 16), layer[k][1] + (p[1] - layer[k][1]) * (t / 16)]);
+          pts.push(layer[0]);
+        }
+        [x, y] = c[n];
+        break;
+      }
+      case 'A': {
+        let rx = Math.abs(num());
+        let ry = Math.abs(num());
+        const phi = (num() * Math.PI) / 180;
+        const large = num() !== 0;
+        const sweep = num() !== 0;
+        const x2 = ox + num();
+        const y2 = oy + num();
+        // Endpoint to centre parameterisation (SVG 1.1, F.6.5).
+        const dx = (x - x2) / 2;
+        const dy = (y - y2) / 2;
+        const x1p = Math.cos(phi) * dx + Math.sin(phi) * dy;
+        const y1p = -Math.sin(phi) * dx + Math.cos(phi) * dy;
+        const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+        if (lam > 1) {
+          rx *= Math.sqrt(lam);
+          ry *= Math.sqrt(lam);
+        }
+        const sq = Math.max(0, (rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p) / (rx * rx * y1p * y1p + ry * ry * x1p * x1p));
+        const co = (large === sweep ? -1 : 1) * Math.sqrt(sq);
+        const cxp = (co * rx * y1p) / ry;
+        const cyp = (-co * ry * x1p) / rx;
+        const cx = Math.cos(phi) * cxp - Math.sin(phi) * cyp + (x + x2) / 2;
+        const cy = Math.sin(phi) * cxp + Math.cos(phi) * cyp + (y + y2) / 2;
+        const ang = (ux: number, uy: number, vx: number, vy: number) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+        const t1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+        let dt = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+        if (!sweep && dt > 0) dt -= 2 * Math.PI;
+        if (sweep && dt < 0) dt += 2 * Math.PI;
+        for (let k = 1; k <= 32; k++) {
+          const t = t1 + (dt * k) / 32;
+          pts.push([cx + rx * Math.cos(t) * Math.cos(phi) - ry * Math.sin(t) * Math.sin(phi), cy + rx * Math.cos(t) * Math.sin(phi) + ry * Math.sin(t) * Math.cos(phi)]);
+        }
+        x = x2;
+        y = y2;
+        break;
+      }
+      case 'Z':
+        close();
+        x = sx;
+        y = sy;
+        break;
+      default:
+        throw new Error(`unknown path command ${cmd}`);
+    }
+  }
+  if (pts.length) close();
+  return total;
+}
+
+describe('the element icons at pip size (P8-ART-03, P8-PROD-01)', () => {
+  it('measures a circle and a half disc', () => {
+    expect(pathArea('M3.6 12a8.4 8.4 0 1 0 16.8 0a8.4 8.4 0 1 0 -16.8 0Z')).toBeCloseTo(Math.PI * 8.4 * 8.4, 0);
+    expect(pathArea('M12 3.6A8.4 8.4 0 0 0 12 20.4Z')).toBeCloseTo((Math.PI * 8.4 * 8.4) / 2, 0);
+  });
+
+  it('draws Shade as a moon in shadow: a solid body over most of the disc, not an empty ring', () => {
+    // At 8 px a stroked ring (even with its soft tint) reads as an empty pip or an "O". The
+    // shadowed body is solid, so the icon reads as a moon with a lit crescent at any size.
+    const shade = ICONS.shade as { t?: string; s?: string; f?: string };
+    expect(shade.f, 'Shade has a solid layer').toBeTruthy();
+    const disc = Math.PI * 8.4 * 8.4;
+    const solid = pathArea(shade.f ?? '') / disc;
+    expect(solid).toBeGreaterThan(0.5);
+    // ... and a lit crescent is left: it is no plain filled disc either.
+    expect(solid).toBeLessThan(0.85);
+  });
+});
+
 describe('glyphs drawn as icons', () => {
   it('maps the data and copy emoji to icons, with or without the variation selector', () => {
     expect(glyphIcon('🌬️')).toBe('windsown');
