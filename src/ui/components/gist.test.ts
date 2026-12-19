@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARDS, initGameDb } from '../../data';
-import { compactGist, gistFits, gistRoom, gistSource, gistTextWidth, tightRules, wrapGist } from './gist';
+import { compactGist, gistFits, gistIsKeywords, gistRoom, gistSource, gistTextWidth, tightRules, wrapGist } from './gist';
 
 beforeAll(() => initGameDb());
 
@@ -35,7 +35,7 @@ describe('the compact gist (P5-PROD-05)', () => {
     for (const def of CARDS) {
       const g = compactGist(def, gistRoom(104, false));
       tiers[g.tier]++;
-      expect(g.lines, def.id).toBe(g.tier === 0 || g.tier === 1 || g.tier === 3 ? 2 : 3);
+      expect(g.lines, def.id).toBe(g.tier === 0 || g.tier === 1 || g.tier === 3 || gistIsKeywords(def) ? 2 : 3);
       expect(g.cut, def.id).toBe(g.tier === 5);
       // whatever it shows fits its lines
       const body = g.text.replace(/^Spur[^:]*: /u, '');
@@ -43,6 +43,17 @@ describe('the compact gist (P5-PROD-05)', () => {
     }
     // most cards read whole in two lines
     expect(tiers[0] + tiers[1]).toBeGreaterThan(CARDS.length * 0.6);
+  });
+
+  it('never gives a keywords-only spirit a third line: the icon rail already shows them (P10-ART-01)', () => {
+    for (const w of [104, 106.7, 116.7]) {
+      for (const def of CARDS) {
+        if (!gistIsKeywords(def)) continue;
+        const g = compactGist(def, gistRoom(w, false));
+        expect(g.lines, `${def.id} @${w}`).toBe(2);
+        if (g.cut) expect(g.text, def.id).toMatch(/^[A-Z][a-z]+(?:, [A-Z][a-z]+)*…$/);
+      }
+    }
   });
 
   it('gives a wider face the same or an earlier try', () => {
@@ -57,7 +68,7 @@ describe('the compact gist (P5-PROD-05)', () => {
     expect(tightRules('Draw two cards.')).toBe('Draw 2');
     expect(tightRules('Your opponent loses 2 life and you gain 2 life.')).toBe('Steal 2 life');
     expect(tightRules('On arrival: Deal 1 damage to target enemy spirit. Draw a card.')).toBe(
-      'Arrives: Deal 1 to enemy spirit, draw a card',
+      'Arrives: Deal 1 to foe spirit, draw a card',
     );
     expect(tightRules('Target friendly spirit gets +2/+2 and gains Heartsap this turn.')).toBe(
       'Friendly spirit +2/+2, Heartsap this turn',

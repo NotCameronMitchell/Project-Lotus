@@ -3,17 +3,22 @@
  * rules line in at most two lines at 11 px.
  *
  * The gist is the card's own rules text (`describeCard`, which the templates build from the
- * card's effect data) made shorter by fixed rewrites: the Bud's short trigger labels
- * ("Arrives:", "After a rite:"), "Deal 2 to an enemy spirit", digits for counts, no "permanently"
- * (a buff without "this turn" lasts). Every rewrite keeps the meaning; the full text is one tap
- * away (the preview and the details sheet).
+ * card's effect data) made shorter by fixed rewrites: short trigger labels for small cards
+ * ("Arrives:", "After a rite:", "At dawn:"; the Almanac's Labels entry names them), "Deal 2 to
+ * an enemy spirit", digits for counts, no "permanently" (a buff without "this turn" lasts).
+ * Every rewrite keeps the meaning; the full text is one tap away (the preview and the details).
+ *
+ * Words keep one meaning (P10-PROD-02): "enemy" alone is a spirit or the player, as on the
+ * card ("Deal 4 to an enemy"); the tighter wording says "foe spirit" for a spirit and "foe"
+ * for the player, never a bare "enemy" for a spirit.
  *
  * It is set from the face's width alone, with a table of the UI font's advances (no measuring,
  * so a re-render never reads layout, PF-01). The tries, in order: the terse line; a tighter
- * line (shorter phrases, sentences joined by commas); the tighter first sentence with any
- * drawback kept ("You lose 2 life", "Offer up …"); and last, the tighter line cut at a word
- * with an ellipsis. CSS clamps the box to two lines as a safety net, in case a phone's font
- * runs wider than the table.
+ * line (shorter phrases, sentences joined by commas); the tighter first sentence with every
+ * cost and drawback kept ("You lose 2 life", "Offer up …", "foe gains 3 life"; a first
+ * sentence that is a cost keeps the effect it pays for); and last, the tighter line cut at a
+ * word with an ellipsis. CSS clamps the box as a safety net, in case a phone's font runs wider
+ * than the table.
  */
 import { cardTypeLine, describeCard, orderedKeywords } from '../../data';
 import { KEYWORD_INFO } from '../../engine';
@@ -89,14 +94,18 @@ export function gistFits(text: string, room: number, lead = 0, px = GIST_PX, max
   return lines.every((l, i) => (i === 0 ? lead : 0) + gistTextWidth(l, px) <= room + 0.01);
 }
 
-/** The Bud's short trigger labels (5.4a) and a few shorter ones, for the start of a line. */
+/**
+ * Short trigger labels for small cards (the Bud rows say "On arrival", "At dawn"…; the
+ * Almanac's Labels entry names these short forms, P10-PROD-08). "At dawn" stays whole: a bare
+ * "Dawn" reads as the step.
+ */
 const LABELS: Array<[RegExp, string]> = [
   [/^On arrival and whenever (?:another|a) spirit you control falls:/, 'Arrives, spirit falls:'],
   [/^On arrival:/, 'Arrives:'],
   [/^On fall:/, 'Falls:'],
   [/^On strike:/, 'Strikes:'],
   [/^When attacking:/, 'Attacks:'],
-  [/^At dawn:/, 'Dawn:'],
+  [/^At dawn:/, 'At dawn:'],
   [/^After each rite you cast unfurls:/, 'After a rite:'],
   [/^Whenever (?:another|a) spirit arrives under your control:/, 'Spirit joins:'],
   [/^Whenever (?:another|a) spirit you control falls:/, 'Spirit falls:'],
@@ -118,14 +127,14 @@ const NUM = '(two|three|four|five|six|seven|eight|nine|ten)';
 const TERSE: Array<[RegExp, string]> = [
   [/^Exhaust it for 1 /, 'Gives 1 '],
   [/\bDeal (\d+) damage to\b/g, 'Deal $1 to'],
-  [/\btarget exhausted enemy spirit\b/g, 'an exhausted enemy'],
+  [/\btarget exhausted enemy spirit\b/g, 'an exhausted enemy spirit'],
   [/\btarget (enemy|friendly) spirit\b/g, 'a $1 spirit'],
   [/\btarget spirit\b/g, 'a spirit'],
   [/\btarget enemy\b/g, 'an enemy'],
   [/\bany target\b/g, 'anything'],
   [/\bTarget (enemy|friendly) spirit\b/g, 'A $1 spirit'],
   [/\bTarget spirit\b/g, 'A spirit'],
-  [/\bTarget exhausted enemy spirit\b/g, 'An exhausted enemy'],
+  [/\bTarget exhausted enemy spirit\b/g, 'An exhausted enemy spirit'],
   [/\ba enemy\b/g, 'an enemy'],
   [/\bA enemy\b/g, 'An enemy'],
   [/\btarget budding\b/g, 'a budding'],
@@ -179,7 +188,7 @@ const TIGHT: Array<[RegExp, string]> = [
   // stats
   [/^A friendly spirit gets /, 'Friendly spirit '],
   [/^A friendly spirit gains /, 'Friendly spirit gains '],
-  [/^An enemy spirit gets /, 'Enemy spirit '],
+  [/^An enemy spirit gets /, 'Foe spirit '],
   [/^Your spirits get /, 'Your spirits '],
   [/^Your other spirits get /, 'Your others '],
   [/^Your other spirits gain /, 'Your others gain '],
@@ -190,23 +199,30 @@ const TIGHT: Array<[RegExp, string]> = [
   [/^This spirit gains /, 'Gains '],
   [/^(\S+(?: \S+)* [+-]\d+\/[+-]\d+) and gains? (\w+)/, '$1, $2'],
   // spirits moved, exhausted, destroyed (headline style: no article)
-  [/^Return an enemy spirit to hand$/, 'Return enemy to hand'],
-  [/^Exhaust an enemy spirit$/, 'Exhaust enemy spirit'],
-  [/^Exhaust a random enemy spirit$/, 'Exhaust random enemy'],
-  [/^Destroy an enemy spirit with power (\d+) or less$/, 'Destroy enemy with power ≤$1'],
-  [/^Destroy an enemy spirit$/, 'Destroy enemy spirit'],
-  [/^Destroy an exhausted enemy$/, 'Destroy exhausted enemy'],
-  [/^Deal (\d+) to an enemy spirit$/, 'Deal $1 to enemy spirit'],
-  [/^Deal (\d+) to a random enemy spirit$/, 'Deal $1 to random enemy'],
-  [/^Deal (\d+) to a random enemy spirit, twice$/, 'Deal $1 to random enemy, twice'],
-  [/^Deal (\d+) to an exhausted enemy$/, 'Deal $1 to exhausted enemy'],
+  // A spirit of the foe stays a "foe spirit": a bare "enemy" is a spirit or the player
+  // ("Deal 4 to an enemy"), so the tight wording never drops "spirit" (P10-PROD-02).
+  [/^Return an enemy spirit to hand$/, 'Return foe spirit to hand'],
+  [/^Exhaust an enemy spirit$/, 'Exhaust foe spirit'],
+  [/^Exhaust a random enemy spirit$/, 'Exhaust random foe spirit'],
+  [/^Destroy an enemy spirit with power (\d+) or less$/, 'Destroy foe spirit, power ≤$1'],
+  [/^Destroy an enemy spirit$/, 'Destroy foe spirit'],
+  [/^Destroy an exhausted enemy spirit$/, 'Destroy exhausted foe spirit'],
+  [/^Deal (\d+) to an enemy spirit$/, 'Deal $1 to foe spirit'],
+  [/^Deal (\d+) to a random enemy spirit$/, 'Deal $1 to random foe spirit'],
+  [/^Deal (\d+) to a random enemy spirit, twice$/, 'Deal $1 to random foe spirit, twice'],
+  [/^Deal (\d+) to an exhausted enemy spirit$/, 'Deal $1 to exhausted foe spirit'],
+  [/^Deal (\d+) to each enemy spirit$/, 'Deal $1 to each foe spirit'],
+  [/^Exhaust each enemy spirit$/, 'Exhaust each foe spirit'],
+  [/^Return each enemy spirit to hand$/, 'Return each foe spirit to hand'],
+  [/^An exhausted enemy spirit gets /, 'Exhausted foe spirit '],
   // cards found and returned
   [/^Find a random (\w+) in your deck$/, 'Find a random $1'],
   [/^Return a random spirit from your Fallen pile to hand$/, 'Fallen pile spirit to hand'],
   [/^Put a shrine from your deck into play exhausted$/, 'Extra shrine, exhausted'],
   [/^Put a shrine from your deck into play$/, 'Extra shrine from deck'],
   [new RegExp(`^Put ${NUM} shrines from your deck into play exhausted$`), '$1 extra shrines, exhausted'],
-  [/^Offer up your weakest (other )?spirit$/, 'Offer up your weakest'],
+  [/^Offer up your weakest (other )?spirit$/, 'Offer up weakest'],
+  [new RegExp(`^Offer up your ${NUM} weakest (other )?spirits$`), 'Offer up $1 weakest'],
   // the rest
   [/^Nip a budding rite unless its caster stakes (\d+)$/, 'Nip a rite (Stake $1)'],
   [/^Nip a budding rite that costs (\d+) or less$/, 'Nip a rite costing $1 or less'],
@@ -221,8 +237,11 @@ const TIGHT: Array<[RegExp, string]> = [
 /** Words a later sentence may start with lowercase when sentences are joined by commas. */
 const LOWER_OK = /^(Draw|Gain|Deal|Exhaust|Destroy|Return|Summon|Find|You|Your|Opponent|Foe|Each|Put|Take|Offer|Nip|Heal|Lose|Gets|Gains|Steal|Extra|A|An|This)\b/;
 
-/** A drawback a summary keeps even when it drops a rider. */
-const DRAWBACK = /^(?:You lose|Lose \d|Offer up)/;
+/**
+ * A drawback a summary keeps even when it drops a rider: a cost you pay, or a gift to the
+ * opponent (P10-PROD-02).
+ */
+const DRAWBACK = /^(?:You lose|Lose \d|Offer up|Foe gains|Opponent gains)/;
 
 function rewrite(text: string, rules: ReadonlyArray<[RegExp, string]>): string {
   let out = text;
@@ -246,12 +265,25 @@ interface GistParts {
  * shows keywords as icons); else the keyword names (a keyword-only spirit); else the type line.
  */
 export function gistSource(def: CardDef): string {
-  const kws = def.type !== 'shrine' ? orderedKeywords(def.keywords ?? []) : [];
-  const kwLine = kws.map((k) => KEYWORD_INFO[k].name).join(', ');
+  const kwLine = keywordLine(def);
   const lines = describeCard(def).filter((l) => l !== kwLine);
   if (lines.length > 0) return lines[0];
   if (kwLine) return kwLine;
   return cardTypeLine(def);
+}
+
+function keywordLine(def: CardDef): string {
+  const kws = def.type !== 'shrine' ? orderedKeywords(def.keywords ?? []) : [];
+  return kws.map((k) => KEYWORD_INFO[k].name).join(', ');
+}
+
+/**
+ * A spirit whose only rules are keywords: its summary repeats the icon rail, so it never takes
+ * a third line from the art (P10-ART-01). Too many names for two lines cut at a name.
+ */
+export function gistIsKeywords(def: CardDef): boolean {
+  const kwLine = keywordLine(def);
+  return kwLine !== '' && gistSource(def) === kwLine;
 }
 
 function gistParts(line: string): GistParts {
@@ -299,7 +331,7 @@ export function tightRules(line: string): string {
 export interface Gist {
   /** The text to show (a Spur's cost label is left at its start: the face draws it as a chip). */
   text: string;
-  /** The lines it takes: 2, or 3 when only that shows it whole (the plate grows into the art). */
+  /** The lines it takes: 2, or 3 when only that shows it whole (the plate grows into the art; never for keywords alone). */
   lines: 2 | 3;
   /** Cut at a word, ending in an ellipsis (the last try). */
   cut: boolean;
@@ -320,7 +352,7 @@ export function compactGist(def: CardDef, room: number, lead = 0): Gist {
   const key = `${def.id}|${Math.round(room * 2) / 2}|${Math.round(lead)}`;
   const hit = gistCache.get(key);
   if (hit) return hit;
-  const g = makeGist(gistSource(def), room, lead);
+  const g = makeGist(gistSource(def), room, lead, gistIsKeywords(def) ? 2 : GIST_MAX_LINES);
   if (gistCache.size > 2000) gistCache.clear();
   gistCache.set(key, g);
   return g;
@@ -330,12 +362,12 @@ export function compactGist(def: CardDef, room: number, lead = 0): Gist {
 const SPUR_LABEL = /^Spur[^:]*:$/u;
 
 /** Words a cut gist never ends on: the ellipsis would hang off a word that says nothing. */
-const WEAK_END = /^(?:this|that|a|an|the|to|and|or|of|with|your|its|their|from|into|for|at|on|in|gets?|gains?)$/i;
+const WEAK_END = /^(?:this|that|a|an|the|to|and|or|of|with|your|its|their|from|into|for|at|on|in|gets?|gains?|random|foe)$/i;
 
 /** The most lines a gist may take (the plate grows by one line into the art). */
 export const GIST_MAX_LINES = 3;
 
-function makeGist(line: string, room: number, lead: number): Gist {
+function makeGist(line: string, room: number, lead: number, maxLines: 2 | 3): Gist {
   const p = gistParts(line);
   // A Spur's label is drawn as a chip (`lead` px): it is not measured as text.
   const spur = SPUR_LABEL.test(p.label);
@@ -346,20 +378,24 @@ function makeGist(line: string, room: number, lead: number): Gist {
   if (fits(terse, 2)) return make(terse, 2, 0);
   const tight = commaJoin(p.tight);
   if (fits(tight, 2)) return make(tight, 2, 1);
-  if (fits(tight, 3)) return make(tight, 3, 2);
+  if (maxLines === 3 && fits(tight, 3)) return make(tight, 3, 2);
   // The first sentence, with any drawback that follows it (riders go: the preview has them).
-  const kept = [p.tight[0], ...p.tight.slice(1).filter((s) => DRAWBACK.test(s))];
+  // A first sentence that is a cost ("Offer up your weakest") keeps the effect it pays for.
+  const head = DRAWBACK.test(p.tight[0]) ? p.tight.findIndex((s, i) => i > 0 && !DRAWBACK.test(s)) : 0;
+  const kept = p.tight.filter((s, i) => i <= Math.max(0, head) || DRAWBACK.test(s));
   const first = commaJoin(kept);
   if (kept.length < p.tight.length) {
     if (fits(first, 2)) return make(first, 2, 3);
-    if (fits(first, 3)) return make(first, 3, 4);
+    if (maxLines === 3 && fits(first, 3)) return make(first, 3, 4);
   }
   // Cut at a word, ending in an ellipsis (never on a small word like "this" or "a").
   const words = tight.split(' ');
   for (let n = words.length - 1; n > 0; n--) {
     if (n > 1 && WEAK_END.test(words[n - 1])) continue;
+    // Never "random foe…" for "random foe spirit": a bare foe is the player (P10-PROD-02).
+    if (n > 1 && /^spirits?,?$/.test(words[n] ?? '') && /^(?:foe|enemy|random|exhausted|friendly)$/i.test(words[n - 1])) continue;
     const body = `${words.slice(0, n).join(' ').replace(/[,.:]$/, '')}…`;
-    if (fits(body, 3)) return make(body, 3, 5, true);
+    if (fits(body, maxLines)) return make(body, maxLines, 5, true);
   }
-  return make(`${words[0]}…`, 3, 5, true);
+  return make(`${words[0].replace(/[,.:]$/, '')}…`, maxLines, 5, true);
 }

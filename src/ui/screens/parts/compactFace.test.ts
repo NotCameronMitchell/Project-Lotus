@@ -11,8 +11,12 @@ beforeAll(() => initGameDb());
 const BANNED =
   /\b(instant|sorcery|flash|mana|tap|untap|tapped|graveyard|the stack|priority|counter|respond|response|resolve|trample|first strike|haste|vigilance|lifelink|deathtouch|creature|burst|fast|slow)\b/i;
 
-/** The compact widths the game draws (Sowing, Harvest and Herbarium at 360 and 390 px wide, the warm-up face, the gallery). */
-const GAME_WIDTHS = [104, 106.7, 110, 114, 116.7];
+/**
+ * The compact widths the game draws: Sowing, Harvest, Herbarium and the dev gallery at 360 and
+ * 390 px wide (106.7, 116.7), the warm-up face (110), the Herbarium's two columns. 104 px is
+ * only the width a face with no known width assumes (gist.ts); the gallery now passes its own.
+ */
+const GAME_WIDTHS = [106.7, 110, 114, 116.7];
 
 const COUNT: Record<string, string> = { a: '1', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
 
@@ -38,7 +42,8 @@ const VERB_TIES: Array<[RegExp, RegExp]> = [
   [/\bSteal (\d+) life\b/i, /loses (\d+) life and you gain \1 life/],
   [/\bFoe loses\b/i, /opponent loses\b/i],
   [/\bFoe discards\b/i, /opponent discards\b/i],
-  [/\bto foe\b/i, /to your opponent\b|to the opponent\b|to any target\b/],
+  [/\bto foe\b(?! spirit)/i, /to your opponent\b|to the opponent\b|to any target\b/],
+  [/\bfoe spirits?\b/i, /\benemy spirits?\b/],
   [/\bNip\b/, /\bNip\b/],
   [/\bOffer up\b/i, /\bOffer up\b/],
   [/\b[Ll]ose \d+ life\b/, /\blose \d+ life\b/i],
@@ -55,7 +60,7 @@ const LABEL_TIES: Record<string, RegExp> = {
   'Falls:': /^On fall:/,
   'Strikes:': /^On strike:/,
   'Attacks:': /^When attacking:/,
-  'Dawn:': /^At dawn:/,
+  'At dawn:': /^At dawn:/,
   'After a rite:': /^After each rite you cast unfurls:/,
   'Spirit joins:': /^Whenever (?:another|a) spirit arrives under your control:/,
   'Spirit falls:': /^Whenever (?:another|a) spirit you control falls:/,
@@ -141,6 +146,39 @@ describe('the compact face (LR-12)', () => {
     }
   });
 
+  it('never sums up a card by its cost alone, and keeps costs and gifts to the foe (P10-PROD-02)', () => {
+    const DRAWBACK_PART = /^(?:you lose|lose \d|offer up|foe gains|opponent gains)/i;
+    for (const w of GAME_WIDTHS) {
+      for (const def of CARDS) {
+        const g = compactGistFor(def, w);
+        const body = g.text.replace(/…$/, '').replace(/^[^:]*:\s*/u, '');
+        const parts = body.split(/, |\. /);
+        const src = gistSource(def).replace(/^[^:]*:\s*/u, '');
+        const effects = src.split(/(?<=\.)\s+/).filter((x) => x && !DRAWBACK_PART.test(x.replace(/^Your opponent/, 'Opponent')));
+        if (effects.length > 0) expect(parts.every((p) => DRAWBACK_PART.test(p)), `${def.id} @${w}: "${g.text}"`).toBe(false);
+        // a "Destroy" or "Deal" in the rules shows in the gist (cut or whole)
+        for (const verb of ['Destroy', 'Deal']) {
+          if (new RegExp(`\\b${verb}\\b`).test(src)) expect(g.text, `${def.id} @${w}`).toMatch(new RegExp(`\\b${verb}\\b`, 'i'));
+        }
+        // a gift to the foe is never dropped unmarked
+        if (/Your opponent gains/.test(src) && !g.cut) expect(g.text, def.id).toMatch(/[Ff]oe gains|[Oo]pponent gains/);
+      }
+    }
+  });
+
+  it('keeps "enemy" for a spirit or the player, and says "spirit" for a spirit (P10-PROD-02)', () => {
+    for (const w of GAME_WIDTHS) {
+      for (const def of CARDS) {
+        const s = compactGistFor(def, w).text;
+        const src = describeCard(def).join(' ');
+        // a bare "enemy" only where the card means a spirit or the player
+        if (/\benemy\b(?! spirit)/i.test(s)) expect(src, `${def.id}: "${s}"`).toMatch(/\benemy\b(?! spirits?\b)/);
+        // a cut never ends on a word that changes meaning without "spirit"
+        expect(s, def.id).not.toMatch(/\b(?:foe|enemy|random)…$/);
+      }
+    }
+  });
+
   it('keeps the 0b words: the Fallen pile by its name (P5-RULES-03)', () => {
     for (const def of CARDS) {
       const s = compactSummary(def);
@@ -165,7 +203,7 @@ describe('the compact face (LR-12)', () => {
     );
     expect(terseRules('Whenever another spirit arrives under your control: Gain 1 life.')).toBe('Spirit joins: Gain 1 life');
     expect(terseRules('On arrival: Deal 2 damage to target enemy spirit.')).toBe('Arrives: Deal 2 to an enemy spirit');
-    expect(terseRules('Destroy target exhausted enemy spirit.')).toBe('Destroy an exhausted enemy');
+    expect(terseRules('Destroy target exhausted enemy spirit.')).toBe('Destroy an exhausted enemy spirit');
     expect(terseRules('Target friendly spirit gets +1/+1 this turn.')).toBe('A friendly spirit gets +1/+1 this turn');
     expect(terseRules('Each other spirit you control gets +1/+1 and gains Overgrow this turn.')).toBe(
       'Your other spirits get +1/+1 and gain Overgrow this turn',
