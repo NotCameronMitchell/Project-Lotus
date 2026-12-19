@@ -17,12 +17,12 @@
  * the header and the full report is on `window.__galleryAudit` for
  * `scripts/gallery-audit.mjs`.
  */
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getGameDb } from '../../engine/db';
 import { ELEMENTS } from '../../engine/types';
 import type { CardDef, CardType, Element as CardElement, Rarity } from '../../engine/types';
 import { CardDetailHost } from '../components/CardDetailSheet';
-import { CardFace } from '../components/CardFace';
+import { CardFace, rowGistLines } from '../components/CardFace';
 import type { CardSize } from '../components/CardFace';
 import { CardArt, cardArtSvg, cardArtUrl, clearCardArtCache } from './CardArt';
 import './gallery.css';
@@ -315,10 +315,19 @@ function StripRow({ def, art, inline }: { def: CardDef; art: boolean; inline: bo
   );
 }
 
+/** The md grid's face width: `.gallery-md .card`'s min(150px, (min(100vw, 1200px) - 40px) / 3). */
+function galleryMdWidth(): number {
+  const vw = typeof innerWidth === 'number' ? innerWidth : 1200;
+  return Math.round(Math.min(150, (Math.min(vw, 1200) - 40) / 3) * 10) / 10;
+}
+
 export function Gallery() {
   const q = params();
   const initial = q.get('gallery');
   const [mode, setMode] = useState<Mode>(MODES.includes(initial as Mode) ? (initial as Mode) : 'md');
+  // The md grid draws its faces at a known width, as the Sowing and the Herbarium do (the
+  // CSS's own formula), so its compact summaries and art windows are the game's (P10-ART-01).
+  const mdW = galleryMdWidth();
   const [el, setEl] = useState<string>(q.get('el') ?? 'all');
   const loaded = useSubjects();
   const all = useMemo(() => sortCards(Object.values(getGameDb().cards)), []);
@@ -347,6 +356,26 @@ export function Gallery() {
       (!text || c.name.toLowerCase().includes(text) || c.id.includes(text)),
   );
   const art = mode === 'art' || mode === 'portrait';
+  // The md grid's columns (read from the laid-out grid), so each row shares one summary height
+  // as the Herbarium's rows do (P10-ART-01).
+  const [cols, setCols] = useState(0);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || mode !== 'md' || strip) return;
+    const read = () => setCols(getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length);
+    read();
+    addEventListener('resize', read);
+    return () => removeEventListener('resize', read);
+  }, [mode, strip]);
+  const rowLines = useMemo(() => {
+    if (mode !== 'md' || cols < 1) return null;
+    const out: Array<2 | 3> = [];
+    for (let i = 0; i < cards.length; i += cols) {
+      const lines = rowGistLines(cards.slice(i, i + cols), mdW);
+      for (let j = i; j < Math.min(cards.length, i + cols); j++) out.push(lines);
+    }
+    return out;
+  }, [mode, cols, mdW, cards.map((c) => c.id).join()]);
 
   // For scripts/art-bench.mjs, and the head check of scripts/gallery-audit.mjs.
   useEffect(() => {
@@ -420,7 +449,7 @@ export function Gallery() {
         </div>
       ) : (
         <div class={`gallery-grid gallery-${mode}`} ref={gridRef}>
-          {cards.map((c) => (
+          {cards.map((c, i) => (
             <figure class="gallery-cell" key={c.id} data-card-id={c.id}>
               {art ? (
                 <div class={`gallery-pic gallery-pic-${mode}`}>
@@ -434,7 +463,7 @@ export function Gallery() {
                   )}
                 </div>
               ) : (
-                <CardFace card={c} size={mode} />
+                <CardFace card={c} size={mode} {...(mode === 'md' ? { width: mdW, compact: true, rowLines: rowLines?.[i] } : {})} />
               )}
               <figcaption class="gallery-id">{c.id}</figcaption>
             </figure>

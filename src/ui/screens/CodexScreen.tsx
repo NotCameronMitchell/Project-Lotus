@@ -4,7 +4,7 @@ import { CARDS, CARD_SET_NAME, RELICS, cardSetOf } from '../../data';
 import { ELEMENTS, ELEMENT_INFO } from '../../engine';
 import type { CardDef, Element, MetaState, Rarity, RelicDef } from '../../engine';
 import { actions, useStore } from '../store';
-import { CardFace, isCompactFace } from '../components/CardFace';
+import { CardFace, isCompactFace, rowGistLines } from '../components/CardFace';
 import { FIT_DEFER_ATTR } from '../components/cardFit';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { ElementBadge } from '../components/ElementBadge';
@@ -79,7 +79,7 @@ function SetNote({ name }: { name: string }) {
 }
 
 /** A card slot: always mounted (its size is the card's), the face drawn once it nears the screen (PF-02). */
-const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef; locked: boolean; width: number }) {
+const CodexCard = memo(function CodexCard({ def, locked, width, rowLines }: { def: CardDef; locked: boolean; width: number; rowLines: 2 | 3 }) {
   const [ref, near] = useMountWhenNear<HTMLDivElement>();
   const open = () => {
     const setName = CARD_SET_NAME[cardSetOf(def.id)];
@@ -101,7 +101,7 @@ const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef
       style={{ '--slot-w': `${width}px` }}
     >
       {near ? (
-        <CardFace card={def} size="md" width={width} compact onClick={open} onLongPress={open}>
+        <CardFace card={def} size="md" width={width} compact rowLines={rowLines} onClick={open} onLongPress={open}>
           {locked && (
             // LR-20: a silhouette that keeps the name, the element and the unlock condition.
             <span
@@ -328,13 +328,17 @@ function CardsTab({ meta, filters }: { meta: MetaState; filters: CodexFilters })
                 <span class="tiny faint">{g.cards.length}</span>
               </h2>
               <div class="codex-rows" style={{ '--row-h': `${Math.round(cardW * 1.4)}px` }}>
-                {chunk(g.cards.slice(0, take), cols).map((row) => (
-                  <div class="codex-row" key={row[0].id}>
-                    {row.map((c) => (
-                      <CodexCard key={c.id} def={c} width={cardW} locked={!unlocked(c)} />
-                    ))}
-                  </div>
-                ))}
+                {chunk(g.cards.slice(0, take), cols).map((row) => {
+                  // P10-ART-01: one summary height per row, so the row keeps one art window.
+                  const rowLines = rowGistLines(row, cardW);
+                  return (
+                    <div class="codex-row" key={row[0].id}>
+                      {row.map((c) => (
+                        <CodexCard key={c.id} def={c} width={cardW} locked={!unlocked(c)} rowLines={rowLines} />
+                      ))}
+                    </div>
+                  );
+                })}
               </div>
             </section>
           );

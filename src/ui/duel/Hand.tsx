@@ -228,7 +228,7 @@ const HandSlot = memo(function HandSlot(p: HandSlotProps) {
   } as JSX.CSSProperties;
   return (
     <div
-      class={`hand-slot ${p.strip ? 'is-strip' : ''} ${plaque && plaque.lines.length > 2 ? 'is-plaque3' : ''} ${p.selected ? 'is-selected' : ''} ${p.canPlay ? 'is-playable' : ''} ${p.reason ? 'is-reason-dim' : ''} ${p.dragSource ? 'is-drag-source' : ''} ${p.peeked ? 'is-peeked' : ''}`}
+      class={`hand-slot ${p.strip ? 'is-strip' : ''} ${plaque && plaque.lines.length > 2 ? 'is-plaque3' : plaque && plaque.lines.length === 2 ? 'is-plaque2' : ''} ${p.selected ? 'is-selected' : ''} ${p.canPlay ? 'is-playable' : ''} ${p.reason ? 'is-reason-dim' : ''} ${p.dragSource ? 'is-drag-source' : ''} ${p.peeked ? 'is-peeked' : ''}`}
       data-testid="hand-card"
       data-uid={p.uid}
       data-playable={p.canPlay ? 'true' : 'false'}
@@ -246,7 +246,7 @@ const HandSlot = memo(function HandSlot(p: HandSlotProps) {
               <Icon name="windsown" class="tint" />
             </span>
           )}
-          {strip && <NameLines fit={strip} />}
+          {strip && strip.lines.length > 0 && <NameLines fit={strip} />}
         </span>
       ) : (
         <span class="hand-tab is-plaque" data-testid="hand-tab" aria-hidden="true">

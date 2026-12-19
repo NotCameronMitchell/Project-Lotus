@@ -298,7 +298,9 @@ export function plaqueNameFit(name: string, cardW: number, maxLines = PLAQUE_MAX
     [2, MIN_SQUEEZE],
   ];
   const ok = atFloor(name, room, px, two, PLAQUE_FACE) ?? (maxLines >= 3 ? atFloor(name, room, px, lineTries(maxLines).filter(([n]) => n >= 3), PLAQUE_FACE) : null);
-  const wr = ok ?? cutTo(wrap(pieces(name, true), room, px, MIN_SQUEEZE, PLAQUE_FACE), maxLines);
+  // P10-ART-03: a third line is taken only when it makes the name whole; a name cut anyway
+  // keeps the two-line plaque (no raised P/T, no art lost for an ellipsis).
+  const wr = ok ?? cutTo(wrap(pieces(name, true), room, px, MIN_SQUEEZE, PLAQUE_FACE), Math.min(2, maxLines));
   const fit: PlaqueNameFit = { lines: wr.lines, hy: wr.hy, squeeze: squeezes(wr, room, px, PLAQUE_FACE), cut: !ok };
   if (plaqueCache.size > 600) plaqueCache.clear();
   plaqueCache.set(key, fit);
@@ -366,6 +368,11 @@ function stripTries(n: number): Array<[number, number]> {
 
 const stripCache = new Map<string, StripNameFit>();
 
+/** The least room (px) a cut strip line needs: the name's first two letters and an ellipsis. */
+export function stripCutMin(name: string, px = PLAQUE_PX): number {
+  return textWidth(`${[...name.replace(/\s+/g, '')].slice(0, 2).join('')}…`, px, PLAQUE_FACE) + 1;
+}
+
 /**
  * A strip's name: beside the pips in as many lines as the strip has room for, when that shows it
  * whole; else below them, across the strip's width; else cut (beside the pips when there's room
@@ -398,7 +405,12 @@ export function stripNameFit(name: string, s: StripSpec): StripNameFit {
     const side = r.sideLines >= 1 && r.side * r.sideLines >= r.top * r.topLines;
     const room = side ? r.side : Math.max(1, r.top);
     const n = side ? r.sideLines : r.topLines;
-    fit = make(cutTo(wrap(pieces(name, true), room, px, MIN_SQUEEZE, PLAQUE_FACE), n), room, side, true);
+    // P10-ART-05: a cut line shows at least two letters and its ellipsis; a strip with less room
+    // shows no name (its pips alone), never a bare initial with no sign of the cut.
+    fit =
+      room < stripCutMin(name, px)
+        ? { lines: [], hy: [], squeeze: [], cut: true, side }
+        : make(cutTo(wrap(pieces(name, true), room, px, MIN_SQUEEZE, PLAQUE_FACE), n), room, side, true);
   }
   if (stripCache.size > 1200) stripCache.clear();
   stripCache.set(key, fit);

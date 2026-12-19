@@ -13,6 +13,7 @@ import {
   nameRoom,
   plaqueNameFit,
   plaqueRoom,
+  stripCutMin,
   stripNameFit,
   stripRooms,
   textWidth,
@@ -192,6 +193,8 @@ describe('Drop 1 stop list: the hand plaque name', () => {
         expect(rejoin(f), `${name} at ${w}`).toBe(name.replace(/\s+/g, ' '));
         expect(f.lines.length).toBeLessThanOrEqual(3);
         if (f.lines.length === 3) expect(plaqueNameFit(name, w, 2).cut, `${name} at ${w}`).toBe(true);
+        // P10-ART-03: three lines only when they show the name whole.
+        if (f.lines.length === 3) expect(f.cut, `${name} at ${w}`).toBe(false);
         expect(f.squeeze.length).toBe(f.lines.length);
         for (const k of f.squeeze) expect(k).toBeGreaterThanOrEqual(MIN_SQUEEZE);
         if (!f.cut) for (const [i, line] of shownLines(f).entries()) expect(textWidth(line, PLAQUE_PX, PLAQUE_FACE) * f.squeeze[i], `${name} at ${w}`).toBeLessThanOrEqual(plaqueRoom(w) + 0.01);
@@ -216,6 +219,17 @@ describe('Drop 1 stop list: the hand plaque name', () => {
     expect(cut(81)).toBeLessThanOrEqual(3);
     expect(cut(84)).toBe(0);
     expect(cut(86)).toBe(0);
+  });
+
+  it('cuts a name that three lines cannot hold in two lines, not three (P10-ART-03)', () => {
+    // At 360x640's 64 px hand card these three took a third line and still ended in "…".
+    for (const name of ['Umbravore, the Lantern-Eater', 'March of the Hollow Pilgrims', 'Oath of Ten Thousand Stones']) {
+      const f = plaqueNameFit(name, 64);
+      if (f.cut) expect(f.lines, name).toHaveLength(2);
+    }
+    const cut = NAMES.map((n) => plaqueNameFit(n, 64)).filter((f) => f.cut);
+    expect(cut.length).toBeGreaterThan(0);
+    for (const f of cut) expect(f.lines.length).toBeLessThanOrEqual(2);
   });
 
   it('the display face runs wider than the tile face', () => {
@@ -245,7 +259,15 @@ describe('WP-20: a hand strip’s name', () => {
           for (const name of NAMES) {
             const fit = stripNameFit(name, spec);
             const tag = `${name} at ${JSON.stringify(spec)}`;
+            // P10-ART-05: a strip too short for two letters and an ellipsis shows no name.
+            if (fit.lines.length === 0) {
+              expect(fit.cut, tag).toBe(true);
+              expect(Math.max(r.side, r.top), tag).toBeLessThan(stripCutMin(name));
+              continue;
+            }
             expect(rejoin(fit), tag).toBe(name.replace(/\s+/g, ' '));
+            // a cut line has room for two letters and its ellipsis
+            if (fit.cut) expect(fit.side ? r.side : r.top, tag).toBeGreaterThanOrEqual(stripCutMin(name));
             // across: the lines (and the pip column beside them) fit the strip's width
             expect(fit.lines.length * STRIP_LINE + 1 + (fit.side ? 16 : 0), tag).toBeLessThanOrEqual(f.stripW + 0.01);
             // along: each line fits its room once squeezed
@@ -256,6 +278,19 @@ describe('WP-20: a hand strip’s name', () => {
         }
       }
     }
+  });
+
+  it('shows no bare initial: a strip without room for two letters and "…" shows its pips alone (P10-ART-05)', () => {
+    // An 11-card hand at 360x640: 64 px cards, 19 px strips, three pips and the reason disc.
+    const tight = { cardW: 64, stripW: 19, pips: 3, glyph: false, reason: true };
+    const r = stripRooms(tight);
+    expect(r.top).toBeLessThan(stripCutMin('Mirrorlake Sovereign'));
+    const fit = stripNameFit('Mirrorlake Sovereign', tight);
+    expect(fit).toMatchObject({ lines: [], cut: true });
+    // with a little more room the cut line keeps two letters and the ellipsis
+    const roomy = { ...tight, pips: 1, reason: false };
+    const f2 = stripNameFit('Mirrorlake Sovereign', roomy);
+    expect(f2.lines.length).toBeGreaterThan(0);
   });
 
   it('runs beside the pips when it fits there, else below them', () => {

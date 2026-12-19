@@ -66,6 +66,12 @@ export interface CardFaceProps {
    * pass `compact` with their width.
    */
   compact?: boolean;
+  /**
+   * The summary lines of the face's row (P10-ART-01): faces in one offer or grid row share one
+   * plate height, so they keep one art window and their P/T shields line up. A face whose own
+   * gist is shorter centres it in the taller plate. Default: the face's own gist.
+   */
+  rowLines?: 2 | 3;
 }
 
 /** Below this card width (px) an md face may turn compact (plan LR-12); at and above it, no card text is under 11 px. */
@@ -97,12 +103,33 @@ function spurChipEm(spur: SpurLine): number {
 
 /** The compact gist of a face `cardW` px wide (a Spur's chip takes the start of its first line). */
 export function compactGistFor(def: CardDef, cardW: number): Gist {
+  // Cached per card and width: a face and its row both ask (rowGistLines), on every render.
+  const key = `${def.id}|${cardW}`;
+  const hit = gistForCache.get(key);
+  if (hit) return hit;
   const room = gistRoom(cardW, cardTiming(def) !== null);
   const spur = parseSpurLine(gistSource(def));
-  return compactGist(def, room, spur ? spurChipEm(spur) * GIST_PX : 0);
+  const g = compactGist(def, room, spur ? spurChipEm(spur) * GIST_PX : 0);
+  if (gistForCache.size > 4000) gistForCache.clear();
+  gistForCache.set(key, g);
+  return g;
 }
+const gistForCache = new Map<string, Gist>();
 
 export { terseRules };
+
+/**
+ * The summary lines a row of compact faces shares (P10-ART-01): three when any face in it
+ * needs three, so every face in the row keeps one art window.
+ */
+export function rowGistLines(cards: ReadonlyArray<CardDef | string>, cardW: number): 2 | 3 {
+  if (!isCompactFace('md', cardW, true)) return 2;
+  for (const c of cards) {
+    const def = resolveDef(c);
+    if (def && compactGistFor(def, cardW).lines === 3) return 3;
+  }
+  return 2;
+}
 
 /** Every rules line of a face, for the compact summary's tooltip and screen readers. */
 function fullRules(def: CardDef): string {
@@ -298,6 +325,7 @@ export function CardFace(props: CardFaceProps) {
     style,
     noFoil,
     compact,
+    rowLines,
   } = props;
   const def = resolveDef(card);
   // Compact (LR-12): known from the width, or left to the card's container query (no width).
@@ -431,7 +459,7 @@ export function CardFace(props: CardFaceProps) {
     fullArt ? 'frame-full' : '',
     canCompact ? 'can-compact' : '',
     knownCompact ? 'is-compact' : '',
-    gist?.lines === 3 ? 'gist-l3' : '',
+    gist && Math.max(gist.lines, rowLines ?? 2) === 3 ? 'gist-l3' : '',
     selected ? 'is-selected' : '',
     disabled ? 'is-disabled' : '',
     glow ? 'is-glow' : '',

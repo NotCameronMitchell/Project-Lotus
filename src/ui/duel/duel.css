@@ -1835,10 +1835,28 @@
   bottom: max(calc(28% + 2px), calc(4% + 30px));
 }
 
-/* WP-20: a plaque of three lines (a long name on a narrow card) grows into the art; the P/T and
-   the reason glyph stand on it. */
-.hand-slot.is-plaque3 .card-sm .card-pt {
+/* P10-ART-02: the corner disc (a rite's seed or sun, a talisman's charm) stands on the tab like
+   the P/T, never under a name line. */
+.hand-slot .card-sm .card-type-mark {
+  bottom: max(calc(26% + 2.5cqw), calc(4% + 31px));
+}
+
+/* WP-20: a plaque of three lines (a long name on a narrow card) grows into the art; the P/T,
+   the corner disc and the reason glyph stand on it, and the face's own plaque grows under all
+   three lines (P10-ART-02). */
+.hand-slot.is-plaque3 .card-sm .card-pt,
+.hand-slot.is-plaque3 .card-sm .card-type-mark {
   bottom: calc(4% + 43px);
+}
+
+.hand-slot.is-plaque3 .card-sm .card-name {
+  height: max(26%, calc(4% + 42px));
+}
+
+/* P10-ART-02: a two-line name sits on the face's plaque too (on a 64 px card the plaque's 26%
+   is 23 px; the two lines reach 4% + 28 px). */
+.hand-slot.is-plaque2 .card-sm .card-name {
+  height: max(26%, calc(4% + 30px));
 }
 
 .hand-slot.is-plaque3:not(.is-strip) .hand-reason {

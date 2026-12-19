@@ -1026,11 +1026,15 @@
     margin: 1.6cqw 3cqw 0;
   }
 
-  /* A face that only CSS turns compact (no known width: the dev gallery's md grid) may still
-     carry the full-art frame (LR-11). Its top box would end mid-window, so here the picture
-     fills the whole face and shows through the compact window. */
+  /* A face that only CSS turns compact (no known width; no screen draws one now) may still
+     carry the full-art frame (LR-11). Its picture ends at the summary plate's top, so the
+     plate never covers the subject (P10-ART-01). Faces of known width never take it. */
   .card.card-md.can-compact .card-art-full {
-    height: 100%;
+    height: calc(100% - 26.4px - 10cqw);
+  }
+
+  .card.card-md.can-compact.gist-l3 .card-art-full {
+    height: calc(100% - 39.6px - 10cqw);
   }
 
   .card-md.can-compact .card-summary {
@@ -1040,14 +1044,19 @@
     margin: 1.8cqw 2cqw 3cqw;
     padding: 1.4cqw 1.6cqw;
     border-radius: 1.6cqw;
-    /* P5-PROD-05: two lines, always (the gist is set to fit them, gist.ts), so every face in a
-       grid keeps one art window; the clamp is only the net for a wider phone font. */
+    /* P5-PROD-05, P10-ART-01: a plate of two lines (the gist is set to fit them, gist.ts), or
+       three (.gist-l3) when any face in the row needs three (rowGistLines, CardFace). Faces
+       in one offer or Herbarium row so share one art window. A shorter gist is centred in
+       the plate. The clamp is only the net for a wider phone font. */
     font-size: 11px;
     font-weight: 650;
     line-height: 1.2;
     height: calc(2 * 13.2px + 2.8cqw);
     display: -webkit-box;
     -webkit-box-orient: vertical;
+    /* centred: Chromium lays a clamped -webkit-box out as a block (align-content), WebKit as a box */
+    -webkit-box-pack: center;
+    align-content: center;
     -webkit-line-clamp: 2;
     line-clamp: 2;
     overflow: hidden;
@@ -1130,6 +1139,12 @@
     left: 3cqw;
     bottom: 3cqw;
     z-index: 1;
+  }
+
+  /* P10-ART-04: with a keyword rail, the gem sits just right of the rail's column (icons 17 px
+     plus 2 px padding a side), so a long rail in a short art window never meets it. */
+  .card-md.can-compact .card-kw-icons + .card-gem-art {
+    left: calc(1.8cqw + 21px + 2.4cqw);
   }
 
   .card-md.can-compact .card-pt-face {

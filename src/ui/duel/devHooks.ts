@@ -158,6 +158,27 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     },
   }),
   /** End turn arming (FC-09): your main phase with a castable Handsown Mistveil Swan. */
+  /**
+   * Long names on whole hand cards (P10-ART-02): four rites, talismans and a spirit whose names
+   * take three plaque lines on a narrow card. The name lines never meet the corner disc or the
+   * P/T, and each sits on the face's own plaque.
+   */
+  longNames: () => ({
+    player: {
+      hand: ['ec_mu_march_of_the_hollow_pilgrims', 'st_oath_of_ten_thousand_stones', 'ec_sh_umbravore_the_lantern_eater', 'ta_teapot_of_second_steeping'],
+      shrines: shrines('shrine_stone', 2),
+      deck: deckOf('shrine_stone'),
+    },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  longNames2: () => ({
+    player: {
+      hand: ['pr_the_great_returning', 'ec_ti_the_ebb_before_the_flood', 'st_helm_of_the_first_defender', 'ec_st_chant_of_unbroken_stone'],
+      shrines: shrines('shrine_stone', 2),
+      deck: deckOf('shrine_stone'),
+    },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
   endTurnArm: () => ({
     player: { hand: ['mistveil_swan'], shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide') },
     enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
