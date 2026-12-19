@@ -89,8 +89,12 @@
 
 .note-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 .note-actions .btn {
   flex: 1 1 0;
+  /* One line per label: on a narrow card the buttons stack rather than wrap their text. */
+  min-width: max-content;
+  white-space: nowrap;
 }

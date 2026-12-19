@@ -338,6 +338,35 @@ describe('round 2 (items 14–18)', () => {
     expect(notesFor(s, both)).toContain('both');
   });
 
+  it("both sides' abilities in one batch from real play: two spirits fall in one blow (16)", () => {
+    // His Fuseling (2/1, falls: 1 damage to you) attacks; your Duskwing Bat (2/1, falls: drain 1)
+    // blocks it. Both fall in one damage step, so both abilities bud in one batch.
+    let s = fresh({
+      active: 'enemy',
+      player: { shrines: shrines('shrine_shade', 2), deck: deckOf('shrine_shade'), spirits: ['duskwing_bat'] },
+      enemy: { shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['fuseling'] },
+    });
+    const fuse = uidOf(s, 'enemy', 'fuseling', 'spirits');
+    const bat = uidOf(s, 'player', 'duskwing_bat', 'spirits');
+    s = act(s, { type: 'goToCombat', player: 'enemy' });
+    s = passUntil(s, (x) => x.phase === 'declareAttackers');
+    s = act(s, { type: 'declareAttackers', player: 'enemy', attackers: [fuse] });
+    s = passUntil(s, (x) => x.phase === 'declareBlockers');
+    let prev = s;
+    s = act(s, { type: 'declareBlockers', player: 'player', blocks: { [bat]: fuse } });
+    const seen = new Set<NoteId>(notesFor(prev, s));
+    for (let i = 0; i < 20 && s.players.player.graveyard.length + s.players.enemy.graveyard.length < 2; i++) {
+      const p = whoMustAct(s);
+      if (!p || s.choices.length > 0) break;
+      prev = s;
+      s = act(s, { type: 'pass', player: p });
+      for (const id of notesFor(prev, s)) seen.add(id);
+    }
+    expect(s.players.player.graveyard.map((c) => c.defId)).toContain('duskwing_bat');
+    expect(s.players.enemy.graveyard.map((c) => c.defId)).toContain('fuseling');
+    expect([...seen]).toEqual(expect.arrayContaining(['both', 'ability', 'fallen']));
+  });
+
   it('the order sheet (15), the stake prompt (17) and a trigger-only say (18) are now-notes', () => {
     const s = fresh({
       player: { deck: deckOf('shrine_bloom') },

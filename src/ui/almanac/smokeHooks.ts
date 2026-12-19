@@ -5,7 +5,7 @@
  * Production builds never import this module.
  */
 import { NOTE_IDS } from '../duel/copy';
-import { getState } from '../store';
+import { actions, getState } from '../store';
 import { forgetSessionSeen, noteStats, rememberSeen, seenNote, setNotesInBuild } from './seen';
 
 export interface NotesHooks {
@@ -23,6 +23,12 @@ export interface NotesHooks {
   markSeen(ids: readonly string[]): void;
   /** Forget this session's seen ids and the shown log (the save keeps its own). */
   resetSession(): void;
+  /**
+   * Leave exactly these ids seen (in the save and this session), the shown log cleared:
+   * `setSeen([...others])` isolates one note for a scene, `setSeen(['welcome', 'whatsNew'])`
+   * makes every note new again.
+   */
+  setSeen(ids: readonly string[]): void;
 }
 
 declare global {
@@ -42,6 +48,14 @@ export function installNotesHooks(): void {
     resetSession: () => {
       forgetSessionSeen();
       noteStats.shown.length = 0;
+    },
+    setSeen: (ids) => {
+      forgetSessionSeen();
+      noteStats.shown.length = 0;
+      const meta = getState().meta;
+      meta.seenNotes.splice(0, meta.seenNotes.length, ...ids);
+      // Saves the whole meta (seenNotes included).
+      actions.setSettings({});
     },
   };
 }

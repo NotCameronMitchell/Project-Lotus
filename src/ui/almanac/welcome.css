@@ -1,11 +1,12 @@
-/* The welcome page on Home (FC-01, 5.11). Main stylesheet: Home is in the main chunk. */
+/* The welcome page on Home (FC-01, 5.11). Loaded with the welcome's own chunk. */
 
 .welcome-card {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  margin: 4px 0 8px;
+  /* Home's hero slot: centred in the free space above the menu, inset like the menu. */
+  margin: auto 20px;
   padding: 18px 16px 14px;
   text-align: center;
   border-color: rgba(246, 213, 142, 0.35);
@@ -106,5 +107,7 @@
 }
 .welcome-actions .btn {
   flex: 1 1 0;
-  min-width: 120px;
+  /* One line per label: on a narrow card the buttons stack rather than wrap their text. */
+  min-width: max-content;
+  white-space: nowrap;
 }

@@ -5,10 +5,11 @@
  * animations, no decision beat or opening hand is up, and the game is waiting for you. At
  * most one note per moment; the rest wait for a later one. With Tips off, none shows.
  *
- * A note is saved as seen when it shows, so it never shows twice; every note stays readable
- * in the Almanac.
+ * A note is saved as seen when it is closed (Got it, Read more, Back), so it never shows
+ * twice; a card that goes away unread (the screen remounted under it) shows again later.
+ * Every note stays readable in the Almanac.
  */
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { whoMustAct } from '../../engine';
 import type { DuelState } from '../../engine';
 import { getState, subscribe } from '../store';
@@ -46,6 +47,8 @@ function currentDuel(): DuelState | null {
 
 export function NotesLayer() {
   const [shown, setShown] = useState<NoteId | null>(null);
+  /** Lets this layer's loop look again once its card closes (per layer: an old one may still be leaving). */
+  const dismissRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     /** `info` notes waiting for a quiet moment. */
@@ -95,7 +98,6 @@ export function NotesLayer() {
       showing = true;
       shownAt = duel;
       noteStats.shown.push(pick);
-      rememberSeen([pick]);
       setShown(pick);
     };
 
@@ -117,6 +119,7 @@ export function NotesLayer() {
 
   if (!shown) return null;
   const close = () => {
+    rememberSeen([shown]);
     dismissRef.current?.();
     setShown(null);
   };
@@ -132,9 +135,6 @@ export function NotesLayer() {
   );
 }
 
-/** The layer's dismiss hook (one layer is mounted at a time). */
-const dismissRef: { current: (() => void) | null } = { current: null };
-
 /** A card-sized note: a tiny illustration, the title, the reminder line, and `Got it`. */
 export function NoteCard({ id, onClose, onMore }: { id: NoteId; onClose: () => void; onMore: () => void }) {
   const note = NOTE[id];
@@ -146,7 +146,7 @@ export function NoteCard({ id, onClose, onMore }: { id: NoteId; onClose: () => v
       class="note-card"
       footer={
         <div class="note-actions">
-          <Button variant="ghost" icon={<Icon name="almanac" />} onClick={onMore} data-testid="note-more">
+          <Button variant="ghost" onClick={onMore} data-testid="note-more">
             {NOTE_UI.readMore}
           </Button>
           <Button variant="primary" onClick={onClose} data-testid="note-got-it">

@@ -13,7 +13,7 @@
  * events of the last action.
  */
 import { canBlock, getCardDef, getEnergy, hasSay, isSick, isWindsown, whoMustAct } from '../../engine';
-import type { DuelState, GameEvent } from '../../engine';
+import type { BudItem, DuelState, GameEvent } from '../../engine';
 import { NOTE_IDS, REASON_TEXT } from './copy';
 import type { NoteId } from './copy';
 import { tailwindOf } from './energyMeters';
@@ -105,16 +105,21 @@ export function canMakeThicket(s: DuelState): boolean {
   return s.combat.attackers.some((a) => mine.filter((b) => canBlock(s, b.uid, a)).length >= 2);
 }
 
-/** A batch in the Bud holds abilities of both sides (5.11 item 16, the APNAP tip). */
-export function bothSidesBatch(s: DuelState): boolean {
+/** Some batch among these Bud items holds abilities of both sides. */
+function twoSided(items: readonly BudItem[]): boolean {
   const owners = new Map<string, Set<string>>();
-  for (const item of s.bud) {
+  for (const item of items) {
     if (item.source.kind !== 'trigger') continue;
     const set = owners.get(item.batch) ?? new Set<string>();
     set.add(item.controller);
     owners.set(item.batch, set);
   }
   return [...owners.values()].some((set) => set.size > 1);
+}
+
+/** A batch in the Bud holds abilities of both sides (5.11 item 16, the APNAP tip). */
+export function bothSidesBatch(s: DuelState): boolean {
+  return twoSided(s.bud);
 }
 
 /** Whether the moment of a `now` note holds in this state. `info` notes always hold. */
@@ -167,7 +172,9 @@ export function eventNotes(prev: DuelState | null, next: DuelState, ctx: NoteCtx
     if (has(ev, (e) => e.type === 'budAdded') || next.bud.length > 0) out.add('bud');
     if (has(ev, (e) => e.type === 'budAdded' && e.item.source.kind === 'trigger') || next.bud.some((b) => b.source.kind === 'trigger'))
       out.add('ability');
-    if (bothSidesBatch(next)) out.add('both');
+    // Also when the batch budded and unfurled inside one action (nobody held a play).
+    const added = ev.flatMap((e) => (e.type === 'budAdded' ? [e.item] : []));
+    if (bothSidesBatch(next) || twoSided(added)) out.add('both');
     if (has(ev, (e) => e.type === 'dropped')) out.add('drop');
     if (has(ev, (e) => e.type === 'nipped')) out.add('nip');
     if (has(ev, (e) => e.type === 'offered')) out.add('offering');

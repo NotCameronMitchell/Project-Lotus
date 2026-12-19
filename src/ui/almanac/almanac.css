@@ -1,6 +1,9 @@
 /* The Almanac (FC-01): its own lazy chunk with the view. Text floor 12 px; taps 44 px. */
 
 .almanac {
+  /* The side padding of the box the Almanac sits in (the sheet body or the Herbarium's). */
+  --almanac-gutter: 18px;
+  --almanac-nav-bg: 38, 27, 74;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -22,11 +25,12 @@
   z-index: 2;
   display: flex;
   gap: 6px;
-  margin: 0 -16px;
-  padding: 6px 16px 8px;
+  margin: 0 calc(-1 * var(--almanac-gutter));
+  padding: 6px var(--almanac-gutter) 10px;
   overflow-x: auto;
   scrollbar-width: none;
-  background: linear-gradient(180deg, var(--panel-strong) 70%, transparent);
+  /* Opaque where the chips are, so the text scrolling under them never shows through. */
+  background: linear-gradient(180deg, rgb(var(--almanac-nav-bg)) 0 80%, rgba(var(--almanac-nav-bg), 0));
   -webkit-overflow-scrolling: touch;
 }
 .almanac-nav::-webkit-scrollbar {
@@ -189,10 +193,12 @@
   color: var(--gold);
 }
 
-/* As the Herbarium's third tab. */
-.codex-almanac {
-  padding: 4px 16px 0;
+/* As the Herbarium's third tab: the screen body pads 16 px at the sides and 12 px on top,
+   so the stuck row sits 12 px higher to cover that strip too. */
+.codex-almanac .almanac {
+  --almanac-gutter: 16px;
+  --almanac-nav-bg: 29, 19, 57;
 }
 .codex-almanac .almanac-nav {
-  background: linear-gradient(180deg, rgba(31, 26, 77, 0.96) 70%, transparent);
+  top: -12px;
 }
