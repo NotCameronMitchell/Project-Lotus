@@ -10,7 +10,7 @@ import type { BuildSpec } from '../../engine/testkit';
 import { initGameDb } from '../../data';
 import { NOTE_IDS, REASON_TEXT } from './copy';
 import type { NoteId } from './copy';
-import { bothSidesBatch, byRank, canMakeThicket, holds, NOTE_KIND, NOTE_RANK, notesFor } from './notes';
+import { bothSidesBatch, byRank, canMakeThicket, fits, holds, NOTE_KIND, NOTE_RANK, notesFor, pickNote } from './notes';
 
 beforeAll(initGameDb);
 
@@ -417,5 +417,60 @@ describe('round 2 (items 14–18)', () => {
     s = passUntil(s, (x) => x.resume !== null || x.active === 'player');
     expect(s.resume).toBe('draw');
     expect(notesFor(null, s)).toContain('resumeSay');
+  });
+});
+
+describe('a waiting note shows only where it fits (PLAY-02)', () => {
+  const spec: BuildSpec = {
+    player: {
+      hand: ['cinder_arrow'],
+      shrines: shrines('shrine_ember', 2),
+      deck: deckOf('shrine_ember'),
+      spirits: ['wildfire_wyrm'],
+    },
+    enemy: { shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  };
+
+  it('the Bud note waits while you choose attackers, and shows in your main phase or while something buds', () => {
+    let s = fresh(spec);
+    const s1 = act(s, { type: 'cast', player: 'player', uid: uidOf(s, 'player', 'cinder_arrow'), target: { kind: 'player', player: 'enemy' } });
+    expect(notesFor(s, s1)).toContain('bud');
+    expect(fits('bud', s1)).toBe(true);
+    // The Arrow unfurls: your main phase again, nothing budding. The note fits here.
+    s = passUntil(s1, (x) => x.bud.length === 0 && whoMustAct(x) === 'player');
+    expect(s.phase).toBe('main1');
+    expect(pickNote(['bud'], s, (id) => id === 'bud')).toBe('bud');
+    // You tap Attack: choosing attackers. The waiting Bud note does not show here.
+    s = act(s, { type: 'goToCombat', player: 'player' });
+    s = passUntil(s, (x) => x.phase === 'declareAttackers');
+    expect(whoMustAct(s)).toBe('player');
+    expect(fits('bud', s)).toBe(false);
+    expect(pickNote(['bud', 'ability', 'fallen'], s)).toBe(null);
+    // After the blows, in your second main phase, it shows.
+    s = act(s, { type: 'declareAttackers', player: 'player', attackers: [uidOf(s, 'player', 'wildfire_wyrm', 'spirits')] });
+    s = passUntil(s, (x) => x.phase === 'main2' && whoMustAct(x) === 'player');
+    expect(s.phase).toBe('main2');
+    expect(pickNote(['bud'], s, (id) => id === 'bud')).toBe('bud');
+  });
+
+  it('info notes wait while you choose blockers; the block note shows', () => {
+    let s = fresh({
+      active: 'enemy',
+      player: { shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan'] },
+      enemy: { shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan'] },
+    });
+    s = act(s, { type: 'goToCombat', player: 'enemy' });
+    s = passUntil(s, (x) => x.phase === 'declareAttackers');
+    s = act(s, { type: 'declareAttackers', player: 'enemy', attackers: [uidOf(s, 'enemy', 'mistveil_swan', 'spirits')] });
+    s = passUntil(s, (x) => x.phase === 'declareBlockers');
+    expect(fits('fallen', s)).toBe(false);
+    expect(fits('ability', s)).toBe(false);
+    expect(pickNote(['fallen', 'bud'], s)).toBe('block');
+    expect(pickNote(['fallen', 'bud'], s, (id) => id !== 'block')).toBe(null);
+  });
+
+  it('a seen note is never picked', () => {
+    const s = fresh(spec);
+    expect(pickNote(['fallen'], s, (id) => id !== 'fallen' && id !== 'energy' && id !== 'attack' && id !== 'windsown')).toBe(null);
   });
 });

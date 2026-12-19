@@ -194,6 +194,34 @@ export function momentNotes(s: DuelState, want: (id: NoteId) => boolean = () => 
   return NOTE_IDS.filter((id) => NOTE_KIND[id] === 'now' && want(id) && holds(id, s));
 }
 
+/** You are choosing attackers or blockers (the bar's attack or block step). */
+function choosingCombat(s: DuelState): boolean {
+  if (!playerActs(s) || s.priority !== null || s.choices.length > 0) return false;
+  return (s.phase === 'declareAttackers' && s.active === 'player') || (s.phase === 'declareBlockers' && s.active === 'enemy');
+}
+
+/**
+ * Whether note `id` may show in `s`. A `now` note needs its moment (`holds`). An `info` note
+ * waits while you choose attackers or blockers: it is not about that choice. The Bud note
+ * shows only while something buds or in your own main phase, where its lines fit; it waits
+ * through the rest of the turn (PLAY-02).
+ */
+export function fits(id: NoteId, s: DuelState): boolean {
+  if (NOTE_KIND[id] === 'now') return holds(id, s);
+  if (choosingCombat(s)) return false;
+  if (id === 'bud') return s.bud.length > 0 || ownMain(s);
+  return true;
+}
+
+/**
+ * The note to show at a quiet moment: of the waiting `info` notes and the moment's own `now`
+ * notes, the first by `NOTE_RANK` that fits `s`. Null when none does (the rest keep waiting).
+ */
+export function pickNote(waiting: readonly NoteId[], s: DuelState, want: (id: NoteId) => boolean = () => true): NoteId | null {
+  const now = momentNotes(s, want);
+  return [...new Set<NoteId>([...waiting, ...now])].filter((id) => want(id) && fits(id, s)).sort(byRank)[0] ?? null;
+}
+
 /** Both kinds at once, in `NOTE_IDS` order (the tests read it this way). */
 export function notesFor(prev: DuelState | null, next: DuelState, ctx: NoteCtx = {}): NoteId[] {
   const out = new Set<NoteId>([...eventNotes(prev, next, ctx), ...momentNotes(next)]);

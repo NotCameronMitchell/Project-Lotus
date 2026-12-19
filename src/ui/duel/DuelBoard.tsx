@@ -117,7 +117,7 @@ import { PhaseBar } from './PhaseBar';
 import { Playmat } from './PlaymatLayer';
 import type { PhaseBarProps, PhaseButton } from './PhaseBar';
 import { LogSheet, MenuSheet, OpponentSheet, PileSheet } from './Sheets';
-import { noteRefusal, useOverlayUp } from '../almanac/overlay';
+import { boardMark, noteRefusal, useOverlayUp } from '../almanac/overlay';
 import './duel.css';
 
 type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | 'bud' | null;
@@ -1395,6 +1395,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       data-idle={idle ? 'true' : undefined}
       data-alarm={alarm === 'off' ? undefined : alarm}
       data-settled={settled ? 'true' : undefined}
+      data-settled-for={settled && !staged ? boardMark(live) : undefined}
       ref={screenRef}
     >
       {/* Shown only in short landscape windows (CSS), where the board can't fit. */}

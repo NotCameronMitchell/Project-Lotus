@@ -2663,6 +2663,7 @@ class NotesTour extends Scenes {
       window.__lotus.store.actions.setSettings({ fastAnimations: true, autoEnd: false, tips: true, wake: 'light' });
       window.__lotusNotes.enable(true);
     });
+    await this.watchNoteOpen();
     log(`notes tour at ${this.tag}`);
     const t0 = Date.now();
     for (const id of NOTE_IDS) {
@@ -2764,6 +2765,30 @@ class NotesTour extends Scenes {
   /** Every note but `id` seen (and both welcome pages), so the only note that can show is `id`. */
   async isolate(id) {
     await this.page.evaluate(([keep, all, w]) => window.__lotusNotes.setSeen([...w, ...all.filter((x) => x !== keep)]), [id, NOTE_IDS, WELCOME_IDS]);
+    await this.page.evaluate(() => (window.__noteOpen = null));
+  }
+
+  /**
+   * PLAY-01: records the board as it is when a note card first appears (`window.__noteOpen`).
+   * A note waits until the board shows the store's duel and has played it: before, a note
+   * opened on the last state's "settled" and covered the cast or ability it was about.
+   */
+  async watchNoteOpen() {
+    await this.page.evaluate(() => {
+      window.__noteOpen = null;
+      window.__noteOpenWatch?.disconnect();
+      window.__noteOpenWatch = new MutationObserver(() => {
+        const el = document.querySelector('[data-testid="note-card"]');
+        if (!el || window.__noteOpen) return;
+        const b = document.querySelector('[data-testid="duel-screen"]');
+        window.__noteOpen = {
+          note: el.getAttribute('data-note'),
+          settled: b?.getAttribute('data-settled') ?? null,
+          staged: b?.hasAttribute('data-staged') ?? false,
+        };
+      });
+      window.__noteOpenWatch.observe(document.body, { childList: true, subtree: true });
+    });
   }
 
   async afterScene() {
@@ -2888,6 +2913,9 @@ class NotesTour extends Scenes {
     }
     const got = await card.getAttribute('data-note');
     if (got !== id) fail(`${this.tag}: the ${id} scene showed the "${got}" note`);
+    const opened = await page.evaluate(() => window.__noteOpen);
+    if (!opened || opened.settled !== 'true' || opened.staged)
+      fail(`${this.tag}: the "${id}" note opened before the board had played the moment (PLAY-01): ${JSON.stringify(opened)}`);
     await page.waitForTimeout(450); // the card's entry
     const bad = await surfaceProblems(page, '.note-card');
     if (bad.length) fail(`${this.tag}: the "${id}" note card: ${bad.join('; ')}`);

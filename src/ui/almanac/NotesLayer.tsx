@@ -1,9 +1,10 @@
 /**
  * The one-time Almanac notes in play (plan 5.11). Mounted beside the duel board (it loads with
  * the board's chunk). It reads every new duel state from the store, queues the notes whose
- * moment came (`duel/notes.ts`), and shows one at a quiet moment: the board has played its
- * animations, no decision beat or opening hand is up, and the game is waiting for you. At
- * most one note per moment; the rest wait for a later one. With Tips off, none shows.
+ * moment came (`duel/notes.ts`), and shows one at a quiet moment: the board shows the store's
+ * duel and has played its animations, no decision beat, opening hand or sheet is up, and the
+ * game is waiting for you. At most one note per moment; the rest wait for a later one. With
+ * Tips off, none shows.
  *
  * A note is saved as seen when it is closed (Got it, Read more, Back), so it never shows
  * twice; a card that goes away unread (the screen remounted under it) shows again later.
@@ -22,27 +23,32 @@ import { Modal } from '../components/Sheet';
 import { Button } from '../components/Button';
 import { NOTE, NOTE_UI } from '../duel/copy';
 import type { NoteId } from '../duel/copy';
-import { byRank, eventNotes, holds, momentNotes, NOTE_KIND } from '../duel/notes';
+import { eventNotes, pickNote } from '../duel/notes';
 import { openAlmanac } from './nav';
 import { NOTE_ICON } from './noteIcons';
-import { onRefusal, setNoteUp } from './overlay';
+import { boardMark, onRefusal, setNoteUp } from './overlay';
 import { noteStats, notesOn, rememberSeen, seenNote } from './seen';
 import './note.css';
 
 /** How often the layer looks for a quiet moment while it has something to show. */
 const POLL_MS = 250;
 
-/** The board is still: its animations played, no decision beat, opening hand or Almanac up. */
-function boardQuiet(): boolean {
+/**
+ * The board is still: it shows `duel` (not the state before it: renders run in a task of their
+ * own, PLAY-01) and has played its animations, and no decision beat, opening hand, Almanac,
+ * note or other sheet (the duel menu, a card's details) is up.
+ */
+function boardQuiet(duel: DuelState): boolean {
   if (typeof document === 'undefined') return false;
   const el = document.querySelector('[data-testid="duel-screen"]');
   if (!el || el.getAttribute('data-settled') !== 'true' || el.hasAttribute('data-staged')) return false;
-  return !document.querySelector('[data-testid="opening-hand"], [data-testid="almanac-sheet"], [data-testid="note-card"]');
+  if (el.getAttribute('data-settled-for') !== boardMark(duel)) return false;
+  return !document.querySelector('[data-testid="opening-hand"], [data-testid="almanac-sheet"], [data-testid="note-card"], .overlay');
 }
 
 /** A quiet moment: the duel waits for you and the board is still. */
 function quietMoment(duel: DuelState): boolean {
-  return !duel.winner && duel.phase !== 'mulligan' && duel.phase !== 'ended' && whoMustAct(duel) === 'player' && boardQuiet();
+  return !duel.winner && duel.phase !== 'mulligan' && duel.phase !== 'ended' && whoMustAct(duel) === 'player' && boardQuiet(duel);
 }
 
 function currentDuel(): DuelState | null {
@@ -92,8 +98,7 @@ export function NotesLayer() {
       if (!duel || duel === shownAt || duel === emptyAt) return;
       if (!quietMoment(duel)) return;
       for (let i = queue.length - 1; i >= 0; i--) if (!want(queue[i])) queue.splice(i, 1);
-      const now = momentNotes(duel, want);
-      const pick = [...new Set<NoteId>([...queue, ...now])].filter((id) => NOTE_KIND[id] === 'info' || holds(id, duel)).sort(byRank)[0];
+      const pick = pickNote(queue, duel, want);
       if (!pick) {
         emptyAt = duel;
         return;
