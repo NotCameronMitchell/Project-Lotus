@@ -10,7 +10,6 @@ import {
   decideDrop,
   dragTargets,
   energyShortfall,
-  enemyNameRowCrowded,
   enemyStatsCrowded,
   getCastableCards,
   getPlayableShrines,
@@ -990,17 +989,5 @@ describe('enemyStatsCrowded (WP-21: the Till dawn pill drops its label beside a 
   it('floating energy or an extra turn (one more chip on the row) drop it too', () => {
     expect(enemyStatsCrowded(side(2, 9, 1, { pool: ['bloom'] }))).toBe(true);
     expect(enemyStatsCrowded(side(2, 9, 1, { extraTurns: 1 }))).toBe(true);
-  });
-});
-
-describe('enemyNameRowCrowded (WP14-PHONE-06: an elite or boss name row with a relic)', () => {
-  it('an elite or a boss with a relic drops the Till dawn label', () => {
-    expect(enemyNameRowCrowded('elite', ['orchard_blessing'])).toBe(true);
-    expect(enemyNameRowCrowded('boss', ['deepwater_mirror'])).toBe(true);
-  });
-
-  it('a normal opponent, or one without relics, keeps it', () => {
-    expect(enemyNameRowCrowded('normal', ['orchard_blessing'])).toBe(false);
-    expect(enemyNameRowCrowded('elite', [])).toBe(false);
   });
 });

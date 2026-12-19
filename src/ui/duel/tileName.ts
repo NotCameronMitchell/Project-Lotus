@@ -77,6 +77,8 @@ export interface NameFace {
 export const TILE_FACE: NameFace = { advance: ADVANCE, wide: WIDE, spacing: 0 };
 /** The hand plaque's display serif at -0.01em. */
 export const PLAQUE_FACE: NameFace = { advance: DISPLAY_ADVANCE, wide: 0.9, spacing: -0.01 };
+/** The display serif with no letter spacing (the duel bar's names). */
+export const DISPLAY_FACE: NameFace = { advance: DISPLAY_ADVANCE, wide: 0.9, spacing: 0 };
 
 /** Estimated width (px) of `text` at `px`. */
 export function textWidth(text: string, px: number, face: NameFace = TILE_FACE): number {

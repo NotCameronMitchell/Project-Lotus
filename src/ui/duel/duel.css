@@ -86,6 +86,12 @@
   min-width: 0;
 }
 
+/* WP-20: a long name in two lines (barName.ts sets the break and the size). */
+.bar-name.is-two {
+  line-height: 1.04;
+  padding-block: 1px;
+}
+
 .tier-tag {
   flex: 0 0 auto;
   font-size: var(--fs-xs);
@@ -101,6 +107,36 @@
 .tier-elite {
   background: rgba(180, 140, 255, 0.26);
   color: #e0d2ff;
+}
+
+/* WP-20: the tier tag rides on the enemy portrait's foot, so the name row keeps its room. */
+.portrait-ring {
+  position: relative;
+}
+
+.portrait-tier {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  z-index: 2;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  line-height: 15px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  pointer-events: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
+}
+
+.portrait-tier.tier-elite {
+  background: linear-gradient(180deg, #6a4fb8, #46317f);
+  color: #f1e9ff;
+}
+
+.portrait-tier.tier-boss {
+  background: linear-gradient(180deg, #b23a55, #7a1f3a);
+  color: #ffe6ec;
 }
 
 .tier-boss {
@@ -4577,6 +4613,13 @@
 
 .enemy-pip.is-talisman {
   border-radius: 4px;
+}
+
+/* WP-20: no shrines yet, beside a long name: one empty pip. */
+.enemy-pip.is-empty {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.45);
+  background: none;
 }
 
 .enemy-pips-num {

@@ -1414,6 +1414,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
             : null
         }
         glimpse={glimpse ? glimpseLifeText(glimpse.life.enemy) : undefined}
+        viewportWidth={viewport.width}
         rolls={fx.rolls}
         finish={fx.finish[0] ?? null}
       />
