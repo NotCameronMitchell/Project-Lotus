@@ -127,6 +127,8 @@ export const HINT = {
   slipInSet: "You'll get the next chance to act.",
   /** Slip in offered and not pressed (K25, 0b's Slip in reminder, in place). */
   slipInOffer: 'Tap Slip in to pause at your next chance',
+  /** The same under a two-line title (a long foe name), where the whole one would be cut. */
+  slipInOfferShort: 'Slip in pauses at your next chance',
   /** Till dawn on, through the enemy's turn (5.8; WP14-PHONE-01/02). */
   tillDawnSet: 'Till dawn: no pauses until your Dawn',
   tapReady: 'Tap ready spirits',

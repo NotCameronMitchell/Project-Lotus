@@ -415,13 +415,32 @@ export class Scenes extends DuelBots(SmokeBase) {
   /** Slip in on the enemy's turn (5.8): woken at the next say where you hold an option. */
   async slipInScene() {
     const { page } = this;
+    // P10 gate: a long foe name takes two title lines; the Slip in hint then keeps one line in
+    // its short form, never an ellipsis ("…at your next chan…" at 390, "…next ch…" at 360).
+    await this.load('slipIn', { hold: true, opponentId: 'grandmother_hollyhock' });
+    await this.byTestId('slip-in').waitFor();
+    await page.waitForTimeout(300);
+    const long = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="phase-hint"]');
+      const title = document.querySelector('[data-testid="phase-title"]');
+      const vis = [...el.querySelectorAll('.hint-full, .hint-short')].find((s) => getComputedStyle(s).display !== 'none') ?? el;
+      const r = document.createRange();
+      r.selectNodeContents(vis);
+      const cs = getComputedStyle(el);
+      const inner = el.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      const width = r.getBoundingClientRect().width;
+      const cut = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || width > inner + 0.25;
+      return { text: vis.textContent, cut, width: Math.round(width), inner: Math.round(inner), titleH: Math.round(title.getBoundingClientRect().height) };
+    });
+    if (long.cut || !/Slip in/.test(long.text)) fail(`${this.tag}: beside Slip in, under "Grandmother Hollyhock's turn", the hint reads "${long.text}"${long.cut ? ` (cut: ${long.width} of ${long.inner} px)` : ''}`);
+    log(`  ${this.tag} Slip in under a two-line title (${long.titleH} px): "${long.text}" (${long.width} of ${long.inner} px)`);
     await this.load('slipIn', { hold: true });
     const slip = this.byTestId('slip-in');
     await slip.waitFor();
     if ((await slip.getAttribute('data-label')) !== 'Slip in') fail(`${this.tag}: the enemy-turn primary is not "Slip in"`);
     // K25 (WP14-PHONE-02): while Slip in is offered, the bar's hint says what it does.
     const offer = await this.phaseText();
-    if (!/Tap Slip in to pause at your next chance/.test(offer.hint) || offer.hintCut) fail(`${this.tag}: beside Slip in the hint reads "${offer.hint}"${offer.hintCut ? ' (cut)' : ''}`);
+    if (offer.hintShown !== 'Tap Slip in to pause at your next chance' || offer.hintCut) fail(`${this.tag}: beside Slip in the hint reads "${offer.hintShown}"${offer.hintCut ? ' (cut)' : ''}`);
     // ...and the Tailwind chip (his turn, Ember Flick in hand) explains itself on a tap.
     const tailwind = page.locator('[data-testid="energy-total"][data-tailwind="true"]');
     if (!(await this.visible(tailwind))) fail(`${this.tag}: no Tailwind chip on his turn with Ember Flick and its energy`);
@@ -454,7 +473,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.unfurlAll('Ember Flick');
     const after = await this.duel();
     if (!after.players.player.graveyard.some((c) => c.defId === 'ember_flick')) fail(`${this.tag}: Ember Flick did not unfurl on his turn`);
-    log(`  ${this.tag} Slip in: "${offer.hint}" while offered, the Tailwind chip (${Math.round(twBox.width)}×${Math.round(twBox.height)} px) explains itself on a tap; woken at ${d.phase} on his turn, Ember Flick cast and unfurled`);
+    log(`  ${this.tag} Slip in: "${offer.hintShown}" while offered, the Tailwind chip (${Math.round(twBox.width)}×${Math.round(twBox.height)} px) explains itself on a tap; woken at ${d.phase} on his turn, Ember Flick cast and unfurled`);
   }
 
   /** A Spur with a target (5.7): the gem, its popover, Spur, a target, Unfurl. */

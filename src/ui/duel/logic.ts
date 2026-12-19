@@ -927,9 +927,12 @@ export function barModel({ state: s, enemyName, slipIn, tillDawn = false, planne
     const atSay = s.priority === 'enemy' || !!choice;
     // K25: Slip in explains itself in place while it is offered and not pressed (0b reminder).
     const idle = s.phase === 'declareAttackers' ? HINT.choosingAttackers : option ? HINT.slipInOffer : HINT.casting;
+    const hint = tillDawn ? HINT.tillDawnSet : slipIn ? HINT.slipInSet : atSay ? considers(enemyName) : idle;
     return {
       title: momentTitle(s, enemyName) ?? theirTurn(enemyName),
-      hint: tillDawn ? HINT.tillDawnSet : slipIn ? HINT.slipInSet : atSay ? considers(enemyName) : idle,
+      hint,
+      // Under a two-line title ("Grandmother Hollyhock's turn") the hint keeps one line: a short form, not an ellipsis.
+      ...(hint === HINT.slipInOffer ? { hintShort: HINT.slipInOfferShort } : {}),
       tone: 'theirs',
       primary,
       thinking: true,

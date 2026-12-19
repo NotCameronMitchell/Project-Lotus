@@ -437,6 +437,8 @@ export class SmokeBase {
       return {
         title: title?.textContent ?? '',
         hint: hint?.textContent ?? '',
+        // The hint as shown: its full or its short form, where it has both (PhaseBar's hintShort).
+        hintShown: hint ? ([...hint.querySelectorAll('.hint-full, .hint-short')].find((s) => getComputedStyle(s).display !== 'none') ?? hint).textContent : '',
         split,
         hintCut: !!hint && (hint.scrollWidth > hint.clientWidth + 1 || hint.scrollHeight > hint.clientHeight + 1),
         infoWidth: info ? Math.round(info.getBoundingClientRect().width) : 0,
