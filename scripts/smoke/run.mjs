@@ -2698,9 +2698,24 @@ class NotesTour extends Scenes {
     const afterOff = await page.evaluate(() => window.__lotusNotes.saved());
     if (afterOff.some((id) => NOTE_IDS.includes(id))) fail(`${this.tag}: with Tips off some notes were still saved as seen: ${afterOff.join(', ')}`);
 
-    // Tips on (in your main phase): the first note shows; Read more opens the Almanac at it.
+    // Tips on (in your main phase) from the duel menu, without leaving the duel (5.10, PLAY-03):
+    // no note while the menu is up; once it closes, the first note shows; Read more opens the
+    // Almanac at it.
     await this.loadScene('endTurnArm');
-    await page.evaluate(() => window.__lotus.store.actions.setSettings({ tips: true }));
+    await this.settle();
+    await page.evaluate(() => (window.__noteOpen = null));
+    await this.tap(this.byTestId('duel-menu'));
+    const tipsRow = this.byTestId('menu-tips');
+    await tipsRow.waitFor({ state: 'attached', timeout: 5_000 }).catch(() => fail(`${this.tag}: the duel menu has no Tips switch (5.10)`));
+    if (await tipsRow.isChecked()) fail(`${this.tag}: the duel menu's Tips switch is on while Tips are off`);
+    const menuBad = await surfaceProblems(page, '.duel-menu');
+    if (menuBad.length) fail(`${this.tag}: the duel menu: ${menuBad.join('; ')}`);
+    await this.tap(page.locator('label:has([data-testid="menu-tips"])'));
+    await page.waitForFunction(() => window.__lotus.store.getState().meta.settings.tips === true, null, { timeout: 5_000 }).catch(() => fail(`${this.tag}: the duel menu's Tips switch did not turn Tips on`));
+    await page.waitForTimeout(800);
+    if (await page.evaluate(() => window.__noteOpen)) fail(`${this.tag}: a note opened over the duel menu`);
+    await this.shot('menu-tips', { settle: 0 });
+    await this.tap(this.byTestId('sheet-close'));
     const card = this.byTestId('note-card');
     await card.waitFor({ timeout: 15_000 }).catch(() => fail(`${this.tag}: with Tips on again no note showed`));
     const first = await card.getAttribute('data-note');

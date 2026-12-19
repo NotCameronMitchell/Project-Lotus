@@ -171,7 +171,8 @@ function MenuToggle({ title, sub, checked, onChange, testId }: { title: string; 
 
 /**
  * The duel menu: the turn number (moved here from the phase bar, 5.2), the Feel and Duel
- * settings without leaving the duel (5.10, 5.8: the wake setting), deck, leave, abandon.
+ * settings without leaving the duel (5.10: wake, auto-end and tips; 5.8: the wake setting),
+ * deck, leave, abandon.
  */
 export function MenuSheet({ open, onClose, turn }: { open: boolean; onClose: () => void; turn: number }) {
   const settings = useStore((s) => s.meta.settings);
@@ -202,6 +203,7 @@ export function MenuSheet({ open, onClose, turn }: { open: boolean; onClose: () 
               <span class="list-item-sub">{WAKE_COPY[settings.wake]}</span>
             </div>
             <MenuToggle title={MENU.autoEnd} sub={MENU.autoEndHint} checked={settings.autoEnd} onChange={(v) => set({ autoEnd: v })} testId="menu-auto-end" />
+            <MenuToggle title={MENU.tips} sub={MENU.tipsHint} checked={settings.tips} onChange={(v) => set({ tips: v })} testId="menu-tips" />
             <h3 class="section-label">{MENU.feel}</h3>
             <MenuToggle title={MENU.sound} checked={settings.sfxVolume > 0} onChange={(v) => actions.setSound(v)} testId="menu-sound" />
             <MenuToggle

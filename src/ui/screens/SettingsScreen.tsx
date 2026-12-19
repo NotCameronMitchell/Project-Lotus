@@ -226,8 +226,8 @@ export function SettingsScreen() {
               testId="setting-auto-end"
             />
             <ToggleRow
-              title="Tips"
-              sub="One-time notes when something new happens. All are kept in the Almanac."
+              title={MENU.tips}
+              sub={MENU.tipsHint}
               checked={settings.tips}
               onChange={(v) => setSetting({ tips: v })}
               testId="setting-tips"

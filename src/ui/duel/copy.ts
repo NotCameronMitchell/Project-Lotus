@@ -423,6 +423,9 @@ export const MENU = {
   wake: 'Wake me',
   autoEnd: 'Auto-end turn',
   autoEndHint: 'Ends your turn after a short ring when nothing is left to play. Any tap stops it.',
+  /** The Tips row, on the Settings screen and in the duel menu (5.10, PLAY-03). */
+  tips: 'Tips',
+  tipsHint: 'One-time notes when something new happens. All are kept in the Almanac.',
   sound: 'Sound',
   haptics: 'Haptics',
   calm: 'Calm motion',
