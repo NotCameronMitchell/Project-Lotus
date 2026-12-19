@@ -12,8 +12,30 @@ import { WELCOME, WELCOME_UI, WHATS_NEW } from './welcomeText';
 import type { WelcomeKind } from './welcomeKind';
 import './welcome.css';
 
-export function WelcomeCard({ kind, onDone, onAlmanac }: { kind: WelcomeKind; onDone: () => void; onAlmanac: () => void }) {
+/**
+ * `brief` (P10-PROD-09): on a short screen with a run under way, What's new starts as a one-line
+ * banner (its title, Read and Got it), so Home's menu and the next foe stay on screen. Read
+ * opens the full card.
+ */
+export function WelcomeCard({ kind, onDone, onAlmanac, brief = false }: { kind: WelcomeKind; onDone: () => void; onAlmanac: () => void; brief?: boolean }) {
   const [page, setPage] = useState(0);
+  const [open, setOpen] = useState(!brief);
+  if (kind === 'whatsNew' && !open) {
+    return (
+      <section class="welcome-card whats-new-brief panel" data-testid="whats-new" data-brief="true" aria-labelledby="whats-new-title">
+        <Icon name="bud" class="welcome-title-icon" />
+        <h2 class="whats-new-brief-title" id="whats-new-title">
+          {WHATS_NEW.title}
+        </h2>
+        <Button variant="ghost" size="sm" onClick={() => setOpen(true)} data-testid="whats-new-read">
+          {WELCOME_UI.read}
+        </Button>
+        <Button variant="primary" size="sm" onClick={onDone} data-testid="welcome-done">
+          {WELCOME_UI.gotIt}
+        </Button>
+      </section>
+    );
+  }
   if (kind === 'whatsNew') {
     return (
       <section class="welcome-card panel" data-testid="whats-new" aria-labelledby="whats-new-title">

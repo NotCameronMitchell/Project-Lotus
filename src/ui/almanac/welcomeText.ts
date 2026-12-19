@@ -49,6 +49,8 @@ export const WELCOME_UI = {
   skip: 'Skip',
   gotIt: 'Got it',
   openAlmanac: 'Read Almanac',
+  /** The short What's new banner's link (P10-PROD-09): opens the card's four lines. */
+  read: 'Read',
   /** Accessible name of the pager dots: "Page 2 of 3". */
   page: (n: number, of: number): string => `Page ${n} of ${of}`,
 } as const;

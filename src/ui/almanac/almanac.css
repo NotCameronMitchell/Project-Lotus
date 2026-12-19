@@ -125,6 +125,9 @@
 .almanac-card {
   flex: 0 0 auto;
   align-self: flex-start;
+  /* The sm face's size (72 px, 5:7), kept by the slot before the face mounts (P10-PROD-04). */
+  min-width: 72px;
+  min-height: 100.8px;
 }
 
 .almanac-entry-text {
@@ -201,4 +204,9 @@
 }
 .codex-almanac .almanac-nav {
   top: -12px;
+}
+
+/* Held while sections still mount (P10-PROD-04): a target in the last one in can scroll to the top. */
+.almanac-pending {
+  height: 100dvh;
 }

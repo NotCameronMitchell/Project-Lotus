@@ -111,3 +111,29 @@
   min-width: max-content;
   white-space: nowrap;
 }
+
+/* P10-PROD-09: What's new as a one-line banner (a short screen with a run under way): the
+   title, Read and Got it in a row, centred in the hero's room, at least 8 px clear of the next
+   foe's card below. */
+.welcome-card.whats-new-brief {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: auto 20px;
+  padding: 6px 8px 6px 12px;
+  text-align: left;
+}
+.whats-new-brief-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+}
+.whats-new-brief .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}

@@ -2,9 +2,14 @@
  * The Almanac (FC-01): the gardener's rulebook, offline. Shown as the Herbarium's third tab and
  * as a tall sheet over any screen (Home, Settings, a note, the welcome page, the duel menu).
  * This module and its CSS form their own lazy chunk.
+ *
+ * P10-PROD-04: it mounts in steps, so no open is one long task at 4x: the nav and the sections
+ * up to the one asked for first, then a section a frame; a keyword's card face only as it nears
+ * the screen (nearScreen.ts, as the Herbarium's faces).
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { CardFace } from '../components/CardFace';
+import { useMountWhenNear, useProgressive } from '../screens/parts/nearScreen';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { Icon, IconText } from '../components/icons';
 import { Sheet } from '../components/Sheet';
@@ -24,6 +29,16 @@ function scrollToEl(el: HTMLElement | null, smooth: boolean): void {
   el.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
 }
 
+/** A keyword's card: its slot keeps the face's size; the face mounts as it nears the screen. */
+function EntryCard({ id }: { id: string }) {
+  const [ref, near] = useMountWhenNear<HTMLDivElement>();
+  return (
+    <div class="almanac-card" ref={ref}>
+      {near && <CardFace card={id} size="sm" onClick={() => showCardDetail(id)} />}
+    </div>
+  );
+}
+
 function EntryView({ section, entry, target }: { section: SectionId; entry: Entry; target: boolean }) {
   const isNote = entry.note !== undefined;
   const unmet = isNote && !seenNote(entry.note as string);
@@ -35,11 +50,7 @@ function EntryView({ section, entry, target }: { section: SectionId; entry: Entr
       data-note={entry.note}
       data-testid={isNote ? `almanac-note-${entry.note}` : undefined}
     >
-      {entry.card && (
-        <div class="almanac-card">
-          <CardFace card={entry.card} size="sm" onClick={() => showCardDetail(entry.card as string)} />
-        </div>
-      )}
+      {entry.card && <EntryCard id={entry.card} />}
       <div class="almanac-entry-text">
         <h3 class="almanac-entry-title">
           {entry.icon && <Icon name={entry.icon} class="almanac-entry-icon" />}
@@ -79,6 +90,27 @@ function SectionView({ section, target }: { section: Section; target: AlmanacTar
 export function AlmanacView({ target }: { target?: AlmanacTarget }) {
   const all = useMemo(sections, []);
   const root = useRef<HTMLDivElement>(null);
+  // The sections up to the target's mount at once (it is scrolled to), the rest a frame each.
+  const want = target?.note
+    ? all.findIndex((s) => s.entries.some((e) => e.note === target.note))
+    : target?.section
+      ? all.findIndex((s) => s.id === target.section)
+      : 0;
+  const shown = useProgressive(all.length, want + 1, 1);
+  // A chip tapped before its section is in scrolls there once it is.
+  const [goTo, setGoTo] = useState<SectionId | null>(null);
+  const goToSection = (id: SectionId) => {
+    const el = root.current?.querySelector(`#${sectionDomId(id)}`) as HTMLElement | null;
+    if (el) scrollToEl(el, true);
+    else setGoTo(id);
+  };
+  useEffect(() => {
+    if (!goTo) return;
+    const el = root.current?.querySelector(`#${sectionDomId(goTo)}`) as HTMLElement | null;
+    if (!el) return;
+    setGoTo(null);
+    scrollToEl(el, true);
+  }, [goTo, shown]);
   const [, setRev] = useState(0);
   useEffect(() => onSeenChange(() => setRev((r) => r + 1)), []);
   useEffect(() => {
@@ -105,16 +137,18 @@ export function AlmanacView({ target }: { target?: AlmanacTarget }) {
             type="button"
             class="almanac-chip"
             data-testid={`almanac-nav-${s.id}`}
-            onClick={withPress(() => scrollToEl(root.current?.querySelector(`#${sectionDomId(s.id)}`) as HTMLElement | null, true))}
+            onClick={withPress(() => goToSection(s.id))}
           >
             <Icon name={s.icon} />
             <span>{s.title}</span>
           </button>
         ))}
       </nav>
-      {all.map((s) => (
+      {all.slice(0, shown).map((s) => (
         <SectionView key={s.id} section={s} target={target} />
       ))}
+      {/* Room below the last section in, so a target in it can scroll to the top. */}
+      {shown < all.length && <div class="almanac-pending" aria-hidden="true" />}
     </div>
   );
 }

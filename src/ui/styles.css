@@ -1703,7 +1703,8 @@ button.kw-chip {
   justify-content: center;
   text-align: center;
   gap: 2px;
-  padding: 0 16px 12px;
+  /* 8 px below (was 12): the Almanac link's room, so a mid-run Home fits 360x640 (P10-PROD-09). */
+  padding: 0 16px 8px;
 }
 
 .home-emblem {

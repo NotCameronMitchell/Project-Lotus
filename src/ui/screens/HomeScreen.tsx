@@ -167,6 +167,8 @@ export function HomeScreen() {
   const canGrow = canGrowCount(meta);
 
   const band = onPath(run) ? run : null;
+  // P10-PROD-09: with the next foe's card under it, a short screen shows What's new as a banner.
+  const [briefWelcome] = useState(() => !!band && typeof matchMedia === 'function' && matchMedia('(max-height: 700px)').matches);
 
   return (
     <div class={`screen home${band ? ' has-band' : ''}`} data-testid="home-screen">
@@ -180,6 +182,7 @@ export function HomeScreen() {
           <WelcomeCardSlot
             card={welcomeCard}
             kind={welcome}
+            brief={briefWelcome}
             onDone={finishWelcome}
             onAlmanac={() => {
               finishWelcome();
