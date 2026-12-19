@@ -8,8 +8,8 @@
  * loads, every listener re-renders (CardArt does). The service worker precaches the
  * chunk from the build manifest (it is a dynamic import), so it also loads offline.
  *
- * Adding a subject (WP-13): add its file under drawn/, list it in art-subjects.ts,
- * and add its id here with version 1. Bump the version whenever the drawing
+ * Adding a subject (WP-13): add its file under drawn/ (art-subjects.ts collects
+ * every file there), and add its id here with version 1. Bump the version whenever the drawing
  * changes; it is part of the raster cache key. subjects.test.ts checks that this
  * list and the chunk agree.
  */
@@ -25,6 +25,15 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   blossom_matriarch: 1,
   tidecrown_serpent: 1,
   ta_patient_water_clock: 1,
+  // WP-13: the mythics (7.2-3)
+  pr_gardenmother_peacock: 1,
+  pr_moonsinger_of_the_deep: 1,
+  pr_lamp_bound_bargainer: 1,
+  ec_bl_grandmother_neverfell: 1,
+  ec_sh_umbravore_the_lantern_eater: 1,
+  ec_em_bonfire_hearted_oni: 1,
+  ec_st_thousand_year_crane: 1,
+  ec_mu_lacquered_nesting_guardian: 1,
 };
 
 /**
