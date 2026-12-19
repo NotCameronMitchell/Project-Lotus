@@ -11,6 +11,7 @@ import { applyFeelSettings, feelState, installFeelListeners, moodFor, music, pre
 import { holdRenderUntil, navKind, samePlace, startNavTransition } from './feel/transitions';
 import type { NavKind, NavPlace } from './feel/transitions';
 import { Toast } from './components/Toast';
+import { AlmanacHost, preloadAlmanac } from './almanac/AlmanacHost';
 import { HomeScreen } from './screens/HomeScreen';
 import { lazyScreen, preloadAtIdle } from './screens/parts/lazyScreen';
 import { warmCardFaces } from './screens/parts/warmFaces';
@@ -89,6 +90,8 @@ const PRELOAD: ReadonlyArray<{ preload(): Promise<void> }> = [
   SettingsScreen,
   LotusTreeScreen,
   RunEndScreen,
+  // The Almanac (FC-01): its own chunk, opened from Home, Settings, the Herbarium and notes.
+  { preload: preloadAlmanac },
 ];
 
 /** The lazy screen a place shows (null for Home, which is always loaded). */
@@ -267,6 +270,7 @@ export function App() {
         </div>
       )}
       <Toast />
+      <AlmanacHost />
       <CardDetailHost />
     </div>
   );

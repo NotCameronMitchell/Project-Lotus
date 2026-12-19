@@ -227,6 +227,12 @@ export const STATIC = {
   tailwindReminder: "Ready energy you're holding that can carry a Windsown card or Spur in.",
 } as const;
 
+/** The reminder lines of the two wake settings (0b term table): Settings, the duel menu and the Almanac. */
+export const WAKE_REMINDER = {
+  light: 'Default: the game wakes you only when you hold a play that fits this moment, and sleeps through the rest.',
+  wide: 'Wake me at every moment I could cast or Spur anything.',
+} as const;
+
 /** Bud sheet title and row labels. */
 export const BUD = {
   title: 'The Bud',
@@ -480,6 +486,149 @@ export const ROUND2 = {
 } as const;
 
 // ---------------------------------------------------------------------------
+// Almanac notes (5.11, Drop 2): one-time notes in play, kept in the Almanac
+// ---------------------------------------------------------------------------
+
+/**
+ * The one-time notes of 5.11, in the order the Almanac lists them. The ids are saved in
+ * `meta.seenNotes`, so they never change. Plan 5.11's items: 1 `bud`, 2 `windsown`,
+ * 3 `handsown`, 4 `thicket`, 5 `rake`, 6 `spur`, 7 `drop`, 8 `nip`, 9 `brink`,
+ * 10 `tailwind`, 11 `tillDawn`, 12 `offering`, 13 `energy` `attack` `block` `fallen`,
+ * 14 `ability`, 15 `order`, 16 `both`, 17 `stake`, 18 `resumeSay`; `arrived` is FC-20's
+ * note and `block` LR-22's first-block note.
+ */
+export const NOTE_IDS = [
+  'energy',
+  'attack',
+  'block',
+  'fallen',
+  'bud',
+  'windsown',
+  'handsown',
+  'spur',
+  'arrived',
+  'tailwind',
+  'nip',
+  'drop',
+  'offering',
+  'thicket',
+  'rake',
+  'brink',
+  'tillDawn',
+  'ability',
+  'order',
+  'both',
+  'stake',
+  'resumeSay',
+] as const;
+export type NoteId = (typeof NOTE_IDS)[number];
+
+/** A note: its title, the reminder line (0b.5: at most 120 characters) and an optional second line. */
+export interface NoteText {
+  title: string;
+  line: string;
+  more?: string;
+}
+
+/**
+ * The note texts. Where 0b gives a term a reminder line, the note uses it word for word,
+ * and the lines the Drop 1 Bud sheet shows come from the same `STATIC` keys.
+ */
+export const NOTE: Record<NoteId, NoteText> = {
+  energy: {
+    title: 'Energy',
+    line: 'Play one shrine each turn. Ready shrines give energy, and the game pays your costs for you.',
+    more: 'Shrines you used ready again at your Dawn.',
+  },
+  attack: {
+    title: 'Attacking',
+    line: 'Tap Attack, then tap your ready spirits to send them. An attacker nobody blocks hits the enemy.',
+    more: 'A spirit that just arrived waits for your next turn, unless it has Swift.',
+  },
+  block: {
+    title: 'Blocking',
+    line: 'They attack. Tap one of your spirits, then the attacker it should block. Attackers nobody blocks hit you.',
+    more: 'A blocker and its attacker deal their power to each other.',
+  },
+  fallen: {
+    title: 'The Fallen pile',
+    line: "Spirits that fall, and rites once they unfurl, go to their owner's Fallen pile.",
+    more: 'Some cards call a card back from it.',
+  },
+  bud: { title: 'The Bud', line: STATIC.budReminder, more: "Budding means it hasn't happened yet. Slip in, or Unfurl to let it happen." },
+  windsown: {
+    title: 'Windsown',
+    line: 'Cast it whenever you have a say: on either turn, mid-combat, or on top of the Bud.',
+    more: STATIC.slipInReminder,
+  },
+  handsown: {
+    title: 'Handsown',
+    line: 'Cast it only in your own main phase, while nothing is budding.',
+    more: 'Spirits without Windsown, and talismans, wait for your main phase too.',
+  },
+  spur: { title: 'Spurs', line: STATIC.spurReminder, more: 'Tap the glowing gem on the card to use it, whenever you have a say.' },
+  arrived: {
+    title: 'Just arrived',
+    line: "A spirit that just arrived can't attack or use a Spur until your next Dawn, unless it has Swift.",
+  },
+  tailwind: { title: 'Tailwind', line: STATIC.tailwindReminder, more: 'Holding energy on their turn lets you answer what they cast.' },
+  nip: {
+    title: 'Nips',
+    line: "A Nip stops a budding card, Spur or ability: it never unfurls. A nipped card goes to its owner's Fallen pile.",
+    more: 'Costs stay paid.',
+  },
+  drop: {
+    title: 'Drops',
+    line: 'If its target is gone or no longer legal when it unfurls, it drops and does nothing.',
+    more: 'A spirit always arrives; only its ability can drop. Costs stay paid.',
+  },
+  offering: {
+    title: 'Offerings',
+    line: STATIC.offeringDetail,
+    more: 'The offered spirits fall at once, as part of casting the rite.',
+  },
+  thicket: {
+    title: 'Thickets',
+    line: 'Two or more of your spirits block one attacker together. Each must be able to block it on its own.',
+    more: HINT.blockHow,
+  },
+  rake: {
+    title: 'The Rake',
+    line: "Split your attacker's damage across its Thicket however you like. The best split is set for you; tap Rake to change it.",
+  },
+  brink: {
+    title: 'Brink',
+    line: 'Brink: blocks are set. Last chance before blows land; the attacker acts first, then the defender.',
+    more: 'The Glimpse shows what the fight does if nobody adds more.',
+  },
+  tillDawn: { title: 'Till dawn', line: STATIC.tillDawnReminder, more: 'Tap Till dawn on their turn to use it.' },
+  ability: { title: 'Abilities', line: STATIC.abilityReminder },
+  order: {
+    title: 'Which first?',
+    line: ROUND2.orderInstruction,
+    more: 'You are asked only when the order of your abilities can change what happens.',
+  },
+  both: { title: 'Both sides', line: STATIC.apnapTip },
+  stake: {
+    title: 'Stakes',
+    line: 'Their Nip comes with a Stake: pay it to keep your card budding, or let the card be nipped.',
+    more: 'What you already paid for the card stays paid either way.',
+  },
+  resumeSay: {
+    title: 'A short pause',
+    line: 'Abilities are budding at Dawn or between blows, so you get a say before play goes on.',
+    more: 'Slip in if you hold a fitting play, or Unfurl to let them happen.',
+  },
+};
+
+/** The note sheet's buttons. */
+export const NOTE_UI = {
+  gotIt: 'Got it',
+  /** Opens the Almanac at the notes. */
+  readMore: 'Read more',
+} as const;
+
+// ---------------------------------------------------------------------------
 // Everything, for the copy test
 // ---------------------------------------------------------------------------
 
@@ -487,12 +636,22 @@ const SAMPLE = { enemy: 'Old Ruo', card: 'Someone Brought Matches', long: 'March
 
 /** Every label that sits on a button or chip: 0b.5's three words and 12 characters apply. */
 export function allLabels(): string[] {
-  return [...Object.values(BUTTON), attackN(8), stakeN(2), budCount(12), ...Object.values(TRIGGER_LABEL), ...DAY_TRACK];
+  return [...Object.values(BUTTON), attackN(8), stakeN(2), budCount(12), ...Object.values(TRIGGER_LABEL), ...DAY_TRACK, ...Object.values(NOTE_UI)];
 }
 
 /** Every reminder line (0b.5: at most 120 characters). */
 export function allReminders(): string[] {
-  return [...Object.values(STATIC)];
+  return [...Object.values(STATIC), ...Object.values(WAKE_REMINDER), ...noteLines()];
+}
+
+/** Every note line and second line (the reminder limit applies to both). */
+export function noteLines(): string[] {
+  const out: string[] = [];
+  for (const id of NOTE_IDS) {
+    out.push(NOTE[id].line);
+    if (NOTE[id].more) out.push(NOTE[id].more as string);
+  }
+  return out;
 }
 
 /**
@@ -609,6 +768,7 @@ export function allCopy(): string[] {
     ROUND2.abilityFades(card),
     ROUND2.youNipAbility(card),
     ROUND2.abilityRow(card, TRIGGER_LABEL.arrive, target),
+    ...NOTE_IDS.map((id) => NOTE[id].title),
   ];
   return out.filter((s) => s.length > 0);
 }

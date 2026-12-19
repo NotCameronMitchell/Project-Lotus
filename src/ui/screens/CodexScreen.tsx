@@ -34,9 +34,12 @@ import {
 import type { CodexFilters, FilterOption } from './parts/codexFilter';
 import { useMountWhenNear, useProgressiveCount } from './parts/nearScreen';
 import { withPress } from '../feel/press';
+import { AlmanacView } from '../almanac/Almanac';
+import { ALMANAC_LABEL } from '../almanac/nav';
 import './screens.css';
 
-type Tab = 'cards' | 'relics';
+/** The Herbarium's tabs; the Almanac is the gardener's rulebook (FC-01, FC-28's label). */
+type Tab = 'cards' | 'relics' | 'almanac';
 
 /** Horizontal gap between codex cards (keep in sync with .codex-row in screens.css). */
 const GRID_GAP = 8;
@@ -433,11 +436,22 @@ export function CodexScreen() {
           options={[
             { value: 'cards', label: `Cards ${cardsOpen}/${cards.length}`, testId: 'codex-tab-cards' },
             { value: 'relics', label: `Relics ${relicsOpen}/${relics.length}`, testId: 'codex-tab-relics' },
+            { value: 'almanac', label: ALMANAC_LABEL, testId: 'codex-tab-almanac' },
           ]}
         />
       </div>
       {tab === 'cards' && <FilterBar filters={filters} onElement={(element) => setFilters({ ...filters, element })} onOpen={() => setSheet(true)} />}
-      <div class="screen-body">{tab === 'cards' ? <CardsTab meta={meta} filters={filters} /> : <RelicsTab meta={meta} />}</div>
+      <div class="screen-body">
+        {tab === 'cards' ? (
+          <CardsTab meta={meta} filters={filters} />
+        ) : tab === 'relics' ? (
+          <RelicsTab meta={meta} />
+        ) : (
+          <div class="codex-almanac">
+            <AlmanacView />
+          </div>
+        )}
+      </div>
       <FilterSheet open={sheet && tab === 'cards'} filters={filters} matching={matching} onChange={setFilters} onClose={() => setSheet(false)} />
     </div>
   );

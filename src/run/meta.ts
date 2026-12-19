@@ -290,3 +290,22 @@ export function availableDifficulties(meta: MetaState): number[] {
 export function petalMultiplier(difficulty: number): number {
   return 1 + 0.2 * difficulty;
 }
+
+// ---------------------------------------------------------------------------
+// Almanac notes (5.11): ids of the one-time notes and welcome pages already seen
+// ---------------------------------------------------------------------------
+
+/** True once the note (or welcome page) with this id has been shown. */
+export function hasSeenNote(meta: MetaState, id: string): boolean {
+  return meta.seenNotes.includes(id);
+}
+
+/** Adds note ids to `seenNotes`, keeping order and skipping repeats. Returns the same meta when nothing changes. */
+export function markNotesSeen(meta: MetaState, ids: readonly string[]): MetaState {
+  const add: string[] = [];
+  for (const id of ids) {
+    if (typeof id !== 'string' || id === '') continue;
+    if (!meta.seenNotes.includes(id) && !add.includes(id)) add.push(id);
+  }
+  return add.length === 0 ? meta : { ...meta, seenNotes: [...meta.seenNotes, ...add] };
+}
