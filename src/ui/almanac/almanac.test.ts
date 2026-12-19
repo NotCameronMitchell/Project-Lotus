@@ -11,6 +11,8 @@ import { GIST_LABELS } from '../components/gist';
 import { ALMANAC_TITLE, LIGHT_SLEEP_FULL, LIGHT_SLEEP_LINES, SMALL_LABELS, WELCOME, WELCOME_UI, WHATS_NEW, almanacText, keywordCard, sections } from './content';
 import { SECTION_IDS } from './nav';
 import { markNotesSeen, newMeta, hasSeenNote } from '../../run/meta';
+import { DRAFT_PICKS } from '../../run/offers';
+import { MIN_SHRINES, SHRINES_PER_SPELL } from '../../run/deck';
 
 beforeAll(initGameDb);
 
@@ -103,6 +105,18 @@ describe('the Almanac text', () => {
       expect([...v].length, v).toBeLessThanOrEqual(12);
       expect(v.split(/\s+/).length, v).toBeLessThanOrEqual(3);
     }
+  });
+
+  it('gives the real Sowing size: 23 picks, shrines added, about 40 cards (R2)', () => {
+    // It said "pick cards until you hold 40": you pick 23 and the game adds the shrines.
+    const run = sections().find((s) => s.id === 'start')!.entries.find((e) => e.id === 'run')!;
+    const shrines = Math.max(MIN_SHRINES, Math.round(DRAFT_PICKS * SHRINES_PER_SPELL));
+    expect(run.lines[0]).toContain(`pick ${DRAFT_PICKS} cards`);
+    expect(run.lines[0]).toContain(`about ${DRAFT_PICKS + shrines} cards`);
+    expect(run.lines[0]).not.toMatch(/until you hold/);
+    // Shrines never bud (DESIGN 3), so the turn's main entry says cast cards bud, not every card.
+    const main = sections().find((s) => s.id === 'turn')!.entries.find((e) => e.title === 'Main')!;
+    expect(main.lines.join(' ')).toMatch(/card you cast buds/);
   });
 
   it('has every section once, in the nav order', () => {

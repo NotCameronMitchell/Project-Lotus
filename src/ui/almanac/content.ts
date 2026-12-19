@@ -132,7 +132,7 @@ export function sections(): Section[] {
           title: 'A run',
           icon: 'moonpath',
           lines: [
-            'Sow a deck in the Sowing: pick cards from small offers until you hold 40.',
+            'Sow a deck in the Sowing: pick 23 cards from small offers. The game adds shrines to match: about 40 cards in all.',
             'Walk the Moonpath: duel after duel, with a Harvest between them.',
             'Petals you win grow the Lotus Tree, which helps every run after.',
           ],
@@ -245,7 +245,7 @@ export function sections(): Section[] {
           id: 'main',
           title: 'Main',
           icon: 'hand',
-          lines: ['Play one shrine, cast what you can pay for, and use Spurs. Each card buds first.'],
+          lines: ['Play one shrine, cast what you can pay for, and use Spurs. Every card you cast buds first.'],
         },
         {
           id: 'rustle',
