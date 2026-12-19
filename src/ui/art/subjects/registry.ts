@@ -46,6 +46,22 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   pr_starfall_inferno: 1,
   pr_silence_of_the_summit: 1,
   ec_ti_the_ebb_before_the_flood: 1,
+  // WP-13: the Spur cards (10 new, 5 retrofits)
+  bd_she_knows_the_ford: 1,
+  bd_the_bell_that_says_wait: 1,
+  bd_the_gourd_half_full: 1,
+  bd_the_wick_trimmer: 1,
+  bd_where_the_bees_winter: 1,
+  bd_bone_wind_chime: 1,
+  bd_okuma_sells_fireworks: 1,
+  bd_the_brazier_keeps_faith: 1,
+  bd_the_bridge_sitter: 1,
+  bd_the_gong_that_holds: 1,
+  ec_em_lanternfair_juggler: 1,
+  everbud_sapling: 1,
+  sh_mournscarab: 1,
+  shrinegate_golem: 1,
+  ti_coralward_crab: 1,
 };
 
 /**
