@@ -10,7 +10,7 @@
 import { ELEMENT_INFO, ELEMENTS, KEYWORD_INFO, KEYWORDS, getGameDb } from '../../engine';
 import type { CardDef, Element, Keyword } from '../../engine';
 import type { IconName } from '../components/icons';
-import { HINT, NOTE, NOTE_IDS, RESUME_HINT, ROUND2, STATIC, TRIGGER_LABEL, WAKE_REMINDER } from '../duel/copy';
+import { HINT, NOTE, NOTE_IDS, RESUME_HINT, ROUND2, SPUR_EFFECT, STATIC, TRIGGER_LABEL, WAKE_REMINDER } from '../duel/copy';
 import type { NoteId } from '../duel/copy';
 import { shrineRuleText } from '../screens/parts/deckInfo';
 import { ALMANAC_LABEL } from './nav';
@@ -62,17 +62,28 @@ const ELEMENT_LINE: Record<Element, string> = {
   stone: 'Endurance and order. Tough walls, Unbowed and Veiled spirits, Pebble tokens and team boosts.',
 };
 
-/** The Light sleep entry, with R-A3a's record of the narrowing steps applied (none were needed). */
+/**
+ * The Light sleep entry: R-A3's table in the player's words, its rows in the same order.
+ *
+ * R-A3a's record of the narrowing steps: none was applied. The AI-proxy wake metric stayed
+ * under one pause per round, so these are the rules as first set (docs/BALANCE.md). The
+ * record lives here and in BALANCE.md, not in the player's text (P10-PROD-05).
+ */
+export const LIGHT_SLEEP_FULL = 'These are the full rules for Light sleep.';
 export const LIGHT_SLEEP_LINES: readonly string[] = [
   WAKE_REMINDER.light,
   'It wakes you when they cast a card or use a Spur and you hold a play.',
-  'It wakes you at every Brink where you hold a play.',
-  'At their Rustle, only if you hold a play that targets an enemy spirit.',
-  'At their Dusk, only if you hold a Windsown spirit, an untargeted Windsown rite or a usable Spur.',
+  'Once when any enemy ability buds, if you hold a Nip that can hit it.',
   'Once when their ability that harms your spirits buds, if you hold a play that can protect them.',
-  'Your own abilities and harmless enemy ones never wake you.',
-  'These rules are as first set: no extra narrowing was needed, as play tests stayed under one pause per round.',
+  'Otherwise your own abilities and harmless enemy ones never wake you.',
+  'At their Rustle, only if you hold a play that targets an enemy spirit.',
+  'It wakes you at every Brink where you hold a play.',
+  'At their Dusk, only if you hold a Windsown spirit, an untargeted Windsown rite or a usable Spur.',
+  LIGHT_SLEEP_FULL,
 ];
+
+/** The short trigger labels of small cards' summaries (gist.ts), named once (P10-PROD-08). */
+export const SMALL_LABELS = 'Small cards shorten four of them: Arrives, Falls, Strikes and Attacks mean On arrival, On fall, On strike and When attacking.';
 
 /** The real card each keyword entry shows: the most common, cheapest card that has it. */
 export function keywordCard(k: Keyword): string | undefined {
@@ -173,7 +184,19 @@ export function sections(): Section[] {
           id: 'rite',
           title: 'Rites',
           icon: 'rite',
-          lines: ['A one-shot effect. Then the card goes to the Fallen pile.', NOTE.windsown.line, NOTE.handsown.line],
+          lines: ['A one-shot effect. Then the card goes to the Fallen pile.', 'Every rite is Windsown or Handsown, as its card shows.'],
+        },
+        {
+          id: 'windsownRite',
+          title: 'Windsown rites',
+          icon: 'windsown',
+          lines: [NOTE.windsown.line],
+        },
+        {
+          id: 'handsownRite',
+          title: 'Handsown rites',
+          icon: 'handsown',
+          lines: [NOTE.handsown.line, NOTE.handsown.more ?? ''],
         },
         {
           id: 'talisman',
@@ -358,7 +381,11 @@ export function sections(): Section[] {
           id: 'labels',
           title: 'Labels',
           icon: 'log',
-          lines: ['A ribbon on each Bud row says when it happens:', Object.values(TRIGGER_LABEL).join(' · ')],
+          lines: [
+            'A ribbon on each Bud row says when it happens:',
+            Object.values(TRIGGER_LABEL).join(' · '),
+            SMALL_LABELS,
+          ],
         },
         {
           id: 'both',
@@ -414,13 +441,16 @@ export function sections(): Section[] {
           id: 'rake',
           title: 'The Rake',
           icon: 'thicket',
-          lines: [NOTE.rake.line, 'The Rake chip shows at your Brink when the split can change who falls.'],
+          lines: [NOTE.rake.line, NOTE.rake.more ?? '', 'The Rake chip shows at your Brink when the split can change who falls.'],
         },
         {
           id: 'steps',
           title: 'Two damage steps',
           icon: 'whipcrack',
-          lines: ['With Whipcrack or Shears in the fight, damage comes in two steps: those spirits first, then the rest.'],
+          lines: [
+            'With Whipcrack or Shears in the fight, damage comes in two steps.',
+            'Whipcrack and Shears spirits strike first. Then the rest strike, and Shears spirits strike again.',
+          ],
         },
         {
           id: 'blocked',
@@ -434,13 +464,13 @@ export function sections(): Section[] {
       id: 'spurs',
       title: 'Spurs',
       icon: 'spur',
-      intro: 'Abilities you use yourself, whenever you have a say.',
+      intro: 'Exhaust a card and pay its cost to use its Spur, whenever you have a say.',
       entries: [
         {
           id: 'spur',
           title: 'Spurs',
           icon: 'spur',
-          lines: ['"Spur 1🔥: …" means: whenever you have a say, exhaust this card and pay 1🔥.', STATIC.spurReminder],
+          lines: ['"Spur 1🔥: …" means: whenever you have a say, exhaust this card and pay 1🔥.', SPUR_EFFECT],
         },
         {
           id: 'arrived',
@@ -460,7 +490,7 @@ export function sections(): Section[] {
       id: 'keywords',
       title: 'Keywords',
       icon: 'cards',
-      intro: 'Each keyword beside a card that has it. Press and hold a card for its details.',
+      intro: 'Each keyword is shown beside a card that has it. Tap a card for its details.',
       entries: KEYWORDS.map((k) => ({
         id: k,
         title: KEYWORD_INFO[k].name,

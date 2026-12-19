@@ -208,6 +208,9 @@ export const DAY_TRACK = ['Dawn', 'Main', 'Rustle', 'Brink', 'Main', 'Dusk'] as 
 // The Bud (5.4) and static reminder lines (Drop 1; 0b.5: at most 120 characters)
 // ---------------------------------------------------------------------------
 
+/** The second sentence of 0b's Spur reminder, alone: the Almanac's Spur entry, after its own "exhaust this card" line. */
+export const SPUR_EFFECT = 'The effect buds, can be nipped, and still happens if this card leaves.';
+
 export const STATIC = {
   /** The Bud sheet's header line (0b's Bud reminder). */
   budReminder: 'Cast cards, Spurs and abilities wait in the Bud. When both players let it be, the newest unfurls first.',
@@ -220,7 +223,7 @@ export const STATIC = {
   /** The Bud sheet's empty state. */
   budEmpty: 'Nothing is budding.',
   /** The Spur reminder (0b), in the Spur popover. */
-  spurReminder: 'Exhausts this card. The effect buds, can be nipped, and still happens if this card leaves.',
+  spurReminder: `Exhausts this card. ${SPUR_EFFECT}`,
   /** The Slip in reminder (0b): the phase bar's hint while Slip in is offered (`HINT.slipInOffer`, K25). */
   slipInReminder: 'On their turn, tap Slip in to pause at your next chance.',
   /** The Till dawn reminder (0b): a long press on the pill shows it (K25, WP14-PHONE-02). */
@@ -544,7 +547,7 @@ export const NOTE: Record<NoteId, NoteText> = {
   },
   attack: {
     title: 'Attacking',
-    line: 'Tap Attack, then tap your ready spirits to send them. An attacker nobody blocks hits the enemy.',
+    line: 'Tap your ready spirits to pick attackers, then tap Attack. An attacker nobody blocks hits the enemy.',
     more: 'A spirit that just arrived waits for your next turn, unless it has Swift.',
   },
   block: {
@@ -597,6 +600,7 @@ export const NOTE: Record<NoteId, NoteText> = {
   rake: {
     title: 'The Rake',
     line: "Split your attacker's damage across its Thicket however you like. The best split is set for you; tap Rake to change it.",
+    more: 'With Overgrow, each blocker must take lethal damage before any reaches the player.',
   },
   brink: {
     title: 'Brink',

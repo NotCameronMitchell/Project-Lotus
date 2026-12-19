@@ -6,8 +6,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initGameDb } from '../../data';
 import { KEYWORDS, getCardDef } from '../../engine';
-import { NOTE, NOTE_IDS, ROUND2, STATIC, WAKE_REMINDER } from '../duel/copy';
-import { ALMANAC_TITLE, LIGHT_SLEEP_LINES, WELCOME, WELCOME_UI, WHATS_NEW, almanacText, keywordCard, sections } from './content';
+import { NOTE, NOTE_IDS, ROUND2, SPUR_EFFECT, STATIC, TRIGGER_LABEL, WAKE_REMINDER } from '../duel/copy';
+import { GIST_LABELS } from '../components/gist';
+import { ALMANAC_TITLE, LIGHT_SLEEP_FULL, LIGHT_SLEEP_LINES, SMALL_LABELS, WELCOME, WELCOME_UI, WHATS_NEW, almanacText, keywordCard, sections } from './content';
 import { SECTION_IDS } from './nav';
 import { markNotesSeen, newMeta, hasSeenNote } from '../../run/meta';
 
@@ -147,7 +148,83 @@ describe('the Almanac text', () => {
       ?.entries.find((e) => e.id === 'pips');
     expect(pips?.lines.join(' ')).toMatch(/pips/);
     expect(pips?.lines.join(' ')).toMatch(/About 3 shrines for every 4 other cards/);
-    expect(LIGHT_SLEEP_LINES.join(' ')).toMatch(/no extra narrowing was needed/);
+    // R-A3a: no narrowing step was applied, so the entry is the whole table, in the player's
+    // words; the record itself stays in the code and BALANCE.md (P10-PROD-05).
+    expect(LIGHT_SLEEP_LINES.at(-1)).toBe(LIGHT_SLEEP_FULL);
+    expect(LIGHT_SLEEP_LINES.join(' ')).not.toMatch(/narrow|play ?test/i);
+  });
+
+  it('Light sleep lists every row of R-A3, the ability-Nip row included (P10-ALM-06)', () => {
+    const t = LIGHT_SLEEP_LINES.join(' ');
+    expect(t).toMatch(/cast a card or use a Spur/);
+    expect(t).toMatch(/any enemy ability buds, if you hold a Nip that can hit it/);
+    expect(t).toMatch(/harms your spirits/);
+    expect(t).toMatch(/^.*Otherwise your own abilities and harmless enemy ones never wake you/);
+    expect(t).toMatch(/Rustle/);
+    expect(t).toMatch(/Brink/);
+    expect(t).toMatch(/Dusk/);
+    // The Nip row comes before the "never wake you" line, as R-A3's rows are read top to bottom.
+    const i = LIGHT_SLEEP_LINES.findIndex((l) => /Nip that can hit it/.test(l));
+    const j = LIGHT_SLEEP_LINES.findIndex((l) => /never wake you/.test(l));
+    expect(i).toBeGreaterThan(0);
+    expect(j).toBeGreaterThan(i);
+  });
+
+  it('never calls a Spur an ability (0b), in the Spurs section (P10-ALM-03)', () => {
+    const spurs = sections().find((s) => s.id === 'spurs');
+    expect(spurs).toBeTruthy();
+    for (const t of [spurs?.title ?? '', spurs?.intro ?? '', ...(spurs?.entries ?? []).flatMap((e) => [e.title, ...e.lines])]) {
+      expect(/abilit/i.test(t), t).toBe(false);
+    }
+    // The Spur entry says "exhaust this card" once (P10-ALM-08).
+    const spur = spurs?.entries.find((e) => e.id === 'spur');
+    expect((spur?.lines.join(' ').match(/xhaust/g) ?? []).length).toBe(1);
+    expect(spur?.lines).toContain(SPUR_EFFECT);
+    expect(STATIC.spurReminder.endsWith(SPUR_EFFECT)).toBe(true);
+  });
+
+  it('labels the Windsown and Handsown timing lines, never side by side unlabelled (P10-ALM-04, P10-PROD-03)', () => {
+    for (const s of sections()) {
+      if (s.id === 'notes') continue;
+      for (const e of s.entries) {
+        const w = e.lines.includes(NOTE.windsown.line);
+        const h = e.lines.includes(NOTE.handsown.line);
+        expect(w && h, `${s.id}/${e.id}`).toBe(false);
+        if (w) expect(e.title).toMatch(/Windsown/);
+        if (h) expect(e.title).toMatch(/Handsown/);
+      }
+    }
+    const cards = sections().find((s) => s.id === 'cards')?.entries ?? [];
+    expect(cards.find((e) => e.id === 'windsownRite')?.lines).toContain(NOTE.windsown.line);
+    expect(cards.find((e) => e.id === 'handsownRite')?.lines).toContain(NOTE.handsown.line);
+  });
+
+  it('matches the rules on Shears (R-K5) and the Rake with Overgrow (0b, R-K4)', () => {
+    const combat = sections().find((s) => s.id === 'combat')?.entries ?? [];
+    const steps = combat.find((e) => e.id === 'steps')?.lines.join(' ') ?? '';
+    expect(steps).toMatch(/Shears spirits strike again/);
+    const rake = combat.find((e) => e.id === 'rake')?.lines ?? [];
+    expect(rake).toContain('With Overgrow, each blocker must take lethal damage before any reaches the player.');
+  });
+
+  it("names the small cards' short trigger labels (P10-PROD-08)", () => {
+    const labels = sections()
+      .find((s) => s.id === 'abilities')
+      ?.entries.find((e) => e.id === 'labels');
+    expect(labels?.lines).toContain(SMALL_LABELS);
+    for (const short of GIST_LABELS) {
+      // every short label is either a Bud label itself or named in the Almanac's line
+      const word = short.replace(/:$/, '');
+      const bud = Object.values(TRIGGER_LABEL).map((l) => l.toLowerCase());
+      const known = word.split(/,\s*/).every((w) => SMALL_LABELS.includes(w) || bud.includes(w.toLowerCase()));
+      expect(known, short).toBe(true);
+    }
+  });
+
+  it('describes the gestures the Almanac uses: a tap opens a card (P10-PROD-06)', () => {
+    const kw = sections().find((s) => s.id === 'keywords');
+    expect(kw?.intro).toMatch(/Tap a card/);
+    expect(kw?.intro).not.toMatch(/hold/i);
   });
 
   it('keeps every note (5.11), so each can be read again', () => {
