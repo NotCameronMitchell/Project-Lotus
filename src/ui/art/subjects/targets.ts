@@ -147,12 +147,4 @@ export const DEFERRED: readonly string[] = [
   'ec_em_twinlance_outrider',
   'ec_st_beadcounting_novice',
   'mu_gourdflame_specter',
-  'riverborn_trickster',
-  'shrine_gardener',
-  'terrace_mason',
-  'ti_pearlseeker_diver',
-  'ec_ti_veilfin_minnow',
-  'ec_ti_sandghost_crab',
-  'ec_sh_barrowlight_necromancer',
-  'ec_st_ten_thousand_year_tortoise',
 ];

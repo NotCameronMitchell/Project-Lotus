@@ -72,6 +72,14 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   ta_wanderers_satchel: 1,
   ta_warbanner_of_the_pyre: 1,
   token_pebble: 1,
+  ec_sh_barrowlight_necromancer: 1,
+  ec_st_ten_thousand_year_tortoise: 1,
+  ec_ti_sandghost_crab: 1,
+  ec_ti_veilfin_minnow: 1,
+  riverborn_trickster: 1,
+  shrine_gardener: 1,
+  terrace_mason: 1,
+  ti_pearlseeker_diver: 1,
 };
 
 /**

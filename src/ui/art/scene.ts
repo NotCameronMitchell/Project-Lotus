@@ -88,6 +88,8 @@ interface Ctx {
   motif?: boolean;
   /** a shrine drew its sigil */
   sigil?: boolean;
+  /** the drawn subject's group id, when something (a phantom's after-images) reuses it */
+  subjectRef?: string;
 }
 
 type BiomeDraw = (c: Ctx) => void;
@@ -750,7 +752,7 @@ function drawSubject(c: Ctx, subj: SubjectDef, x: number, ground: number, size: 
   const [lx] = lightDir(x, ground - 50 * k, c.lightX, c.lightY);
   if (c.water && !c.floating) reflection(c, group, x, size);
   else if (shadow) castShadow(c.s, group, c.floating ? c.groundY + 6 : ground, lx, c.p.ink, 1.2 / Math.max(0.2, k), c.floating || !!subj.floats);
-  c.s.add(group);
+  c.s.add(c.subjectRef ? group.replace('<g ', `<g id="${c.subjectRef}" `) : group);
 }
 
 /**
@@ -1206,8 +1208,14 @@ function keywordsBack(c: Ctx): void {
       // fading after-images trailing the subject, in a pale veil
       sc.mist(s, cy, size * 0.45, '#e8f0ff', 0.35, sx - size * 0.3, size * 0.9);
       const dir = rng.next() < 0.5 ? -1 : 1;
+      // a drawn subject trails copies of its drawing (one <use> each, drawn later under this id)
+      const ref = c.drawn && subjectChunk() ? (c.subjectRef = s.id()) : null;
       for (const [dx, op] of [[0.46, 0.09], [0.26, 0.17]] as const) {
-        s.add(`<g opacity="${f(op)}">${glyphText(c, sx + dir * dx * size, cy - size * 0.04, size * CAPS.emFactor)}</g>`);
+        s.add(
+          ref
+            ? `<g opacity="${f(op * 1.6)}"><use href="#${ref}" x="${f(dir * dx * size)}"/></g>`
+            : `<g opacity="${f(op)}">${glyphText(c, sx + dir * dx * size, cy - size * 0.04, size * CAPS.emFactor)}</g>`,
+        );
       }
     } else if (k === 'dread') {
       // a looming shadow with burning eyes above the subject

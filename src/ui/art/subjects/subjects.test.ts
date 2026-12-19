@@ -87,8 +87,10 @@ describe('drawn subjects', () => {
         for (const m of svg.matchAll(/url\(#([^)]+)\)/g)) expect(svg).toContain(`id="${m[1]}"`);
         expect(cardArtSvg(def, variant)).toBe(svg);
       }
-      // no emoji subject left (the glyph may still appear in keyword after-images)
+      // no emoji left: the subject is drawn, and a phantom's after-images reuse the drawing
       expect(buildScene(def).subject.drawn).toBe(true);
+      expect(cardArtSvg(def), id).not.toContain('<text');
+      for (const m of cardArtSvg(def).matchAll(/<use href="#([^"]+)"/g)) expect(cardArtSvg(def)).toContain(`<g id="${m[1]}"`);
     }
   });
 
