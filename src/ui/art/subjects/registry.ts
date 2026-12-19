@@ -80,6 +80,14 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   shrine_gardener: 1,
   terrace_mason: 1,
   ti_pearlseeker_diver: 1,
+  ec_em_coalknuckle_brawler: 1,
+  ec_sh_dusk_debt_collector: 1,
+  ec_st_beadcounting_novice: 1,
+  ec_ti_foamborn_pilgrim: 1,
+  em_flameblade_duelist: 1,
+  em_pyre_dancer: 1,
+  pactbound_shadow: 1,
+  st_gatehouse_spearman: 1,
 };
 
 /**

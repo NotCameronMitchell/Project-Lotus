@@ -120,7 +120,6 @@ export const ALL_TARGETS: readonly string[] = [...new Set(Object.values(SUBJECT_
  */
 export const DEFERRED: readonly string[] = [
   'whirlpool_adept',
-  'pactbound_shadow',
   'lanternbearer_ghost',
   'hollow_reaper',
   'sparkcaller_imp',
@@ -132,19 +131,12 @@ export const DEFERRED: readonly string[] = [
   'sh_restless_revenant',
   'sh_pale_lantern_drinker',
   'sh_masquer_of_stolen_dreams',
-  'em_pyre_dancer',
   'em_ashcloak_zealot',
-  'em_flameblade_duelist',
   'st_pebblefist_initiate',
-  'st_gatehouse_spearman',
   'ec_ti_rainchant_disciple',
-  'ec_ti_foamborn_pilgrim',
-  'ec_sh_dusk_debt_collector',
   'ec_sh_gravemoor_troll',
   'ec_sh_countess_of_the_unlit_hall',
-  'ec_em_coalknuckle_brawler',
   'ec_em_cinderstep_adept',
   'ec_em_twinlance_outrider',
-  'ec_st_beadcounting_novice',
   'mu_gourdflame_specter',
 ];
