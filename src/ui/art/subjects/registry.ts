@@ -62,6 +62,16 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   sh_mournscarab: 1,
   shrinegate_golem: 1,
   ti_coralward_crab: 1,
+  // WP-13: modern objects and persons (7.2-3)
+  ec_mu_the_hungering_standard: 1,
+  ec_mu_wind_step_sandals: 1,
+  em_dawnflare_horn: 1,
+  st_helm_of_the_first_defender: 1,
+  ta_doorstone_of_welcome: 1,
+  ta_mourners_ledger: 1,
+  ta_wanderers_satchel: 1,
+  ta_warbanner_of_the_pyre: 1,
+  token_pebble: 1,
 };
 
 /**
