@@ -15,15 +15,26 @@ export interface LotusEmblemProps {
   size?: number;
   /** Soft breathing glow + float animation. */
   animate?: boolean;
+  /**
+   * The flower opens once as it appears (AF-15, the run won): each petal turns out from the
+   * closed bud to its place, outer petals last. Under calm motion it shows open at once.
+   */
+  opening?: boolean;
   class?: string;
 }
 
-export function LotusEmblem({ size = 160, animate = true, class: cls }: LotusEmblemProps) {
+/** One petal: rotated into place by the SVG attribute, or by CSS (`--a`) when it opens (AF-15). */
+function Petal({ d, angle, fill, edge, opening, order }: { d: string; angle: number; fill: string; edge?: Record<string, string | number>; opening: boolean; order: number }) {
+  if (!opening) return <path d={d} transform={angle ? `rotate(${angle} 256 344)` : undefined} fill={fill} {...edge} />;
+  return <path class="lotus-petal" d={d} fill={fill} style={{ '--a': `${angle}deg`, '--i': order }} {...edge} />;
+}
+
+export function LotusEmblem({ size = 160, animate = true, opening = false, class: cls }: LotusEmblemProps) {
   const id = useMemo(() => `lotus${++uidCounter}`, []);
   const edge = { stroke: '#2a0f3d', 'stroke-opacity': 0.35, 'stroke-width': 3 };
   return (
     <svg
-      class={`lotus-emblem ${animate ? 'is-animated' : ''} ${cls ?? ''}`}
+      class={`lotus-emblem ${animate ? 'is-animated' : ''} ${opening ? 'is-opening' : ''} ${cls ?? ''}`}
       width={size}
       height={size}
       viewBox="0 0 512 512"
@@ -57,12 +68,12 @@ export function LotusEmblem({ size = 160, animate = true, class: cls }: LotusEmb
       </defs>
       <circle class="lotus-halo" cx="256" cy="270" r="236" fill={`url(#${id}-halo)`} />
       <g class="lotus-flower">
-        <path d={BACK_PETAL} transform="rotate(-84 256 344)" fill={`url(#${id}-back)`} />
-        <path d={BACK_PETAL} transform="rotate(84 256 344)" fill={`url(#${id}-back)`} />
-        <path d={PETAL} transform="rotate(-60 256 344)" fill={`url(#${id}-outer)`} {...edge} />
-        <path d={PETAL} transform="rotate(60 256 344)" fill={`url(#${id}-outer)`} {...edge} />
-        <path d={PETAL} transform="rotate(-30 256 344)" fill={`url(#${id}-inner)`} {...edge} />
-        <path d={PETAL} transform="rotate(30 256 344)" fill={`url(#${id}-inner)`} {...edge} />
+        <Petal d={BACK_PETAL} angle={-84} fill={`url(#${id}-back)`} opening={opening} order={3} />
+        <Petal d={BACK_PETAL} angle={84} fill={`url(#${id}-back)`} opening={opening} order={3} />
+        <Petal d={PETAL} angle={-60} fill={`url(#${id}-outer)`} edge={edge} opening={opening} order={2} />
+        <Petal d={PETAL} angle={60} fill={`url(#${id}-outer)`} edge={edge} opening={opening} order={2} />
+        <Petal d={PETAL} angle={-30} fill={`url(#${id}-inner)`} edge={edge} opening={opening} order={1} />
+        <Petal d={PETAL} angle={30} fill={`url(#${id}-inner)`} edge={edge} opening={opening} order={1} />
         <path d={PETAL} fill={`url(#${id}-inner)`} {...edge} />
         <path d="M256 326 L256 176" stroke="#fff" stroke-opacity="0.4" stroke-width="4" stroke-linecap="round" />
         <circle cx="256" cy="336" r="15" fill="#ffe9a8" />

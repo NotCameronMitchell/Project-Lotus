@@ -71,6 +71,7 @@ import { useBoardMotion } from './motionDom';
 import { useAfterPaint } from './afterPaint';
 import { useIdleGlows } from './idle';
 import { bestPlay } from './tally';
+import { saveKeepsake } from '../screens/parts/keepsake';
 import {
   EMPTY_BLOCK_PLAN,
   EMPTY_SLEPT,
@@ -384,6 +385,14 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     const t = setTimeout(() => setShowOver(true), wait);
     return () => clearTimeout(t);
   }, [live.winner, gameOverAt]);
+
+  // AF-15: keep the duel's best play for the run end's keepsake.
+  useEffect(() => {
+    if (!live.winner) return;
+    const tally = getDuelTally(live);
+    const best = tally.partial ? null : bestPlay(tally);
+    if (best) saveKeepsake({ seed: run.seed, position: run.position, defId: best.defId });
+  }, [live.winner]);
 
   // FC-18: "While you slept" at your Dawn after an enemy turn you slept through.
   const lastLive = useRef(live);

@@ -1,15 +1,21 @@
 import { useState } from 'preact/hooks';
-import { MAX_THORN, THORN_RULES, UNLOCKS, availableDifficulties, petalMultiplier } from '../../run';
+import { MAX_THORN, THORN_RULES, UNLOCKS, availableDifficulties, enemyLife, petalMultiplier } from '../../run';
 import type { RunState } from '../../engine';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
-import { Icon, IconText } from '../components/icons';
+import { Glyph, Icon, IconText } from '../components/icons';
+import { ElementBadge } from '../components/ElementBadge';
 import { LotusEmblem } from '../components/LotusEmblem';
 import { ConfirmModal, Sheet } from '../components/Sheet';
 import { PetalCount } from '../components/TopBar';
 import { APP_VERSION } from '../components/version';
+import { elementClasses } from '../components/elements';
+import { lookupOpponent } from './parts/GauntletPath';
+import { HomePond } from './parts/HomePond';
+import { TIER_INFO } from './parts/deckInfo';
 import { canGrowCount } from './parts/growth';
 import { metaMoment } from './parts/moments';
+import { defaultThorn, loadLastThorn, saveLastThorn, thornName } from './parts/thornMemory';
 
 const STAGE_LABEL: Record<RunState['stage'], string> = {
   draft: 'Sowing',
@@ -36,6 +42,47 @@ function thornSummary(level: number): string {
   return `${THORN_RULES[level] ?? ''} +${bonus}% petals.`;
 }
 
+/** Whether the run stands on the Moonpath with a foe ahead (the band shows that foe). */
+const onPath = (run: RunState | null): run is RunState =>
+  !!run && (run.stage === 'ladder' || run.stage === 'duel' || run.stage === 'reward') && run.position < run.gauntlet.length;
+
+/**
+ * The band under the title (AF-17): the next foe's card while a run is on the Moonpath. A tap
+ * goes back to the run, like Continue run.
+ */
+function NextFoe({ run }: { run: RunState }) {
+  const slot = run.gauntlet[run.position];
+  const foe = slot ? lookupOpponent(slot.opponentId) : undefined;
+  if (!slot || !foe) return null;
+  const tier = TIER_INFO[slot.tier];
+  return (
+    <button type="button" class={`home-foe tier-${slot.tier}`} data-testid="home-foe" onClick={() => actions.continueRun()} aria-label={`Next foe: ${foe.name}. Continue run`}>
+      <span class={`home-foe-portrait ${elementClasses(foe.elements)}`} aria-hidden="true">
+        <span class="home-foe-glyph">{foe.glyph}</span>
+      </span>
+      <span class="home-foe-body">
+        <span class="home-foe-kicker">
+          Next · duel {run.position + 1} of {run.gauntlet.length}
+          {slot.tier !== 'normal' && (
+            <span class={`badge path-tier tier-${slot.tier}`}>
+              <Glyph g={tier.icon} /> {tier.label}
+            </span>
+          )}
+        </span>
+        <span class="home-foe-name">{foe.name}</span>
+        <span class="home-foe-meta">
+          <span class="home-foe-life">
+            <Icon name="life" class="tint" /> {enemyLife(foe, run.difficulty)}
+          </span>
+          {foe.elements.map((e) => (
+            <ElementBadge key={e} element={e} size="sm" />
+          ))}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 /** Title screen: continue / new run (with Thorn picker), Lotus Tree, Herbarium, Settings, stats. */
 export function HomeScreen() {
   const meta = useStore((s) => s.meta);
@@ -45,6 +92,14 @@ export function HomeScreen() {
   const [pickDifficulty, setPickDifficulty] = useState(false);
 
   const difficulties = availableDifficulties(meta);
+  // FC-24: the picker starts on the last Thorn (while it is still open).
+  const [lastThorn, setLastThorn] = useState(() => loadLastThorn());
+  const preferred = defaultThorn(lastThorn, difficulties);
+  const startAt = (d: number) => {
+    saveLastThorn(d);
+    setLastThorn(d);
+    actions.newRun(d);
+  };
 
   const beginNewRun = () => {
     if (difficulties.length > 1) setPickDifficulty(true);
@@ -60,20 +115,31 @@ export function HomeScreen() {
   // FC-17: how many Lotus Tree upgrades the banked petals can buy now.
   const canGrow = canGrowCount(meta);
 
+  const band = onPath(run) ? run : null;
+
   return (
-    <div class="screen home" data-testid="home-screen">
+    <div class={`screen home${band ? ' has-band' : ''}`} data-testid="home-screen">
       <div class="home-head">
         <span class="tiny faint">v{APP_VERSION}</span>
         <PetalCount value={meta.petals} />
       </div>
 
       <div class="home-hero">
-        <div class="home-emblem">
-          <LotusEmblem size={176} />
+        <div class="home-emblem-wrap">
+          <HomePond />
+          <div class="home-emblem">
+            <LotusEmblem size={176} />
+          </div>
         </div>
         <h1 class="home-title">Project Lotus</h1>
         <p class="home-tagline">A spirit-garden card duel</p>
       </div>
+
+      {band && (
+        <div class="home-band">
+          <NextFoe run={band} />
+        </div>
+      )}
 
       {summary && (
         <div class={`panel panel-tight home-summary anim-card-pop ${summary.won ? 'panel-glow' : ''}`}>
@@ -110,7 +176,13 @@ export function HomeScreen() {
           size="lg"
           block
           icon="🌱"
-          sub={difficulties.length > 1 ? `Thorn 0–${difficulties[difficulties.length - 1]} available` : undefined}
+          sub={
+            difficulties.length > 1
+              ? lastThorn !== null
+                ? `${thornName(preferred)} · Thorn 0–${difficulties[difficulties.length - 1]} open`
+                : `Thorn 0–${difficulties[difficulties.length - 1]} available`
+              : undefined
+          }
           onClick={onNewRun}
           data-testid="new-run"
         >
@@ -167,7 +239,26 @@ export function HomeScreen() {
         }}
       />
 
-      <Sheet open={pickDifficulty} onClose={() => setPickDifficulty(false)} title="Choose your Thorn">
+      <Sheet
+        open={pickDifficulty}
+        onClose={() => setPickDifficulty(false)}
+        title="Choose your Thorn"
+        footer={
+          <Button
+            variant="primary"
+            block
+            sub={lastThorn !== null ? 'As last time' : undefined}
+            onClick={() => {
+              metaMoment('thorn.pick');
+              setPickDifficulty(false);
+              startAt(preferred);
+            }}
+            data-testid="difficulty-start"
+          >
+            Begin · {thornName(preferred)}
+          </Button>
+        }
+      >
         <p class="small muted" style={{ marginBottom: '10px' }}>
           Each Thorn level stacks with the ones before it.
         </p>
@@ -175,17 +266,21 @@ export function HomeScreen() {
           <button
             type="button"
             key={d}
-            class={`difficulty-option ${d > 0 ? 'is-thorn' : ''}`}
+            class={`difficulty-option ${d > 0 ? 'is-thorn' : ''} ${d === preferred ? 'is-default' : ''}`}
             data-testid={`difficulty-${d}`}
+            aria-current={d === preferred ? 'true' : undefined}
             onClick={() => {
               metaMoment('thorn.pick');
               setPickDifficulty(false);
-              actions.newRun(d);
+              startAt(d);
             }}
           >
             <span class="difficulty-level">{d === 0 ? <Icon name="sprout" class="tint" /> : d}</span>
             <span class="grow">
-              <span class="list-item-title">{d === 0 ? 'Gentle garden' : `Thorn ${d}`}</span>
+              <span class="list-item-title">
+                {thornName(d)}
+                {d === lastThorn && <span class="badge difficulty-last">Last time</span>}
+              </span>
               <span class="list-item-sub" style={{ display: 'block' }}>
                 {thornSummary(d)}
               </span>

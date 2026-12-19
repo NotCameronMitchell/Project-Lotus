@@ -16,6 +16,7 @@ import { TopBar } from '../components/TopBar';
 import { Segmented } from './parts/Segmented';
 import { useElementWidth } from './parts/useSize';
 import { unlockDef } from './parts/deckInfo';
+import { lockLine } from './parts/milestones';
 import {
   activeFilterCount,
   cardMatches,
@@ -42,6 +43,8 @@ const GRID_GAP = 8;
 /** Narrowest card we accept before dropping from three columns to two (keeps card text legible). */
 const MIN_CARD_W = 110;
 const MAX_CARD_W = 150;
+/** A desktop's wide Herbarium shows up to this many columns (LR-18). */
+const MAX_COLS = 6;
 
 const isUnlocked = (meta: MetaState, unlock: string | undefined): boolean =>
   unlock === undefined || (meta.unlocks as readonly string[]).includes(unlock);
@@ -94,11 +97,19 @@ const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef
       {near ? (
         <CardFace card={def} size="md" width={width} compact onClick={open} onLongPress={open}>
           {locked && (
-            <span class="codex-lock" aria-label={`Locked: ${u?.name ?? ''}`}>
-              <span class="codex-lock-icon">
-                <Icon name="lock" />
+            // LR-20: a silhouette that keeps the name, the element and the unlock condition.
+            <span class="codex-lock" data-testid="codex-lock" role="img" aria-label={`Locked. ${u?.condition ?? ''}`}>
+              <span class="codex-lock-top" aria-hidden="true">
+                <span class="codex-lock-icon">
+                  <Icon name="lock" />
+                </span>
+                {def.elements.map((e) => (
+                  <ElementBadge key={e} element={e} size="sm" />
+                ))}
               </span>
-              <span class="codex-lock-name">{u?.name ?? 'Locked'}</span>
+              <span class="codex-lock-cond" data-testid="codex-lock-cond" aria-hidden="true">
+                {def.unlock ? lockLine(def.unlock) : 'Locked'}
+              </span>
             </span>
           )}
         </CardFace>
@@ -267,7 +278,8 @@ const ROW_GAP = 10;
 function CardsTab({ meta, filters }: { meta: MetaState; filters: CodexFilters }) {
   const [ref, width] = useElementWidth<HTMLDivElement>();
   // Three cards per row when they stay legible, otherwise two; measured so it never wraps.
-  const cols = width > 0 && Math.floor((width - 2 * GRID_GAP) / 3) < MIN_CARD_W ? 2 : 3;
+  // 3 columns on a phone (2 when narrow); up to 6 on a desktop's wider Herbarium (LR-18).
+  const cols = Math.max(2, Math.min(MAX_COLS, Math.floor((width + GRID_GAP) / (MIN_CARD_W + GRID_GAP))));
   const cardW = width > 0 ? Math.min(MAX_CARD_W, Math.floor((width - (cols - 1) * GRID_GAP) / cols)) : 0;
   const unlocked = (c: CardDef) => isUnlocked(meta, c.unlock);
   const shown = useMemo(() => ALL_CARDS.filter((c) => cardMatches(c, filters, unlocked(c))), [filters, meta]);

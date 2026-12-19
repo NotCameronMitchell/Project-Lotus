@@ -88,9 +88,20 @@ export function applyFeelSettings(settings: Settings, prefersReduced: boolean, r
 let installed = false;
 
 /**
+ * `page-hidden` on the document root while the page is hidden: CSS pauses the ambient loops
+ * with it (AF-17; `animation-play-state: paused`).
+ */
+export function syncPageHidden(doc: Pick<Document, 'visibilityState' | 'documentElement'> | undefined): boolean {
+  const hidden = doc?.visibilityState === 'hidden';
+  doc?.documentElement?.classList.toggle('page-hidden', hidden);
+  return hidden;
+}
+
+/**
  * App-wide listeners: the audio unlock (and resume after an interruption) on
  * every `pointerup`/`click`, and the user-activation mark that lets Android
- * vibrate. Capture phase and passive, so no app handler can block them.
+ * vibrate. Capture phase and passive, so no app handler can block them. Also the
+ * `page-hidden` root class (syncPageHidden).
  */
 export function installFeelListeners(
   target: Window | undefined = typeof window === 'undefined' ? undefined : window,
@@ -106,10 +117,16 @@ export function installFeelListeners(
   target.addEventListener('pointerup', onGesture, opts);
   target.addEventListener('click', onGesture, opts);
   target.addEventListener('keydown', onDown, opts);
+  // Ambient loops (Home's pond, the emblem) pause while the page is hidden (AF-17).
+  const doc = target.document as Document | undefined;
+  const onVisibility = () => syncPageHidden(doc);
+  doc?.addEventListener('visibilitychange', onVisibility);
+  onVisibility();
   return () => {
     installed = false;
     target.removeEventListener('pointerup', onGesture, opts);
     target.removeEventListener('click', onGesture, opts);
     target.removeEventListener('keydown', onDown, opts);
+    doc?.removeEventListener('visibilitychange', onVisibility);
   };
 }

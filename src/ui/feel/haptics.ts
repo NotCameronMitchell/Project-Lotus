@@ -62,6 +62,10 @@ export const HAPTIC_MAP = {
   'duel.lose': 'heavy',
   'draft.take': 'medium',
   unlock: 'success',
+  /** A Lotus Tree upgrade grows (AF-16: a chord and a haptic). */
+  'tree.grow': 'success',
+  /** Low life (AF-14): a heartbeat's double pulse when your life first drops to 5 or less. */
+  'life.low': 'warning',
   /** Round 2: order-sheet row pick-up and drop. */
   'order.pick': 'light',
   'order.drop': 'light',

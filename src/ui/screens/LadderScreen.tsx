@@ -13,8 +13,18 @@ import { ShrineWarning } from './parts/AttunementPanel';
 import { GauntletPath, lookupOpponent } from './parts/GauntletPath';
 import { TIER_INFO, plural } from './parts/deckInfo';
 import { loadPlantedSeed, savePlantedSeed, showPlanted } from './parts/deckStrip';
+import { nearMilestones } from './parts/milestones';
 import { Planted } from './parts/Planted';
 import './screens.css';
+
+/** Who goes first (LR-21): a rising sun on the side that starts, a moon on the other. */
+function TurnToken({ first }: { first: boolean }) {
+  return (
+    <span class={`turn-token ${first ? 'is-first' : 'is-second'}`} data-first={first ? 'true' : 'false'}>
+      <Icon name={first ? 'sunrise' : 'moon'} class="tint" /> {first ? 'Goes first' : 'Second'}
+    </span>
+  );
+}
 
 function OpponentCard({
   opponent,
@@ -65,24 +75,51 @@ function OpponentCard({
         <h2 class="foe-name">{opponent.name}</h2>
         <div class="foe-title small muted">{opponent.title}</div>
         <div class="row wrap gap-sm foe-stats">
-          <span class="foe-life" title="Their starting life">
-            <Icon name="life" class="tint" /> {life}
-            {bonus > 0 && <span class="tiny bad"> (+{bonus} Thorn)</span>}
-            {relicDelta !== 0 && (
-              <span class={`tiny ${relicDelta < 0 ? 'good' : 'bad'}`}>
-                {' '}
-                ({relicDelta > 0 ? '+' : '−'}
-                {Math.abs(relicDelta)} relics)
-              </span>
-            )}
-          </span>
-          <span class="foe-life foe-life-you tiny" title="Your starting life" data-testid="your-start-life">
-            You <Icon name="life" class="tint" /> {lives.player}
-          </span>
           {opponent.elements.map((e) => (
             <ElementBadge key={e} element={e} size="sm" showName />
           ))}
-          <span class="tiny faint">{opponent.goesFirst ? 'Goes first' : 'You go first'}</span>
+        </div>
+      </div>
+      {/* LR-21: a versus row, the foe against your lotus, life under each and a sun on whoever goes first. */}
+      <div class="versus" data-testid={preview ? undefined : 'versus-row'}>
+        <div class="versus-side is-foe">
+          <span class="versus-who">
+            <span class="versus-glyph" aria-hidden="true">
+              {opponent.glyph}
+            </span>
+            <span class="versus-name">{opponent.name}</span>
+          </span>
+          <span class="versus-life" title="Their starting life">
+            <Icon name="life" class="tint" /> {life}
+          </span>
+          {(bonus > 0 || relicDelta !== 0) && (
+            <span class="versus-note tiny">
+              {bonus > 0 && <span class="bad">+{bonus} Thorn</span>}
+              {bonus > 0 && relicDelta !== 0 && ' · '}
+              {relicDelta !== 0 && (
+                <span class={relicDelta < 0 ? 'good' : 'bad'}>
+                  {relicDelta > 0 ? '+' : '−'}
+                  {Math.abs(relicDelta)} relics
+                </span>
+              )}
+            </span>
+          )}
+          <TurnToken first={!!opponent.goesFirst} />
+        </div>
+        <span class="versus-vs" aria-hidden="true">
+          vs
+        </span>
+        <div class="versus-side is-you">
+          <span class="versus-who">
+            <span class="versus-glyph" aria-hidden="true">
+              <Icon name="lotus" class="tint" />
+            </span>
+            <span class="versus-name">Your lotus</span>
+          </span>
+          <span class="versus-life" title="Your starting life" data-testid={preview ? undefined : 'your-start-life'}>
+            <Icon name="life" class="tint" /> {lives.player}
+          </span>
+          <TurnToken first={!opponent.goesFirst} />
         </div>
       </div>
       {passives.length > 0 && (
@@ -103,6 +140,7 @@ function OpponentCard({
 /** The gauntlet: next opponent, run status, the 8-duel path, Begin duel. */
 export function LadderScreen() {
   const run = useStore((s) => s.run);
+  const meta = useStore((s) => s.meta);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
   const [plantedSeen, setPlantedSeen] = useState(() => loadPlantedSeed());
@@ -142,6 +180,20 @@ export function LadderScreen() {
         ) : (
           <div class="panel small muted">No opponent found for this duel.</div>
         )}
+
+        {/* FC-23: the nearest milestones this run can still reach. */}
+        {(() => {
+          const near = nearMilestones(meta, run);
+          return near.length > 0 ? (
+            <div class="milestone-chips" aria-label="Milestones in reach">
+              {near.map((m) => (
+                <span key={m.id} class={`milestone-chip${m.wins === 1 ? ' is-near' : ''}`} data-testid="milestone-chip" data-unlock={m.id}>
+                  <Icon name="unlock" class="tint" /> {m.text}
+                </span>
+              ))}
+            </div>
+          ) : null;
+        })()}
 
         <section class="run-status" aria-label="Run status">
           <div class="status-grid">
