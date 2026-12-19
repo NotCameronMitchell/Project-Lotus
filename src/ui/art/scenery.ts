@@ -759,7 +759,7 @@ export function basalt(s: Svg, rng: Rng, x: number, y: number, n: number, color:
     tops += `M${f(cx - 4.5)},${f(y - h)}l2.5,-2.5h4l2.5,2.5Z`;
   }
   s.add(`<path d="${d}" fill="${color}"/><path d="${tops}" fill="${tone(color, 0.25)}"/>`);
-  s.add(`<path d="${d}" fill="none" stroke="#000" stroke-width=".8" opacity=".35"/>`);
+  s.add(`<path d="${d}" fill="none" stroke="${tone(color, -0.6)}" stroke-width=".8" opacity=".45"/>`);
 }
 
 export function rocks(s: Svg, rng: Rng, x: number, y: number, n: number, color: string): void {

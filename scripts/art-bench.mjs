@@ -23,9 +23,16 @@
  *    1 (a sample of cards) and 2 there and reports them, without a budget: WebKit
  *    has no Apple font in this sandbox, so it checks the pipeline, not the look.
  *    If WebKit is not installed, the check is skipped and says so.
+ * 4. Slow chunk (WP-13, 7.2: "the integration-pass emoji shows until it arrives").
+ *    Opens `?gallery=md&ids=…` (drawn subjects, a mythic and a rite) with the
+ *    art-subjects chunk held back by `ART_BENCH_HOLD_MS`. While it is held, every
+ *    art window must show the live SVG with its emoji (no raster of the stand-in,
+ *    nothing blank). Once it arrives, every art window must change, and the drawn
+ *    subjects' SVG must have no emoji left.
  *
  * Env: ART_BENCH_REPS=2, ART_BENCH_CPU=1 (CPU throttle rate for the timing),
  * ART_BENCH_EL=ember (the element of the cache pass), ART_BENCH_WEBKIT=0 (skip 3),
+ * ART_BENCH_HOLD_MS=3000 (how long 4 holds the chunk back),
  * ART_BENCH_OUT=<file> (write the report as JSON).
  */
 import { spawn } from 'node:child_process';
@@ -45,6 +52,9 @@ const REPS = Math.max(1, Number(process.env.ART_BENCH_REPS ?? 2));
 const CPU = Math.max(1, Number(process.env.ART_BENCH_CPU ?? 1));
 const CACHE_EL = process.env.ART_BENCH_EL ?? 'ember';
 const WEBKIT = process.env.ART_BENCH_WEBKIT !== '0';
+const HOLD_MS = Math.max(500, Number(process.env.ART_BENCH_HOLD_MS ?? 3000));
+/** Part 4's cards: drawn spirits, a mythic talisman, a Spur and a rite (motif only). */
+const SLOW_IDS = ['sh_hushwing_owl', 'pr_gardenmother_peacock', 'pr_everspring_peach', 'bd_the_wick_trimmer', 'pr_second_moonrise', 'ec_bl_grandmother_neverfell'];
 const VIEWPORT = { width: 390, height: 844 };
 
 const require = createRequire(import.meta.url);
@@ -238,6 +248,74 @@ async function timingPass(browserType, base, errors, label, opts) {
   }
 }
 
+/** What every art window of the md gallery shows now: its state and, for an SVG, whether it has emoji text. */
+function artWindows(page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('.gallery-cell')].map((cell) => {
+      const img = cell.querySelector('img.card-art-img');
+      const src = img?.getAttribute('src') ?? '';
+      const svg = src.startsWith('data:image/svg+xml') ? decodeURIComponent(src.slice(src.indexOf(',') + 1)) : '';
+      return { id: cell.getAttribute('data-card-id') ?? '', state: img?.getAttribute('data-art') ?? 'none', src, emoji: svg.includes('<text') };
+    }),
+  );
+}
+
+/**
+ * The art-subjects chunk held back: the emoji stand-in shows meanwhile (as SVG, never
+ * rasterized), then every window changes to the drawn subject or the rite's motif.
+ */
+async function slowChunkPass(base, errors, drawnIds) {
+  const browser = await playwright.chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2, serviceWorkers: 'block' });
+    let held = 0;
+    let release;
+    const gate = new Promise((r) => (release = r));
+    await context.route(/\/assets\/art-subjects-[^/]*\.js$/, async (route) => {
+      held += 1;
+      await gate;
+      await route.continue();
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(`slow chunk: ${e.message}`));
+    page.on('console', (m) => m.type() === 'error' && errors.push(`slow chunk: ${m.text()}`));
+    const url = `${base}/?gallery=md&ids=${SLOW_IDS.join(',')}`;
+    const t0 = Date.now();
+    await page.goto(url);
+    await page.waitForSelector('.gallery-cell img.card-art-img', { timeout: 30_000 });
+    // every window answered (no 'wait'), still before the chunk
+    await page.waitForFunction(() => [...document.querySelectorAll('img.card-art-img')].every((i) => i.getAttribute('data-art') !== 'wait'), null, { timeout: 10_000 });
+    const before = await artWindows(page);
+    const heldFor = Date.now() - t0;
+    const waitMore = Math.max(0, HOLD_MS - heldFor);
+    if (waitMore) await page.waitForTimeout(waitMore);
+    const still = await artWindows(page);
+    release();
+    // every window changes once the chunk is in
+    const srcs = Object.fromEntries(before.map((w) => [w.id, w.src]));
+    await page.waitForFunction(
+      (old) => [...document.querySelectorAll('.gallery-cell')].every((c) => {
+        const img = c.querySelector('img.card-art-img');
+        const s = img?.getAttribute('src') ?? '';
+        return !!s && s !== old[c.getAttribute('data-card-id') ?? ''] && img?.getAttribute('data-art') !== 'wait';
+      }),
+      srcs,
+      { timeout: 30_000 },
+    );
+    const after = await artWindows(page);
+    const drawnSvg = await page.evaluate(
+      (ids) => ids.map((id) => {
+        const u = window.__galleryArt.url(id, 'full');
+        return { id, emoji: decodeURIComponent(u.slice(u.indexOf(',') + 1)).includes('<text') };
+      }),
+      SLOW_IDS.filter((id) => drawnIds.includes(id)),
+    );
+    return { url, held, holdMs: HOLD_MS, before, still, after, drawnSvg };
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) {
     console.error('[art-bench] dist/ is missing: run `npm run build` first.');
@@ -302,6 +380,18 @@ async function main() {
         if (wc.first.raster === 0) failures.push('WebKit: the raster path made no rasters');
       }
     }
+
+    // 4. the chunk held back: the emoji shows until it arrives
+    const slow = await slowChunkPass(base, errors, drawnIds);
+    report.slowChunk = { url: slow.url, held: slow.held, holdMs: slow.holdMs, before: slow.before.map(({ src, ...w }) => w), after: slow.after.map(({ src, ...w }) => w), drawnSvg: slow.drawnSvg };
+    const showing = (ws) => ws.filter((w) => w.state === 'svg' && w.emoji).length;
+    log(`slow chunk (${slow.url.replace(base, '')}, held ${slow.holdMs} ms): while held ${showing(slow.before)}/${slow.before.length} show the emoji (after ${slow.holdMs} ms: ${showing(slow.still)}); once in, ${slow.after.length} changed, ${slow.after.filter((w) => w.state === 'raster').length} rasters`);
+    if (slow.held === 0) failures.push('slow chunk: the art-subjects chunk was never requested');
+    if (slow.before.length !== SLOW_IDS.length) failures.push(`slow chunk: ${slow.before.length} art windows for ${SLOW_IDS.length} cards`);
+    for (const w of [...slow.before, ...slow.still]) {
+      if (w.state !== 'svg' || !w.emoji) failures.push(`slow chunk: ${w.id} shows ${w.state}${w.state === 'svg' ? ' without its emoji' : ''} while the chunk loads`);
+    }
+    for (const d of slow.drawnSvg) if (d.emoji) failures.push(`slow chunk: ${d.id} still has an emoji after the chunk came`);
   } catch (err) {
     failures.push(`bench crashed: ${err.stack ?? err}`);
     const out = preview.output();
@@ -317,7 +407,7 @@ async function main() {
     console.error(`[art-bench] FAILED:\n  - ${failures.join('\n  - ')}`);
     process.exit(1);
   }
-  log(`OK: md ≤ ${BUDGET.md} ms, lg ≤ ${BUDGET.lg} ms, the cache hits after the first paint.`);
+  log(`OK: md ≤ ${BUDGET.md} ms, lg ≤ ${BUDGET.lg} ms, the cache hits after the first paint, the emoji shows until the chunk comes.`);
 }
 
 main().catch((err) => {

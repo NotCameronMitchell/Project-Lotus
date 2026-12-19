@@ -4,13 +4,14 @@ import { cardArtSvg, clearCardArtCache } from '../CardArt';
 import { CAPS } from '../integration';
 import { buildScene } from '../scene';
 import * as CHUNK from './art-subjects';
+import { ALL_TARGETS, DEFERRED, SUBJECT_TARGETS } from './targets';
 import { SUBJECT_VERSIONS, hasDrawnSubject, loadSubjects, loadedSubject, onSubjectsLoaded, setSubjectChunk, subjectsLoaded } from './registry';
 
 const byId = new Map(CARDS.map((c) => [c.id, c]));
 const ids = Object.keys(SUBJECT_VERSIONS);
 
 function useChunk(): void {
-  setSubjectChunk({ SUBJECTS: CHUNK.SUBJECTS, makeKit: CHUNK.makeKit });
+  setSubjectChunk({ SUBJECTS: CHUNK.SUBJECTS, MOTIFS: CHUNK.MOTIFS, makeKit: CHUNK.makeKit });
   clearCardArtCache();
 }
 
@@ -52,6 +53,27 @@ describe('subject registry', () => {
   });
 });
 
+describe('subject targets (7.2 step 3)', () => {
+  it('name real cards, and the mythic list is every mythic', () => {
+    for (const id of ALL_TARGETS) expect(byId.has(id), id).toBe(true);
+    const mythics = CARDS.filter((c) => c.rarity === 'mythic').map((c) => c.id);
+    expect([...SUBJECT_TARGETS.mythic].sort()).toEqual(mythics.sort());
+  });
+
+  it('are drawn, except the ones the time-box deferred (listed by name)', () => {
+    const missing = ALL_TARGETS.filter((id) => !hasDrawnSubject(id));
+    expect(missing.sort()).toEqual([...DEFERRED].sort());
+  });
+
+  it('never leave a mythic on its emoji once the chunk is in', () => {
+    useChunk();
+    for (const id of SUBJECT_TARGETS.mythic) {
+      expect(DEFERRED).not.toContain(id);
+      expect(buildScene(byId.get(id)!).subject.drawn, id).toBe(true);
+    }
+  });
+});
+
 describe('drawn subjects', () => {
   beforeEach(useChunk);
 
@@ -65,8 +87,10 @@ describe('drawn subjects', () => {
         for (const m of svg.matchAll(/url\(#([^)]+)\)/g)) expect(svg).toContain(`id="${m[1]}"`);
         expect(cardArtSvg(def, variant)).toBe(svg);
       }
-      // no emoji subject left (the glyph may still appear in keyword after-images)
+      // no emoji left: the subject is drawn, and a phantom's after-images reuse the drawing
       expect(buildScene(def).subject.drawn).toBe(true);
+      expect(cardArtSvg(def), id).not.toContain('<text');
+      for (const m of cardArtSvg(def).matchAll(/<use href="#([^"]+)"/g)) expect(cardArtSvg(def)).toContain(`<g id="${m[1]}"`);
     }
   });
 

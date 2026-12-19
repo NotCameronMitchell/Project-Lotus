@@ -61,22 +61,62 @@ scene's, so drawn and emoji cards sit side by side in a hand.
 | `trim(d)`, `beads(...)`, `polyline(pts)` | trims, studs, scale rows |
 | `glowDisc(x, y, r)`, `blur(sd)` | glows (sparingly) |
 | `k.ink`, `k.light`, `k.glow`, `k.meta` | the scene's colours, the element and how dark the scene is |
+| `head(x, y, r, skin, face)`, `face(x, y, r, face)` | a head in `SKIN` tones with a face: eyes `closed`, `smile`, `open`, `glow` or `none`; mouth `smile`, `open`, `flat`, `grin` or `none` |
+| `robe(top, sw, hw, fill, opts)`, `waveHem(...)` | a robe or body from the shoulders to the hem, with its own keyline, core shadow and rim; `wave` for a ragged hem |
+| `limb(pts, w0, w1, fill, hand?)` | a sleeve, arm or leg along points, tapering, with a hand of `hand` tones |
+| `dotEye(x, y, r)` | a small almond eye for animals and masks |
+
+### Figures
+
+The WP-13 people share one build so a hand of them reads as one cast:
+
+- the head sits **left of centre** (x about -2 to -4) and at or below `HEAD_LINE`,
+  so the md cost pips never sit on a face (carry from P8);
+- the far arm and anything held on the shade side are drawn **before** the head,
+  the near arm and held things on the light side **after** it;
+- one held object tells the card (a ladle, an abacus, a lantern, a contract), and
+  it reaches out to the light side where it can, so it reads at sm.
 
 ## Adding a subject
 
 1. Write `drawn/<card_id>.ts` exporting `subject: SubjectDef` (see the six
-   spike subjects for the pattern). The `id` is the card id.
-2. Import it in `art-subjects.ts` and add it to `LIST`.
-3. Add the id to `SUBJECT_VERSIONS` in `registry.ts` with version 1.
-4. Run `npm test` (`subjects.test.ts` checks the registry, the chunk, the frame
-   cap and the sm crop), then review it in `?gallery=art&strip&ids=<card_id>`
-   at sm, md and lg.
-5. **Changing a drawing later:** bump its version in both places. The version
-   is part of the raster cache key, so players see the new drawing at once.
+   spike subjects for the pattern). The `id` is the card id. `art-subjects.ts`
+   collects every file in `drawn/` (`import.meta.glob`), so there is no list to edit.
+2. Add the id to `SUBJECT_VERSIONS` in `registry.ts` with version 1. The main
+   chunk reads only this map, so it knows which cards wait for the chunk.
+3. Run `npm test` (`subjects.test.ts` checks the registry, the chunk, the frame
+   cap, the sm crop, no emoji left, and that `targets.ts` has no target without a
+   drawing outside `DEFERRED`), then review it in
+   `?gallery=art&strip&ids=<card_id>` at sm, md and lg.
+4. **Changing a drawing later:** bump its version in the file and in
+   `SUBJECT_VERSIONS`. The version is part of the raster cache key, so players
+   see the new drawing at once. A change to the scene code that changes the look
+   bumps `ART_VERSION` in `raster.ts` instead.
+
+Keyword effects that copy the subject (a phantom's after-images) reuse the
+drawing with `<use>`, so they cost no extra markup.
+
+## Type grammar (AU-05)
+
+The card types no longer share one pedestal:
+
+- **Spirits** stand in their scene (the subjects above).
+- **Rites are an action moment.** Each rite gets one of 15 motifs, by its first
+  effect (`motifs/kind.ts`; Nip included), drawn on the sigil circle around the
+  rite's subject (`motifs/motifs.ts`, lazy chunk, `MOTIF_VERSION`). No filters in
+  motifs. `heal` has a drawing but no rite uses it yet: heal only ever comes
+  second on a rite.
+- **Talismans are a still life**: the object on a low lacquered table with an
+  element runner, a slanted light shaft and two small companions by element
+  (`stillLife` in `scene.ts`, main chunk).
+- **Shrines are a vista**: a flagstone approach between two stone lanterns up to
+  the shrine, and the shrine's **sigil** (`../sigils.ts`, main chunk) in place of
+  the orb emoji: a metal medallion carrying the element's icon from the icon set;
+  dual shrines show two, colourless shrines the energy mark.
 
 ## Budgets
 
-- The `art-subjects` chunk: ≤ 250 KB gz for all ~75 subjects (about 1.5 KB gz
-  each; the six spike subjects with the kit are 9 KB gz).
+- The `art-subjects` chunk: ≤ 250 KB gz. With all 86 targets and the 15 motifs
+  it is about 50 KB gz (about 0.5 KB gz a subject).
 - One card's SVG with its drawing: under 48 KB (the test bound); aim for 20–35.
 - Raster time (`scripts/art-bench.mjs`): lg ≤ 15 ms and md ≤ 5 ms per card.

@@ -17,10 +17,11 @@ describe('procedural card art', () => {
     console.log(`[art] ${CARDS.length} cards in ${ms.toFixed(0)} ms, avg ${(avg / 1024).toFixed(1)} KB, max ${(max / 1024).toFixed(1)} KB`);
     // Generous bounds for slow CI machines; typical desktop numbers are far lower.
     // The integration pass (WP-11: grade, keyline, rim, cast shadow, front grass)
-    // adds about 1 KB per card over v0.3.0's 9.6 KB average and 14.4 KB max.
+    // adds about 1 KB per card over v0.3.0's 9.6 KB average and 14.4 KB max; the
+    // largest cards are now the dual shrines, with two sigils and their approach (AU-05).
     expect(ms).toBeLessThan(1500);
     expect(avg).toBeLessThan(11 * 1024);
-    expect(max).toBeLessThan(17 * 1024);
+    expect(max).toBeLessThan(18.5 * 1024);
 
     const again = cardArtSvg(CARDS[0]);
     clearCardArtCache();

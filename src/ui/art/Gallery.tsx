@@ -3,7 +3,7 @@
  * `?gallery` (card faces), `?gallery=art` (raw illustrations), `?gallery=sm`
  * or `?gallery=lg` (other card sizes). Filter with `&el=bloom`, `&type=rite`,
  * `&rarity=mythic`, `&q=text`, `&ids=a,b,c` (those cards, in that order) or
- * `&subjects` (cards with a drawn subject).
+ * `&subjects` (cards with a drawn subject) or `&motif=damage` (rites with that motif).
  *
  * `&strip` (plan 7.2) shows one row per card at sm, md and lg: card faces in the
  * face modes, bare art windows with `?gallery=art&strip`, each labelled with the
@@ -30,6 +30,7 @@ import { spiritHeft } from './integration';
 import { buildScene } from './scene';
 import type { SubjectInfo } from './scene';
 import { H, W } from './scenery';
+import { riteMotifKind } from './motifs/kind';
 import { SUBJECT_VERSIONS, hasDrawnSubject, loadSubjects, onSubjectsLoaded, subjectsLoaded } from './subjects/registry';
 
 type Mode = CardSize | 'art' | 'portrait';
@@ -266,7 +267,8 @@ function ArtWindow({ def, win, inline }: { def: CardDef; win: Window3; inline: b
 function subjectLabel(def: CardDef, info: SubjectInfo): string[] {
   const out = [`size ${info.size.toFixed(0)}`, `overflow ${(info.overflow * 100).toFixed(1)}%`];
   if (def.type === 'spirit') out.splice(1, 0, `heft ${spiritHeft(def).toFixed(2)}`);
-  out.push(info.drawn ? `drawn v${SUBJECT_VERSIONS[def.id]}` : hasDrawnSubject(def.id) ? 'drawn (loading)' : 'emoji');
+  out.push(info.drawn ? `drawn v${SUBJECT_VERSIONS[def.id]}` : hasDrawnSubject(def.id) ? 'drawn (loading)' : info.sigil ? 'sigil' : 'emoji');
+  if (def.type === 'rite') out.push(`motif ${riteMotifKind(def)}${info.motif ? '' : ' (loading)'}`);
   return out;
 }
 
@@ -324,6 +326,7 @@ export function Gallery() {
   const text = (q.get('q') ?? '').toLowerCase();
   const ids = (q.get('ids') ?? '').split(',').filter(Boolean);
   const subjectsOnly = q.has('subjects');
+  const motif = q.get('motif');
   const strip = q.has('strip');
   const inline = q.has('inline');
   const audit = q.has('audit');
@@ -338,6 +341,7 @@ export function Gallery() {
       (!type || c.type === type) &&
       (!rarity || c.rarity === rarity) &&
       (!subjectsOnly || hasDrawnSubject(c.id)) &&
+      (!motif || (c.type === 'rite' && riteMotifKind(c) === motif)) &&
       (!text || c.name.toLowerCase().includes(text) || c.id.includes(text)),
   );
   const art = mode === 'art' || mode === 'portrait';
