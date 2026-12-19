@@ -25,7 +25,8 @@
  * like a Handsown one at any size (AU-02); every Spur line renders as a cost chip (no raw
  * "Spur" line is left); no card face shows an emoji the icon set draws (AU-03); names stay
  * at 12 px or more on md and lg faces (11 px on compact faces, LR-12); a full-art picture
- * reaches its art window's bottom (LR-11). It also reports the art window's height range per
+ * reaches its art window's bottom (LR-11); a drawn spirit's head is never under the cost pips
+ * on md and lg faces (P9-ART-02). It also reports the art window's height range per
  * size (the art-window sizes WP-11 and WP-13 read) and how many faces took the full-art
  * frame (LR-11).
  *
@@ -198,6 +199,7 @@ async function auditFrames(page, size) {
       let chips = 0;
       let full = 0;
       let minName = Infinity;
+      let heads = 0;
       const art = [];
       for (const cell of document.querySelectorAll('.gallery-cell')) {
         const card = cell.querySelector('.card');
@@ -247,6 +249,24 @@ async function auditFrames(page, size) {
         }
         const win = card.querySelector('.card-art-full') ?? card.querySelector('.card-art');
         if (win && cw > 0) art.push(win.getBoundingClientRect().height / cw);
+        // P9-ART-02: a drawn spirit's head (its box, mapped through the cover-fit picture) is
+        // never under the cost pips, on md and lg faces.
+        const head = size !== 'sm' ? window.__galleryArt?.head(id) : null;
+        const img = card.querySelector('.card-art-full .card-art-img') ?? card.querySelector('.card-art .card-art-img');
+        const pips = [...card.querySelectorAll('.card-cost .pip')].map((p) => p.getBoundingClientRect());
+        if (head && img && pips.length) {
+          const e = img.getBoundingClientRect();
+          const [px, py] = getComputedStyle(img).objectPosition.split(' ').map((v) => (v.endsWith('%') ? parseFloat(v) / 100 : NaN));
+          if (Number.isFinite(px) && Number.isFinite(py) && e.width > 0) {
+            const k = Math.max(e.width / 320, e.height / 240);
+            const ox = e.left + (e.width - 320 * k) * px;
+            const oy = e.top + (e.height - 240 * k) * py;
+            const [x0, y0, x1, y1] = [ox + head[0] * k, oy + head[1] * k, ox + head[2] * k, oy + head[3] * k];
+            const [l, t, r, b] = [Math.min(...pips.map((p) => p.left)), Math.min(...pips.map((p) => p.top)), Math.max(...pips.map((p) => p.right)), Math.max(...pips.map((p) => p.bottom))];
+            heads++;
+            if (x1 > l && x0 < r && y1 > t && y0 < b) problems.push(`${id}: the head is under the cost pips (${Math.round(x1 - l)} px into the row)`);
+          }
+        }
       }
       for (const sig of sigs.windsown) {
         if (sigs.handsown.has(sig)) problems.push(`a Windsown frame looks like a Handsown one (${sig.slice(0, 80)})`);
@@ -257,7 +277,8 @@ async function auditFrames(page, size) {
       const summary =
         `frames: ${count.windsown} Windsown, ${count.handsown} Handsown; ${chips} Spur chips; ${full} full-art; ` +
         (art.length ? `art window ${pct(Math.min(...art))}–${pct(Math.max(...art))} of the card width` : 'no art window') +
-        (Number.isFinite(minName) ? `; smallest name ${minName} px` : '');
+        (Number.isFinite(minName) ? `; smallest name ${minName} px` : '') +
+        (size !== 'sm' ? `; ${heads} drawn heads clear of the pips` : '');
       return { problems, summary };
     },
     [size, ICON_EMOJI],
@@ -317,6 +338,8 @@ async function main() {
         const cut = report.overflow;
         log(`${where}: ${report.cards} cards, ${cut.length} cut (names ${report.counts.name}, type lines ${report.counts.type}, rules ${report.counts.text})`);
         for (const c of cut) failures.push(`${where}: ${c.id} (${c.parts.join(', ')})`);
+        // the head check needs the drawn subjects (the gallery loads them; wait for it here)
+        await page.evaluate(() => window.__galleryArt?.subjects());
         const frames = await auditFrames(page, size);
         log(`${where}: ${frames.summary}`);
         for (const p of frames.problems) failures.push(`${where}: ${p}`);

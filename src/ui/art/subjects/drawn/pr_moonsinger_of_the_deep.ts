@@ -3,9 +3,11 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'pr_moonsinger_of_the_deep',
-  version: 1,
+  version: 2,
   scale: 1.22,
   top: -42,
+  /** the head: the front of the body, from snout to brow; it stays clear of the md cost pips (P9-ART-02) */
+  head: [-50, -28, -18, 5],
   floats: true,
   draw(k) {
     let o = '';

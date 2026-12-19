@@ -42,6 +42,8 @@ export const subject: SubjectDef = {
   version: 1,
   scale: 1.08,
   top: -50,
+  /** the heads: the big and middle dolls' helmets and crests; they stay clear of the md cost pips (P9-ART-02) */
+  head: [-31, -61, 44, 12],
   draw(k) {
     let o = '';
     // the middle one peeks out on the right, the big one stands in the centre, the small one in front on the left

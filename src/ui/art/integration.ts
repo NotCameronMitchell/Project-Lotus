@@ -80,6 +80,25 @@ export const PIP_BAND = 50;
 /** The line a spirit's head stays under, by at most CAPS.overflow of its height (scene y). */
 export const HEAD_LINE = FRAME_TOP + PIP_BAND;
 
+/**
+ * The md cost-pip row in scene units (P9-ART-02), measured on 150 px full-art faces, the
+ * smallest md, where a 20 px disc is widest in scene units. The discs end at x 301 and sit
+ * 46 units apart. Their scene y moves with the window: from 60 (the standard window) down
+ * to 162 (an art-short window that grew). A drawn spirit's head stays `clear` units left
+ * of the row.
+ */
+export const MD_PIPS = { right: 301, step: 46, top: 60, bottom: 162, clear: 6 } as const;
+
+/** How many discs CostPips draws for a cost: the number, then one per element pip (a free card may show its 0). */
+export function pipCount(cost: CardDef['cost']): number {
+  return Math.max(1, (cost.generic > 0 ? 1 : 0) + cost.pips.length);
+}
+
+/** The md cost-pip row's box (x0, y0, x1, y1) in scene units, at its widest and over every window. */
+export function mdPipRow(def: CardDef): [number, number, number, number] {
+  return [MD_PIPS.right - MD_PIPS.step * pipCount(def.cost), MD_PIPS.top, MD_PIPS.right, MD_PIPS.bottom];
+}
+
 // ---------------------------------------------------------------------------
 // Subject size
 // ---------------------------------------------------------------------------

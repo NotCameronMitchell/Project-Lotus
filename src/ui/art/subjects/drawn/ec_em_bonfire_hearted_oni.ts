@@ -4,9 +4,11 @@ import { SKIN } from '../kit';
 
 export const subject: SubjectDef = {
   id: 'ec_em_bonfire_hearted_oni',
-  version: 1,
+  version: 2,
   scale: 1.1,
   top: -58,
+  /** the head, horns included; it stays clear of the md cost pips (P9-ART-02) */
+  head: [-14, -54, 10, -17],
   draw(k) {
     let o = '';
     const skin = k.tones(SKIN.oni, 0.15, 0, 0.85, 1);

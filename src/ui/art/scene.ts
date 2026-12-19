@@ -15,6 +15,7 @@ import {
   CAPS,
   EMOJI_FONT_STACK,
   HEAD_LINE,
+  MD_PIPS,
   ambientColor,
   castShadow,
   emojiPresentation,
@@ -26,6 +27,7 @@ import {
   glyphFilter,
   gradeStrength,
   lightDir,
+  mdPipRow,
   rimOpacity,
   subjectSize,
 } from './integration';
@@ -738,6 +740,48 @@ function drawnScale(subj: SubjectDef, size: number): number {
   return ((size * CAPS.emFactor) / 100) * (subj.scale ?? 1);
 }
 
+/** Which way a drawn subject faces at x: 1 as drawn (lit from the left), -1 mirrored (the light is on its right). */
+function facing(x: number, lightX: number): 1 | -1 {
+  return lightX > x + 8 ? -1 : 1;
+}
+
+type Box = [number, number, number, number];
+
+/** A drawn subject's head box (SubjectDef.head) in scene units, standing on `ground` at x at scale k. */
+function headBox(head: readonly [number, number, number, number], k: number, x: number, ground: number, lightX: number): Box {
+  const flip = facing(x, lightX);
+  const a = x + head[0] * k * flip;
+  const b = x + head[2] * k * flip;
+  return [Math.min(a, b), ground + (head[1] - 44) * k, Math.max(a, b), ground + (head[3] - 44) * k];
+}
+
+/** The most a spirit steps left to keep its head clear of the cost pips (scene units). */
+const PIP_STEP_MAX = 40;
+
+/**
+ * Keep a drawn spirit's head clear of the md cost pips (P9-ART-02). Returns the spirit's x
+ * and the scene's light x. A head that reaches under the pip row (MD_PIPS) steps left by the
+ * overlap. When facing the other way saves 8 units or more of that step, the light moves to
+ * the other side of the sky instead, so the spirit is still lit from the side it faces.
+ */
+function clearOfPips(def: CardDef, head: readonly [number, number, number, number], k: number, sx: number, ground: number, lightX: number): [number, number] {
+  const [x0, y0, , y1] = mdPipRow(def);
+  const limit = x0 - MD_PIPS.clear;
+  const place = (lx: number): number => {
+    let x = sx;
+    // a step left can turn the spirit (the light is then on its right), so settle again
+    for (let i = 0; i < 3; i++) {
+      const box = headBox(head, k, x, ground, lx);
+      if (box[3] < y0 || box[1] > y1 || box[2] <= limit) break;
+      x = Math.max(sx - PIP_STEP_MAX, x - (box[2] - limit));
+    }
+    return x;
+  };
+  const kept = place(lightX);
+  const turned = place(W - lightX);
+  return sx - turned <= sx - kept - 8 ? [turned, W - lightX] : [kept, lightX];
+}
+
 /**
  * A drawn subject (7.2 step 2) standing on `ground` at x: mirrored when the light is
  * on the right, with a cast shadow for spirits. Returns nothing; adds to the scene.
@@ -746,7 +790,7 @@ function drawSubject(c: Ctx, subj: SubjectDef, x: number, ground: number, size: 
   const chunk = subjectChunk();
   if (!chunk) return;
   const k = drawnScale(subj, size);
-  const flip = c.lightX > x + 8 ? -1 : 1;
+  const flip = facing(x, c.lightX);
   const body = subj.draw(chunk.makeKit(c.s, subjectMeta(c)));
   const group = `<g transform="translate(${f(x)} ${f(ground - 44 * k)}) scale(${f(Math.round(k * flip * 1000) / 1000)} ${f(Math.round(k * 1000) / 1000)})">${body}</g>`;
   const [lx] = lightDir(x, ground - 50 * k, c.lightX, c.lightY);
@@ -1559,6 +1603,8 @@ export interface SubjectInfo {
   sigil: boolean;
   /** share of the subject's height above the head line (HEAD_LINE; 7.4 caps it at 8%) */
   overflow: number;
+  /** a drawn spirit's head box (x0, y0, x1, y1) in scene units, when its drawing marks one (P9-ART-02) */
+  head?: [number, number, number, number];
 }
 
 export interface Scene {
@@ -1585,7 +1631,7 @@ export function buildScene(def: CardDef): Scene {
   const gy0 = horizon + sc.rr(rng, 14, 24);
   const groundY = sc.rr(rng, 196, 208);
   const floating = keywords.includes('drift') || biome.underwater === true;
-  const sx = W / 2 + sc.rr(rng, -14, 14);
+  let sx = W / 2 + sc.rr(rng, -14, 14);
   // A floating spirit hovers (the same draws as v0.3.0, so the scenery stays where it was).
   const lift = floating ? sc.rr(rng, 14, 22) : 0;
   const drawn = loadedSubject(def.id);
@@ -1609,8 +1655,10 @@ export function buildScene(def: CardDef): Scene {
   }
   let cy = groundY - size * 0.44 - lift;
   if (def.type === 'rite') cy = groundY - size * 0.95;
-  const lightX = sc.rr(rng, 30, 290);
+  let lightX = sc.rr(rng, 30, 290);
   const lightY = sc.rr(rng, 26, horizon - 40);
+  // a drawn spirit's head stays clear of the md cost pips (P9-ART-02): it steps left, or turns
+  if (drawn?.head && def.type === 'spirit') [sx, lightX] = clearOfPips(def, drawn.head, drawnScale(drawn, size), sx, groundY - lift, lightX);
   const top = drawn && def.type === 'spirit' ? groundY - lift - (44 - (drawn.top ?? -50)) * drawnScale(drawn, size) : cy - size * 0.46;
 
   const c: Ctx = {
@@ -1735,6 +1783,7 @@ export function buildScene(def: CardDef): Scene {
       motif: !!c.motif,
       sigil: !!c.sigil,
       overflow: def.type === 'spirit' ? Math.max(0, HEAD_LINE - c.top) / height : 0,
+      head: c.drawn?.head && def.type === 'spirit' ? headBox(c.drawn.head, drawnScale(c.drawn, c.size), sx, ground, c.lightX) : undefined,
     },
   };
 }

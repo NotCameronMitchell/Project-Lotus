@@ -5,9 +5,11 @@ import { SKIN } from '../kit';
 
 export const subject: SubjectDef = {
   id: 'ec_bl_grandmother_neverfell',
-  version: 1,
+  version: 2,
   scale: 1.1,
   top: -46,
+  /** the head, bun and blossom pin included; it stays clear of the md cost pips (P9-ART-02) */
+  head: [-17, -47, 5, -15],
   draw(k) {
     let o = '';
     const dress = k.lg([[0, '#c88aa8'], [0.5, '#8a4a6a'], [1, '#3e1a32']], 0.15, 0, 0.85, 1);

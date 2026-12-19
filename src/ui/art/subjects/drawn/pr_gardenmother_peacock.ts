@@ -7,6 +7,8 @@ export const subject: SubjectDef = {
   version: 1,
   scale: 1.08,
   top: -56,
+  /** the head, crest and beak included; it stays clear of the md cost pips (P9-ART-02) */
+  head: [-24, -55, -5, -26],
   draw(k) {
     let o = '';
     const leafFill = k.lg([[0, '#d8f6a8'], [0.5, '#4fae5a'], [1, '#1c5232']], 0, 0, 0.7, 1);

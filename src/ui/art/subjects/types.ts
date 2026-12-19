@@ -43,6 +43,11 @@ export interface SubjectDef {
   top?: number;
   /** a floating subject keeps no cast shadow on the ground (default: the card's own drift) */
   floats?: boolean;
+  /**
+   * The head's box (x0, y0, x1, y1) in the drawing's own units, unmirrored: hair, horns
+   * and crest included. A spirit that has one keeps it clear of the md cost pips (P9-ART-02).
+   */
+  head?: readonly [number, number, number, number];
 }
 
 /** The lazy chunk's exports. */
