@@ -1660,6 +1660,19 @@ export class Smoke extends DuelBots(SmokeBase) {
     // The Herbarium (the Codex screen): cards, then relics.
     if (!/Herbarium/.test(await this.byTestId('nav-codex').innerText())) fail('the Home button does not read Herbarium');
     const fitStats = () => this.page.evaluate(() => window.__lotus.ui.fitStats());
+    // A face near the screen is measured in idle time, so a count read right after a scroll can
+    // miss faces still waiting (P9 fix: 2 of them then showed up as "measured again"). Read the
+    // count once it holds still for 400 ms.
+    const settledFit = async () => {
+      let last = await fitStats();
+      for (let still = 0, i = 0; still < 2 && i < 30; i++) {
+        await this.page.waitForTimeout(200);
+        const now = await fitStats();
+        still = now.measured === last.measured ? still + 1 : 0;
+        last = now;
+      }
+      return last;
+    };
     const fit0 = await fitStats();
     await this.tap(this.byTestId('nav-codex'));
     await this.byTestId('codex-screen').waitFor();
@@ -1679,7 +1692,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     const mounted = await allCards();
     await this.checkHerbariumFaces();
     await this.checkHerbariumLocks();
-    const fit1 = await fitStats();
+    const fit1 = await settledFit();
     const firstOpen = fit1.measured - fit0.measured;
     log(`Herbarium: ${mounted} card slots, ${firstOpen} fit measurements on opening`);
     if (firstOpen > mounted / 4) fail(`opening the Herbarium measured ${firstOpen} card faces of ${mounted}: off-screen faces must wait`);
@@ -1689,7 +1702,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('codex-tab-cards'));
     await this.byTestId('codex-card').first().waitFor();
     await allCards();
-    const again = (await fitStats()).measured - fit1.measured;
+    const again = (await settledFit()).measured - fit1.measured;
     if (again !== 0) fail(`opening the Herbarium's cards again measured ${again} card faces (fits are kept for the session)`);
     await this.checkHerbariumFilters(allCards);
     // The new set shows as Small Hours, after Echoes (plan 3.1), as a filter and in the card details.
