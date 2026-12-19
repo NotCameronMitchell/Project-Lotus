@@ -119,16 +119,6 @@ export const ALL_TARGETS: readonly string[] = [...new Set(Object.values(SUBJECT_
  * without a drawing, so it shrinks as subjects land.
  */
 export const DEFERRED: readonly string[] = [
-  'whirlpool_adept',
-  'lanternbearer_ghost',
-  'hollow_reaper',
-  'sparkcaller_imp',
-  'pillar_sage',
-  'lilypad_sage',
-  'pyre_wraith',
-  'bl_sapwell_dryad',
-  'ti_foamcaller_mystic',
-  'sh_restless_revenant',
   'sh_pale_lantern_drinker',
   'sh_masquer_of_stolen_dreams',
   'em_ashcloak_zealot',
