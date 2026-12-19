@@ -75,20 +75,23 @@ export function GauntletMini({
   gauntlet,
   position,
   fell,
+  lightUp,
 }: {
   gauntlet: readonly GauntletSlot[];
   position: number;
   /** Mark the current slot as where the run ended. */
   fell?: boolean;
+  /** The beaten nodes light one after another as the screen opens (AF-15). */
+  lightUp?: boolean;
 }) {
   return (
-    <ol class="path-mini" aria-label="Moonpath progress">
+    <ol class={`path-mini${lightUp ? ' is-lighting' : ''}`} aria-label="Moonpath progress">
       {gauntlet.map((slot, i) => {
         const o = opponent(slot.opponentId);
         const lost = fell && i === position && !slot.defeated;
         const cls = slot.defeated ? 'is-done' : lost ? 'is-lost' : 'is-future';
         return (
-          <li key={i} class={`path-mini-node ${cls} tier-${slot.tier}`} title={`${i + 1}. ${o?.name ?? ''}`}>
+          <li key={i} class={`path-mini-node ${cls} tier-${slot.tier}`} title={`${i + 1}. ${o?.name ?? ''}`} style={{ '--i': i }}>
             <span aria-hidden="true">
               {slot.defeated ? '✓' : lost ? '✗' : slot.tier === 'boss' ? <Icon name="crown" /> : slot.tier === 'elite' ? <Icon name="attack" /> : ''}
             </span>

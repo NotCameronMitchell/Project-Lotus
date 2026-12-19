@@ -394,15 +394,17 @@ function centerOfSel(sel: string): { x: number; y: number } | null {
 }
 
 /**
- * Where a line to the Bud ends: the chip's top-right corner, so the ring stays clear of its label
- * ("Bud", the glyph and "×N"; Close V3: centred, it sat on "Bud" and hid the glyph at 360x640).
+ * Where a line to the Bud ends: the chip's top-left corner, so the ring stays clear of its label
+ * ("Bud", the glyph and "×N"; Close V3: centred, it sat on "Bud" and hid the glyph at 360x640)
+ * and of the day track's dots just right of the chip (Drop 2 carry: at the top-right corner it
+ * covered the first dot). Only the bar's own edge lies left of the chip.
  */
 function budCorner(): { x: number; y: number } | null {
   const el = document.querySelector('[data-testid="bud-chip"]');
   if (!el) return null;
   const r = el.getBoundingClientRect();
   if (r.width === 0 && r.height === 0) return null;
-  return { x: r.right, y: r.top };
+  return { x: r.left, y: r.top };
 }
 
 /** The dashed line from an enemy cast to its target (AF-03): drawn once the card has risen, under it. */

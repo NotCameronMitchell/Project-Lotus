@@ -217,6 +217,8 @@ export const ICONS = {
   // ---------------------------------------------------------------- counters and bars
   /** Life. */
   life: { t: HEART, s: HEART },
+  /** Life at its last few points (AF-14): the heart with a crack down its middle. */
+  lifeCracked: { t: HEART, s: `${HEART} M12 7.3L10.4 10.6L13.3 12.8L11.3 16.4L12.4 18.4` },
   /** Energy of any element (and plain "energy"): a four-pointed glint. */
   energy: {
     t: 'M10.6 3C11.2 7.6 13.2 9.6 17.8 10.2C13.2 10.8 11.2 12.8 10.6 17.4C10 12.8 8 10.8 3.4 10.2C8 9.6 10 7.6 10.6 3Z',
@@ -382,6 +384,19 @@ export const ICONS = {
   /** Undo. */
   undo: {
     s: 'M8.6 5.4L4.4 9.6L8.6 13.8M4.4 9.6H14C17.4 9.6 20 12.2 20 15.4C20 18.6 17.4 20.6 14.4 20.6H11',
+  },
+
+  // ---------------------------------------------------------------- turn order (LR-21)
+  /** Goes first: a sun rising over the water line, three short rays. */
+  sunrise: {
+    t: 'M6.6 16.4A5.4 5.4 0 0 1 17.4 16.4Z',
+    s: 'M6.6 16.4A5.4 5.4 0 0 1 17.4 16.4 M2.8 16.4H21.2 M6.4 20H17.6 M12 8.2V5.2 M6.2 10.6L4.4 8.8 M17.8 10.6L19.6 8.8',
+  },
+  /** Goes second: a plain crescent moon with one small star. */
+  moon: {
+    t: 'M13.6 3.8A8.2 8.2 0 1 0 20.2 15.6A6.6 6.6 0 0 1 13.6 3.8Z',
+    s: 'M13.6 3.8A8.2 8.2 0 1 0 20.2 15.6A6.6 6.6 0 0 1 13.6 3.8Z',
+    f: circle(18.4, 6.4, 1.1),
   },
 } as const satisfies Record<string, IconDef>;
 

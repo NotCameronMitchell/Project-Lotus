@@ -3,17 +3,24 @@
  * lines, first at that size, then stepped down to the 12 px floor. A name still too wide at the
  * floor gets its lines squeezed a little (never under `MIN_SQUEEZE` of their width), and on a
  * small tile a third line (the band grows into the art) when that shows the whole name. Lines
- * break only between words (after a space or a hyphen), never inside one (P6-PROD-01): a name
- * that still can't fit is cut with a clean ellipsis at the end of a line.
+ * break between words (after a space or a hyphen), never inside one (P6-PROD-01), except that
+ * a one-word compound too wide for a line ("Widowmother") may break at its join with a hyphen
+ * shown ("Widow-" / "mother", compound.ts). A name that still can't fit is cut with a clean
+ * ellipsis at the end of a line.
  *
  * Worked out from the name and the tile's width alone (no measuring, so a re-layout never reads
  * layout, PF-01): a table of the UI font's advance widths at its 800 weight. Each line renders as
  * its own nowrap box with an ellipsis, the safety net if a phone's font runs wider than the
  * table. Compact tiles (LR-03) show no name.
  *
+ * The hand's plaque (the whole front card) sets its name the same way in the display face
+ * (`plaqueNameFit`, a table of Lotus Display's advances): up to two lines, broken between words
+ * or at a compound's join, then a clean ellipsis; never mid-word ("Knotwoo d").
+ *
  * Also the duplicate index dot: two or more of one card on a side are numbered 1, 2, … in
  * board order, so "which Pillar Sage" has an answer at a glance.
  */
+import { compoundSplit } from './compound';
 
 /** The 12 px floor (LR-01). */
 export const NAME_FLOOR_PX = 12;
@@ -46,10 +53,35 @@ const WIDE = 0.68;
 /** The estimate's margin over the table (rounding, kerning, a slightly wider phone font). */
 const SAFETY = 1.03;
 
+/**
+ * Advance widths (em) of the display face (Lotus Display: Fraunces at opsz 14, wght 700, the
+ * game's own woff2, so every phone sets it alike), measured in Chromium, before the plaque's
+ * -0.01em letter spacing.
+ */
+const DISPLAY_ADVANCE: Readonly<Record<string, number>> = {
+  a: 0.579, b: 0.628, c: 0.539, d: 0.64, e: 0.545, f: 0.424, g: 0.596, h: 0.661, i: 0.333, j: 0.333, k: 0.638, l: 0.334, m: 0.981,
+  n: 0.661, o: 0.608, p: 0.643, q: 0.629, r: 0.505, s: 0.51, t: 0.414, u: 0.65, v: 0.57, w: 0.86, x: 0.575, y: 0.587, z: 0.51,
+  A: 0.76, B: 0.74, C: 0.712, D: 0.816, E: 0.675, F: 0.631, G: 0.774, H: 0.876, I: 0.434, J: 0.555, K: 0.828, L: 0.648, M: 0.955,
+  N: 0.772, O: 0.8, P: 0.731, Q: 0.8, R: 0.79, S: 0.628, T: 0.721, U: 0.758, V: 0.737, W: 1.089, X: 0.742, Y: 0.7, Z: 0.652,
+  ' ': 0.21, '-': 0.404, "'": 0.198, '’': 0.261, ',': 0.31, '.': 0.298, '!': 0.332, '?': 0.569,
+};
+
+/** A face to measure with: its advance table, the width of a character not in it, and its letter spacing (em). */
+export interface NameFace {
+  advance: Readonly<Record<string, number>>;
+  wide: number;
+  spacing: number;
+}
+
+/** The tile band's bold sans (its table already holds the -0.01em spacing). */
+export const TILE_FACE: NameFace = { advance: ADVANCE, wide: WIDE, spacing: 0 };
+/** The hand plaque's display serif at -0.01em. */
+export const PLAQUE_FACE: NameFace = { advance: DISPLAY_ADVANCE, wide: 0.9, spacing: -0.01 };
+
 /** Estimated width (px) of `text` at `px`. */
-export function textWidth(text: string, px: number): number {
+export function textWidth(text: string, px: number, face: NameFace = TILE_FACE): number {
   let em = 0;
-  for (const ch of text) em += ADVANCE[ch] ?? WIDE;
+  for (const ch of text) em += (face.advance[ch] ?? face.wide) + face.spacing;
   return em * px * SAFETY;
 }
 
@@ -59,8 +91,10 @@ export function nameRoom(w: number): number {
 }
 
 export interface TileNameFit {
-  /** The name's lines as shown, top to bottom (each breaks after a space or a hyphen). */
+  /** The name's lines as shown, top to bottom (each breaks after a space or a hyphen, or at a compound's join). */
   lines: string[];
+  /** Each line ends at a compound's join: the band shows a hyphen after it (CSS), not in its text. */
+  hy: boolean[];
   /** Each line's horizontal scale (1 = none; never under MIN_SQUEEZE). */
   squeeze: number[];
   /** Font size (px). */
@@ -71,70 +105,186 @@ export interface TileNameFit {
   cut: boolean;
 }
 
-/** The name's words; a hyphenated word splits after its hyphen (a line may break there). */
-function words(name: string): string[] {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .flatMap((w) => w.split(/(?<=-)/));
+/**
+ * One piece of a name that never breaks, and what joins it to the next: a space, nothing (it
+ * ends in a hyphen of the name's own), or a soft join (a compound's halves: a line that breaks
+ * there shows a hyphen).
+ */
+interface Piece {
+  text: string;
+  glue: ' ' | '' | 'soft';
 }
 
-const join = (line: string, word: string): string => (line === '' ? word : line.endsWith('-') ? line + word : `${line} ${word}`);
+/**
+ * The name's pieces: its words, a hyphenated word split after its hyphen, and with `hyph` a
+ * compound word split at its join.
+ */
+function pieces(name: string, hyph: boolean): Piece[] {
+  const out: Piece[] = [];
+  const ws = name.split(/\s+/).filter(Boolean);
+  ws.forEach((w, wi) => {
+    const parts = w.split(/(?<=-)/);
+    parts.forEach((part, pi) => {
+      const glue: Piece['glue'] = pi < parts.length - 1 || wi === ws.length - 1 ? '' : ' ';
+      const at = hyph ? compoundSplit(part) : -1;
+      if (at > 0) out.push({ text: part.slice(0, at), glue: 'soft' }, { text: part.slice(at), glue });
+      else out.push({ text: part, glue });
+    });
+  });
+  return out;
+}
+
+/** Lines and, for each, whether it ends at a compound's join (a hyphen shows). */
+interface Wrapped {
+  lines: string[];
+  hy: boolean[];
+}
+
+/** A line as it shows: with its hyphen when it ends at a compound's join. */
+const shown = (line: string, hy: boolean): string => (hy ? `${line}-` : line);
+
+/**
+ * Greedy wrap at `px` into lines of at most `room` px once squeezed to `squeeze`. Breaks only
+ * between pieces: a piece wider than a line takes a line of its own (and overflows it).
+ */
+function wrap(ps: readonly Piece[], room: number, px: number, squeeze: number, face: NameFace): Wrapped {
+  const lines: string[] = [];
+  const hy: boolean[] = [];
+  let cur = '';
+  let glue: Piece['glue'] = '';
+  for (const p of ps) {
+    const next = cur === '' ? p.text : cur + (glue === ' ' ? ' ' : '') + p.text;
+    if (cur === '' || textWidth(shown(next, p.glue === 'soft'), px, face) * squeeze <= room) cur = next;
+    else {
+      lines.push(cur);
+      hy.push(glue === 'soft');
+      cur = p.text;
+    }
+    glue = p.glue;
+  }
+  if (cur !== '') {
+    lines.push(cur);
+    hy.push(false);
+  }
+  return { lines, hy };
+}
 
 /**
  * Greedy word wrap at `px` into lines of at most `room` px once squeezed to `squeeze`. Never
  * breaks a word: a word wider than a line takes a line of its own (and overflows it).
  */
 export function wrapWords(name: string, room: number, px: number, squeeze = 1): string[] {
-  const lines: string[] = [];
-  let cur = '';
-  for (const w of words(name)) {
-    const next = join(cur, w);
-    if (cur === '' || textWidth(next, px) * squeeze <= room) cur = next;
-    else {
-      lines.push(cur);
-      cur = w;
-    }
-  }
-  if (cur !== '') lines.push(cur);
-  return lines;
+  return wrap(pieces(name, false), room, px, squeeze, TILE_FACE).lines;
 }
 
-const fits = (lines: readonly string[], room: number, px: number, squeeze: number): boolean => lines.every((l) => textWidth(l, px) * squeeze <= room);
+const fits = (w: Wrapped, room: number, px: number, squeeze: number, face: NameFace): boolean =>
+  w.lines.every((l, i) => textWidth(shown(l, w.hy[i]), px, face) * squeeze <= room);
 
 /** Each line's squeeze: none when it fits, else just enough, down to MIN_SQUEEZE. */
-const squeezes = (lines: readonly string[], room: number, px: number): number[] =>
-  lines.map((l) => {
-    const k = room / textWidth(l, px);
+const squeezes = (w: Wrapped, room: number, px: number, face: NameFace): number[] =>
+  w.lines.map((l, i) => {
+    const k = room / textWidth(shown(l, w.hy[i]), px, face);
     return k >= 1 ? 1 : Math.max(MIN_SQUEEZE, Math.floor(k * 100) / 100);
   });
+
+/** Lines 2.. run on in the second (what doesn't fit ends in its ellipsis). */
+function cutTo2(w: Wrapped): Wrapped {
+  if (w.lines.length <= 2) return w;
+  let rest = w.lines[1];
+  for (let i = 2; i < w.lines.length; i++) rest += (w.hy[i - 1] || rest.endsWith('-') ? '' : ' ') + w.lines[i];
+  return { lines: [w.lines[0], rest], hy: [w.hy[0], false] };
+}
+
+/**
+ * The tries at the floor, in order: plain words first, then compounds broken at their joins;
+ * each as `[most lines, squeeze]`.
+ */
+function atFloor(name: string, room: number, px: number, tries: ReadonlyArray<[number, number]>, face: NameFace): Wrapped | null {
+  for (const hyph of [false, true]) {
+    const ps = pieces(name, hyph);
+    if (hyph && !ps.some((p) => p.glue === 'soft')) break;
+    for (const [n, k] of tries) {
+      const w = wrap(ps, room, px, k, face);
+      if (w.lines.length <= n && fits(w, room, px, k, face)) return w;
+    }
+  }
+  return null;
+}
 
 export function tileNameFit(name: string, w: number): TileNameFit {
   const room = nameRoom(w);
   const base = Math.max(NAME_FLOOR_PX, Math.round(w * NAME_SCALE * 10) / 10);
   const one = Math.round(w * TILE_RATIO * BAND_SHARE);
   const band = (n: number, px: number) => (n === 1 ? one : Math.max(one, Math.ceil(n * px * NAME_LINE + 4)));
-  const shape = (lines: string[], px: number, cut = false): TileNameFit => ({ lines, squeeze: squeezes(lines, room, px), px, band: band(lines.length, px), cut });
-  if (textWidth(name, base) <= room) return shape([name], base);
+  const shape = (wr: Wrapped, px: number, cut = false): TileNameFit => ({
+    lines: wr.lines,
+    hy: wr.hy,
+    squeeze: squeezes(wr, room, px, TILE_FACE),
+    px,
+    band: band(wr.lines.length, px),
+    cut,
+  });
+  if (textWidth(name, base) <= room) return shape({ lines: [name], hy: [false] }, base);
   // Two lines, stepping the size down to the floor.
+  const plain = pieces(name, false);
   for (let px = base; ; px = Math.max(NAME_FLOOR_PX, Math.round((px - 0.5) * 10) / 10)) {
-    const lines = wrapWords(name, room, px);
-    if (lines.length <= 2 && fits(lines, room, px, 1)) return shape(lines, px);
+    const wr = wrap(plain, room, px, 1, TILE_FACE);
+    if (wr.lines.length <= 2 && fits(wr, room, px, 1, TILE_FACE)) return shape(wr, px);
     if (px === NAME_FLOOR_PX) break;
   }
   const px = NAME_FLOOR_PX;
-  // Then squeezed lines: two, or on a small tile three (plain first, then squeezed).
-  const tries: Array<[number, number]> = [[2, MIN_SQUEEZE]];
+  // Then squeezed lines: two, or on a small tile three (plain first, then squeezed); first by
+  // words, then with compounds broken at their joins.
+  const tries: Array<[number, number]> = [
+    [2, 1],
+    [2, MIN_SQUEEZE],
+  ];
   if (w < THREE_LINE_MAX_W) tries.push([3, 1], [3, MIN_SQUEEZE]);
-  for (const [n, k] of tries) {
-    const lines = wrapWords(name, room, px, k);
-    if (lines.length <= n && fits(lines, room, px, k)) return shape(lines, px);
-  }
+  const ok = atFloor(name, room, px, tries, TILE_FACE);
+  if (ok) return shape(ok, px);
   // Cut: two squeezed lines; what doesn't fit runs on in the second, which ends in an ellipsis
   // (a word wider than a line ends in one too).
-  const wrapped = wrapWords(name, room, px, MIN_SQUEEZE);
-  const lines = wrapped.length <= 2 ? wrapped : [wrapped[0], wrapped.slice(1).reduce(join, '')];
-  return shape(lines, px, true);
+  return shape(cutTo2(wrap(pieces(name, true), room, px, MIN_SQUEEZE, TILE_FACE)), px, true);
+}
+
+/** The plaque's name size: the 12 px floor (duel.css `.hand-name`). */
+export const PLAQUE_PX = 12;
+
+/** The plaque's text room (px): the card less 4% each side and 2 px padding each side. */
+export function plaqueRoom(cardW: number): number {
+  return cardW * 0.92 - 4;
+}
+
+export interface PlaqueNameFit {
+  lines: string[];
+  hy: boolean[];
+  squeeze: number[];
+  cut: boolean;
+}
+
+const plaqueCache = new Map<string, PlaqueNameFit>();
+
+/**
+ * The hand plaque's name: one or two lines at 12 px in the display face, broken between words,
+ * then (squeezed a little if need be) at a compound's join; a name that still can't fit runs on
+ * in its second line, which ends in a clean ellipsis.
+ */
+export function plaqueNameFit(name: string, cardW: number): PlaqueNameFit {
+  const key = `${name}|${Math.round(cardW * 2) / 2}`;
+  const hit = plaqueCache.get(key);
+  if (hit) return hit;
+  const room = plaqueRoom(cardW);
+  const px = PLAQUE_PX;
+  const tries: Array<[number, number]> = [
+    [2, 1],
+    [2, MIN_SQUEEZE],
+  ];
+  const ok = atFloor(name, room, px, tries, PLAQUE_FACE);
+  const wr = ok ?? cutTo2(wrap(pieces(name, true), room, px, MIN_SQUEEZE, PLAQUE_FACE));
+  const fit: PlaqueNameFit = { lines: wr.lines, hy: wr.hy, squeeze: squeezes(wr, room, px, PLAQUE_FACE), cut: !ok };
+  if (plaqueCache.size > 600) plaqueCache.clear();
+  plaqueCache.set(key, fit);
+  return fit;
 }
 
 /**

@@ -10,6 +10,7 @@ import { Modal } from '../components/Sheet';
 import { useLongPress } from '../components/useLongPress';
 import { CardArt } from '../art/CardArt';
 import { Icon, IconText } from '../components/icons';
+import { isCracked } from './lowLife';
 import { BUTTON, GLIMPSE, STATIC } from './copy';
 import type { FinishFx, FlashFx, FloatFx, RollFx } from './fx';
 import { energyMeters, readySources, spentPips, tailwindOf } from './energyMeters';
@@ -106,6 +107,24 @@ export interface PortraitProps {
   label: string;
 }
 
+/**
+ * AF-14: the life number as an odometer. Each digit is a wheel of 0 to 9 (drawn by CSS, so
+ * the element's text stays the number) that turns to its digit as the life rolls.
+ */
+export function Odometer({ value }: { value: number }) {
+  const digits = String(Math.max(0, value)).split('');
+  return (
+    <span class="odo" data-value={value}>
+      <span class="odo-text">{Math.max(0, value)}</span>
+      <span class="odo-wheels" aria-hidden="true">
+        {digits.map((d, i) => (
+          <span key={digits.length - i} class="odo-wheel" style={{ '--d': d } as JSX.CSSProperties} />
+        ))}
+      </span>
+    </span>
+  );
+}
+
 /** Round glyph portrait with a life pill; also the player's target button. */
 const NO_ROLLS: readonly RollFx[] = [];
 const PETALS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
@@ -115,6 +134,8 @@ export function Portrait({ player, glyph, life: rawLife, maxLife, elements, targ
   // AF-08: never below 0 on screen.
   const life = useRolledLife(rawLife, player, rolls);
   const low = life <= Math.max(5, Math.round(maxLife * 0.25));
+  // AF-14: the heart cracks at the last few points.
+  const cracked = isCracked(life);
   const fin = finish && ((finish.kind === 'win' && player === 'enemy') || (finish.kind === 'loss' && player === 'player')) ? finish : null;
   const style = {
     ...(flash ? { '--fx-delay': `${flash.delay}ms` } : {}),
@@ -137,11 +158,11 @@ export function Portrait({ player, glyph, life: rawLife, maxLife, elements, targ
           </span>
         </span>
       </span>
-      <span class={`portrait-life ${low ? 'is-low' : ''}`} data-testid={`${player}-life`}>
+      <span class={`portrait-life ${low ? 'is-low' : ''} ${cracked ? 'is-cracked' : ''}`} data-testid={`${player}-life`} data-cracked={cracked || undefined}>
         <span class="life-heart" aria-hidden="true">
-          <Icon name="life" />
+          <Icon name={cracked ? 'lifeCracked' : 'life'} />
         </span>
-        {life}
+        <Odometer value={life} />
       </span>
       {glimpse && (
         <span class={`portrait-glimpse ${lethal ? 'is-lethal' : ''}`} data-testid="glimpse-life" aria-label={GLIMPSE.markLabel(label, glimpse)}>
@@ -555,7 +576,8 @@ export function ShrineRow({
   duel: DuelState;
   newShrines: Set<string>;
   floats?: FloatFx[];
-  drop?: boolean;
+  /** FC-21: a held shrine can land here (`hot`: it is over the board, so a release plays it). */
+  drop?: boolean | 'hot';
   /** The sources a payment preview would exhaust (the stake prompt, 5.4d): outlined. */
   paying?: ReadonlySet<string>;
   /** Unused since LR-09 (the row wraps instead of measuring); kept for callers. */
@@ -581,7 +603,7 @@ export function ShrineRow({
   }, [readySig]);
   const pool = ps.pool.length;
   return (
-    <div class={`shrine-row energy-row ${drop ? 'is-drop-zone' : ''}`} data-testid="player-shrines">
+    <div class={`shrine-row energy-row ${drop ? 'is-drop-zone' : ''} ${drop === 'hot' ? 'is-drop-hot' : ''}`} data-testid="player-shrines" data-drop={drop ? (drop === 'hot' ? 'hot' : 'on') : undefined}>
       {/* The Tailwind chip (0b) is the total itself, while that energy can carry a Windsown card or
           Spur in. K25 (WP14-PHONE-02): a tap shows its 0b reminder (touch never shows `title`). */}
       <span

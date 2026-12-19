@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { memo } from 'preact/compat';
+import { Fragment } from 'preact';
 import type { ComponentChildren, JSX } from 'preact';
 import { cardTypeLine } from '../../data';
 import { getCardDef } from '../../engine';
@@ -25,6 +26,7 @@ import type { HandPeek } from './drag';
 import { PEEK_SCALE, WIDE_STRIP, handFan, peekLeft } from './handFan';
 import { useElementSize } from './hooks';
 import type { HandLook } from './logic';
+import { plaqueNameFit } from './tileName';
 
 export interface HandProps {
   cards: CardInstance[];
@@ -180,6 +182,30 @@ interface HandSlotProps {
 }
 
 /**
+ * The plaque's name (Drop 1 stop list): one or two lines, broken between words or at a
+ * compound's join (its hyphen drawn by CSS), never mid-word; a name too long even so ends in a
+ * clean ellipsis. Each line is its own nowrap box, as on a spirit tile.
+ */
+function PlaqueName({ name, cardWidth }: { name: string; cardWidth: number }) {
+  const fit = plaqueNameFit(name, cardWidth);
+  return (
+    <span class={`hand-name ${fit.cut ? 'is-cut' : ''}`} data-testid="hand-name" data-lines={fit.lines.length}>
+      {fit.lines.map((line, i) => (
+        <Fragment key={i}>
+          {i > 0 && !fit.hy[i - 1] && !fit.lines[i - 1].endsWith('-') ? ' ' : null}
+          <span
+            class={`hand-name-line ${fit.squeeze[i] < 1 ? 'is-sq' : ''} ${fit.hy[i] ? 'is-hy' : ''}`}
+            style={fit.squeeze[i] < 1 ? ({ '--sq': fit.squeeze[i] } as JSX.CSSProperties) : undefined}
+          >
+            {line}
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/**
  * One hand card. PF-01: memoized on plain props, so a state change re-renders only the cards it
  * touches; and no custom property that changes with the fan sits on it or on the row (an
  * inherited one restyles the whole card under it on every draw and play: tens of ms at 4×).
@@ -217,9 +243,7 @@ const HandSlot = memo(function HandSlot(p: HandSlotProps) {
         </span>
       ) : (
         <span class="hand-tab is-plaque" data-testid="hand-tab" aria-hidden="true">
-          <span class="hand-name" data-testid="hand-name">
-            {def.name}
-          </span>
+          <PlaqueName name={def.name} cardWidth={p.cardWidth} />
         </span>
       )}
       {p.windsown && !p.strip && (

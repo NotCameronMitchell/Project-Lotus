@@ -963,44 +963,23 @@
   font-size: 11px;
 }
 
-/* Face-down card */
+/* Face-down card (AU-11): a gold lotus mandala on indigo lacquer (CardBack.tsx draws it). */
 .card-back {
-  background:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.06) 0 calc(var(--cw) * 0.006), transparent calc(var(--cw) * 0.006) calc(var(--cw) * 0.022)),
-    linear-gradient(155deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 35%, rgba(0, 0, 0, 0.35)),
-    linear-gradient(160deg, #7a4ab8, #2b1656);
+  background: linear-gradient(155deg, #3a3f9e, #1a1c5c 45%, #0c0d33);
 }
 
 .card-back .card-inner {
-  align-items: center;
-  justify-content: center;
-  background:
-    radial-gradient(circle at 50% 50%, rgba(246, 165, 214, 0.4), transparent 42%),
-    repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.07) 0 6deg, transparent 6deg 15deg),
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.05) 0 4px, transparent 4px 9px),
-    linear-gradient(180deg, #2a1950, #150c2c);
+  align-items: stretch;
+  justify-content: stretch;
+  overflow: hidden;
+  background: #121448;
 }
 
-.card-back .card-inner::before {
-  content: '';
+.card-back-art {
   position: absolute;
-  width: 62cqw;
-  height: 62cqw;
-  border-radius: 50%;
-  border: max(1px, 0.8cqw) solid rgba(255, 228, 160, 0.55);
-  box-shadow:
-    0 0 0 2.4cqw rgba(255, 228, 160, 0.1),
-    inset 0 0 6cqw rgba(246, 165, 214, 0.35);
-}
-
-.card-back-mark {
-  position: relative;
-  display: flex;
-  font-size: 36cqw;
-  font-size: round(down, 36cqw, 0.5px);
-  color: #ffd2ec;
-  opacity: 0.9;
-  filter: drop-shadow(0 0 6px rgba(246, 165, 214, 0.7));
+  inset: 0;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
 }
 
 /* ==========================================================================

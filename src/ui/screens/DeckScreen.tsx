@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { deckElements, fullDeck } from '../../run';
 import { actions, getState, useStore } from '../store';
 import type { DeckTab } from '../store';
@@ -10,6 +10,7 @@ import { AttunementPanel } from './parts/AttunementPanel';
 import { DeckList } from './parts/DeckList';
 import { EnergyCurve } from './parts/EnergyCurve';
 import { Segmented } from './parts/Segmented';
+import { useSwipeDown } from './parts/swipeDown';
 import { basicShrines, draftedShrines, groupDeck, splitByType, sumCounts } from './parts/deckInfo';
 import './screens.css';
 
@@ -19,6 +20,12 @@ export function DeckScreen() {
   // The tab `openDeck` asked for (the ladder's shrine chip opens Shrines).
   const [tab, setTab] = useState<DeckTab>(() => getState().deckTab);
   const [view, setView] = useState<'list' | 'cards'>('list');
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The deck shows in the app's overlay layer: the swipe moves that layer.
+  const swipe = useSwipeDown(
+    () => actions.closeDeck(),
+    () => rootRef.current?.closest<HTMLElement>('.overlay-screen') ?? rootRef.current,
+  );
 
   if (!run) {
     return (
@@ -38,18 +45,20 @@ export function DeckScreen() {
   const locked = run.stage === 'duel';
 
   return (
-    <div class="screen screen-fixed deck-screen" data-testid="deck-screen">
-      <TopBar
-        title="Your deck"
-        onBack={() => actions.closeDeck()}
-        backLabel="Close deck"
-        petals={false}
-        right={
-          <IconButton label="Close deck" onClick={() => actions.closeDeck()}>
-            ✕
-          </IconButton>
-        }
-      />
+    <div class="screen screen-fixed deck-screen" data-testid="deck-screen" ref={rootRef}>
+      {/* FC-25: close by ✕, Done or a swipe down on the grip or the header. */}
+      <div class="deck-drag" data-testid="deck-drag" {...swipe}>
+        <div class="deck-grip" aria-hidden="true" />
+        <TopBar
+          title="Your deck"
+          petals={false}
+          right={
+            <IconButton label="Close deck" onClick={() => actions.closeDeck()}>
+              ✕
+            </IconButton>
+          }
+        />
+      </div>
       <div class="screen-body stack">
         <div class="deck-summary">
           <div class="deck-total">
