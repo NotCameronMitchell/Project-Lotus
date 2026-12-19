@@ -8,12 +8,13 @@
  *   vendors there, and often does not match the card);
  * - modern objects that do not fit the world (a curling stone for a pebble, a
  *   school backpack, a top hat);
- * - the 10 new Spur cards and the 6 Spur retrofits.
- *
- * Spirits and talismans only: a rite keeps its emoji over its drawn motif, so the
- * rites with a person, hand or modern-object emoji (a padlock, a map, a test tube)
- * are not covered here. The Drop 2 stop list (carry notes, P9-ART-04) names all 21
- * for the 7.2 step 7 Apple check.
+ * - the 10 new Spur cards and the 6 Spur retrofits;
+ * - the rites whose emoji is a person, a hand or a modern object (lips, a surfer, a
+ *   padlock, a map, a test tube), which look out of place on Apple emoji (7.4). They
+ *   are the 21 of the Drop 2 stop list (carry notes, P9-ART-04), Veil of River Mist
+ *   (a city's fog bridge), Deepwell Insight (a plastic bucket) and Oath of the
+ *   Terraces (two national flags). Every other rite keeps its emoji over its drawn
+ *   motif.
  *
  * A card in a list without a drawing yet is one the time-box (K12) moved to v0.3.x
  * with 7.2 step 7; subjects.test.ts names them, so the list stays honest.
@@ -110,6 +111,33 @@ export const SUBJECT_TARGETS = {
     'ec_mu_the_hungering_standard',
     'ec_mu_wind_step_sandals',
     'em_dawnflare_horn',
+  ],
+  /** rites whose emoji looks out of place on an iPhone (see above); each is drawn, over its motif */
+  rite: [
+    'ti_riding_the_swell',
+    'st_call_of_the_mountain_path',
+    'bd_mouth_of_the_koi',
+    'ec_sh_blackpetal_kiss',
+    'st_oath_of_ten_thousand_stones',
+    'ec_sh_wake_for_the_unburied',
+    'st_vow_of_shared_breath',
+    'ec_em_afterimage_of_flame',
+    'ec_mu_march_of_the_hollow_pilgrims',
+    'ec_sh_gnawed_memory',
+    'bl_mantle_of_moss',
+    'ec_bl_trailfinders_call',
+    'ec_bl_hornblast_of_the_wild',
+    'ec_em_festival_dart',
+    'sh_nightshade_anointing',
+    'midnight_tithe',
+    'mu_sparkseed_festival',
+    'em_cinderstorm_revel',
+    'seal_of_stillness',
+    'mu_seal_the_barrow',
+    'ec_sh_moonless_errand',
+    'veil_of_river_mist',
+    'ti_deepwell_insight',
+    'oath_of_the_terraces',
   ],
   /** the art spike's six (7.1), ported by WP-11; two are also in the lists above */
   spike: ['sh_hushwing_owl', 'templeback_elephant', 'kilnborn_shaman', 'blossom_matriarch', 'tidecrown_serpent', 'ta_patient_water_clock'],

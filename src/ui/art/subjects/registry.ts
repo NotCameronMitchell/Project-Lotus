@@ -108,6 +108,32 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   sh_masquer_of_stolen_dreams: 2, // WP-20: lighter values and a back rim on its night scene
   sh_pale_lantern_drinker: 2, // WP-20: lighter values and a back rim on its night scene
   st_pebblefist_initiate: 2,
+  // the rites that showed a person, a hand or a modern object (the P9 stop list and three
+  // more; carry, main session after P9, item 5): drawn so no Apple emoji looks out of place
+  ti_riding_the_swell: 1,
+  st_call_of_the_mountain_path: 1,
+  bd_mouth_of_the_koi: 1,
+  ec_sh_blackpetal_kiss: 1,
+  st_oath_of_ten_thousand_stones: 1,
+  ec_sh_wake_for_the_unburied: 1,
+  st_vow_of_shared_breath: 1,
+  ec_em_afterimage_of_flame: 1,
+  ec_mu_march_of_the_hollow_pilgrims: 1,
+  ec_sh_gnawed_memory: 1,
+  bl_mantle_of_moss: 1,
+  ec_bl_trailfinders_call: 1,
+  ec_bl_hornblast_of_the_wild: 1,
+  ec_em_festival_dart: 1,
+  sh_nightshade_anointing: 1,
+  midnight_tithe: 1,
+  mu_sparkseed_festival: 1,
+  em_cinderstorm_revel: 1,
+  seal_of_stillness: 1,
+  mu_seal_the_barrow: 1,
+  ec_sh_moonless_errand: 1,
+  veil_of_river_mist: 1,
+  ti_deepwell_insight: 1,
+  oath_of_the_terraces: 1,
 };
 
 /**
