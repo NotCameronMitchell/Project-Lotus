@@ -17,8 +17,10 @@
  * line (shorter phrases, sentences joined by commas); the tighter first sentence with every
  * cost and drawback kept ("You lose 2 life", "Offer up …", "foe gains 3 life"; a first
  * sentence that is a cost keeps the effect it pays for); and last, the tighter line cut at a
- * word with an ellipsis. CSS clamps the box as a safety net, in case a phone's font runs wider
- * than the table.
+ * word with an ellipsis, its drawbacks still kept whole after the cut. A drawback on a later
+ * rules line ("Enters exhausted", "At dawn: Offer up …") follows the gist after a " · " on
+ * every try (CONTENT-02); a Spur's cost on a later line does not (the Spur is a choice). CSS
+ * clamps the box as a safety net, in case a phone's font runs wider than the table.
  */
 import { cardTypeLine, describeCard, orderedKeywords } from '../../data';
 import { KEYWORD_INFO } from '../../engine';
@@ -235,13 +237,25 @@ const TIGHT: Array<[RegExp, string]> = [
 ];
 
 /** Words a later sentence may start with lowercase when sentences are joined by commas. */
-const LOWER_OK = /^(Draw|Gain|Deal|Exhaust|Destroy|Return|Summon|Find|You|Your|Opponent|Foe|Each|Put|Take|Offer|Nip|Heal|Lose|Gets|Gains|Steal|Extra|A|An|This)\b/;
+const LOWER_OK = /^(Draw|Gain|Deal|Exhaust|Destroy|Return|Summon|Find|You|Your|Opponent|Foe|Each|Put|Take|Offer|Nip|Heal|Lose|Gets|Gains|Steal|Extra|A|An|This|It|Its|They|Their)\b/;
 
 /**
  * A drawback a summary keeps even when it drops a rider: a cost you pay, or a gift to the
  * opponent (P10-PROD-02).
  */
 const DRAWBACK = /^(?:You lose|Lose \d|Offer up|Foe gains|Opponent gains)/;
+
+/**
+ * The shortest wordings, tried before a cut (CONTENT-02, CONTENT-03): a gift to the foe, and a
+ * dual shrine's energy (its face shows the elements; "energy" is what a shrine gives).
+ */
+const SHORTEST: Array<[RegExp, string]> = [
+  [/^Foe gains (\d+) life$/, 'Foe +$1 life'],
+  [/^1 (\w+ or \w+) energy$/, '1 $1'],
+];
+
+/** A later rules line that is a drawback on its own. */
+const ENTERS_EXHAUSTED = /^Enters exhausted\.?$/;
 
 function rewrite(text: string, rules: ReadonlyArray<[RegExp, string]>): string {
   let out = text;
@@ -270,6 +284,36 @@ export function gistSource(def: CardDef): string {
   if (lines.length > 0) return lines[0];
   if (kwLine) return kwLine;
   return cardTypeLine(def);
+}
+
+/**
+ * The drawbacks on a card's later rules lines, which the gist keeps after a " · "
+ * (CONTENT-02): "Enters exhausted" (dual shrines), "At dawn: Offer up weakest" (The Hungering
+ * Standard), "At dawn: Draw a card, lose 1 life". `full` is each such line made tight; `short`
+ * keeps only its drawbacks, for a gist that cannot fit the whole line. A Spur's line is left
+ * out: its cost is paid only if you use it. Null when there is none.
+ */
+export function gistTail(def: CardDef): { full: string; short: string } | null {
+  const kwLine = keywordLine(def);
+  const later = describeCard(def)
+    .filter((l) => l !== kwLine)
+    .slice(1);
+  const full: string[] = [];
+  const short: string[] = [];
+  for (const line of later) {
+    if (ENTERS_EXHAUSTED.test(line)) {
+      full.push('Enters exhausted');
+      short.push('Enters exhausted');
+      continue;
+    }
+    const p = gistParts(line);
+    if (/^Spur/u.test(p.label)) continue;
+    const draws = p.tight.filter((t) => DRAWBACK.test(t));
+    if (draws.length === 0) continue;
+    full.push(withLabel(p.label, capital(commaJoin(p.tight))));
+    short.push(withLabel(p.label, capital(commaJoin(draws))));
+  }
+  return full.length ? { full: full.join(' · '), short: short.join(' · ') } : null;
 }
 
 function keywordLine(def: CardDef): string {
@@ -352,7 +396,7 @@ export function compactGist(def: CardDef, room: number, lead = 0): Gist {
   const key = `${def.id}|${Math.round(room * 2) / 2}|${Math.round(lead)}`;
   const hit = gistCache.get(key);
   if (hit) return hit;
-  const g = makeGist(gistSource(def), room, lead, gistIsKeywords(def) ? 2 : GIST_MAX_LINES);
+  const g = makeGist(gistSource(def), room, lead, gistIsKeywords(def) ? 2 : GIST_MAX_LINES, gistTail(def));
   if (gistCache.size > 2000) gistCache.clear();
   gistCache.set(key, g);
   return g;
@@ -367,35 +411,65 @@ const WEAK_END = /^(?:this|that|a|an|the|to|and|or|of|with|your|its|their|from|i
 /** The most lines a gist may take (the plate grows by one line into the art). */
 export const GIST_MAX_LINES = 3;
 
-function makeGist(line: string, room: number, lead: number, maxLines: 2 | 3): Gist {
+function makeGist(line: string, room: number, lead: number, maxLines: 2 | 3, tail: { full: string; short: string } | null = null): Gist {
   const p = gistParts(line);
   // A Spur's label is drawn as a chip (`lead` px): it is not measured as text.
   const spur = SPUR_LABEL.test(p.label);
-  const shown = (body: string) => withLabel(p.label, capital(body));
-  const fits = (body: string, n: number) => gistFits(spur ? capital(body) : shown(body), room, lead, GIST_PX, n);
-  const make = (body: string, lines: 2 | 3, tier: Gist['tier'], cut = false): Gist => ({ text: shown(body), lines, cut, tier });
+  const after = (t: string | null) => (t ? ` · ${t}` : '');
+  const shown = (body: string, t: string | null) => withLabel(p.label, capital(body)) + after(t);
+  const fits = (body: string, n: number, t: string | null) =>
+    gistFits(spur ? capital(body) + after(t) : shown(body, t), room, lead, GIST_PX, n);
+  const make = (body: string, lines: 2 | 3, tier: Gist['tier'], t: string | null, cut = false): Gist => ({ text: shown(body, t), lines, cut, tier });
   const terse = p.terse.join('. ');
-  if (fits(terse, 2)) return make(terse, 2, 0);
   const tight = commaJoin(p.tight);
-  if (fits(tight, 2)) return make(tight, 2, 1);
-  if (maxLines === 3 && fits(tight, 3)) return make(tight, 3, 2);
   // The first sentence, with any drawback that follows it (riders go: the preview has them).
   // A first sentence that is a cost ("Offer up your weakest") keeps the effect it pays for.
   const head = DRAWBACK.test(p.tight[0]) ? p.tight.findIndex((s, i) => i > 0 && !DRAWBACK.test(s)) : 0;
   const kept = p.tight.filter((s, i) => i <= Math.max(0, head) || DRAWBACK.test(s));
   const first = commaJoin(kept);
-  if (kept.length < p.tight.length) {
-    if (fits(first, 2)) return make(first, 2, 3);
-    if (maxLines === 3 && fits(first, 3)) return make(first, 3, 4);
+  const shortest = commaJoin(kept.map((s) => rewrite(s, SHORTEST)));
+  // A later line's drawbacks come along on every try: whole, then only its drawbacks.
+  const tails = tail ? [...new Set([tail.full, tail.short])] : [null];
+  for (const t of tails) {
+    if (t === tails[0] && fits(terse, 2, t)) return make(terse, 2, 0, t);
+    if (fits(tight, 2, t)) return make(tight, 2, 1, t);
+    if (maxLines === 3 && fits(tight, 3, t)) return make(tight, 3, 2, t);
+    for (const body of [...new Set([first, shortest])]) {
+      if (body === tight) continue;
+      if (fits(body, 2, t)) return make(body, 2, 3, t);
+      if (maxLines === 3 && fits(body, 3, t)) return make(body, 3, 4, t);
+    }
   }
-  // Cut at a word, ending in an ellipsis (never on a small word like "this" or "a").
-  const words = tight.split(' ');
-  for (let n = words.length - 1; n > 0; n--) {
-    if (n > 1 && WEAK_END.test(words[n - 1])) continue;
-    // Never "random foe…" for "random foe spirit": a bare foe is the player (P10-PROD-02).
-    if (n > 1 && /^spirits?,?$/.test(words[n] ?? '') && /^(?:foe|enemy|random|exhausted|friendly)$/i.test(words[n - 1])) continue;
-    const body = `${words.slice(0, n).join(' ').replace(/[,.:]$/, '')}…`;
-    if (fits(body, maxLines)) return make(body, maxLines, 5, true);
+  // A later line's drawback cut at a word, the main line whole: "At dawn: Offer up…" still
+  // says what it costs (never a bare verb, never ending on a number).
+  if (tail) {
+    const m = /^([^:]*:\s)?(.*)$/u.exec(tail.short);
+    const tLabel = m?.[1] ?? '';
+    const tWords = (m?.[2] ?? tail.short).split(' ');
+    for (const body of [...new Set([tight, first, shortest])]) {
+      for (let n = tWords.length - 1; n >= 2; n--) {
+        if (WEAK_END.test(tWords[n - 1]) || /\d/.test(tWords[n - 1])) continue;
+        const t = `${tLabel}${tWords.slice(0, n).join(' ').replace(/[,.:]$/, '')}…`;
+        if (fits(body, maxLines, t)) return make(body, maxLines, 5, t, true);
+      }
+    }
   }
-  return make(`${words[0].replace(/[,.:]$/, '')}…`, maxLines, 5, true);
+  // Cut at a word, ending in an ellipsis (never on a small word like "this" or "a"). Drawbacks
+  // stay whole after the cut, and a later line's drawbacks after its " · " (CONTENT-03).
+  const t = tail ? tail.short : null;
+  const draws = kept.filter((s, i) => i > 0 && DRAWBACK.test(s));
+  const core = draws.length ? commaJoin(kept.filter((s, i) => i === 0 || !DRAWBACK.test(s))) : tight;
+  const drawSets = draws.length ? [draws, draws.map((d) => rewrite(d, SHORTEST))] : [[]];
+  const words = core.split(' ');
+  for (const ds of drawSets) {
+    for (let n = words.length - 1; n > 0; n--) {
+      if (n > 1 && WEAK_END.test(words[n - 1])) continue;
+      // Never "random foe…" for "random foe spirit": a bare foe is the player (P10-PROD-02).
+      if (n > 1 && /^spirits?,?$/.test(words[n] ?? '') && /^(?:foe|enemy|random|exhausted|friendly)$/i.test(words[n - 1])) continue;
+      const cutCore = `${words.slice(0, n).join(' ').replace(/[,.:]$/, '')}…`;
+      const body = commaJoin([cutCore, ...ds]);
+      if (fits(body, maxLines, t)) return make(body, maxLines, 5, t, true);
+    }
+  }
+  return make(commaJoin([`${words[0].replace(/[,.:]$/, '')}…`, ...drawSets[drawSets.length - 1]]), maxLines, 5, t, true);
 }

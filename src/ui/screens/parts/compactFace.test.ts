@@ -96,15 +96,24 @@ describe('the compact face (LR-12)', () => {
       const cut = gists.filter(({ g }) => g.cut);
       expect(cut.length / CARDS.length, `${w} px: ${cut.map(({ def }) => def.id).join(', ')}`).toBeLessThanOrEqual(0.05);
       for (const { def, g } of gists) {
-        expect(g.text.endsWith('…'), def.id).toBe(g.cut);
+        expect(g.text.includes('…'), def.id).toBe(g.cut);
         if (!g.cut) continue;
-        // a cut gist is the start of the whole one, ending at a word (not mid-word, not on "this")
-        const head = g.text.slice(0, -1);
-        expect(head, def.id).not.toMatch(/\b(this|a|an|the|to|and|of|with)$/i);
-        const whole = tightRules(gistSource(def));
-        expect(whole.startsWith(head), def.id).toBe(true);
-        const next = whole.charAt(head.length);
-        expect([' ', ','], def.id).toContain(next);
+        // a cut gist is the start of the whole one, ending at a word (not mid-word, not on
+        // "this"); kept drawbacks may follow the cut (CONTENT-03), and a later line's after " · "
+        const [main, ...later] = g.text.split(' · ');
+        if (main.includes('…')) {
+          const head = main.slice(0, main.indexOf('…'));
+          expect(head, def.id).not.toMatch(/\b(this|a|an|the|to|and|of|with)$/i);
+          const whole = tightRules(gistSource(def));
+          expect(whole.startsWith(head), def.id).toBe(true);
+          const next = whole.charAt(head.length);
+          expect([' ', ','], def.id).toContain(next);
+          const rest = main.slice(main.indexOf('…') + 1);
+          if (rest) expect(rest, def.id).toMatch(/^(?:, (?:you lose|lose \d+ life|offer up|foe gains \d+ life|foe \+\d+ life)[^,]*)+$/i);
+        } else {
+          // the main line whole, a later line's drawback cut at a word ("At dawn: Offer up…")
+          expect(later.join(' · '), def.id).toMatch(/^(?:[A-Z][^:]*: )?[A-Z]\w* \w+[^…]*…$/);
+        }
       }
     }
   });
@@ -151,7 +160,8 @@ describe('the compact face (LR-12)', () => {
     for (const w of GAME_WIDTHS) {
       for (const def of CARDS) {
         const g = compactGistFor(def, w);
-        const body = g.text.replace(/…$/, '').replace(/^[^:]*:\s*/u, '');
+        // a later line's drawbacks follow the main line after " · " (CONTENT-02)
+        const body = g.text.split(' · ')[0].replace(/…$/, '').replace(/^[^:]*:\s*/u, '');
         const parts = body.split(/, |\. /);
         const src = gistSource(def).replace(/^[^:]*:\s*/u, '');
         const effects = src.split(/(?<=\.)\s+/).filter((x) => x && !DRAWBACK_PART.test(x.replace(/^Your opponent/, 'Opponent')));
@@ -160,8 +170,47 @@ describe('the compact face (LR-12)', () => {
         for (const verb of ['Destroy', 'Deal']) {
           if (new RegExp(`\\b${verb}\\b`).test(src)) expect(g.text, `${def.id} @${w}`).toMatch(new RegExp(`\\b${verb}\\b`, 'i'));
         }
-        // a gift to the foe is never dropped unmarked
-        if (/Your opponent gains/.test(src) && !g.cut) expect(g.text, def.id).toMatch(/[Ff]oe gains|[Oo]pponent gains/);
+        // a gift to the foe is never dropped, cut or whole (CONTENT-03)
+        if (/Your opponent gains/.test(src)) expect(g.text, `${def.id} @${w}`).toMatch(/[Ff]oe gains \d+ life|[Ff]oe \+\d+ life|[Oo]pponent gains/);
+      }
+    }
+  });
+
+  it('keeps every drawback of the card, on any rules line, at every width (CONTENT-02, CONTENT-03)', () => {
+    const shown: Array<[RegExp, (m: RegExpMatchArray) => RegExp]> = [
+      [/\bYou lose (\d+) life\b/, (m) => new RegExp(`\\b[Ll]ose ${m[1]} life\\b`)],
+      [/\bOffer up\b/, () => /\bOffer up\b/i],
+      [/\bYour opponent gains (\d+) life\b/, (m) => new RegExp(`\\b[Ff]oe (?:gains |\\+)${m[1]} life\\b`)],
+      [/^Enters exhausted\.$/, () => /\bEnters exhausted\b/],
+    ];
+    const kwNames = new Set(Object.values(KEYWORD_INFO).map((k) => k.name));
+    let checked = 0;
+    for (const w of [94, 104, ...GAME_WIDTHS]) {
+      for (const def of CARDS) {
+        const g = compactGistFor(def, w);
+        const lines = describeCard(def).filter((l) => !kwNames.has(l.split(', ')[0]));
+        for (const line of lines) {
+          // a Spur's cost is paid only if you use it: its line may go
+          if (/^Spur/u.test(line)) continue;
+          // a rider later in the first line may go, but not a drawback
+          for (const [re, want] of shown) {
+            const m = line.match(re);
+            if (!m) continue;
+            checked++;
+            expect(g.text, `${def.id} @${w}: "${line}"`).toMatch(want(m));
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(50);
+  });
+
+  it('starts a word after a comma in lowercase, unless it is a keyword or a name (CONTENT-04)', () => {
+    const names = new Set([...Object.values(KEYWORD_INFO).map((k) => k.name), 'Fallen', 'Bloom', 'Tide', 'Shade', 'Ember', 'Stone']);
+    for (const w of [94, 104, ...GAME_WIDTHS]) {
+      for (const def of CARDS) {
+        const s = compactGistFor(def, w).text;
+        for (const m of s.matchAll(/, ([A-Z][\w'-]*)/g)) expect(names.has(m[1]), `${def.id} @${w}: "${s}"`).toBe(true);
       }
     }
   });
