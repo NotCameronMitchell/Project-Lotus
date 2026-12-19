@@ -22,8 +22,6 @@ export const FAN_ROOMY = 8;
 export const PEEK_SHARE = 0.4;
 /** The narrowest strip: a 15 px pip column (12 px digits) and a 12 px vertical name tab, with margins (px). */
 export const STRIP_MIN = 24;
-/** From this strip width (px) the name runs the card's whole height with the pips beside it. */
-export const WIDE_STRIP = 38;
 /** The thumb-peek enlarges the card by this much (LR-02). */
 export const PEEK_SCALE = 1.6;
 

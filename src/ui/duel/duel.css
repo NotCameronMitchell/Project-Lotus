@@ -1799,12 +1799,24 @@
   bottom: max(calc(28% + 2px), calc(4% + 30px));
 }
 
-/* A covered card's strip: its pips in a column, then its name reading upward. */
+/* WP-20: a plaque of three lines (a long name on a narrow card) grows into the art; the P/T and
+   the reason glyph stand on it. */
+.hand-slot.is-plaque3 .card-sm .card-pt {
+  bottom: calc(4% + 43px);
+}
+
+.hand-slot.is-plaque3:not(.is-strip) .hand-reason {
+  bottom: calc(4% + 43px);
+}
+
+/* A covered card's strip (WP-20): its pips in the top-left corner, its name reading down the
+   strip beside them ("side", the strip's whole height) or below them ("top", the strip's whole
+   width), in as many lines as tileName.ts (`stripNameFit`) works out. */
 .hand-tab.is-strip {
   top: 4px;
   bottom: 4px;
-  left: 3px;
-  /* The strip's width less 5 px, set inline (Hand.tsx). */
+  left: 2px;
+  /* The strip's width less 4 px, set inline (Hand.tsx). */
   width: 19px;
   display: flex;
   flex-direction: column;
@@ -1812,34 +1824,34 @@
   gap: 3px;
 }
 
-.hand-tab.is-strip.has-reason {
+.hand-tab.is-strip.is-top.has-reason {
   bottom: 23px;
 }
 
-/* A wide strip (a fan of 8 or fewer): the name runs the card's whole height, the pips beside it. */
-.hand-tab.is-strip.is-wide {
-  bottom: 4px;
+.hand-tab.is-strip.is-side {
   display: grid;
-  grid-template-columns: 16px 15px;
+  grid-template-columns: 15px auto;
   grid-template-rows: auto auto 1fr;
-  column-gap: 2px;
+  /* the name's column is as wide as its lines, not the strip */
+  justify-content: start;
+  column-gap: 1px;
   row-gap: 3px;
   align-items: start;
 }
 
-.hand-tab.is-wide .hand-name {
-  grid-column: 1;
+.hand-tab.is-side .hand-name {
+  grid-column: 2;
   grid-row: 1 / -1;
   height: 100%;
 }
 
-.hand-tab.is-wide .hand-tab-pips {
-  grid-column: 2;
+.hand-tab.is-side .hand-tab-pips {
+  grid-column: 1;
   grid-row: 1;
 }
 
-.hand-tab.is-wide .hand-tab-glyph {
-  grid-column: 2;
+.hand-tab.is-side .hand-tab-glyph {
+  grid-column: 1;
   grid-row: 2;
 }
 
@@ -1865,32 +1877,37 @@
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
 }
 
+/* Lines stack right to left (vertical-rl): the first line is the one read first. */
 .hand-tab.is-strip .hand-name {
+  display: block;
   flex: 1 1 0;
   min-height: 0;
   max-width: 100%;
-  padding: 4px 1px;
+  padding: 4px 0.5px;
   border-radius: 6px;
+  line-height: 1.04;
   background: rgba(14, 8, 30, 0.84);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
   writing-mode: vertical-rl;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* In a strip the reason glyph is a 16 px disc at the strip's foot (beside the name when wide). */
+.hand-tab.is-strip .hand-name-line.is-sq {
+  width: auto;
+  height: calc(100% / var(--sq));
+  transform: scaleY(var(--sq));
+  transform-origin: 50% 0;
+}
+
+/* In a strip the reason glyph is a 16 px disc at the strip's foot, under the pips. */
 .hand-slot.is-strip .hand-reason {
-  left: 3px;
+  left: 2px;
   bottom: 4px;
   min-width: 16px;
   height: 16px;
   padding: 0;
   font-size: 10px;
-}
-
-.hand-slot.is-strip:has(.hand-tab.is-wide) .hand-reason {
-  left: 21px;
 }
 
 /* The thumb-peek: the card under a sliding thumb, 1.6× above its strip with its full name,
