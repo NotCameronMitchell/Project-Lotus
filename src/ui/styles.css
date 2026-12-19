@@ -13,11 +13,13 @@
 /* ---------- display face (AU-06) ----------
    "Lotus Display" is Fraunces (SIL Open Font License 1.1, fonts/OFL.txt; copyright 2020 The
    Fraunces Project Authors), taken from the @fontsource-variable/fraunces npm package and
-   instanced at opsz 14, wght 700, SOFT 0, WONK 0, with its digits made tabular (one width,
-   centred) and the Latin subset the game prints (ASCII and ’ ‘ “ ” – — … · × − é), as an
-   11 KB woff2. Vite hashes it into the build manifest, so the service worker precaches it.
-   Every weight maps to the one face (nothing is synthesised); an italic asks for the
-   system's serif italic (prose quotes should use --font-serif). Body text stays in --font. */
+   instanced at opsz 14, wght 700, SOFT 0, WONK 0, with the Latin subset the game prints (ASCII
+   and ’ ‘ “ ” – — … · × − é), as an 11 KB woff2. Its digits are the font's own proportional
+   ones, so "Turn 11" sets evenly in a title; a `tnum` feature added to the subset gives
+   tabular digits (one width, centred) where --font-num asks for `tabular-nums` (P8-PROD-02).
+   Vite hashes it into the build manifest, so the service worker precaches it. Every weight
+   maps to the one face (nothing is synthesised); an italic asks for the system's serif italic
+   (prose quotes should use --font-serif). Body text stays in --font. */
 @font-face {
   font-family: 'Lotus Display';
   src: url('./fonts/lotus-display.woff2') format('woff2');
@@ -76,7 +78,8 @@
   /* AU-06: titles, card names and numbers; flavour and quoted prose keep the plain serif. */
   --font-serif: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Noto Serif', serif;
   --font-display: 'Lotus Display', var(--font-serif);
-  /* Numbers in the display face: tabular lining digits (the face's digits are tabular). */
+  /* Numbers in the display face. Every rule that sets it also sets `font-variant-numeric:
+     lining-nums tabular-nums`, which turns on the face's `tnum` digits (one width, centred). */
   --font-num: 'Lotus Display', var(--font);
 
   /* Animation speed: multiply durations by this (0.5 with "fast animations"). */

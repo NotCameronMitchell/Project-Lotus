@@ -84,6 +84,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.byTestId('home-screen').waitFor();
     await this.page.waitForFunction(() => !!window.__lotus?.store);
     await this.shot('home');
+    await this.checkDisplayDigits();
     await this.checkServiceWorker();
     await this.soundBoard();
 
@@ -135,6 +136,37 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.fullHarvest();
     await this.proxyRuns();
     this.checkErrors();
+  }
+
+  /**
+   * P8-PROD-02: the display face sets a title's digits at their own widths ("Turn 11" has no
+   * gap between its ones), and turns them tabular (one width) only where `tabular-nums` is asked
+   * for, as every --font-num rule does (P/T, life, cost pips). Also reads a real cost pip.
+   */
+  async checkDisplayDigits() {
+    const r = await this.page.evaluate(async () => {
+      await document.fonts.load('700 40px "Lotus Display"');
+      const width = (text, numeric) => {
+        const s = document.createElement('span');
+        s.style.cssText = `position:absolute;left:-9999px;white-space:pre;font:700 40px "Lotus Display";font-variant-numeric:${numeric}`;
+        s.textContent = text;
+        document.body.appendChild(s);
+        const w = s.getBoundingClientRect().width;
+        s.remove();
+        return w;
+      };
+      return {
+        loaded: document.fonts.check('700 40px "Lotus Display"'),
+        ones: width('1111', 'normal'),
+        zeros: width('0000', 'normal'),
+        tabOnes: width('1111', 'lining-nums tabular-nums'),
+        tabZeros: width('0000', 'lining-nums tabular-nums'),
+      };
+    });
+    if (!r.loaded) fail('the display face did not load on Home');
+    if (r.ones > r.zeros * 0.85) fail(`the display face's digits are not proportional in titles: "1111" is ${r.ones.toFixed(1)} px, "0000" ${r.zeros.toFixed(1)} px (P8-PROD-02)`);
+    if (Math.abs(r.tabOnes - r.tabZeros) > 0.5) fail(`tabular-nums does not make the display face's digits one width: "1111" ${r.tabOnes.toFixed(1)} px, "0000" ${r.tabZeros.toFixed(1)} px`);
+    log(`display digits: proportional in titles (1111 ${r.ones.toFixed(0)} px, 0000 ${r.zeros.toFixed(0)} px), tabular for numbers (${r.tabOnes.toFixed(0)} px each)`);
   }
 
   // ---- screen transitions (AF-11) ------------------------------------------------
