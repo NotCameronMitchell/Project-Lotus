@@ -154,6 +154,14 @@ describe('the Bud (items 1, 2, 3, 7, 8, 10, 11, 12)', () => {
     expect(notesFor(s, s, { toast: 'Not enough energy.' })).not.toContain('handsown');
   });
 
+  it('a Handsown card refused in its hand preview (3): a tap shows the reason inline, no toast (P10-ALM-02)', () => {
+    const s = fresh(budSpec);
+    expect(notesFor(s, s, { refused: REASON_TEXT.mainOnly })).toContain('handsown');
+    expect(notesFor(s, s, { refused: REASON_TEXT.handsown })).toContain('handsown');
+    expect(notesFor(s, s, { refused: 'Not enough energy.' })).not.toContain('handsown');
+    expect(notesFor(s, s, { refused: null, toast: null })).not.toContain('handsown');
+  });
+
   it('a drop (7) and an offering (12) come from the events', () => {
     const s = fresh(budSpec);
     const dropped = {

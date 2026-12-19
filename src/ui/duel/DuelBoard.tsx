@@ -117,6 +117,7 @@ import { PhaseBar } from './PhaseBar';
 import { Playmat } from './PlaymatLayer';
 import type { PhaseBarProps, PhaseButton } from './PhaseBar';
 import { LogSheet, MenuSheet, OpponentSheet, PileSheet } from './Sheets';
+import { noteRefusal, useOverlayUp } from '../almanac/overlay';
 import './duel.css';
 
 type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | 'bud' | null;
@@ -481,9 +482,11 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const handIn = arrival >= ARRIVAL_HAND_AT;
   const handShown = arrival >= ARRIVAL_DONE ? hand : hand.slice(0, ARRIVAL_HAND[arrival - ARRIVAL_HAND_AT] ?? 0);
   const detailOpen = useCardDetailOpen();
+  // A one-time note or the Almanac sheet over the board (5.11): read like any other sheet.
+  const overlayUp = useOverlayUp();
   // The enemy waits while the player reads something (any sheet or menu is open),
-  // so nothing happens unseen behind it.
-  const anySheet = panel !== null || detailOpen || (inHand(selected) && !targetUid) || popover !== null;
+  // so nothing happens unseen behind it. The auto-end ring stops too (P10-ALM-01).
+  const anySheet = panel !== null || detailOpen || (inHand(selected) && !targetUid) || popover !== null || overlayUp;
   useEnemyDriver({
     duel: live,
     style: opponent.aiStyle,
@@ -1057,6 +1060,11 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     act({ type: 'endTurn', player: me });
   };
   const [autoEndStopped, setAutoEndStopped] = useState<string | null>(null);
+  // A note or the Almanac over the board counts as a tap: closing it doesn't start the ring
+  // again in the same step (FC-11, P10-PROD-01). The player ends the turn themselves.
+  useEffect(() => {
+    if (overlayUp) setAutoEndStopped(stepKey);
+  }, [overlayUp, stepKey]);
   const ringOn =
     settings.autoEnd &&
     !staged &&
@@ -1336,6 +1344,12 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const selCheck = sel ? checkPlay(duel, sel) : null;
   // FC-19: the lifted preview (not while a card is held up to drag).
   const previewOpen = !!selDef && !!selCheck && !targetUid && !(dragView && dragView.phase !== 'land');
+  // A refused card's preview shows its reason inline and raises no toast: tell the note layer,
+  // so the Handsown note (5.11 item 3) fires on a tap too (P10-ALM-02).
+  const refusedReason = previewOpen && selCheck && !selCheck.ok ? (selCheck.reason ?? null) : null;
+  useEffect(() => {
+    if (refusedReason) noteRefusal(refusedReason);
+  }, [refusedReason, sel]);
   const energy = getEnergy(duel, me).total;
   const lifted =
     previewOpen && selDef && selCheck ? (

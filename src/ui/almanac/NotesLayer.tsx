@@ -8,6 +8,10 @@
  * A note is saved as seen when it is closed (Got it, Read more, Back), so it never shows
  * twice; a card that goes away unread (the screen remounted under it) shows again later.
  * Every note stays readable in the Almanac.
+ *
+ * While a card is up the board counts it as an open sheet (`overlay.ts`): the auto-end ring
+ * stops and the enemy waits, so the turn never ends behind a note (P10-ALM-01). A card refused
+ * in the hand preview reaches this layer as a refusal, like a toast (P10-ALM-02).
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { whoMustAct } from '../../engine';
@@ -21,6 +25,7 @@ import type { NoteId } from '../duel/copy';
 import { byRank, eventNotes, holds, momentNotes, NOTE_KIND } from '../duel/notes';
 import { openAlmanac } from './nav';
 import { NOTE_ICON } from './noteIcons';
+import { onRefusal, setNoteUp } from './overlay';
 import { noteStats, notesOn, rememberSeen, seenNote } from './seen';
 import './note.css';
 
@@ -98,11 +103,21 @@ export function NotesLayer() {
       showing = true;
       shownAt = duel;
       noteStats.shown.push(pick);
+      // At once, before the card paints: the board stops its auto-end ring now.
+      setNoteUp(true);
       setShown(pick);
     };
 
     const unsub = subscribe(() => {
       read();
+      tick();
+    });
+    // A tapped hand card's preview shows its refusal inline, with no toast (5.11 item 3).
+    const offRefusal = onRefusal((reason) => {
+      const duel = currentDuel();
+      if (!duel || !notesOn()) return;
+      for (const id of eventNotes(duel, duel, { refused: reason })) if (want(id) && !queue.includes(id)) queue.push(id);
+      emptyAt = null;
       tick();
     });
     read();
@@ -112,8 +127,10 @@ export function NotesLayer() {
     };
     return () => {
       unsub();
+      offRefusal();
       window.clearInterval(timer);
       dismissRef.current = null;
+      setNoteUp(false);
     };
   }, []);
 
@@ -121,6 +138,7 @@ export function NotesLayer() {
   const close = () => {
     rememberSeen([shown]);
     dismissRef.current?.();
+    setNoteUp(false);
     setShown(null);
   };
   return (

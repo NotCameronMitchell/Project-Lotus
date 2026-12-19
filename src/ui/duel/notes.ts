@@ -77,12 +77,15 @@ export const NOTE_RANK: readonly NoteId[] = [
   'tillDawn',
 ];
 
-/** The toasts of a card refused outside a main phase (5.11 item 3). */
+/** The reasons a card is refused outside a main phase (5.11 item 3): a toast or the hand preview's line. */
 const REFUSED_TOASTS: readonly string[] = [REASON_TEXT.handsown, REASON_TEXT.mainOnly];
 
-/** Extra input besides the duel states: the toast the last action raised, if any. */
+/** Extra input besides the duel states. */
 export interface NoteCtx {
+  /** The toast the last action raised (a drag dropped outside your main phase), if any. */
   toast?: string | null;
+  /** The reason a tapped hand card's preview shows (Play disabled, no toast), if any (P10-ALM-02). */
+  refused?: string | null;
 }
 
 const isMainPhase = (s: DuelState): boolean => s.phase === 'main1' || s.phase === 'main2';
@@ -181,7 +184,7 @@ export function eventNotes(prev: DuelState | null, next: DuelState, ctx: NoteCtx
     if (prev && fallenGrew(prev, next)) out.add('fallen');
     if (!next.winner && next.active === 'enemy') out.add('tillDawn');
   }
-  if (ctx.toast && REFUSED_TOASTS.includes(ctx.toast)) out.add('handsown');
+  if ([ctx.toast, ctx.refused].some((r) => !!r && REFUSED_TOASTS.includes(r))) out.add('handsown');
   return NOTE_IDS.filter((id) => out.has(id));
 }
 
