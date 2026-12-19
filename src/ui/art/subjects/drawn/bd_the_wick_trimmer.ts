@@ -4,12 +4,12 @@ import { SKIN } from '../kit';
 
 export const subject: SubjectDef = {
   id: 'bd_the_wick_trimmer',
-  version: 1,
+  version: 2,
   scale: 1.1,
   top: -56,
   draw(k) {
     let o = '';
-    const cloak = k.lg([[0, '#8a7ab8'], [0.5, '#3e2e6a'], [1, '#160e30']], 0.15, 0, 0.85, 1);
+    const cloak = k.lg([[0, '#9d8ccc'], [0.5, '#624f8f'], [1, '#3a2d5c']], 0.15, 0, 0.85, 1);
     // the long cloak
     o += k.robe(-26, 14, 24, cloak, { flare: 0.8, trim: '#b8a8e8' });
     // the candle in her left hand (on the light side)
@@ -29,6 +29,7 @@ export const subject: SubjectDef = {
     o += k.C(-6, -24, 3, 'none', ` stroke="${k.ink}" stroke-width="2.6"`) + k.C(-6, -24, 3, 'none', ' stroke="#d8dce8" stroke-width="1.4"');
     o += k.C(-10, -22, 3, 'none', ` stroke="${k.ink}" stroke-width="2.6"`) + k.C(-10, -22, 3, 'none', ' stroke="#d8dce8" stroke-width="1.4"');
     o += k.rim('M-11,-22C-14,-32 -11,-44 -1,-50', 1.3);
+    o += k.backRim('M4,-51C14,-48 18,-36 14,-21M15,-17C19,0 23,24 23,42');
     return o;
   },
 };

@@ -3,12 +3,12 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'sh_masquer_of_stolen_dreams',
-  version: 1,
+  version: 2,
   scale: 1.15,
   top: -56,
   draw(k) {
     let o = '';
-    const robe = k.lg([[0, '#9a7ac8'], [0.5, '#4a2e7a'], [1, '#160a2e']], 0.15, 0, 0.85, 1);
+    const robe = k.lg([[0, '#a887d6'], [0.5, '#684999'], [1, '#3f2963']], 0.15, 0, 0.85, 1);
     // the robe, long and narrow, stars along the hem
     o += k.robe(-18, 12, 20, robe, { flare: 0.4, trim: '#f0c860' });
     for (const [x, y] of [[-14, 36], [-4, 38], [8, 35], [15, 38]] as const) o += k.P(`M${x},${y - 2}l.6,1.4l1.4,.6l-1.4,.6l-.6,1.4l-.6,-1.4l-1.4,-.6l1.4,-.6Z`, '#ffe9a8');
@@ -27,6 +27,7 @@ export const subject: SubjectDef = {
     o += k.S('M-6,-28Q-2,-24 2,-28', k.ink, 1);
     o += k.S('M3,-34C4,-31 3,-28 4,-25', '#f0c860', 0.9);
     o += k.rim('M-15,-18C-19,-32 -12,-48 -2,-51', 1.3);
+    o += k.backRim('M12,-12C16,4 19,24 19,41');
     return o;
   },
 };

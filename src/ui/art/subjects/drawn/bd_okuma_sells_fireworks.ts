@@ -4,7 +4,7 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'bd_okuma_sells_fireworks',
-  version: 1,
+  version: 2,
   scale: 1.1,
   top: -54,
   draw(k) {
@@ -14,7 +14,7 @@ export const subject: SubjectDef = {
     o += k.P('M-16,28C-18,36 -16,42 -12,44H-2C0,38 -2,32 -4,28ZM4,28C2,32 0,38 2,44H12C16,42 18,36 16,28Z', fur, k.inked(1.3));
     o += k.P('M-18,-8C-26,2 -24,24 -16,32H16C24,24 26,2 18,-8C10,-14 -10,-14 -18,-8Z', fur, k.inked());
     // apron
-    o += k.P('M-12,-2C-14,10 -14,22 -12,30H12C14,22 14,10 12,-2Z', k.lg([[0, '#4a6ab8'], [1, '#1e2a5a']]), k.inked(1.1));
+    o += k.P('M-12,-2C-14,10 -14,22 -12,30H12C14,22 14,10 12,-2Z', k.lg([[0, '#5a7ac8'], [1, '#34488a']]), k.inked(1.1));
     o += k.S('M-10,6H10', '#f0c860', 1, ' opacity=".8"');
     // the tray of rockets at her belly, on a strap
     o += k.S('M-16,-8L-22,14M16,-8L22,14', '#6a3a1a', 1.6);
@@ -52,6 +52,7 @@ export const subject: SubjectDef = {
     o += k.dotEye(-7, -24, 1.7) + k.dotEye(5, -24, 1.7);
     o += k.C(-10, -19, 2, '#ff7a6a', ' opacity=".4"') + k.C(8, -19, 2, '#ff7a6a', ' opacity=".4"');
     o += k.rim('M-23,0C-24,10 -22,20 -18,28M-14,-35C-13,-37 -10,-38 -8,-37', 1.3);
+    o += k.backRim('M19,-6C25,4 25,22 17,31M5,30C3,34 2,38 3,43');
     return o;
   },
 };

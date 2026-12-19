@@ -19,7 +19,7 @@ import type { SubjectChunk, SubjectDef } from './types';
 /** Card id → drawing version, for every card with a drawn subject. */
 export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   // the six subjects of the art spike (7.1), ported in WP-11
-  sh_hushwing_owl: 1,
+  sh_hushwing_owl: 2, // WP-20: lighter values and a back rim on its night scene
   templeback_elephant: 1,
   kilnborn_shaman: 1,
   blossom_matriarch: 1,
@@ -30,7 +30,7 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   pr_moonsinger_of_the_deep: 2, // P9-ART-02: placed clear of the cost pips
   pr_lamp_bound_bargainer: 2, // P9-ART-02: placed clear of the cost pips
   ec_bl_grandmother_neverfell: 2, // P9-ART-02: placed clear of the cost pips
-  ec_sh_umbravore_the_lantern_eater: 2, // P9-ART-02: placed clear of the cost pips
+  ec_sh_umbravore_the_lantern_eater: 3, // P9-ART-02: clear of the cost pips; WP-20: lighter values, back rim
   ec_em_bonfire_hearted_oni: 2, // P9-ART-02: placed clear of the cost pips
   ec_st_thousand_year_crane: 2, // P9-ART-02: placed clear of the cost pips
   ec_mu_lacquered_nesting_guardian: 1,
@@ -50,16 +50,16 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   bd_she_knows_the_ford: 1,
   bd_the_bell_that_says_wait: 1,
   bd_the_gourd_half_full: 1,
-  bd_the_wick_trimmer: 1,
+  bd_the_wick_trimmer: 2, // WP-20: lighter values and a back rim on its night scene
   bd_where_the_bees_winter: 1,
   bd_bone_wind_chime: 1,
-  bd_okuma_sells_fireworks: 1,
+  bd_okuma_sells_fireworks: 2, // WP-20: lighter values and a back rim on its night scene
   bd_the_brazier_keeps_faith: 1,
   bd_the_bridge_sitter: 1,
   bd_the_gong_that_holds: 1,
   ec_em_lanternfair_juggler: 1,
   everbud_sapling: 1,
-  sh_mournscarab: 1,
+  sh_mournscarab: 2, // WP-20: lighter values and a back rim on its night scene
   shrinegate_golem: 1,
   ti_coralward_crab: 1,
   // WP-13: modern objects and persons (7.2-3)
@@ -72,7 +72,7 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   ta_wanderers_satchel: 1,
   ta_warbanner_of_the_pyre: 1,
   token_pebble: 1,
-  ec_sh_barrowlight_necromancer: 1,
+  ec_sh_barrowlight_necromancer: 2, // WP-20: lighter values and a back rim on its night scene
   ec_st_ten_thousand_year_tortoise: 1,
   ec_ti_sandghost_crab: 1,
   ec_ti_veilfin_minnow: 1,
@@ -81,20 +81,20 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   terrace_mason: 1,
   ti_pearlseeker_diver: 1,
   ec_em_coalknuckle_brawler: 1,
-  ec_sh_dusk_debt_collector: 1,
+  ec_sh_dusk_debt_collector: 2, // WP-20: lighter values and a back rim on its night scene
   ec_st_beadcounting_novice: 1,
   ec_ti_foamborn_pilgrim: 1,
-  em_flameblade_duelist: 1,
+  em_flameblade_duelist: 2, // WP-20: lighter values and a back rim on its night scene
   em_pyre_dancer: 1,
-  pactbound_shadow: 1,
+  pactbound_shadow: 2, // WP-20: a halo behind the shadow and a back rim
   st_gatehouse_spearman: 1,
   bl_sapwell_dryad: 1,
-  hollow_reaper: 1,
+  hollow_reaper: 2, // WP-20: a halo behind its dark cloak and a back rim
   lanternbearer_ghost: 1,
   lilypad_sage: 1,
   pillar_sage: 1,
   pyre_wraith: 1,
-  sh_restless_revenant: 1,
+  sh_restless_revenant: 2, // WP-20: lighter armour, a halo behind the dark cape, a back rim
   sparkcaller_imp: 1,
   ti_foamcaller_mystic: 1,
   whirlpool_adept: 1,
@@ -104,9 +104,9 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   ec_sh_gravemoor_troll: 1,
   ec_ti_rainchant_disciple: 1,
   em_ashcloak_zealot: 1,
-  mu_gourdflame_specter: 1,
-  sh_masquer_of_stolen_dreams: 1,
-  sh_pale_lantern_drinker: 1,
+  mu_gourdflame_specter: 2, // WP-20: lighter values and a back rim on its night scene
+  sh_masquer_of_stolen_dreams: 2, // WP-20: lighter values and a back rim on its night scene
+  sh_pale_lantern_drinker: 2, // WP-20: lighter values and a back rim on its night scene
   st_pebblefist_initiate: 2,
 };
 

@@ -4,14 +4,14 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'ec_sh_umbravore_the_lantern_eater',
-  version: 2,
+  version: 3,
   scale: 1.12,
   top: -50,
   /** the head: horns, eyes and maw (head and shoulders are one); it stays clear of the md cost pips (P9-ART-02) */
   head: [[-31, -50, 30, -4]],
   draw(k) {
     let o = '';
-    const shadow = k.lg([[0, '#7a5ab0'], [0.45, '#34205e'], [1, '#120a24']], 0.2, 0, 0.8, 1);
+    const shadow = k.lg([[0, '#a885df'], [0.45, '#664d90'], [1, '#3d2b5d']], 0.2, 0, 0.8, 1);
     // horns
     o += k.P('M-18,-28C-24,-36 -30,-44 -30,-50C-24,-46 -16,-40 -12,-32Z', k.mat('bone', 0, 0, 1, 1), k.inked(1.2));
     o += k.P('M16,-30C22,-38 26,-46 26,-50C20,-46 12,-40 8,-34Z', k.mat('bone', 0, 0, 1, 1), k.inked(1.2));
@@ -50,6 +50,7 @@ export const subject: SubjectDef = {
     // core shadow side and a cold rim
     o += k.coreShadow('M26,-24C36,-8 38,20 32,44L22,44C28,24 28,0 26,-24Z', 0.35);
     o += k.rim('M-34,-6C-38,8 -37,26 -32,40M-20,-30C-14,-34 -6,-36 2,-36', 1.4);
+    o += k.backRim('M30,-18C37,-4 39,20 34,42', 1.4);
     return o;
   },
 };

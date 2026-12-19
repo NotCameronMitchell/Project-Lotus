@@ -162,6 +162,25 @@ export class Kit {
     return this.S(d, this.light, w, ` opacity="${f(opacity)}"`);
   }
 
+  /** The most a back rim may show (7.4: rim light at most 40%, so it never reads as gloss). */
+  static readonly BACK_RIM_MAX = 0.4;
+
+  /**
+   * A back rim: a thin line of the scene's light along the contour on the shade side,
+   * at 40% at most. It keeps a dark subject's edge on a dark scene (WP-20).
+   */
+  backRim(d: string, w = 1.2, opacity = Kit.BACK_RIM_MAX): string {
+    return this.S(d, this.light, w, ` opacity="${f(Math.min(opacity, Kit.BACK_RIM_MAX))}"`);
+  }
+
+  /**
+   * A halo: a soft ellipse of the scene's light behind a dark mass, fading to nothing
+   * at its edge. A radial gradient, not a blur, so it costs no raster time (WP-20).
+   */
+  halo(x: number, y: number, rx: number, ry: number, opacity = 0.3, color = this.light): string {
+    return this.E(x, y, rx, ry, this.rg([[0, color, opacity], [0.55, color, opacity * 0.45], [1, color, 0]]));
+  }
+
   /** A soft glow disc (one blur). */
   glowDisc(x: number, y: number, r: number, color = this.glow, opacity = 0.35, sd = 2.4): string {
     return this.C(x, y, r, color, ` opacity="${f(opacity)}" filter="${this.blur(sd)}"`);

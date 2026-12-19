@@ -4,12 +4,12 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'sh_mournscarab',
-  version: 1,
+  version: 2,
   scale: 1.15,
   top: -32,
   draw(k) {
     let o = '';
-    const shell = k.lg([[0, '#8a7ab8'], [0.45, '#3a2a5e'], [1, '#120a22']], 0.15, 0, 0.85, 1);
+    const shell = k.lg([[0, '#9d8ccc'], [0.45, '#635088'], [1, '#3b2d57']], 0.15, 0, 0.85, 1);
     // legs
     let legs = '';
     for (const [x0, x1, y1] of [
@@ -19,7 +19,7 @@ export const subject: SubjectDef = {
       [18, 36, 44],
     ] as const)
       legs += `M${x0},26L${(x0 + x1) / 2},${30}L${x1},${y1}`;
-    o += k.S(legs, k.ink, 4.6) + k.S(legs, '#5a4a7a', 2.6);
+    o += k.S(legs, k.ink, 4.6) + k.S(legs, '#8a7aae', 2.6);
     // the shell: a dome, split down the middle, ringed
     o += k.P('M-30,26C-32,4 -18,-14 4,-14C24,-14 36,4 34,26Z', shell, k.inked());
     for (let i = 1; i <= 3; i++) {
@@ -41,6 +41,7 @@ export const subject: SubjectDef = {
     // a soft ghost light from the rings
     o += k.E(4, 10, 22, 12, '#b8a8e8', ` opacity=".18" filter="${k.blur(4)}"`);
     o += k.rim('M-28,20C-28,4 -16,-10 2,-13', 1.4);
+    o += k.backRim('M8,-13C24,-12 34,4 33,24', 1.4);
     return o;
   },
 };

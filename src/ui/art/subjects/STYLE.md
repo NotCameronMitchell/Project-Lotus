@@ -44,6 +44,13 @@ scene's, so drawn and emoji cards sit side by side in a hand.
    blurs per subject.
 7. **Original work only:** no shapes traced from other games, logos or
    emoji sets. No letters or numerals in the drawing.
+8. **Dark subjects on night scenes (WP-20):** a dark cloak or body must not
+   melt into a night scene. Either lift its values (the darkest stop of a
+   cloth gradient at L* 20 or more, the base near L* 40) or keep it dark and
+   put `k.halo()` behind it, so it reads as a silhouette against the light;
+   not both, or it ends mid on mid. Add `k.backRim(d)` along the shade-side
+   contour. `node scripts/art-bench.mjs` (part 5) fails when more than 15% of
+   a subject, above its feet, is dark and within 12 L* of the scene behind it.
 
 ## The kit (`kit.ts`)
 
@@ -54,6 +61,7 @@ scene's, so drawn and emoji cards sit side by side in a hand.
 | `mat(name)`, `tones(base)` | 3-tone fills |
 | `inked(w)` | the keyline attributes |
 | `coreShadow(d)`, `rim(d)` | shadow and rim light in the scene's ink and light |
+| `backRim(d)`, `halo(x, y, rx, ry)` | a rim on the shade side (40% at most) and a soft light behind a dark mass (a gradient, no blur) |
 | `eye(x, y, r, opts)` | an eye with iris, pupil, catchlight and optional glow |
 | `leaf(x0, y0, x1, y1, w)` | a leaf with midrib and veins |
 | `flame(x, y, h)` | a flame with a pale core |

@@ -4,12 +4,12 @@ import { SKIN } from '../kit';
 
 export const subject: SubjectDef = {
   id: 'ec_sh_dusk_debt_collector',
-  version: 1,
+  version: 2,
   scale: 1.15,
   top: -54,
   draw(k) {
     let o = '';
-    const cloak = k.lg([[0, '#7a6a9a'], [0.5, '#3a2e56'], [1, '#140e24']], 0.15, 0, 0.85, 1);
+    const cloak = k.lg([[0, '#9f8ec0'], [0.5, '#645884'], [1, '#463c5e']], 0.15, 0, 0.85, 1);
     // the tally: a long paper unrolling to the ground on the shade side, marked with rows of dots
     o += k.P('M14,-6C22,4 16,20 24,30C28,36 34,40 40,42L36,44C28,42 20,36 16,30C10,20 16,6 10,-4Z', '#f2ecdc', k.inked(1.1));
     o += k.S('M14,2l3,0M15,8l3,0M14,14l4,0M16,20l3,0M19,26l4,0M23,32l4,0M28,37l4,0', '#5a4a6a', 1.2, ' stroke-dasharray="1 1.6"');
@@ -30,10 +30,11 @@ export const subject: SubjectDef = {
     // the head in the hat's shadow, left of centre
     o += k.head(-2, -30, 8.4, SKIN.ash, { eyes: 'glow', eyeColor: '#ffd060', mouth: 'flat', blush: false });
     o += k.P('M-10.6,-31C-10,-38 6,-38 6.6,-31C2,-34 -6,-34 -10.6,-31Z', '#140e24', ' opacity=".7"');
-    o += k.P('M-28,-34C-18,-40 14,-40 24,-34C14,-36 -18,-36 -28,-34Z', k.lg([[0, '#4a3e66'], [1, '#0e0a18']], 0, 0, 0, 1), k.inked(1.3));
-    o += k.P('M-12,-37C-12,-48 8,-48 8,-37Z', k.lg([[0, '#4a3e66'], [1, '#140e24']], 0, 0, 0, 1), k.inked(1.2));
+    o += k.P('M-28,-34C-18,-40 14,-40 24,-34C14,-36 -18,-36 -28,-34Z', k.lg([[0, '#6e6290'], [1, '#2e2642']], 0, 0, 0, 1), k.inked(1.3));
+    o += k.P('M-12,-37C-12,-48 8,-48 8,-37Z', k.lg([[0, '#6e6290'], [1, '#342a4a']], 0, 0, 0, 1), k.inked(1.2));
     o += k.P('M-12,-39H8V-37H-12Z', '#9a8ac8');
     o += k.rim('M-17,-14C-20,4 -22,24 -22,42', 1.3);
+    o += k.backRim('M13,-10C16,6 20,24 21,41');
     return o;
   },
 };

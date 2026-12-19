@@ -29,10 +29,18 @@
  *    art window must show the live SVG with its emoji (no raster of the stand-in,
  *    nothing blank). Once it arrives, every art window must change, and the drawn
  *    subjects' SVG must have no emoji left.
+ * 5. Dark subjects (WP-20). Opens `?gallery=art` and, for every drawn subject,
+ *    draws its card art twice: as it is, and with the subject hidden (its halo,
+ *    a radial gradient that fades to nothing, stays as part of what is behind
+ *    it). A subject pixel is sunk when it is dark (L* < 32) and within 12 L* of
+ *    the scene behind it. Above the feet (the lowest 12% of the subject, where
+ *    the scene's grass stands in front), at most 15% of a subject may be sunk,
+ *    so no dark figure melts into a night scene.
  *
  * Env: ART_BENCH_REPS=2, ART_BENCH_CPU=1 (CPU throttle rate for the timing),
  * ART_BENCH_EL=ember (the element of the cache pass), ART_BENCH_WEBKIT=0 (skip 3),
  * ART_BENCH_HOLD_MS=3000 (how long 4 holds the chunk back),
+ * ART_BENCH_SUNK=0.15 (part 5's limit),
  * ART_BENCH_OUT=<file> (write the report as JSON).
  */
 import { spawn } from 'node:child_process';
@@ -56,6 +64,8 @@ const HOLD_MS = Math.max(500, Number(process.env.ART_BENCH_HOLD_MS ?? 3000));
 /** Part 4's cards: drawn spirits, a mythic talisman, a Spur and a rite (motif only). */
 const SLOW_IDS = ['sh_hushwing_owl', 'pr_gardenmother_peacock', 'pr_everspring_peach', 'bd_the_wick_trimmer', 'pr_second_moonrise', 'ec_bl_grandmother_neverfell'];
 const VIEWPORT = { width: 390, height: 844 };
+/** Part 5: the most of a drawn subject that may sink into its scene (dark and close to what is behind it). */
+const SUNK_MAX = Number(process.env.ART_BENCH_SUNK ?? 0.15);
 
 const require = createRequire(import.meta.url);
 let playwright;
@@ -316,13 +326,107 @@ async function slowChunkPass(base, errors, drawnIds) {
   }
 }
 
+/**
+ * Part 5: how much of each drawn subject sinks into its scene. Draws the card art as
+ * it is, with the subject hidden (halos kept: they are what the subject stands
+ * against) and the subject alone (its coverage), at 480 x 360.
+ */
+async function darkPass(base, errors, drawnIds) {
+  const browser = await playwright.chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    page.on('pageerror', (e) => errors.push(`dark subjects: ${e.message}`));
+    await page.goto(`${base}/?gallery=art&raster=0`);
+    await page.waitForFunction(() => !!window.__galleryArt, null, { timeout: 30_000 });
+    return await page.evaluate(
+      async ({ ids }) => {
+        const art = window.__galleryArt;
+        if (!(await art.subjects())) return { loaded: false, rows: [] };
+        const W = 480;
+        const H = 360;
+        const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        const lstar = (d, i) => {
+          const y = 0.2126 * lin(d[i] / 255) + 0.7152 * lin(d[i + 1] / 255) + 0.0722 * lin(d[i + 2] / 255);
+          return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
+        };
+        const canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const draw = async (doc) => {
+          const img = new Image();
+          img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(doc));
+          await img.decode();
+          ctx.clearRect(0, 0, W, H);
+          ctx.drawImage(img, 0, 0, W, H);
+          return ctx.getImageData(0, 0, W, H).data;
+        };
+        // the drawn subject's group: scene.ts drawSubject's translate + scale group, the last
+        // full copy (a cast shadow or reflection reuses the same markup earlier on)
+        const SUBJECT = /^translate\([-\d.]+ [-\d.]+\) scale\(-?[\d.]+ [\d.]+\)$/;
+        const rows = [];
+        for (const id of ids) {
+          if (!art.ids.includes(id)) continue;
+          const url = art.url(id, 'full');
+          const doc = new DOMParser().parseFromString(decodeURIComponent(url.slice(url.indexOf(',') + 1)), 'image/svg+xml');
+          const groups = [...doc.querySelectorAll('g[transform]')].filter((g) => SUBJECT.test(g.getAttribute('transform') ?? '') && !g.closest('defs'));
+          if (!groups.length) {
+            rows.push({ id, sunk: null });
+            continue;
+          }
+          const longest = Math.max(...groups.map((g) => g.innerHTML.length));
+          const subj = groups.filter((g) => g.innerHTML.length >= 0.9 * longest).pop();
+          const full = await draw(doc);
+          // behind: the scene without the subject, its halos kept
+          const halos = [...subj.children].filter((e) => {
+            const m = /url\(#([^)]+)\)/.exec(e.getAttribute('fill') ?? '');
+            const grad = m ? doc.getElementById(m[1]) : null;
+            const stops = grad?.tagName === 'radialGradient' ? [...grad.querySelectorAll('stop')] : [];
+            return e.tagName === 'ellipse' && stops.length > 0 && stops[stops.length - 1].getAttribute('stop-opacity') === '0';
+          });
+          subj.setAttribute('visibility', 'hidden');
+          for (const h of halos) h.setAttribute('visibility', 'visible');
+          const behind = await draw(doc);
+          // coverage: the subject alone
+          for (const h of halos) h.removeAttribute('visibility');
+          for (const ch of doc.documentElement.children) if (ch.tagName !== 'defs') ch.setAttribute('visibility', 'hidden');
+          subj.setAttribute('visibility', 'visible');
+          const cover = await draw(doc);
+          let top = H;
+          let bottom = 0;
+          for (let i = 0; i < W * H; i++) {
+            if (cover[i * 4 + 3] < 200) continue;
+            const y = (i / W) | 0;
+            if (y < top) top = y;
+            if (y > bottom) bottom = y;
+          }
+          const feet = bottom - (bottom - top) * 0.12;
+          let area = 0;
+          let sunk = 0;
+          for (let i = 0; i < W * H; i++) {
+            if (cover[i * 4 + 3] < 200 || ((i / W) | 0) > feet) continue;
+            area++;
+            const l = lstar(full, i * 4);
+            if (l < 32 && Math.abs(l - lstar(behind, i * 4)) < 12) sunk++;
+          }
+          rows.push({ id, sunk: area ? +(sunk / area).toFixed(3) : null });
+        }
+        return { loaded: true, rows };
+      },
+      { ids: drawnIds },
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) {
     console.error('[art-bench] dist/ is missing: run `npm run build` first.');
     process.exit(2);
   }
   // the ids with a drawn subject, from the registry's SUBJECT_VERSIONS
-  const drawnIds = [...fs.readFileSync(path.join(ROOT, 'src/ui/art/subjects/registry.ts'), 'utf8').matchAll(/^\s+([a-z0-9_]+): \d+,$/gm)].map((m) => m[1]);
+  const drawnIds = [...fs.readFileSync(path.join(ROOT, 'src/ui/art/subjects/registry.ts'), 'utf8').matchAll(/^\s+([a-z0-9_]+): \d+,/gm)].map((m) => m[1]);
   const port = await freePort();
   const preview = startPreview(port);
   const base = `http://127.0.0.1:${port}`;
@@ -392,6 +496,16 @@ async function main() {
       if (w.state !== 'svg' || !w.emoji) failures.push(`slow chunk: ${w.id} shows ${w.state}${w.state === 'svg' ? ' without its emoji' : ''} while the chunk loads`);
     }
     for (const d of slow.drawnSvg) if (d.emoji) failures.push(`slow chunk: ${d.id} still has an emoji after the chunk came`);
+
+    // 5. dark subjects: none sinks into its scene
+    const dark = await darkPass(base, errors, drawnIds);
+    const measured = dark.rows.filter((r) => r.sunk !== null).sort((a, b) => b.sunk - a.sunk);
+    report.dark = { max: SUNK_MAX, rows: dark.rows };
+    log(`dark subjects (${measured.length}/${drawnIds.length} measured): most sunk ${measured.slice(0, 4).map((r) => `${r.id} ${Math.round(r.sunk * 100)}%`).join(', ')} (limit ${Math.round(SUNK_MAX * 100)}%)`);
+    if (!dark.loaded) failures.push('dark subjects: the art-subjects chunk did not load');
+    for (const r of dark.rows) if (r.sunk === null) failures.push(`dark subjects: ${r.id} has no subject group to measure`);
+    if (measured.length !== drawnIds.length) failures.push(`dark subjects: ${measured.length} measured of ${drawnIds.length} drawn subjects`);
+    for (const r of measured) if (r.sunk > SUNK_MAX) failures.push(`dark subjects: ${Math.round(r.sunk * 100)}% of ${r.id} sinks into its scene (limit ${Math.round(SUNK_MAX * 100)}%)`);
   } catch (err) {
     failures.push(`bench crashed: ${err.stack ?? err}`);
     const out = preview.output();
@@ -407,7 +521,7 @@ async function main() {
     console.error(`[art-bench] FAILED:\n  - ${failures.join('\n  - ')}`);
     process.exit(1);
   }
-  log(`OK: md ≤ ${BUDGET.md} ms, lg ≤ ${BUDGET.lg} ms, the cache hits after the first paint, the emoji shows until the chunk comes.`);
+  log(`OK: md ≤ ${BUDGET.md} ms, lg ≤ ${BUDGET.lg} ms, the cache hits after the first paint, the emoji shows until the chunk comes, no drawn subject sinks into its scene.`);
 }
 
 main().catch((err) => {

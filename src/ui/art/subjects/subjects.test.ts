@@ -3,6 +3,8 @@ import { CARDS } from '../../../data/cards';
 import { cardArtSvg, clearCardArtCache } from '../CardArt';
 import { CAPS, MD_PIPS, mdPipRow, pipCount } from '../integration';
 import { buildScene } from '../scene';
+import { Svg } from '../svg';
+import { Kit } from './kit';
 import * as CHUNK from './art-subjects';
 import { ALL_TARGETS, DEFERRED, SUBJECT_TARGETS } from './targets';
 import { SUBJECT_VERSIONS, hasDrawnSubject, loadSubjects, loadedSubject, onSubjectsLoaded, setSubjectChunk, subjectsLoaded } from './registry';
@@ -166,6 +168,55 @@ describe('drawn subjects', () => {
     for (const id of ids) {
       const svg = cardArtSvg(byId.get(id)!);
       expect(svg).not.toMatch(/stroke="#000(000)?"/);
+    }
+  });
+});
+
+describe('dark subjects on night scenes (WP-20)', () => {
+  const night = { el: 'shade' as const, ink: '#141028', light: '#e8e0ff', glow: '#c8a8ff', foliage: ['#22562c', '#4f9a4a', '#9ade7a'] as [string, string, string], particles: ['#ffffff'], dark: 1 };
+
+  it('cap the back rim at 40% (7.4) and draw it in the scene light', () => {
+    const k = CHUNK.makeKit(new Svg(), night);
+    expect(k.backRim('M0,0L10,10')).toContain('opacity=".4"');
+    expect(k.backRim('M0,0L10,10', 1, 0.9)).toContain('opacity=".4"');
+    expect(k.backRim('M0,0L10,10', 1, 0.3)).toContain('opacity=".3"');
+    expect(k.backRim('M0,0L10,10')).toContain(`stroke="${night.light}"`);
+    expect(Kit.BACK_RIM_MAX).toBe(0.4);
+  });
+
+  it('draw a halo as a gradient that fades to nothing, with no blur', () => {
+    const s = new Svg();
+    const halo = CHUNK.makeKit(s, night).halo(0, 0, 20, 30);
+    expect(halo).toMatch(/^<ellipse [^>]*fill="url\(#[^)]+\)"\/>$/);
+    expect(halo).not.toContain('filter');
+    const doc = s.render('0 0 10 10');
+    expect(doc).toMatch(/<radialGradient[^>]*>.*stop-opacity="0"\/><\/radialGradient>/);
+  });
+
+  it('bump the redrawn subjects past their first version', () => {
+    // the subjects WP-20 lifted (the review's dark-on-dark list and the bench's part 5)
+    for (const id of ['sh_pale_lantern_drinker', 'sh_restless_revenant', 'hollow_reaper', 'pactbound_shadow', 'bd_the_wick_trimmer', 'ec_sh_dusk_debt_collector', 'ec_sh_barrowlight_necromancer', 'mu_gourdflame_specter', 'sh_masquer_of_stolen_dreams', 'sh_mournscarab', 'sh_hushwing_owl', 'em_flameblade_duelist', 'bd_okuma_sells_fireworks']) {
+      expect(SUBJECT_VERSIONS[id], id).toBeGreaterThanOrEqual(2);
+      expect(CHUNK.SUBJECTS[id].version, id).toBe(SUBJECT_VERSIONS[id]);
+    }
+    expect(SUBJECT_VERSIONS.ec_sh_umbravore_the_lantern_eater).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keep the dark figures dark and lift the rest above the near-black they had', () => {
+    // a dark cloth's darkest stop stays at L* 9 or more (it was 3-6), so the scene's night can still be told from it
+    const darkest = (svg: string): number => {
+      const lum = (hex: string): number => {
+        const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        const y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
+      };
+      return Math.min(...[...svg.matchAll(/<stop offset="1" stop-color="(#[0-9a-f]{6})"/g)].map((m) => lum(m[1])));
+    };
+    for (const id of ['sh_pale_lantern_drinker', 'hollow_reaper', 'bd_the_wick_trimmer', 'ec_sh_dusk_debt_collector', 'ec_sh_barrowlight_necromancer', 'mu_gourdflame_specter', 'sh_masquer_of_stolen_dreams']) {
+      const s = new Svg();
+      const body = CHUNK.SUBJECTS[id].draw(CHUNK.makeKit(s, night));
+      expect(body.length, id).toBeGreaterThan(0);
+      expect(darkest(s.render('0 0 10 10')), id).toBeGreaterThanOrEqual(9);
     }
   });
 });

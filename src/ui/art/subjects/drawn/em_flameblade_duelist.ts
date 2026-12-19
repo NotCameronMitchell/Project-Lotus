@@ -4,14 +4,14 @@ import { SKIN } from '../kit';
 
 export const subject: SubjectDef = {
   id: 'em_flameblade_duelist',
-  version: 1,
+  version: 2,
   scale: 1.15,
   top: -56,
   draw(k) {
     let o = '';
-    const coat = k.lg([[0, '#ff8a6a'], [0.5, '#b8322a'], [1, '#4a1014']], 0.15, 0, 0.85, 1);
+    const coat = k.lg([[0, '#ff8a6a'], [0.5, '#c23a30'], [1, '#7a2420']], 0.15, 0, 0.85, 1);
     // legs, a long step forward
-    o += k.limb([[-4, 18], [-18, 42]], 8, 7, '#2a2028') + k.limb([[6, 18], [16, 42]], 8, 7, '#2a2028');
+    o += k.limb([[-4, 18], [-18, 42]], 8, 7, k.tones('#6a5260')) + k.limb([[6, 18], [16, 42]], 8, 7, k.tones('#5a4450'));
     o += k.E(-20, 43, 6, 2.2, '#1a1418', k.inked(1)) + k.E(18, 43, 6, 2.2, '#1a1418', k.inked(1));
     // the coat, flaring in the step
     o += k.P('M-12,-12C-16,4 -24,18 -26,28L-6,24L0,30L8,24L26,28C22,16 14,4 12,-12C4,-16 -4,-16 -12,-12Z', coat, k.inked(1.6));
@@ -37,6 +37,7 @@ export const subject: SubjectDef = {
     o += k.E(2, -40, 4, 5, '#2a1418', k.inked(1));
     o += k.P('M5,-40C12,-44 16,-38 20,-42C18,-36 12,-36 6,-38Z', '#f0c860', k.inked(0.7));
     o += k.rim('M-13,-10C-17,4 -23,16 -25,26', 1.3);
+    o += k.backRim('M13,-10C16,4 22,16 25,27');
     return o;
   },
 };
