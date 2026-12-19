@@ -4,6 +4,7 @@ import { cardArtSvg, clearCardArtCache } from '../CardArt';
 import { CAPS } from '../integration';
 import { buildScene } from '../scene';
 import * as CHUNK from './art-subjects';
+import { ALL_TARGETS, DEFERRED, SUBJECT_TARGETS } from './targets';
 import { SUBJECT_VERSIONS, hasDrawnSubject, loadSubjects, loadedSubject, onSubjectsLoaded, setSubjectChunk, subjectsLoaded } from './registry';
 
 const byId = new Map(CARDS.map((c) => [c.id, c]));
@@ -49,6 +50,27 @@ describe('subject registry', () => {
     // already loaded: called right away
     onSubjectsLoaded(() => calls++);
     expect(calls).toBe(2);
+  });
+});
+
+describe('subject targets (7.2 step 3)', () => {
+  it('name real cards, and the mythic list is every mythic', () => {
+    for (const id of ALL_TARGETS) expect(byId.has(id), id).toBe(true);
+    const mythics = CARDS.filter((c) => c.rarity === 'mythic').map((c) => c.id);
+    expect([...SUBJECT_TARGETS.mythic].sort()).toEqual(mythics.sort());
+  });
+
+  it('are drawn, except the ones the time-box deferred (listed by name)', () => {
+    const missing = ALL_TARGETS.filter((id) => !hasDrawnSubject(id));
+    expect(missing.sort()).toEqual([...DEFERRED].sort());
+  });
+
+  it('never leave a mythic on its emoji once the chunk is in', () => {
+    useChunk();
+    for (const id of SUBJECT_TARGETS.mythic) {
+      expect(DEFERRED).not.toContain(id);
+      expect(buildScene(byId.get(id)!).subject.drawn, id).toBe(true);
+    }
   });
 });
 

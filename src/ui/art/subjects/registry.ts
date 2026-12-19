@@ -34,6 +34,18 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   ec_em_bonfire_hearted_oni: 1,
   ec_st_thousand_year_crane: 1,
   ec_mu_lacquered_nesting_guardian: 1,
+  pr_everspring_peach: 1,
+  pr_tear_of_the_still_sea: 1,
+  pr_midnight_inkstone: 1,
+  pr_shard_of_the_noon_sun: 1,
+  pr_first_coin_of_the_mountain: 1,
+  pr_starpetal_offering: 1,
+  pr_moonwell_revelation: 1,
+  pr_second_moonrise: 1,
+  pr_the_great_returning: 1,
+  pr_starfall_inferno: 1,
+  pr_silence_of_the_summit: 1,
+  ec_ti_the_ebb_before_the_flood: 1,
 };
 
 /**

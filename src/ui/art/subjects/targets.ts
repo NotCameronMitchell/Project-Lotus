@@ -112,3 +112,10 @@ export const SUBJECT_TARGETS = {
 
 /** Every target id, once. */
 export const ALL_TARGETS: readonly string[] = [...new Set(Object.values(SUBJECT_TARGETS).flat())];
+
+/**
+ * Targets still on the integration-pass emoji: the K12 time-box moved them to
+ * v0.3.x with 7.2 step 7. subjects.test.ts checks this list is exactly the targets
+ * without a drawing, so it shrinks as subjects land.
+ */
+export const DEFERRED: readonly string[] = [];
