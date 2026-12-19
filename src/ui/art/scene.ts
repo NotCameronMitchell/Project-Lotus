@@ -574,8 +574,8 @@ const BIOMES: Record<PaletteKey, Biome[]> = {
         for (let y = c.gy0 + 6, k = 6; y < H; k *= 1.45, y += k) d += `M0,${f(y)}H320`;
         s.add(`<path d="${d}" stroke="${tone(p.ground[0], 0.25)}" stroke-width=".8" opacity=".35"/>`);
         sides(c, (x, y, k) => sc.pillar(s, x < 160 ? 18 : 302, y + 40, 22 * k, 220, p.rock, false, 0));
-        sc.paperLantern(s, sc.rr(rng, 80, 120), 40, 0.9, '#ffd68a', '#000');
-        sc.paperLantern(s, sc.rr(rng, 200, 240), 46, 0.8, '#ffd68a', '#000');
+        sc.paperLantern(s, sc.rr(rng, 80, 120), 40, 0.9, '#ffd68a', '#2a2438');
+        sc.paperLantern(s, sc.rr(rng, 200, 240), 46, 0.8, '#ffd68a', '#2a2438');
       },
     },
     {
