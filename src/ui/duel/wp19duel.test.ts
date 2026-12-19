@@ -2,13 +2,14 @@
  * WP-19's duel helpers: the playmat and pond strip (AU-09), the card back (AU-11), the low-life
  * alarm (AF-14) and the page-hidden pause of the ambient loops.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SpiritView } from '../../engine';
 import { BACK_H, BACK_W, cardBackSvg, cardBackUrl, petalPath as backPetal } from '../components/CardBack';
 import { ICON_NAMES } from '../components/icons/iconData';
 import { syncPageHidden } from '../feel';
 import { HEARTBEAT_GAIN, LOW_LIFE, boardPower, isCracked, lifeAlarm } from './lowLife';
 import { MAT_H, MAT_W, matElements, matSplit, playmatSvg, playmatUrl, pondStripSvg, seeded } from './playmat';
+import { whenIdle } from './PlaymatLayer';
 
 describe('the playmat and the pond strip (AU-09)', () => {
   it('shows up to two different elements, in order', () => {
@@ -43,6 +44,49 @@ describe('the playmat and the pond strip (AU-09)', () => {
     expect(matSplit({ top: 60, height: 500 }, { top: 300, height: 80 })).toBe(280);
     expect(matSplit({ top: 60, height: 500 }, null)).toBeNull();
     expect(matSplit({ top: 60, height: 100 }, { top: 300, height: 80 })).toBe(100);
+  });
+});
+
+describe('the playmat draws when the page is idle (PF-01)', () => {
+  it('waits for an idle callback, with a timeout, where there is one', () => {
+    const calls: { timeout?: number }[] = [];
+    const g = globalThis as Record<string, unknown>;
+    let pending: (() => void) | null = null;
+    g.requestIdleCallback = (cb: () => void, opts?: { timeout: number }) => {
+      calls.push(opts ?? {});
+      pending = cb;
+      return 7;
+    };
+    const cancelled: number[] = [];
+    g.cancelIdleCallback = (id: number) => cancelled.push(id);
+    try {
+      let ran = 0;
+      const cancel = whenIdle(() => ran++);
+      expect(ran).toBe(0);
+      expect(calls[0].timeout).toBeGreaterThan(0);
+      (pending as unknown as () => void)();
+      expect(ran).toBe(1);
+      whenIdle(() => ran++);
+      cancel();
+      expect(cancelled).toEqual([7]);
+    } finally {
+      delete g.requestIdleCallback;
+      delete g.cancelIdleCallback;
+    }
+  });
+
+  it('falls back to a short timer, which can be cancelled', () => {
+    vi.useFakeTimers();
+    try {
+      let ran = 0;
+      whenIdle(() => ran++);
+      const cancel = whenIdle(() => ran++);
+      cancel();
+      vi.advanceTimersByTime(1000);
+      expect(ran).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

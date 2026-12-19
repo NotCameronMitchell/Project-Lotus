@@ -1200,8 +1200,15 @@ export class Scenes extends DuelBots(SmokeBase) {
           // Overflow: a box whose content is wider than it (and doesn't scroll on purpose; a
           // tile's name line ends in an ellipsis by design, the details show it whole).
           const clipped = cs.textOverflow === 'ellipsis' || el.classList.contains('sr-only');
-          if (!clipped && el.scrollWidth > el.clientWidth + 1 && cs.overflowX !== 'auto' && cs.overflowX !== 'scroll' && el.clientWidth > 0 && !['svg', 'path', 'img'].includes(el.tagName.toLowerCase())) {
-            out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} overflows (${el.scrollWidth} > ${el.clientWidth})`);
+          // A Thicket hangs past its tile's sides by design (it may be wider than the tile); its
+          // own checks (on screen, off the bars, off names and other tiles) cover it. Measured
+          // without it, the tile must still hold its contents.
+          const thickets = el.classList.contains('has-thicket') ? [...el.querySelectorAll(':scope .thicket')] : [];
+          for (const t of thickets) t.style.display = 'none';
+          const sw = el.scrollWidth;
+          for (const t of thickets) t.style.removeProperty('display');
+          if (!clipped && sw > el.clientWidth + 1 && cs.overflowX !== 'auto' && cs.overflowX !== 'scroll' && el.clientWidth > 0 && !['svg', 'path', 'img'].includes(el.tagName.toLowerCase())) {
+            out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} overflows (${sw} > ${el.clientWidth})`);
           }
           if (el.matches('button, [role="button"]') && !el.closest('[aria-hidden="true"]')) {
             if (r.width < 43.5 || r.height < 43.5) out.push(`tap target "${el.getAttribute('data-testid') || el.getAttribute('aria-label') || el.className}" is ${r.width.toFixed(1)}×${r.height.toFixed(1)} px`);
@@ -1393,8 +1400,11 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (!(await page.locator(`[data-uid="${swan}"] .fx-refuse`).count())) fail(`${this.tag}: the illegal join did not shake the Swan`);
     // Close V4: the reason sits over his bar, not over the board's spirits (it hid his attackers'
     // ⚔ badges at 360×640), and taps go through it.
-    const toastBox = await page.evaluate(() => {
+    const toastBox = await page.evaluate(async () => {
       const t = document.querySelector('.toast');
+      // Read it where it rests, after its entrance (which slides it down from above).
+      const settled = Promise.all(t.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
+      await Promise.race([settled, new Promise((res) => setTimeout(res, 1500))]);
       const r = t.getBoundingClientRect();
       const hit = (b) => r.left < b.right - 0.5 && r.right > b.left + 0.5 && r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5;
       const under = [...document.querySelectorAll('[data-testid="spirit"], [data-testid="pair-badge"]')]
@@ -1419,13 +1429,29 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (chipText !== 'Thicket ×2 · 5 vs 6') fail(`${this.tag}: the Thicket chip reads "${chipText}"`);
     // Drop 2 carry: the Thicket never sits on the phase bar's top edge (at 360x640 it goes above
     // the Bison), nor under his bar.
-    const thicketPlace = await page.evaluate((b) => {
+    const thicketPlace = await page.evaluate(async (b) => {
+      // Placed in the frame after the commit that added the chip (beforePaint), so read it painted.
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
       const th = document.querySelector(`[data-uid="${b}"] [data-testid="thicket"]`).getBoundingClientRect();
       const bar = document.querySelector('[data-testid="phase-bar"]').getBoundingClientRect();
       const top = document.querySelector('.enemy-bar').getBoundingClientRect();
-      return { top: Math.round(th.top), bottom: Math.round(th.bottom), onBar: th.bottom > bar.top + 0.5, underHisBar: th.top < top.bottom - 0.5 };
+      const hit = (r) => th.left < r.right - 0.5 && th.right > r.left + 0.5 && th.top < r.bottom - 0.5 && th.bottom > r.top + 0.5;
+      const others = [...document.querySelectorAll('[data-testid="spirit"]')]
+        .filter((t) => t.dataset.uid !== String(b) && hit(t.getBoundingClientRect()))
+        .map((t) => t.dataset.uid);
+      const vw = document.documentElement.clientWidth;
+      return {
+        top: Math.round(th.top),
+        bottom: Math.round(th.bottom),
+        onBar: th.bottom > bar.top + 0.5,
+        underHisBar: th.top < top.bottom - 0.5,
+        offScreen: th.left < -0.5 || th.right > vw + 0.5,
+        others,
+      };
     }, bison);
     if (thicketPlace.onBar || thicketPlace.underHisBar) fail(`${this.tag}: the Thicket (${thicketPlace.top}–${thicketPlace.bottom}) sits on ${thicketPlace.onBar ? 'the phase bar' : 'his bar'}`);
+    if (thicketPlace.offScreen) fail(`${this.tag}: the Thicket runs off the screen`);
+    if (thicketPlace.others.length) fail(`${this.tag}: the Thicket covers other tiles (${thicketPlace.others.join(', ')})`);
     const fan = await page.locator(`[data-uid="${bison}"] .thicket-fan-card`).count();
     if (fan !== 2) fail(`${this.tag}: the Thicket fans ${fan} blockers, expected 2`);
     // The Glimpse (FC-02): marks inside the tiles, at least 12 px; your life −2 (the Swan).
@@ -1590,6 +1616,8 @@ export class Scenes extends DuelBots(SmokeBase) {
   async playmatScene() {
     const { page } = this;
     await this.load('eightByEight');
+    // PF-01: the pictures are set a task after the board's first paint.
+    await page.locator('[data-testid="playmat"].is-drawn').waitFor({ timeout: 5_000 });
     const r = await page.evaluate(() => {
       const mat = document.querySelector('[data-testid="playmat"]');
       const board = document.querySelector('.board')?.getBoundingClientRect();

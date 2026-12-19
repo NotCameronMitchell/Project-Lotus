@@ -6419,6 +6419,20 @@
   background-size: 100% 100%;
 }
 
+/* PF-01: each part's picture is set at an idle moment after the board's first paint
+   (PlaymatLayer.tsx); it fades in over the plain board then, rather than pop. */
+.playmat-side,
+.playmat-pond {
+  opacity: 0;
+  transition: opacity calc(320ms * var(--anim)) ease-out;
+}
+
+.playmat.has-enemy .playmat-side.is-enemy,
+.playmat.has-player .playmat-side.is-player,
+.playmat.has-pond .playmat-pond {
+  opacity: 1;
+}
+
 .playmat-side.is-enemy {
   top: 0;
   height: var(--mat-split);
