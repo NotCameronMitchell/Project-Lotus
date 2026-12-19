@@ -12,6 +12,8 @@ import { afterFonts, deferTarget, fontsPending, fitKey, FIT_LEVELS, LAST_FIT_LEV
 import type { FitState } from './cardFit';
 import { beforePaint } from './beforePaint';
 import { ElementIcon, Icon, IconText, KEYWORD_ICON, KeywordIcon } from './icons';
+import { compactGist, GIST_DEFAULT_CARD_W, GIST_PX, gistRoom, gistSource, terseRules } from './gist';
+import type { Gist } from './gist';
 import type { IconName } from './icons';
 
 export type CardSize = 'lg' | 'md' | 'sm';
@@ -79,64 +81,28 @@ function mayCompact(size: CardSize, width: number | undefined, compact: boolean 
   return size === 'md' && (compact ?? width === undefined);
 }
 
-/** Long trigger labels and the short ones the Bud rows use (5.4a), for the compact summary. */
-const SHORT_LABELS: Array<[RegExp, string]> = [
-  [/^After each rite you cast unfurls:/, 'After a rite:'],
-  [/^Whenever (?:another|a) spirit arrives under your control:/, 'Spirit joins:'],
-  [/^Whenever (?:another|a) spirit you control falls:/, 'Spirit falls:'],
-  [/^On arrival and whenever (?:another|a) spirit you control falls:/, 'On arrival, spirit falls:'],
-];
-
-/** Phrases the compact summary shortens (the meaning stays; the full text is in the preview). */
-const SHORT_PHRASES: Array<[RegExp, string]> = [
-  [/^Exhaust it for 1 /, 'Gives 1 '],
-  [/\bDeal (\d+) damage to\b/g, 'Deal $1 to'],
-  [/\btarget (enemy|friendly|exhausted enemy|exhausted) spirit\b/gi, 'a $1 spirit'],
-  [/\btarget spirit\b/gi, 'a spirit'],
-  [/\btarget enemy\b/gi, 'an enemy'],
-  [/\bany target\b/g, 'anything'],
-  [/\ba (enemy|exhausted)\b/gi, 'an $1'],
-  [/ (\d+\/\d+) (?:Bloom|Tide|Shade|Ember|Stone) (\w+) token(s?)\b/g, ' $1 $2$3'],
-  [/ (\d+\/\d+) (\w+) token(s?)\b/g, ' $1 $2$3'],
-  [/\bEach (other )?spirit you control gets\b/gi, 'Your $1spirits get'],
-  [/\bEach (other )?spirit you control gains\b/gi, 'Your $1spirits gain'],
-  [/\b(Your (?:other )?spirits get [^.]*?) and gains\b/g, '$1 and gain'],
-  // A search is no draw (an empty deck wilts a draw, never a search): "find", as the duel says it.
-  [/\bPut a random (\w+) card from your deck into your hand\b/gi, 'Find a random $1 in your deck'],
-  // A recall keeps its destination and the 0b term "Fallen pile".
-  [/\bReturn a random spirit card from your Fallen pile to your hand\b/gi, 'Return a random spirit from your Fallen pile to hand'],
-  [/\bOffer up your weakest (other )?spirit \(tokens first\)/gi, 'Offer up your weakest $1spirit'],
-  [/\bto its owner's hand\b/g, 'to hand'],
-  [/\bYour opponent loses (\d+) life and you gain \1 life\b/gi, 'Opponent loses $1, you gain $1'],
-  [/\bYour opponent\b/g, 'Opponent'],
-  [/\byour opponent\b/g, 'the opponent'],
-];
-
 /**
- * A rules line made terse for the compact face's single line: the trigger label of the
- * Bud rows ("After a rite:"), shorter phrases ("Deal 2 to an enemy spirit"), no final stop.
+ * The compact face's summary (plan LR-12, P5-PROD-05): a terse gist of the first rules line in
+ * at most two lines (gist.ts), for a face of `cardW` px.
  */
-export function terseRules(line: string): string {
-  let out = line;
-  for (const [re, short] of SHORT_LABELS) out = out.replace(re, short);
-  for (const [re, short] of SHORT_PHRASES) out = out.replace(re, short);
-  out = out.replace(/\.$/, '');
-  return out.charAt(0).toUpperCase() + out.slice(1);
+export function compactSummary(def: CardDef, cardW = GIST_DEFAULT_CARD_W): string {
+  return compactGistFor(def, cardW).text;
 }
 
-/**
- * The compact face's one-line summary (plan LR-12): the first rules line that isn't the
- * keyword line, made terse; else the keyword names (a keyword-only spirit); else the type
- * line. The card cuts it to one line (the full text is in the preview and the details).
- */
-export function compactSummary(def: CardDef): string {
-  const kws = def.type !== 'shrine' ? orderedKeywords(def.keywords ?? []) : [];
-  const kwLine = kws.map((k) => KEYWORD_INFO[k].name).join(', ');
-  const lines = describeCard(def).filter((l) => l !== kwLine);
-  if (lines.length > 0) return terseRules(lines[0]);
-  if (kwLine) return kwLine;
-  return cardTypeLine(def);
+/** The em width of a Spur cost chip and the space after it (card.css `.spur-chip`). */
+function spurChipEm(spur: SpurLine): number {
+  const parts = 1 + (spur.cost.generic > 0 ? 1 : 0) + spur.cost.pips.length + (spur.life > 0 ? 1 : 0);
+  return 0.24 + 0.38 + 0.12 + 0.24 + 1.0 + (spur.cost.generic > 0 ? 0.62 : 0) + spur.cost.pips.length * 1.12 + (spur.life > 0 ? 1.7 : 0) + (parts - 1) * 0.14;
 }
+
+/** The compact gist of a face `cardW` px wide (a Spur's chip takes the start of its first line). */
+export function compactGistFor(def: CardDef, cardW: number): Gist {
+  const room = gistRoom(cardW, cardTiming(def) !== null);
+  const spur = parseSpurLine(gistSource(def));
+  return compactGist(def, room, spur ? spurChipEm(spur) * GIST_PX : 0);
+}
+
+export { terseRules };
 
 /** Every rules line of a face, for the compact summary's tooltip and screen readers. */
 function fullRules(def: CardDef): string {
@@ -449,6 +415,9 @@ export function CardFace(props: CardFaceProps) {
   // Free spirits/rites/talismans show a "0" gem; shrines have no cost at all.
   const freeShown = def.type !== 'shrine';
 
+  // The compact summary (LR-12, P5-PROD-05): set for this width (gist.ts); three lines take one from the art.
+  const gist = canCompact ? compactGistFor(def, width ?? GIST_DEFAULT_CARD_W) : null;
+
   const classes = [
     'card',
     `card-${size}`,
@@ -462,6 +431,7 @@ export function CardFace(props: CardFaceProps) {
     fullArt ? 'frame-full' : '',
     canCompact ? 'can-compact' : '',
     knownCompact ? 'is-compact' : '',
+    gist?.lines === 3 ? 'gist-l3' : '',
     selected ? 'is-selected' : '',
     disabled ? 'is-disabled' : '',
     glow ? 'is-glow' : '',
@@ -591,10 +561,10 @@ export function CardFace(props: CardFaceProps) {
   );
   // The compact summary (LR-12): a Spur summary leads with its cost chip and any glyph is an
   // icon (AU-02, AU-03), as on the full face.
-  const summaryText = canCompact ? compactSummary(def) : '';
+  const summaryText = gist?.text ?? '';
   const summarySpur = canCompact ? parseSpurLine(summaryText) : null;
   const summary = canCompact && (
-    <p class="card-summary" title={fullRules(def)}>
+    <p class="card-summary" title={fullRules(def)} data-cut={gist?.cut ? 'true' : undefined} data-tier={gist?.tier}>
       {summarySpur ? (
         <>
           <SpurChip spur={summarySpur} /> {summarySpur.effect}

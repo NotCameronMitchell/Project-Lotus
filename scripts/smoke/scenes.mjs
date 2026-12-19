@@ -2615,8 +2615,18 @@ export class Scenes extends DuelBots(SmokeBase) {
       const front = [...document.querySelectorAll('[data-testid="hand-card"]:not(.is-strip)')].flatMap((slot) =>
         [...slot.querySelectorAll('.card-top .pip-generic, .card-pt-face')].map((el) => ({ text: el.textContent.trim(), px: parseFloat(getComputedStyle(el).fontSize) })),
       );
-      return { fan: row?.dataset.fan, cards: document.querySelectorAll('[data-testid="hand-card"]').length, tabs, front };
+      // WP-20: a strip's tab (pips and name lines) stays inside its strip, short of the next card.
+      const slots = [...document.querySelectorAll('[data-testid="hand-card"]')];
+      const spills = slots.flatMap((slot, i) => {
+        const tab = slot.querySelector('.hand-tab.is-strip');
+        const next = slots[i + 1];
+        if (!tab || !next) return [];
+        const over = tab.getBoundingClientRect().right - next.getBoundingClientRect().left;
+        return over > 0.5 ? [`${slot.dataset.uid} by ${over.toFixed(1)} px`] : [];
+      });
+      return { fan: row?.dataset.fan, cards: slots.length, tabs, front, spills };
     });
+    if (hand.spills.length) fail(`${this.tag}: a hand strip's tab runs into the next card: ${hand.spills.join(', ')}`);
     if (hand.cards !== 11) fail(`${this.tag}: the readability hand shows ${hand.cards} cards, expected 11`);
     if (hand.front.length < 2 || hand.front.some((f) => f.px < 12)) fail(`${this.tag}: the front hand card's cost and P/T read ${JSON.stringify(hand.front)} (12 px or more wanted)`);
     if (!['fanned', 'compressed'].includes(hand.fan)) fail(`${this.tag}: 11 cards should fan, the hand is "${hand.fan}"`);

@@ -4,15 +4,15 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'sh_hushwing_owl',
-  version: 1,
+  version: 2,
   scale: 1.12,
   top: -55,
   draw(k) {
     let o = '';
     const plum = k.lg([[0, '#9a86cc'], [0.5, '#5e4a92'], [1, '#2a1c4a']]);
-    const wing = k.lg([[0, '#6a569c'], [1, '#22163c']], 0.3, 0, 0.7, 1);
+    const wing = k.lg([[0, '#7a66ae'], [1, '#3a2c5e']], 0.3, 0, 0.7, 1);
     // branch
-    o += k.P('M-50,39C-24,35 8,41 50,36L50,44C12,49 -22,43 -50,47Z', k.lg([[0, '#5a4258'], [1, '#1e1426']], 0, 0, 0, 1), k.inked(1.4));
+    o += k.P('M-50,39C-24,35 8,41 50,36L50,44C12,49 -22,43 -50,47Z', k.lg([[0, '#7a5e76'], [1, '#3a2c40']], 0, 0, 0, 1), k.inked(1.4));
     o += k.S('M-40,41q10,-2 18,0M6,41q12,1 20,-2M30,40q6,1 12,-1', '#7a6080', 0.9, ' opacity=".7"');
     o += k.P('M34,38c4,-6 10,-8 14,-6c-4,1 -8,4 -10,8z', '#3a5a4a', k.inked(0.8));
     // tail

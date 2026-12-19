@@ -474,6 +474,11 @@ export class SmokeBase {
           }
         }
       }
+      // WP-20: the opponent's name shows whole (barName.ts: a step smaller or two lines, never cut on a phone).
+      const enemyName = root.querySelector('[data-testid="enemy-name"]');
+      if (enemyName && (enemyName.scrollWidth > enemyName.clientWidth + 0.5 || enemyName.scrollHeight > enemyName.clientHeight + 1)) {
+        out.push(`the enemy's name "${enemyName.textContent}" is cut (${enemyName.scrollWidth} > ${enemyName.clientWidth} px)`);
+      }
       // LR-05's pips stay on one line (a wrapped column would grow the enemy bar and move the board).
       const pips = root.querySelector('[data-testid="enemy-energy"]');
       if (pips && pips.getBoundingClientRect().height > 20) out.push(`the enemy energy pips wrap (${pips.getBoundingClientRect().height.toFixed(0)} px tall)`);

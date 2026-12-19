@@ -1,12 +1,65 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARDS, describeCard, initGameDb } from '../../../data';
-import { COMPACT_MAX_W, compactSummary, isCompactFace, terseRules } from '../../components/CardFace';
+import { KEYWORD_INFO } from '../../../engine';
+import type { CardDef } from '../../../engine';
+import { COMPACT_MAX_W, compactGistFor, compactSummary, isCompactFace, terseRules } from '../../components/CardFace';
+import { GIST_LABELS, gistSource, tightRules } from '../../components/gist';
 
 beforeAll(() => initGameDb());
 
 /** Terms of other games that must never reach player-facing text (plan 0b). */
 const BANNED =
-  /\b(instant|sorcery|flash|mana|tap|untap|tapped|graveyard|the stack|priority|counter|respond|response|resolve|trample|first strike|haste|vigilance|lifelink|deathtouch|burst|fast|slow)\b/i;
+  /\b(instant|sorcery|flash|mana|tap|untap|tapped|graveyard|the stack|priority|counter|respond|response|resolve|trample|first strike|haste|vigilance|lifelink|deathtouch|creature|burst|fast|slow)\b/i;
+
+/** The compact widths the game draws (Sowing, Harvest and Herbarium at 360 and 390 px wide, the warm-up face, the gallery). */
+const GAME_WIDTHS = [104, 106.7, 110, 114, 116.7];
+
+const COUNT: Record<string, string> = { a: '1', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
+
+/** The card's full text with counts as digits, for comparing numbers. */
+function fullDigits(def: CardDef): string {
+  return describeCard(def)
+    .join(' ')
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g, (w) => COUNT[w] ?? w);
+}
+
+/**
+ * What a gist may say, tied to the card: each verb it uses has its rule in the full text.
+ * (gist word → the full-text wording it shortens)
+ */
+const VERB_TIES: Array<[RegExp, RegExp]> = [
+  [/\bDeal \d+\b/i, /\bDeal \d+ damage\b/],
+  [/\bDestroy\b/i, /\bDestroy\b/],
+  [/\bExhaust (?!ed)/i, /\bExhaust\b/],
+  [/\bReturn\b/i, /\bReturn\b/],
+  [/\bSummon\b/i, /\bSummon\b/],
+  [/\bFind\b/i, /from your deck into your hand/],
+  [/\bDraws?\b/i, /\bdraws?\b/i],
+  [/\bSteal (\d+) life\b/i, /loses (\d+) life and you gain \1 life/],
+  [/\bFoe loses\b/i, /opponent loses\b/i],
+  [/\bFoe discards\b/i, /opponent discards\b/i],
+  [/\bto foe\b/i, /to your opponent\b|to the opponent\b|to any target\b/],
+  [/\bNip\b/, /\bNip\b/],
+  [/\bOffer up\b/i, /\bOffer up\b/],
+  [/\b[Ll]ose \d+ life\b/, /\blose \d+ life\b/i],
+  [/\bExtra shrine|extra shrines\b/i, /shrines? from your deck into play/],
+  [/\bextra turn\b/i, /\bextra turn\b/],
+  [/\breshuffle\b/i, /\bshuffles\b/],
+  [/\bFallen pile\b/, /\bFallen pile\b/],
+];
+
+/** The short labels and the full-text labels they stand for. */
+const LABEL_TIES: Record<string, RegExp> = {
+  'Arrives, spirit falls:': /^On arrival and whenever (?:another|a) spirit you control falls:/,
+  'Arrives:': /^On arrival:/,
+  'Falls:': /^On fall:/,
+  'Strikes:': /^On strike:/,
+  'Attacks:': /^When attacking:/,
+  'Dawn:': /^At dawn:/,
+  'After a rite:': /^After each rite you cast unfurls:/,
+  'Spirit joins:': /^Whenever (?:another|a) spirit arrives under your control:/,
+  'Spirit falls:': /^Whenever (?:another|a) spirit you control falls:/,
+};
 
 describe('the compact face (LR-12)', () => {
   it('turns on only for md faces narrower than 150 px that ask for it', () => {
@@ -21,7 +74,7 @@ describe('the compact face (LR-12)', () => {
     expect(isCompactFace('sm', 72, true)).toBe(false);
   });
 
-  it('gives every card a one-line summary, with no other games’ terms and no final stop', () => {
+  it('gives every card a summary, with no other games’ terms and no final stop', () => {
     for (const def of CARDS) {
       const s = compactSummary(def);
       expect(s.length, def.id).toBeGreaterThan(2);
@@ -32,40 +85,96 @@ describe('the compact face (LR-12)', () => {
     }
   });
 
-  it('keeps what the card does: a draw only where the rules draw, and the Fallen pile by its name (0b, P5-RULES-03)', () => {
-    const DRAW = /\bdraws?\b/i;
+  it('shows at least 95% of summaries whole at every width the game draws, and cuts the rest at a word (P5-PROD-05)', () => {
+    for (const w of GAME_WIDTHS) {
+      const gists = CARDS.map((def) => ({ def, g: compactGistFor(def, w) }));
+      const cut = gists.filter(({ g }) => g.cut);
+      expect(cut.length / CARDS.length, `${w} px: ${cut.map(({ def }) => def.id).join(', ')}`).toBeLessThanOrEqual(0.05);
+      for (const { def, g } of gists) {
+        expect(g.text.endsWith('…'), def.id).toBe(g.cut);
+        if (!g.cut) continue;
+        // a cut gist is the start of the whole one, ending at a word (not mid-word, not on "this")
+        const head = g.text.slice(0, -1);
+        expect(head, def.id).not.toMatch(/\b(this|a|an|the|to|and|of|with)$/i);
+        const whole = tightRules(gistSource(def));
+        expect(whole.startsWith(head), def.id).toBe(true);
+        const next = whole.charAt(head.length);
+        expect([' ', ','], def.id).toContain(next);
+      }
+    }
+  });
+
+  it('ties every summary to its card: numbers, stats, keywords, verbs and label all come from its rules', () => {
+    const kwNames = Object.values(KEYWORD_INFO).map((k) => k.name);
+    for (const w of [104, 114]) {
+      for (const def of CARDS) {
+        const g = compactGistFor(def, w);
+        const s = g.text.replace(/…$/, '');
+        const full = fullDigits(def);
+        const src = gistSource(def);
+        // numbers (and stats like +2/+2, 1/1, ≤4) appear in the full text
+        for (const n of s.match(/[+-]?\d+(?:\/[+-]?\d+)?/g) ?? []) {
+          if (/^Spur/.test(s) && s.indexOf(n) < s.indexOf(':')) continue;
+          expect(full, `${def.id}: ${n} in "${s}"`).toContain(n.replace(/^\+(?=\d+$)/, ''));
+        }
+        // keyword names only where the card's rules name them
+        for (const k of kwNames) {
+          if (new RegExp(`\\b${k}\\b`).test(s)) expect(full, `${def.id}: ${k}`).toMatch(new RegExp(`\\b${k}\\b`));
+        }
+        // each verb stands for its own rule
+        for (const [said, rule] of VERB_TIES) {
+          if (said.test(s)) expect(full, `${def.id}: "${s}" vs ${rule}`).toMatch(rule);
+        }
+        // a short label stands for the trigger it shortens
+        for (const label of GIST_LABELS) {
+          if (s.startsWith(`${label} `)) expect(src, def.id).toMatch(LABEL_TIES[label]);
+        }
+        // a buff that lasts the turn says so (unless the gist is cut before it)
+        if (!g.cut) {
+          for (const m of s.matchAll(/([+-]\d+\/[+-]\d+)/g)) {
+            const inSrc = new RegExp(`${m[1].replace(/[+]/g, '\\+')}(?: and gains? \\w+)? this turn`).test(src);
+            const inGist = new RegExp(`${m[1].replace(/[+]/g, '\\+')}(?:, \\w+| and gains? \\w+)? this turn`).test(s);
+            expect(inGist, `${def.id}: "${s}" vs "${src}"`).toBe(inSrc);
+          }
+        }
+      }
+    }
+  });
+
+  it('keeps the 0b words: the Fallen pile by its name (P5-RULES-03)', () => {
     for (const def of CARDS) {
       const s = compactSummary(def);
-      const full = describeCard(def).join(' ');
-      if (DRAW.test(s)) expect(full, def.id).toMatch(DRAW);
-      // 0b convention 1: "Fallen pile", never a coined "your Fallen".
       expect(s, def.id).not.toMatch(/\bFallen\b(?! pile)/);
-      // A card that returns something from the Fallen pile says where it goes.
-      if (/from your Fallen pile to your hand/.test(full)) expect(s, def.id).toMatch(/Fallen pile to hand/);
+      if (/from your Fallen pile to your hand/.test(gistSource(def))) expect(s, def.id).toMatch(/Fallen pile/);
     }
   });
 
-  it('is never longer than the rules line it shortens', () => {
+  it('labels each trigger with the Bud’s short labels', () => {
     for (const def of CARDS) {
+      const src = gistSource(def);
       const s = compactSummary(def);
-      expect(s.length, def.id).toBeLessThanOrEqual(120);
+      for (const [label, re] of Object.entries(LABEL_TIES)) {
+        if (re.test(src)) expect(s.startsWith(`${label} `), `${def.id}: "${s}"`).toBe(true);
+      }
     }
   });
 
-  it('uses the Bud’s short trigger labels and shorter phrases', () => {
+  it('makes the terse line by fixed rewrites', () => {
     expect(terseRules('After each rite you cast unfurls: This spirit gets +1/+0 this turn.')).toBe(
       'After a rite: This spirit gets +1/+0 this turn',
     );
     expect(terseRules('Whenever another spirit arrives under your control: Gain 1 life.')).toBe('Spirit joins: Gain 1 life');
-    expect(terseRules('Deal 2 damage to target enemy spirit.')).toBe('Deal 2 to an enemy spirit');
-    expect(terseRules('Destroy target exhausted enemy spirit.')).toBe('Destroy an exhausted enemy spirit');
+    expect(terseRules('On arrival: Deal 2 damage to target enemy spirit.')).toBe('Arrives: Deal 2 to an enemy spirit');
+    expect(terseRules('Destroy target exhausted enemy spirit.')).toBe('Destroy an exhausted enemy');
     expect(terseRules('Target friendly spirit gets +1/+1 this turn.')).toBe('A friendly spirit gets +1/+1 this turn');
     expect(terseRules('Each other spirit you control gets +1/+1 and gains Overgrow this turn.')).toBe(
       'Your other spirits get +1/+1 and gain Overgrow this turn',
     );
     expect(terseRules('Summon a 1/1 Bloom Greenling token.')).toBe('Summon a 1/1 Greenling');
     expect(terseRules('Put a random shrine card from your deck into your hand.')).toBe('Find a random shrine in your deck');
-    expect(terseRules('Return a random spirit card from your Fallen pile to your hand.')).toBe('Return a random spirit from your Fallen pile to hand');
+    expect(terseRules('Return a random spirit card from your Fallen pile to your hand.')).toBe(
+      'Return a random spirit from your Fallen pile to hand',
+    );
     expect(terseRules('Your opponent loses 3 life and you gain 3 life.')).toBe('Opponent loses 3, you gain 3');
   });
 

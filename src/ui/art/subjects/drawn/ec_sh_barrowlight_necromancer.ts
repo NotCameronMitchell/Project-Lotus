@@ -4,14 +4,14 @@ import { SKIN } from '../kit';
 
 export const subject: SubjectDef = {
   id: 'ec_sh_barrowlight_necromancer',
-  version: 1,
+  version: 2,
   scale: 1.15,
   top: -56,
   draw(k) {
     let o = '';
     const green = '#8affc0';
     // the barrow behind: a grassy mound with a stone door
-    o += k.P('M4,44C6,24 18,14 32,14C44,14 50,28 50,44Z', k.lg([[0, '#6a8a6a'], [1, '#1a2a22']], 0, 0, 0, 1), k.inked(1.3));
+    o += k.P('M4,44C6,24 18,14 32,14C44,14 50,28 50,44Z', k.lg([[0, '#7a9a7a'], [1, '#34503e']], 0, 0, 0, 1), k.inked(1.3));
     o += k.P('M24,44V32C24,26 36,26 36,32V44Z', '#0e0a16', k.inked(1.1));
     o += k.P('M22,30C22,22 38,22 38,30L35,30C35,25 25,25 25,30Z', k.mat('stone', 0, 0, 1, 1), k.inked(0.9));
     o += k.glowDisc(30, 38, 5, green, 0.45, 1.6);
@@ -22,7 +22,7 @@ export const subject: SubjectDef = {
     o += k.P('M-19,-36H-9L-8,-24H-20Z', k.rg([[0, '#f0fff6'], [0.6, green], [1, '#2a8a5a']]), k.inked(1.1));
     o += k.P('M-20,-38H-8V-36H-20ZM-21,-24H-7V-22H-21Z', k.mat('bronze', 0, 0, 1, 1), k.inked(0.7));
     // the robe, long and narrow
-    const robe = k.lg([[0, '#6a5a8a'], [0.5, '#2e2446'], [1, '#100a1e']], 0.15, 0, 0.85, 1);
+    const robe = k.lg([[0, '#9f8dc1'], [0.5, '#64587e'], [1, '#463c5c']], 0.15, 0, 0.85, 1);
     o += k.robe(-18, 11, 18, robe, { flare: 0.4, wave: true, trim: '#8a7ab8' });
     // the near arm gripping the staff
     o += k.limb([[-8, -14], [-18, -8], [-24, -10]], 7, 5.5, robe, SKIN.ghost, 3.2);
@@ -36,6 +36,7 @@ export const subject: SubjectDef = {
       o += k.S(`M${x + r * 0.7},${y + r * 0.4}q${r * 1.4},${r} ${r * 2.4},${r * 0.2}`, '#e8fff2', r * 0.7, ' opacity=".6"');
     }
     o += k.rim('M-12,-16C-16,-28 -12,-42 -2,-47', 1.3);
+    o += k.backRim('M2,-47C11,-44 15,-32 12,-16M11,-10C14,6 17,24 17,41');
     return o;
   },
 };

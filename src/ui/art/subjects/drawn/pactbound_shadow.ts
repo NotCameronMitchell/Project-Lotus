@@ -3,12 +3,14 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'pactbound_shadow',
-  version: 1,
+  version: 2,
   scale: 1.15,
   top: -50,
   draw(k) {
     let o = '';
-    const shade = k.lg([[0, '#5a4a7a'], [0.5, '#241a3a'], [1, '#0a0614']], 0.15, 0, 0.85, 1);
+    const shade = k.lg([[0, '#6e5c96'], [0.5, '#2e2448'], [1, '#18122a']], 0.15, 0, 0.85, 1);
+    // a halo of the scene's light behind: the shadow stays dark and reads against it
+    o += k.halo(-2, -6, 34, 50, 0.36);
     // the smoky body, thinning to wisps at the bottom
     o += k.P('M-16,-24C-24,-10 -22,8 -16,20C-12,28 -18,34 -10,40C-6,34 -2,38 2,42C4,36 10,34 12,40C16,30 10,24 16,16C22,4 22,-12 14,-24C6,-32 -8,-32 -16,-24Z', shade, k.inked(1.6));
     o += k.S('M-12,30C-14,36 -10,40 -12,44M4,36C6,40 2,44 4,46', '#5a4a7a', 1.2, ' opacity=".6"');
@@ -30,6 +32,7 @@ export const subject: SubjectDef = {
     o += k.S('M17,9C20,6 24,6 27,9', '#a8322a', 1.6);
     o += k.C(20, 16, 1.4, '#fff6d0', ' opacity=".8"');
     o += k.rim('M-17,-22C-22,-10 -20,8 -15,18', 1.3);
+    o += k.backRim('M2,-49C10,-48 15,-40 14,-28M15,-22C21,-10 21,4 16,15');
     return o;
   },
 };

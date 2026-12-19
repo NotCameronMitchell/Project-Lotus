@@ -5,12 +5,16 @@ import {
   MIN_SQUEEZE,
   NAME_FLOOR_PX,
   PLAQUE_FACE,
+  PLAQUE_MAX_LINES,
   PLAQUE_PX,
+  STRIP_LINE,
   THREE_LINE_MAX_W,
   duplicateIndex,
   nameRoom,
   plaqueNameFit,
   plaqueRoom,
+  stripNameFit,
+  stripRooms,
   textWidth,
   tileNameFit,
   wrapWords,
@@ -180,12 +184,14 @@ describe('Drop 1 stop list: the hand plaque name', () => {
   // The hand card is 64 px at 360x640 and 84 px at 390x844 (DuelBoard handW).
   const WIDTHS = [60, 64, 72, 84];
 
-  it('breaks only between words or at a compound join, in at most two lines', () => {
+  it('breaks only between words or at a compound join, in at most three lines (the third only when two cannot hold it)', () => {
+    expect(PLAQUE_MAX_LINES).toBe(3);
     for (const w of WIDTHS) {
       for (const name of NAMES) {
         const f = plaqueNameFit(name, w);
         expect(rejoin(f), `${name} at ${w}`).toBe(name.replace(/\s+/g, ' '));
-        expect(f.lines.length).toBeLessThanOrEqual(2);
+        expect(f.lines.length).toBeLessThanOrEqual(3);
+        if (f.lines.length === 3) expect(plaqueNameFit(name, w, 2).cut, `${name} at ${w}`).toBe(true);
         expect(f.squeeze.length).toBe(f.lines.length);
         for (const k of f.squeeze) expect(k).toBeGreaterThanOrEqual(MIN_SQUEEZE);
         if (!f.cut) for (const [i, line] of shownLines(f).entries()) expect(textWidth(line, PLAQUE_PX, PLAQUE_FACE) * f.squeeze[i], `${name} at ${w}`).toBeLessThanOrEqual(plaqueRoom(w) + 0.01);
@@ -202,8 +208,73 @@ describe('Drop 1 stop list: the hand plaque name', () => {
     expect(shownLines(spark)).toEqual(['Sparkfall', 'Drizzle']);
   });
 
+  it('shows nearly every name whole at the phones’ hand widths (WP-20)', () => {
+    const cut = (w: number) => NAMES.filter((n) => plaqueNameFit(n, w).cut).length;
+    // 360x640 (64 px): was 199 of 369 cut in two lines
+    expect(cut(64)).toBeLessThanOrEqual(40);
+    // 375x812, 390x844, 430x932
+    expect(cut(81)).toBeLessThanOrEqual(3);
+    expect(cut(84)).toBe(0);
+    expect(cut(86)).toBe(0);
+  });
+
   it('the display face runs wider than the tile face', () => {
     expect(textWidth('Sparkfall Drizzle', 12, PLAQUE_FACE)).toBeGreaterThan(textWidth('Sparkfall Drizzle', 12) * 0.95);
+  });
+});
+
+describe('WP-20: a hand strip’s name', () => {
+  const NAMES = CARDS.map((c) => c.name);
+  // A 7-card fan: 64 px cards and 42 px strips at 360x640, 84 px cards and 44 px strips at 390x844.
+  const FANS = [
+    { cardW: 64, stripW: 42 },
+    { cardW: 81, stripW: 44 },
+    { cardW: 84, stripW: 44 },
+    { cardW: 86, stripW: 44 },
+    { cardW: 64, stripW: 31 },
+    { cardW: 84, stripW: 37 },
+    { cardW: 84, stripW: 67 },
+  ];
+
+  it('breaks only between words or at a compound join, and its lines fit the strip', () => {
+    for (const f of FANS) {
+      for (const pips of [0, 1, 3]) {
+        for (const reason of [false, true]) {
+          const spec = { ...f, pips, glyph: false, reason };
+          const r = stripRooms(spec);
+          for (const name of NAMES) {
+            const fit = stripNameFit(name, spec);
+            const tag = `${name} at ${JSON.stringify(spec)}`;
+            expect(rejoin(fit), tag).toBe(name.replace(/\s+/g, ' '));
+            // across: the lines (and the pip column beside them) fit the strip's width
+            expect(fit.lines.length * STRIP_LINE + 1 + (fit.side ? 16 : 0), tag).toBeLessThanOrEqual(f.stripW + 0.01);
+            // along: each line fits its room once squeezed
+            const room = fit.side ? r.side : r.top;
+            if (!fit.cut) for (const [i, line] of shownLines(fit).entries()) expect(textWidth(line, 12, PLAQUE_FACE) * fit.squeeze[i], tag).toBeLessThanOrEqual(room + 0.01);
+            for (const k of fit.squeeze) expect(k).toBeGreaterThanOrEqual(MIN_SQUEEZE);
+          }
+        }
+      }
+    }
+  });
+
+  it('runs beside the pips when it fits there, else below them', () => {
+    const wide = { cardW: 84, stripW: 44, pips: 2, glyph: false, reason: false };
+    expect(stripNameFit('Elk', wide).side).toBe(true);
+    expect(stripNameFit('Kilnforged Sentinel', wide)).toMatchObject({ side: true, lines: ['Kilnforged', 'Sentinel'], cut: false });
+    // a narrow strip has room for one line beside the pips, two below them
+    const narrow = { cardW: 84, stripW: 37, pips: 1, glyph: false, reason: false };
+    expect(stripNameFit('Kilnforged Sentinel', narrow)).toMatchObject({ side: false, cut: false });
+    expect(stripNameFit('Kilnforged Sentinel', narrow).lines).toHaveLength(2);
+  });
+
+  it('shows nearly every name whole in a 7-card fan (was 58% cut at 390x844, 91% at 360x640)', () => {
+    const cut = (cardW: number, stripW: number) =>
+      CARDS.filter((c) => stripNameFit(c.name, { cardW, stripW, pips: Math.min(3, c.cost.pips.length + (c.cost.generic > 0 ? 1 : 0)), glyph: false, reason: false }).cut).length;
+    expect(cut(84, 44)).toBe(0);
+    expect(cut(86, 44)).toBe(0);
+    expect(cut(81, 44)).toBeLessThanOrEqual(3);
+    expect(cut(64, 42) / CARDS.length).toBeLessThan(0.1);
   });
 });
 

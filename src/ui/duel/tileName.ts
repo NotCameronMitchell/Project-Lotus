@@ -77,6 +77,8 @@ export interface NameFace {
 export const TILE_FACE: NameFace = { advance: ADVANCE, wide: WIDE, spacing: 0 };
 /** The hand plaque's display serif at -0.01em. */
 export const PLAQUE_FACE: NameFace = { advance: DISPLAY_ADVANCE, wide: 0.9, spacing: -0.01 };
+/** The display serif with no letter spacing (the duel bar's names). */
+export const DISPLAY_FACE: NameFace = { advance: DISPLAY_ADVANCE, wide: 0.9, spacing: 0 };
 
 /** Estimated width (px) of `text` at `px`. */
 export function textWidth(text: string, px: number, face: NameFace = TILE_FACE): number {
@@ -187,13 +189,15 @@ const squeezes = (w: Wrapped, room: number, px: number, face: NameFace): number[
     return k >= 1 ? 1 : Math.max(MIN_SQUEEZE, Math.floor(k * 100) / 100);
   });
 
-/** Lines 2.. run on in the second (what doesn't fit ends in its ellipsis). */
-function cutTo2(w: Wrapped): Wrapped {
-  if (w.lines.length <= 2) return w;
-  let rest = w.lines[1];
-  for (let i = 2; i < w.lines.length; i++) rest += (w.hy[i - 1] || rest.endsWith('-') ? '' : ' ') + w.lines[i];
-  return { lines: [w.lines[0], rest], hy: [w.hy[0], false] };
+/** Lines past the `n`th run on in the `n`th (what doesn't fit ends in its ellipsis). */
+function cutTo(w: Wrapped, n: number): Wrapped {
+  if (w.lines.length <= n) return w;
+  let rest = w.lines[n - 1];
+  for (let i = n; i < w.lines.length; i++) rest += (w.hy[i - 1] || rest.endsWith('-') ? '' : ' ') + w.lines[i];
+  return { lines: [...w.lines.slice(0, n - 1), rest], hy: [...w.hy.slice(0, n - 1), false] };
 }
+
+const cutTo2 = (w: Wrapped): Wrapped => cutTo(w, 2);
 
 /**
  * The tries at the floor, in order: plain words first, then compounds broken at their joins;
@@ -250,6 +254,13 @@ export function tileNameFit(name: string, w: number): TileNameFit {
 /** The plaque's name size: the 12 px floor (duel.css `.hand-name`). */
 export const PLAQUE_PX = 12;
 
+/**
+ * The most lines a plaque takes (WP-20): a third only when that shows the name whole; the
+ * plaque then grows into the art, and the P/T and reason glyph stand on it (duel.css
+ * `.hand-slot.is-plaque3`).
+ */
+export const PLAQUE_MAX_LINES = 3;
+
 /** The plaque's text room (px): the card less 4% each side and 2 px padding each side. */
 export function plaqueRoom(cardW: number): number {
   return cardW * 0.92 - 4;
@@ -264,26 +275,133 @@ export interface PlaqueNameFit {
 
 const plaqueCache = new Map<string, PlaqueNameFit>();
 
+/** The tries for up to `n` lines: each count plain, then squeezed. */
+function lineTries(n: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (let k = 1; k <= n; k++) out.push([k, 1], [k, MIN_SQUEEZE]);
+  return out;
+}
+
 /**
- * The hand plaque's name: one or two lines at 12 px in the display face, broken between words,
- * then (squeezed a little if need be) at a compound's join; a name that still can't fit runs on
- * in its second line, which ends in a clean ellipsis.
+ * The hand plaque's name: one or two lines at 12 px in the display face (a third when only that
+ * shows it whole), broken between words, then (squeezed a little if need be) at a compound's
+ * join; a name that still can't fit runs on in its last line, which ends in a clean ellipsis.
  */
-export function plaqueNameFit(name: string, cardW: number): PlaqueNameFit {
-  const key = `${name}|${Math.round(cardW * 2) / 2}`;
+export function plaqueNameFit(name: string, cardW: number, maxLines = PLAQUE_MAX_LINES): PlaqueNameFit {
+  const key = `${name}|${Math.round(cardW * 2) / 2}|${maxLines}`;
   const hit = plaqueCache.get(key);
   if (hit) return hit;
   const room = plaqueRoom(cardW);
   const px = PLAQUE_PX;
-  const tries: Array<[number, number]> = [
+  const two: Array<[number, number]> = [
     [2, 1],
     [2, MIN_SQUEEZE],
   ];
-  const ok = atFloor(name, room, px, tries, PLAQUE_FACE);
-  const wr = ok ?? cutTo2(wrap(pieces(name, true), room, px, MIN_SQUEEZE, PLAQUE_FACE));
+  const ok = atFloor(name, room, px, two, PLAQUE_FACE) ?? (maxLines >= 3 ? atFloor(name, room, px, lineTries(maxLines).filter(([n]) => n >= 3), PLAQUE_FACE) : null);
+  const wr = ok ?? cutTo(wrap(pieces(name, true), room, px, MIN_SQUEEZE, PLAQUE_FACE), maxLines);
   const fit: PlaqueNameFit = { lines: wr.lines, hy: wr.hy, squeeze: squeezes(wr, room, px, PLAQUE_FACE), cut: !ok };
   if (plaqueCache.size > 600) plaqueCache.clear();
   plaqueCache.set(key, fit);
+  return fit;
+}
+
+/**
+ * A strip's name (LR-02, WP-20): the covered hand card's name, reading down the strip in the
+ * display face at 12 px. Beside the cost pips when the strip is wide enough for the lines the
+ * name needs ("side"); else below them ("top"), where the strip's whole width takes lines.
+ * The pips stay in the strip's top-left corner either way.
+ */
+export interface StripNameFit extends PlaqueNameFit {
+  /** The name runs beside the pips (the strip's whole height), not below them. */
+  side: boolean;
+}
+
+/** A strip line's advance (px): 12 px at line-height 1.04 (duel.css `.hand-tab.is-strip .hand-name`). */
+export const STRIP_LINE = 12.48;
+/** The strip's pip column (15 px pips) and the gap after it (px). */
+const STRIP_PIPS_W = 16;
+/** The name box's padding: across (both sides together) and along (both ends together), px. */
+const STRIP_PAD_X = 1;
+const STRIP_PAD_Y = 8;
+/** The tab's inset from the card's top and bottom (px), and the reason disc's room below a "top" tab. */
+const STRIP_INSET = 8;
+const STRIP_REASON = 19;
+/** A 15 px pip, the next one overlapping it by 4 px (duel.css `.hand-tab-pips .pip + .pip`). */
+const pipsHeight = (pips: number): number => (pips > 0 ? 15 + (pips - 1) * 11 : 0);
+
+export interface StripSpec {
+  /** The card's width (px); its height is 7/5 of it. */
+  cardW: number;
+  /** The strip tab's width (px). */
+  stripW: number;
+  /** Cost pips shown in the strip. */
+  pips: number;
+  /** The Windsown glyph sits under the pips. */
+  glyph: boolean;
+  /** The reason disc sits at the strip's foot. */
+  reason: boolean;
+}
+
+/** Lines of `STRIP_LINE` that fit across `w` px of name box. */
+const stripLines = (w: number): number => Math.max(0, Math.min(3, Math.floor((w - STRIP_PAD_X + 0.01) / STRIP_LINE)));
+
+/** The name's length room (px) beside the pips, and below them. */
+export function stripRooms(s: StripSpec): { side: number; top: number; sideLines: number; topLines: number } {
+  const tab = (s.cardW * 7) / 5 - STRIP_INSET;
+  const side = tab - STRIP_PAD_Y;
+  const above = pipsHeight(s.pips) + (s.glyph ? 13 + 3 : 0) + (s.pips > 0 ? 3 : 0);
+  const top = tab - (s.reason ? STRIP_REASON : 0) - above - STRIP_PAD_Y;
+  return { side, top, sideLines: stripLines(s.stripW - STRIP_PIPS_W), topLines: Math.max(1, stripLines(s.stripW)) };
+}
+
+/** A strip's tries: one or two lines plain, then squeezed, then three. */
+function stripTries(n: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [[1, 1]];
+  if (n >= 2) out.push([2, 1]);
+  out.push([1, MIN_SQUEEZE]);
+  if (n >= 2) out.push([2, MIN_SQUEEZE]);
+  if (n >= 3) out.push([3, 1], [3, MIN_SQUEEZE]);
+  return out;
+}
+
+const stripCache = new Map<string, StripNameFit>();
+
+/**
+ * A strip's name: beside the pips in as many lines as the strip has room for, when that shows it
+ * whole; else below them, across the strip's width; else cut (beside the pips when there's room
+ * for a line there, with a clean ellipsis at the end of its last line).
+ */
+export function stripNameFit(name: string, s: StripSpec): StripNameFit {
+  const key = `${name}|${Math.round(s.cardW * 2) / 2}|${Math.round(s.stripW)}|${s.pips}|${s.glyph ? 1 : 0}|${s.reason ? 1 : 0}`;
+  const hit = stripCache.get(key);
+  if (hit) return hit;
+  const r = stripRooms(s);
+  const px = PLAQUE_PX;
+  const make = (wr: Wrapped, room: number, side: boolean, cut: boolean): StripNameFit => ({
+    lines: wr.lines,
+    hy: wr.hy,
+    squeeze: squeezes(wr, room, px, PLAQUE_FACE),
+    cut,
+    side,
+  });
+  let fit: StripNameFit | null = null;
+  if (r.sideLines >= 1) {
+    const ok = atFloor(name, r.side, px, stripTries(r.sideLines), PLAQUE_FACE);
+    if (ok) fit = make(ok, r.side, true, false);
+  }
+  if (!fit && r.top > 0) {
+    const ok = atFloor(name, r.top, px, stripTries(r.topLines), PLAQUE_FACE);
+    if (ok) fit = make(ok, r.top, false, false);
+  }
+  if (!fit) {
+    // Cut where more of the name shows: the longer run of lines.
+    const side = r.sideLines >= 1 && r.side * r.sideLines >= r.top * r.topLines;
+    const room = side ? r.side : Math.max(1, r.top);
+    const n = side ? r.sideLines : r.topLines;
+    fit = make(cutTo(wrap(pieces(name, true), room, px, MIN_SQUEEZE, PLAQUE_FACE), n), room, side, true);
+  }
+  if (stripCache.size > 1200) stripCache.clear();
+  stripCache.set(key, fit);
   return fit;
 }
 

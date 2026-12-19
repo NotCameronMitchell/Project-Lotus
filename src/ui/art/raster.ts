@@ -26,8 +26,11 @@ declare global {
   }
 }
 
-/** Bump whenever the art code changes how cards look: it is part of every raster key. */
-export const ART_VERSION = 'a4';
+/**
+ * Bump whenever the art code changes how cards look: it is part of every raster key.
+ * a5 (WP-20): the subject kit's back rim and halo, and lighter dark subjects on night scenes.
+ */
+export const ART_VERSION = 'a5';
 
 export type ArtVariantKey = 'full' | 'portrait';
 

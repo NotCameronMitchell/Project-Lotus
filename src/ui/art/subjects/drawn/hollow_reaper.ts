@@ -3,12 +3,14 @@ import type { SubjectDef } from '../types';
 
 export const subject: SubjectDef = {
   id: 'hollow_reaper',
-  version: 1,
+  version: 2,
   scale: 1.15,
   top: -54,
   draw(k) {
     let o = '';
-    const cloak = k.lg([[0, '#8a7a9a'], [0.5, '#3e3250'], [1, '#14101e']], 0.15, 0, 0.85, 1);
+    const cloak = k.lg([[0, '#8a7a9a'], [0.5, '#3e3250'], [1, '#262032']], 0.15, 0, 0.85, 1);
+    // a faint halo of the scene's light behind the cloak
+    o += k.halo(0, 4, 34, 54, 0.38);
     // the sheaf on its back, standing up behind the shoulders
     let stalks = '';
     for (let i = 0; i < 7; i++) stalks += `M${6 + i * 2},${-2}L${2 + i * 3.4},${-44 + (i % 2) * 4}`;
@@ -26,6 +28,7 @@ export const subject: SubjectDef = {
     o += k.P('M-10,-22C-12,-34 -4,-42 1,-42C8,-40 10,-32 8,-22C2,-25 -6,-25 -10,-22Z', '#07040c');
     o += k.E(-5, -32, 2.2, 1.4, '#e8f0ff') + k.E(3, -32, 2.2, 1.4, '#e8f0ff');
     o += k.rim('M-15,-20C-19,-34 -10,-48 -1,-51', 1.3);
+    o += k.backRim('M2,-51C11,-48 16,-36 14,-20M14,-14C17,0 19,22 19,40');
     return o;
   },
 };

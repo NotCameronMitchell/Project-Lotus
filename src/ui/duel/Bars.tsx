@@ -16,7 +16,8 @@ import type { FinishFx, FlashFx, FloatFx, RollFx } from './fx';
 import { energyMeters, readySources, spentPips, tailwindOf } from './energyMeters';
 import type { EnergyMeter } from './energyMeters';
 import type { RecentPlay } from './recentPlays';
-import { enemyNameRowCrowded, enemyStatsCrowded, groupShrines } from './logic';
+import { enemyStatsCrowded, groupShrines } from './logic';
+import { APP_MAX_W, barNameFit } from './barName';
 import { MountLater } from './Overlays';
 import { actions } from '../store';
 
@@ -105,6 +106,8 @@ export interface PortraitProps {
   finish?: FinishFx | null;
   onClick?: () => void;
   label: string;
+  /** WP-20: an elite's or a boss's tag, on the portrait's foot (the name row keeps its room). */
+  tier?: OpponentDef['tier'];
 }
 
 /**
@@ -129,7 +132,7 @@ export function Odometer({ value }: { value: number }) {
 const NO_ROLLS: readonly RollFx[] = [];
 const PETALS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
-export function Portrait({ player, glyph, life: rawLife, maxLife, elements, target, hot, glimpse, lethal, floats, flashes, rolls = NO_ROLLS, finish, onClick, label }: PortraitProps) {
+export function Portrait({ player, glyph, life: rawLife, maxLife, elements, target, hot, glimpse, lethal, floats, flashes, rolls = NO_ROLLS, finish, onClick, label, tier }: PortraitProps) {
   const flash = flashes.find((f) => f.player === player);
   // AF-08: never below 0 on screen.
   const life = useRolledLife(rawLife, player, rolls);
@@ -157,6 +160,11 @@ export function Portrait({ player, glyph, life: rawLife, maxLife, elements, targ
             {glyph === '🪷' ? <Icon name="lotus" class="tint" /> : glyph}
           </span>
         </span>
+        {tier && tier !== 'normal' && (
+          <span class={`tier-tag portrait-tier tier-${tier}`} data-testid="tier-tag">
+            {tier === 'boss' ? 'Boss' : 'Elite'}
+          </span>
+        )}
       </span>
       <span class={`portrait-life ${low ? 'is-low' : ''} ${cracked ? 'is-cracked' : ''}`} data-testid={`${player}-life`} data-cracked={cracked || undefined}>
         <span class="life-heart" aria-hidden="true">
@@ -260,7 +268,7 @@ function PoolChips({ pool, small }: { pool: ReadonlyArray<Element | 'any'>; smal
  * on your turn while the enemy holds cards and ready energy: a Windsown threat (public facts
  * only).
  */
-export function EnemyEnergyPips({ duel }: { duel: DuelState }) {
+export function EnemyEnergyPips({ duel, short }: { duel: DuelState; short?: boolean }) {
   const ps = duel.players.enemy;
   const groups = groupShrines(ps.shrines);
   const talismans = ps.talismans.filter((t) => (getCardDef(t.defId).produces ?? []).length > 0);
@@ -268,13 +276,23 @@ export function EnemyEnergyPips({ duel }: { duel: DuelState }) {
   const total = groups.reduce((n, g) => n + g.total, 0) + talismans.length;
   const threat = duel.active === 'player' && ps.hand.length > 0 && ready > 0 && duel.phase !== 'mulligan' && duel.phase !== 'ended';
   const label = `Energy ready: ${ready} of ${total}`;
-  if (total === 0 && ps.pool.length === 0) return <span class="enemy-pips faint tiny">no shrines</span>;
+  if (total === 0 && ps.pool.length === 0) {
+    // WP-20: beside a long name, one empty pip says it (the words keep their room for the name).
+    if (short) {
+      return (
+        <span class="enemy-pips is-none" aria-label="No shrines" title="No shrines" data-testid="enemy-energy" data-ready={0}>
+          <span class="enemy-pip is-empty" aria-hidden="true" />
+        </span>
+      );
+    }
+    return <span class="enemy-pips faint tiny">no shrines</span>;
+  }
   const pips: Array<{ key: string; cls: string; on: boolean }> = [];
   for (const g of groups) {
     for (let i = 0; i < g.total; i++) pips.push({ key: `${g.key}-${i}`, cls: elementClasses(g.elements), on: i < g.ready });
   }
   for (const t of talismans) pips.push({ key: t.uid, cls: `${elementClasses(getCardDef(t.defId).produces ?? [])} is-talisman`, on: !t.exhausted });
-  const many = pips.length > 4;
+  const many = pips.length > (short ? 2 : 4);
   return (
     <span class={`enemy-pips ${threat ? 'is-threat' : ''} ${many ? 'is-many' : ''}`} aria-label={label} title={label} data-testid="enemy-energy" data-ready={ready}>
       {many ? (
@@ -377,10 +395,14 @@ export interface EnemyBarProps {
   /** AF-02 life rolls and the AF-09 finisher. */
   rolls?: readonly RollFx[];
   finish?: FinishFx | null;
+  /** The viewport's width (the bar is as wide, up to the app's 480 px): the name's room (WP-20). */
+  viewportWidth?: number;
 }
 
-export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onOpponent, recent = NO_PLAYS, onRecent, tillDawn, glimpse, rolls, finish }: EnemyBarProps) {
+export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onOpponent, recent = NO_PLAYS, onRecent, tillDawn, glimpse, rolls, finish, viewportWidth = 390 }: EnemyBarProps) {
   const ps = duel.players.enemy;
+  // WP-20: the name whole (a step smaller, or two lines; the pill and pips kept short), set once per duel.
+  const fit = barNameFit(opponent.name, Math.min(viewportWidth, APP_MAX_W), ps.relics.length);
   return (
     <header class="duel-bar enemy-bar">
       <Portrait
@@ -398,11 +420,27 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
         finish={finish}
         onClick={onPortrait}
         label={opponent.name}
+        tier={opponent.tier}
       />
       <div class="bar-info">
-        <div class="bar-name-row">
-          <span class="bar-name">{opponent.name}</span>
-          {opponent.tier !== 'normal' && <span class={`tier-tag tier-${opponent.tier}`}>{opponent.tier === 'boss' ? 'Boss' : 'Elite'}</span>}
+        <div class={`bar-name-row ${fit.lines.length > 1 ? 'is-two' : ''}`}>
+          <span
+            class={`bar-name ${fit.lines.length > 1 ? 'is-two' : ''}`}
+            style={fit.px !== 16 ? ({ fontSize: `${fit.px}px` } as JSX.CSSProperties) : undefined}
+            data-testid="enemy-name"
+            data-px={fit.px}
+            data-cut={fit.cut ? 'true' : undefined}
+          >
+            {fit.lines.length > 1 ? (
+              <>
+                {fit.lines[0]}
+                <br />
+                {fit.lines[1]}
+              </>
+            ) : (
+              opponent.name
+            )}
+          </span>
           {ps.relics.length > 0 && (
             <span class="bar-relics enemy-relics">
               {ps.relics.map((r) => (
@@ -410,7 +448,7 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
               ))}
             </span>
           )}
-          <EnemyEnergyPips duel={duel} />
+          <EnemyEnergyPips duel={duel} short={fit.shortPips} />
         </div>
         <div class="bar-stats">
           {/* LR-08: hand, deck and Fallen pile in one chip that opens the opponent sheet. */}
@@ -440,7 +478,7 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
           )}
         </div>
       </div>
-      {tillDawn && <TillDawnPill on={tillDawn.on} onTap={tillDawn.onTap} compact={enemyStatsCrowded(ps) || enemyNameRowCrowded(opponent.tier, ps.relics)} />}
+      {tillDawn && <TillDawnPill on={tillDawn.on} onTap={tillDawn.onTap} compact={enemyStatsCrowded(ps) || fit.pillIcon} />}
     </header>
   );
 }
