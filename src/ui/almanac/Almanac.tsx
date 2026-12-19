@@ -83,15 +83,18 @@ export function AlmanacView({ target }: { target?: AlmanacTarget }) {
   useEffect(() => onSeenChange(() => setRev((r) => r + 1)), []);
   useEffect(() => {
     if (!target) return;
+    const at = (sel: string) => root.current?.querySelector(sel) as HTMLElement | null;
     const el = target.note
-      ? (root.current?.querySelector(`[data-note="${target.note}"]`) as HTMLElement | null)
-      : target.section
-        ? (root.current?.querySelector(`#${sectionDomId(target.section)}`) as HTMLElement | null)
-        : null;
+      ? at(`[data-note="${target.note}"]`)
+      : target.section && target.entry
+        ? (at(`#${entryDomId(target.section, target.entry)}`) ?? at(`#${sectionDomId(target.section)}`))
+        : target.section
+          ? at(`#${sectionDomId(target.section)}`)
+          : null;
     // After the first layout, so the sheet or tab has its height.
     const raf = requestAnimationFrame(() => scrollToEl(el, false));
     return () => cancelAnimationFrame(raf);
-  }, [target?.section, target?.note]);
+  }, [target?.section, target?.entry, target?.note]);
   return (
     <div class="almanac" data-testid="almanac" ref={root}>
       <p class="almanac-sub">{ALMANAC_SUB}</p>

@@ -14,6 +14,8 @@ export type SectionId = (typeof SECTION_IDS)[number];
 export interface AlmanacTarget {
   /** The section to scroll to. */
   section?: SectionId;
+  /** An entry of that section to scroll to, e.g. `{ section: 'cards', entry: 'pips' }` (LR-19). */
+  entry?: string;
   /** A note id to scroll to and mark (the Notes section). */
   note?: string;
 }

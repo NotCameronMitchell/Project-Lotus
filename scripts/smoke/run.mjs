@@ -2529,11 +2529,13 @@ class NotesTour extends Scenes {
       const tagged = NOTE_IDS.filter((id) => notes[id]?.unmet);
       if (tagged.length) fail(`${this.tag}: after the tour the Almanac still tags as not met: ${tagged.join(', ')}`);
     });
+    await this.entryLink();
 
-    // Tips off: every note new again, and none shows.
+    // Tips off: every note new again, and none shows. Tips go off first: the layer looks for a
+    // note on every store change, so the other order could show one in between.
     await page.evaluate((w) => {
-      window.__lotusNotes.setSeen(w);
       window.__lotus.store.actions.setSettings({ tips: false });
+      window.__lotusNotes.setSeen(w);
     }, WELCOME_IDS);
     await this.replayNone('with Tips off');
     const afterOff = await page.evaluate(() => window.__lotusNotes.saved());
@@ -2761,6 +2763,22 @@ class NotesTour extends Scenes {
     await this.byTestId('almanac').waitFor({ state: 'detached', timeout: 5_000 });
     await page.evaluate(() => window.__lotus.store.actions.navigate('run'));
     log(`  ${this.tag}: every note readable again in the Almanac (Home → Almanac → Notes)`);
+  }
+
+  /** A link straight to one entry (LR-19's pips line links to "Costs and pips"). */
+  async entryLink() {
+    const { page } = this;
+    await page.evaluate(() => window.__lotusNotes.open({ section: 'cards', entry: 'pips' }));
+    await this.byTestId('almanac').waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(700);
+    const at = await page.evaluate(() => {
+      const r = document.getElementById('almanac-cards-pips')?.getBoundingClientRect();
+      return r ? { top: Math.round(r.top), vh: innerHeight } : null;
+    });
+    if (!at || at.top < 0 || at.top > at.vh / 2) fail(`${this.tag}: a link to the pips entry did not open the Almanac at it (${JSON.stringify(at)})`);
+    await this.tap(this.byTestId('sheet-close'));
+    await this.byTestId('almanac').waitFor({ state: 'detached', timeout: 5_000 });
+    log(`  ${this.tag}: a link opens the Almanac at "Costs and pips" (LR-19)`);
   }
 
   // ---- one scene per note (5.11's numbers) -------------------------------------

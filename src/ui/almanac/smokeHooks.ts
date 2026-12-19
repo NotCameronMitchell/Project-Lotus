@@ -6,6 +6,8 @@
  */
 import { NOTE_IDS } from '../duel/copy';
 import { actions, getState } from '../store';
+import { openAlmanac } from './nav';
+import type { AlmanacTarget } from './nav';
 import { forgetSessionSeen, noteStats, rememberSeen, seenNote, setNotesInBuild } from './seen';
 
 export interface NotesHooks {
@@ -29,6 +31,8 @@ export interface NotesHooks {
    * makes every note new again.
    */
   setSeen(ids: readonly string[]): void;
+  /** Open the Almanac at a section, entry or note (as a link in the app would). */
+  open(target: AlmanacTarget): void;
 }
 
 declare global {
@@ -57,5 +61,6 @@ export function installNotesHooks(): void {
       // Saves the whole meta (seenNotes included).
       actions.setSettings({});
     },
+    open: openAlmanac,
   };
 }
