@@ -91,12 +91,15 @@ export function AlmanacView({ target }: { target?: AlmanacTarget }) {
   const all = useMemo(sections, []);
   const root = useRef<HTMLDivElement>(null);
   // The sections up to the target's mount at once (it is scrolled to), the rest a frame each.
+  // Opened at the top (Home's link, the Herbarium tab), even the first section waits a frame:
+  // the sheet and its chips lay out alone, while the sheet is still sliding up.
   const want = target?.note
     ? all.findIndex((s) => s.entries.some((e) => e.note === target.note))
     : target?.section
       ? all.findIndex((s) => s.id === target.section)
       : 0;
-  const shown = useProgressive(all.length, want + 1, 1);
+  const atTop = want <= 0 && !target?.entry && !target?.note;
+  const shown = useProgressive(all.length, atTop ? 0 : want + 1, 1);
   // A chip tapped before its section is in scrolls there once it is.
   const [goTo, setGoTo] = useState<SectionId | null>(null);
   const goToSection = (id: SectionId) => {
