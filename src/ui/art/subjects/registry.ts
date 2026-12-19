@@ -28,7 +28,7 @@ export const SUBJECT_VERSIONS: Readonly<Record<string, number>> = {
   // WP-13: the mythics (7.2-3)
   pr_gardenmother_peacock: 1,
   pr_moonsinger_of_the_deep: 2, // P9-ART-02: placed clear of the cost pips
-  pr_lamp_bound_bargainer: 2, // P9-ART-02: placed clear of the cost pips
+  pr_lamp_bound_bargainer: 3, // P9-ART-02: placed clear of the cost pips; Close 2 CONTENT-06: redrawn (hood, celadon lamp-censer)
   ec_bl_grandmother_neverfell: 2, // P9-ART-02: placed clear of the cost pips
   ec_sh_umbravore_the_lantern_eater: 3, // P9-ART-02: clear of the cost pips; WP-20: lighter values, back rim
   ec_em_bonfire_hearted_oni: 2, // P9-ART-02: placed clear of the cost pips

@@ -4,7 +4,7 @@ import { cardArtSvg, clearCardArtCache } from '../CardArt';
 import { CAPS, MD_PIPS, RITE_PIPS, mdPipRow, pipCount, ritePipBottom, ritePipLeft } from '../integration';
 import { buildScene } from '../scene';
 import { Svg } from '../svg';
-import { Kit } from './kit';
+import { Kit, MATERIALS } from './kit';
 import * as CHUNK from './art-subjects';
 import { ALL_TARGETS, DEFERRED, SUBJECT_TARGETS, V03X_STOP_LIST } from './targets';
 import { SUBJECT_VERSIONS, hasDrawnSubject, loadSubjects, loadedSubject, onSubjectsLoaded, setSubjectChunk, subjectsLoaded } from './registry';
@@ -310,6 +310,19 @@ describe('dark subjects on night scenes (WP-20)', () => {
       expect(CHUNK.SUBJECTS[id].version, id).toBe(SUBJECT_VERSIONS[id]);
     }
     expect(SUBJECT_VERSIONS.ec_sh_umbravore_the_lantern_eater).toBeGreaterThanOrEqual(3);
+  });
+
+  it("draw the Lamp-Bound Bargainer as its own lamp spirit, not a famous film's (CONTENT-06)", () => {
+    // v2 had a purple-skinned, topknotted smoke spirit with folded arms over a gold sauce-boat
+    // oil lamp; v3 is a hooded ink-wash spirit over a celadon lamp-censer, one hand open in offer
+    expect(SUBJECT_VERSIONS.pr_lamp_bound_bargainer).toBe(3);
+    expect(CHUNK.SUBJECTS.pr_lamp_bound_bargainer.version).toBe(3);
+    const s = new Svg();
+    const body = CHUNK.SUBJECTS.pr_lamp_bound_bargainer.draw(CHUNK.makeKit(s, night));
+    const doc = s.render('0 0 10 10') + body;
+    expect(doc).not.toContain('#a88ae0');
+    for (const tone of MATERIALS.bronze) expect(doc).not.toContain(tone);
+    expect(doc).toContain(MATERIALS.glaze[1]);
   });
 
   it('keep the dark figures dark and lift the rest above the near-black they had', () => {
