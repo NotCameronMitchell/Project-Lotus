@@ -30,6 +30,11 @@
  * size (the art-window sizes WP-11 and WP-13 read) and how many faces took the full-art
  * frame (LR-11).
  *
+ * Compact summaries (P5-PROD-05, WP-20), on md pages where faces turn compact: no summary box
+ * spills (its lines fit the plate, no word runs past its width), its text is 11 px or more, at
+ * most 5% of them are cut (`data-cut`), and a cut one ends at a word with "…" (never a CSS
+ * ellipsis or a clipped word).
+ *
  * Env: AUDIT_VIEWPORTS=360x640,390x844,1280x900 (comma-separated), AUDIT_SIZES=sm,md,lg,
  * AUDIT_SHOTS=1 (save a full-page screenshot per run to screenshots/gallery-audit/),
  * AUDIT_HERBARIUM=0 (skip the Herbarium pass), AUDIT_HERBARIUM_MAX_TASK=<ms> (fail above it).
@@ -201,6 +206,7 @@ async function auditFrames(page, size) {
       let minName = Infinity;
       let heads = 0;
       const art = [];
+      const gists = { shown: 0, cut: 0, three: 0 };
       for (const cell of document.querySelectorAll('.gallery-cell')) {
         const card = cell.querySelector('.card');
         const id = cell.dataset.cardId ?? '';
@@ -235,6 +241,22 @@ async function auditFrames(page, size) {
           minName = Math.min(minName, px);
           const floor = cw < 139.4 ? 11 : 12;
           if (px < floor - 0.01) problems.push(`${id}: its name is ${px} px (floor ${floor} px)`);
+        }
+        // P5-PROD-05: the compact summary fits its plate, whole or cut at a word.
+        const gist = card.querySelector('.card-summary');
+        if (gist && getComputedStyle(gist).display !== 'none') {
+          gists.shown++;
+          const cs = getComputedStyle(gist);
+          const t = gist.textContent.trim();
+          if (gist.scrollHeight > gist.clientHeight + 1) problems.push(`${id}: its summary spills past ${cs.webkitLineClamp} lines ("${t}")`);
+          if (gist.scrollWidth > gist.clientWidth + 1) problems.push(`${id}: a word of its summary runs past the plate ("${t}")`);
+          if (parseFloat(cs.fontSize) < 10.99) problems.push(`${id}: its summary is ${cs.fontSize} (floor 11 px)`);
+          if (cs.textOverflow === 'ellipsis') problems.push(`${id}: its summary ends in a CSS ellipsis`);
+          if (gist.dataset.cut === 'true') {
+            gists.cut++;
+            if (!/[\p{L}\p{N}/+)]…$/u.test(t)) problems.push(`${id}: its cut summary does not end at a word ("${t}")`);
+          } else if (t.endsWith('…')) problems.push(`${id}: its summary ends in "…" but is not marked cut`);
+          if (gist.closest('.gist-l3')) gists.three++;
         }
         // The art window (reported).
         if (card.classList.contains('frame-full')) {
@@ -275,12 +297,14 @@ async function auditFrames(page, size) {
       }
       if (count.windsown === 0 || count.handsown === 0) problems.push(`no ${count.windsown ? 'Handsown' : 'Windsown'} card to compare`);
       if (size !== 'sm' && chips === 0) problems.push('no Spur cost chip rendered');
+      if (gists.shown > 0 && gists.cut > gists.shown * 0.05) problems.push(`${gists.cut} of ${gists.shown} compact summaries are cut (at most 5%)`);
       const pct = (v) => `${Math.round(v * 100)}%`;
       const summary =
         `frames: ${count.windsown} Windsown, ${count.handsown} Handsown; ${chips} Spur chips; ${full} full-art; ` +
         (art.length ? `art window ${pct(Math.min(...art))}–${pct(Math.max(...art))} of the card width` : 'no art window') +
         (Number.isFinite(minName) ? `; smallest name ${minName} px` : '') +
-        (size !== 'sm' ? `; ${heads} drawn spirits with their heads clear of the pips` : '');
+        (size !== 'sm' ? `; ${heads} drawn spirits with their heads clear of the pips` : '') +
+        (gists.shown > 0 ? `; ${gists.shown} compact summaries, ${gists.cut} cut at a word, ${gists.three} in three lines` : '');
       return { problems, summary };
     },
     [size, ICON_EMOJI],
