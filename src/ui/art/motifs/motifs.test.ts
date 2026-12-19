@@ -57,7 +57,7 @@ describe('motif drawings', () => {
       for (const seed of [0, 0.37, 0.999]) {
         const draw = () => {
           const s = new Svg();
-          const parts = def.draw(CHUNK.makeKit(s, { el: 'tide', ink: '#141028', light: '#ffffff', glow: '#8ff0ff', foliage: ['#4f9a4a', '#9ade7a', '#22562c'], particles: ['#ffffff'], dark: false }), place(seed));
+          const parts = def.draw(CHUNK.makeKit(s, { el: 'tide', ink: '#141028', light: '#ffffff', glow: '#8ff0ff', foliage: ['#4f9a4a', '#9ade7a', '#22562c'], particles: ['#ffffff'], dark: 0 }), place(seed));
           return parts.back + '|' + parts.front;
         };
         const a = draw();

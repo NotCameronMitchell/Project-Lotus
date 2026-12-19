@@ -34,6 +34,7 @@ import type { Palette, PaletteKey, Time } from './palettes';
 import * as sc from './scenery';
 import { H, W, rr } from './scenery';
 import { riteMotifKind } from './motifs/kind';
+import { shrineSigil } from './sigils';
 import type { MotifPlace } from './motifs/types';
 import { loadedSubject, subjectChunk } from './subjects/registry';
 import type { SubjectDef } from './subjects/types';
@@ -85,6 +86,8 @@ interface Ctx {
   keywords: Keyword[];
   /** a rite drew its motif (the chunk is loaded) */
   motif?: boolean;
+  /** a shrine drew its sigil */
+  sigil?: boolean;
 }
 
 type BiomeDraw = (c: Ctx) => void;
@@ -917,35 +920,109 @@ function riteSubject(c: Ctx): void {
   sc.sparkles(s, orbit, 3.2, tone(color, 0.5), 0.95);
 }
 
+/**
+ * A talisman's still life (AU-05): the object set on a low lacquered table with a
+ * cloth runner in the element's colour, a companion object or two that fit its
+ * element, and a soft shaft of light from the scene's light side. Replaces the
+ * marble pedestal and the spotlight. Draws no random numbers.
+ */
+function stillLife(c: Ctx, base: number): number {
+  const { s, sx, p } = c;
+  const top = base - 30;
+  // the light, slanting in from the light's side
+  const side = c.lightX < sx ? -1 : 1;
+  const shaft = s.linear([
+    [0, p.light, 0.32],
+    [1, p.light, 0.04],
+  ], side < 0 ? 0 : 1, 0, side < 0 ? 1 : 0, 1);
+  s.add(`<path d="M${f(sx + side * 130)},0H${f(sx + side * 70)}L${f(sx - side * 46)},${f(base)}H${f(sx + side * 56)}Z" fill="${shaft}"/>`);
+  groundShadow(c, sx, base + 1, 70, 0.5);
+  // the table: legs, apron, top
+  const wood = mix(p.wood, p.lacquer, 0.35);
+  const topFill = s.linear([
+    [0, tone(wood, 0.35)],
+    [1, tone(wood, -0.15)],
+  ]);
+  const body = s.linear([
+    [0, tone(wood, -0.1)],
+    [1, tone(wood, -0.55)],
+  ]);
+  s.add(
+    `<path d="M${f(sx - 54)},${f(top + 6)}h7l-2,${f(base - top - 6)}h-6ZM${f(sx + 47)},${f(top + 6)}h7l1,${f(base - top - 6)}h-6Z" fill="${body}"/>` +
+      `<path d="M${f(sx - 58)},${f(top + 4)}h116v7h-116Z" fill="${body}"/>` +
+      `<path d="M${f(sx - 62)},${f(top)}h124l-3,5h-118Z" fill="${topFill}"/>` +
+      `<path d="M${f(sx - 61)},${f(top + 0.6)}h122" stroke="${tone(wood, 0.6)}" stroke-width=".9" opacity=".8"/>`,
+  );
+  // the runner, in the element's colour, hanging over the front edge
+  const [ca, cb] = c.el === 'none' ? ['#e8e0ff', '#8a7ab0'] : ELEMENT_INFO[c.el].colors;
+  const cloth = s.linear([
+    [0, mix(ca, '#ffffff', 0.15)],
+    [1, mix(cb, '#000000', 0.25)],
+  ]);
+  s.add(`<path d="M${f(sx - 22)},${f(top)}h44l-2,${f(18)}l-4,2l-4,-2l-4,2l-4,-2l-4,2l-4,-2l-4,2l-4,-2l-4,2l-4,-2Z" fill="${cloth}"/>`);
+  s.add(`<path d="M${f(sx - 21)},${f(top + 12)}h42" stroke="${mix(ca, '#ffffff', 0.5)}" stroke-width="1" opacity=".7"/>`);
+  // a companion on the far side from the light, a smaller one on the near side
+  stillCompanion(c, sx - side * 44, top, 1);
+  stillCompanion(c, sx + side * 46, top, 0.7);
+  return top;
+}
+
+/** One small object on the talisman's table, chosen by element. */
+function stillCompanion(c: Ctx, x: number, y: number, k: number): void {
+  const { s, p } = c;
+  const ink = p.ink;
+  const line = `stroke="${ink}" stroke-width="${f(0.9 * k)}" stroke-linejoin="round"`;
+  const ceramic = s.linear([
+    [0, '#ffffff'],
+    [1, '#b8b0c8'],
+  ], 0, 0, 1, 0);
+  switch (c.el) {
+    case 'bloom': {
+      // a bud vase with a sprig
+      s.add(`<path d="M${f(x)},${f(y - 22 * k)}V${f(y - 40 * k)}M${f(x)},${f(y - 30 * k)}l${f(6 * k)},${f(-6 * k)}" stroke="${p.foliage[0]}" stroke-width="${f(1.2 * k)}"/>`);
+      s.add(`<circle cx="${f(x)}" cy="${f(y - 41 * k)}" r="${f(3.4 * k)}" fill="${p.flowers[0]}" ${line}/><circle cx="${f(x + 6.5 * k)}" cy="${f(y - 37 * k)}" r="${f(2.4 * k)}" fill="${p.flowers[1] ?? p.flowers[0]}" ${line}/>`);
+      s.add(`<path d="M${f(x - 2 * k)},${f(y - 22 * k)}C${f(x - 2 * k)},${f(y - 16 * k)} ${f(x - 7 * k)},${f(y - 12 * k)} ${f(x - 7 * k)},${f(y - 6 * k)}C${f(x - 7 * k)},${f(y - 1 * k)} ${f(x - 4 * k)},${f(y)} ${f(x)},${f(y)}C${f(x + 4 * k)},${f(y)} ${f(x + 7 * k)},${f(y - 1 * k)} ${f(x + 7 * k)},${f(y - 6 * k)}C${f(x + 7 * k)},${f(y - 12 * k)} ${f(x + 2 * k)},${f(y - 16 * k)} ${f(x + 2 * k)},${f(y - 22 * k)}Z" fill="${ceramic}" ${line}/>`);
+      break;
+    }
+    case 'tide': {
+      // a shallow bowl of water and a shell
+      s.add(`<path d="M${f(x - 11 * k)},${f(y - 6 * k)}Q${f(x)},${f(y + 2 * k)} ${f(x + 11 * k)},${f(y - 6 * k)}Z" fill="${ceramic}" ${line}/>`);
+      s.add(`<ellipse cx="${f(x)}" cy="${f(y - 6 * k)}" rx="${f(11 * k)}" ry="${f(2.4 * k)}" fill="${p.accent}" ${line}/>`);
+      s.add(`<path d="M${f(x + 12 * k)},${f(y)}l${f(4 * k)},${f(-7 * k)}l${f(4 * k)},${f(7 * k)}Z" fill="#ffe2d8" ${line}/>`);
+      break;
+    }
+    case 'shade': {
+      // a candle on a dish
+      s.add(`<ellipse cx="${f(x)}" cy="${f(y - 1 * k)}" rx="${f(8 * k)}" ry="${f(2 * k)}" fill="${tone(p.rock, -0.2)}" ${line}/>`);
+      s.add(`<path d="M${f(x - 3 * k)},${f(y - 2 * k)}V${f(y - 18 * k)}h${f(6 * k)}V${f(y - 2 * k)}Z" fill="${ceramic}" ${line}/>`);
+      sc.glowAt(s, x, y - 23 * k, 8 * k, '#ffd68a', 0.8);
+      s.add(`<path d="M${f(x)},${f(y - 27 * k)}q${f(2.4 * k)},${f(4 * k)} 0,${f(6 * k)}q${f(-2.4 * k)},${f(-2 * k)} 0,${f(-6 * k)}Z" fill="#fff2c0"/>`);
+      break;
+    }
+    case 'ember': {
+      // an incense burner with a curl of smoke
+      s.add(`<path d="M${f(x - 8 * k)},${f(y - 8 * k)}h${f(16 * k)}q0,${f(7 * k)} ${f(-8 * k)},${f(7 * k)}q${f(-8 * k)},0 ${f(-8 * k)},${f(-7 * k)}Z" fill="${tone(p.rock, -0.1)}" ${line}/>`);
+      s.add(`<path d="M${f(x)},${f(y - 9 * k)}c${f(-4 * k)},${f(-6 * k)} ${f(4 * k)},${f(-10 * k)} 0,${f(-16 * k)}s${f(4 * k)},${f(-10 * k)} ${f(2 * k)},${f(-14 * k)}" fill="none" stroke="#ffffff" stroke-width="${f(1.2 * k)}" opacity=".55"/>`);
+      s.add(`<circle cx="${f(x)}" cy="${f(y - 9 * k)}" r="${f(1.4 * k)}" fill="#ffb347"/>`);
+      break;
+    }
+    case 'stone': {
+      // a small stack of river stones
+      s.add(`<ellipse cx="${f(x)}" cy="${f(y - 3 * k)}" rx="${f(9 * k)}" ry="${f(3.4 * k)}" fill="${tone(p.rock, 0.1)}" ${line}/><ellipse cx="${f(x + 1 * k)}" cy="${f(y - 9 * k)}" rx="${f(6.5 * k)}" ry="${f(3 * k)}" fill="${tone(p.rock, 0.25)}" ${line}/><ellipse cx="${f(x)}" cy="${f(y - 14 * k)}" rx="${f(4 * k)}" ry="${f(2.4 * k)}" fill="${tone(p.rock, 0.4)}" ${line}/>`);
+      break;
+    }
+    default: {
+      // a rolled scroll tied with a cord (blank: no writing)
+      s.add(`<path d="M${f(x - 10 * k)},${f(y - 7 * k)}h${f(20 * k)}v${f(6 * k)}h${f(-20 * k)}Z" fill="#f4ecd8" ${line}/>`);
+      s.add(`<path d="M${f(x)},${f(y - 7 * k)}v${f(6 * k)}" stroke="${p.lacquer}" stroke-width="${f(1.6 * k)}"/>`);
+    }
+  }
+}
+
 function talismanSubject(c: Ctx): void {
   const { s, sx, p, rng } = c;
   const base = c.groundY;
-  const marble = s.linear(
-    [
-      [0, tone(p.rock, 0.35)],
-      [0.55, p.rock],
-      [1, tone(p.rock, -0.4)],
-    ],
-    0,
-    0,
-    1,
-    0,
-  );
-  // spotlight
-  const spot = s.linear([
-    [0, p.light, 0.05],
-    [1, p.light, 0.35],
-  ]);
-  s.add(`<path d="M${f(sx - 14)},0H${f(sx + 14)}L${f(sx + 58)},${f(base)}H${f(sx - 58)}Z" fill="${spot}"/>`);
-  groundShadow(c, sx, base + 1, 46, 0.55);
-  const colTop = base - 40;
-  s.add(
-    `<path d="M${f(sx - 34)},${f(base)}h68v-7h-68ZM${f(sx - 28)},${f(base - 7)}h56v-5h-56ZM${f(sx - 15)},${f(base - 12)}h30V${f(colTop + 6)}h-30ZM${f(sx - 26)},${f(colTop + 6)}h52v-7h-52Z" fill="${marble}"/>`,
-  );
-  s.add(`<path d="M${f(sx - 8)},${f(base - 12)}V${f(colTop + 6)}M${f(sx)},${f(base - 12)}V${f(colTop + 6)}M${f(sx + 8)},${f(base - 12)}V${f(colTop + 6)}" stroke="${tone(p.rock, -0.35)}" stroke-width="1" opacity=".6"/>`);
-  // trim
-  const trim = c.def.rarity === 'mythic' || c.def.rarity === 'rare' ? '#f6d58e' : tone(p.rock, 0.4);
-  s.add(`<path d="M${f(sx - 26)},${f(colTop - 1)}h52M${f(sx - 34)},${f(base - 7)}h68" stroke="${trim}" stroke-width="1.2" opacity=".85"/>`);
+  const colTop = stillLife(c, base) + 1;
   const cy = colTop - 1 - c.size * 0.42;
   c.cy = cy;
   aura(c, sx, cy, c.size * 1.1, p.accent, 0.36);
@@ -981,6 +1058,45 @@ function talismanSubject(c: Ctx): void {
   sc.sparkles(s, shine, 5, '#ffffff', 0.95);
 }
 
+/**
+ * A shrine's approach (AU-05, shrines as vistas): a flagstone path from the bottom edge
+ * up to the steps, narrowing with distance, and a lit stone lantern on each side. It
+ * draws no random numbers, so the scenery around it stays where it was.
+ */
+function shrineApproach(c: Ctx, base: number, stone: string): void {
+  const { s, sx, p } = c;
+  if (c.water || c.underwater) return;
+  const y0 = base;
+  const y1 = H + 2;
+  const w0 = 26;
+  const w1 = 78;
+  const fill = s.linear([
+    [0, tone(stone, -0.05)],
+    [1, tone(stone, -0.35)],
+  ]);
+  s.add(`<path d="M${f(sx - w0)},${f(y0)}L${f(sx - w1)},${f(y1)}H${f(sx + w1)}L${f(sx + w0)},${f(y0)}Z" fill="${fill}" opacity=".9"/>`);
+  // joints: rows closer together toward the steps, and a staggered seam in each row
+  let joints = '';
+  let y = y0;
+  for (let i = 0; y < y1; i++) {
+    const t = (y - y0) / (y1 - y0);
+    const step = 4 + 10 * t;
+    const ny = Math.min(y1, y + step);
+    const half = w0 + (w1 - w0) * ((ny - y0) / (y1 - y0));
+    joints += `M${f(sx - half)},${f(ny)}H${f(sx + half)}`;
+    const seam = (i % 2 ? 0.25 : -0.25) * half;
+    joints += `M${f(sx + seam)},${f(y)}V${f(ny)}`;
+    y = ny;
+  }
+  s.add(`<path d="${joints}" stroke="${tone(stone, -0.55)}" stroke-width=".8" opacity=".5"/>`);
+  s.add(`<path d="M${f(sx - w0)},${f(y0)}L${f(sx - w1)},${f(y1)}M${f(sx + w0)},${f(y0)}L${f(sx + w1)},${f(y1)}" stroke="${tone(stone, 0.3)}" stroke-width="1" opacity=".5"/>`);
+  // the lanterns, a step in front of the shrine
+  const ly = base + 16;
+  const lit = mix(p.light, '#ffd68a', 0.5);
+  sc.stoneLantern(s, sx - 84, ly, 0.85, tone(stone, -0.2), lit);
+  sc.stoneLantern(s, sx + 84, ly, 0.85, tone(stone, -0.2), lit);
+}
+
 function shrineSubject(c: Ctx): void {
   const { s, sx, p, rng } = c;
   const base = c.groundY;
@@ -999,6 +1115,8 @@ function shrineSubject(c: Ctx): void {
     [0, tone(stone, 0.2)],
     [1, tone(stone, -0.3)],
   ]);
+  // the vista (AU-05): a flagstone path leads in from the viewer to the steps, between two lit lanterns
+  shrineApproach(c, base, stone);
   // steps
   s.add(`<path d="M${f(sx - 66)},${f(base)}h132v-6h-132ZM${f(sx - 56)},${f(base - 6)}h112v-6h-112Z" fill="${stoneFill}"/>`);
   let orbY: number;
@@ -1031,18 +1149,11 @@ function shrineSubject(c: Ctx): void {
   }
   c.cy = orbY;
   aura(c, sx, orbY, 46, glowCol, 0.85);
-  const el = c.def.elements;
-  const ca = el[0] ? ELEMENT_INFO[el[0]].colors : ['#e8e0ff', '#8a7ab0'];
-  const cb = el[1] ? ELEMENT_INFO[el[1]].colors : ca;
-  const orb = s.radial([
-    [0, '#ffffff', 0.95],
-    [0.45, ca[0], 0.75],
-    [1, cb[1], 0.6],
-  ], 0.4, 0.35, 0.65);
-  s.add(`<circle cx="${f(sx)}" cy="${f(orbY)}" r="${f(c.size * 0.55)}" fill="${orb}"/>`);
-  s.add(`<circle cx="${f(sx)}" cy="${f(orbY)}" r="${f(c.size * 0.55)}" fill="none" stroke="#ffffff" stroke-width="1" opacity=".6"/>`);
-  drawGlyph(c, sx, orbY, c.size * 0.7, null);
+  // the sigil (7.2 step 5): the shrine's carved emblem, in place of the orb emoji
+  const r = c.size * 0.5;
+  s.add(shrineSigil(s, sx, orbY, r, c.def.elements, { ink: c.p.ink, light: c.p.light }));
   c.top = orbY - 46;
+  c.sigil = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1436,6 +1547,8 @@ export interface SubjectInfo {
   drawn: boolean;
   /** a rite whose motif is drawn on its circle (7.2 step 4) */
   motif: boolean;
+  /** a shrine whose sigil replaces the orb emoji (7.2 step 5) */
+  sigil: boolean;
   /** share of the subject's height above the head line (HEAD_LINE; 7.4 caps it at 8%) */
   overflow: number;
 }
@@ -1612,6 +1725,7 @@ export function buildScene(def: CardDef): Scene {
       focus: Math.max(0, Math.min(c.top, eyes) - 8),
       drawn: !!c.drawn,
       motif: !!c.motif,
+      sigil: !!c.sigil,
       overflow: def.type === 'spirit' ? Math.max(0, HEAD_LINE - c.top) / height : 0,
     },
   };

@@ -21,7 +21,8 @@ import {
 } from './integration';
 import { buildScene } from './scene';
 
-const SVGS = CARDS.map((c) => [c, cardArtSvg(c)] as const);
+// shrines show a drawn sigil (7.2 step 5), not an emoji
+const SVGS = CARDS.filter((c) => c.type !== 'shrine').map((c) => [c, cardArtSvg(c)] as const);
 
 /** The glyph filters of the integration pass (the ones with a keyline flood). */
 function glyphFilters(svg: string): string[] {
@@ -70,8 +71,8 @@ describe('integration pass: the 7.4 caps', () => {
       }
     }
     // the rim shows only where the light is right of the subject: some cards, not all
-    expect(rims).toBeGreaterThan(CARDS.length * 0.15);
-    expect(rims).toBeLessThan(CARDS.length * 0.85);
+    expect(rims).toBeGreaterThan(SVGS.length * 0.15);
+    expect(rims).toBeLessThan(SVGS.length * 0.85);
   });
 
   it('forces emoji presentation and the Apple-first font stack', () => {

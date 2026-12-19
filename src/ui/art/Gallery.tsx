@@ -267,7 +267,7 @@ function ArtWindow({ def, win, inline }: { def: CardDef; win: Window3; inline: b
 function subjectLabel(def: CardDef, info: SubjectInfo): string[] {
   const out = [`size ${info.size.toFixed(0)}`, `overflow ${(info.overflow * 100).toFixed(1)}%`];
   if (def.type === 'spirit') out.splice(1, 0, `heft ${spiritHeft(def).toFixed(2)}`);
-  out.push(info.drawn ? `drawn v${SUBJECT_VERSIONS[def.id]}` : hasDrawnSubject(def.id) ? 'drawn (loading)' : 'emoji');
+  out.push(info.drawn ? `drawn v${SUBJECT_VERSIONS[def.id]}` : hasDrawnSubject(def.id) ? 'drawn (loading)' : info.sigil ? 'sigil' : 'emoji');
   if (def.type === 'rite') out.push(`motif ${riteMotifKind(def)}${info.motif ? '' : ' (loading)'}`);
   return out;
 }
