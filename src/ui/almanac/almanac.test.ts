@@ -221,6 +221,15 @@ describe('the Almanac text', () => {
     expect(rake).toContain('With Overgrow, each blocker must take lethal damage before any reaches the player.');
   });
 
+  it('lists the five pause stops as five, and gives the Rake to the attacker (CONTENT-07)', () => {
+    const turn = sections().flatMap((s) => s.entries);
+    const pause = turn.find((e) => e.id === 'pause')?.lines ?? [];
+    expect(pause[1].split(' · ')).toEqual(['Dawn, before the draw', 'Before blocks', 'Between blows', 'After blows', 'After Dusk']);
+    const thicket = WHATS_NEW.lines.find((l) => /Thicket/.test(l)) ?? '';
+    // Only the attacker sets a Rake (R-K8; the Rake chip shows on your attack only).
+    expect(thicket).toMatch(/When you attack into one, you choose the Rake\./);
+  });
+
   it("names the small cards' short trigger labels (P10-PROD-08)", () => {
     const labels = sections()
       .find((s) => s.id === 'abilities')

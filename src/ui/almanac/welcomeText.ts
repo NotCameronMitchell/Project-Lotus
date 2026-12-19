@@ -36,7 +36,7 @@ export const WHATS_NEW = {
   lines: [
     'Cast cards, Spurs and abilities bud before they happen. The other side may slip in on top.',
     'Windsown cards go whenever you have a say. Handsown ones wait for your main phase.',
-    'Two or more spirits can block one attacker together: a Thicket. You choose the Rake.',
+    'Two or more spirits can block one attacker together: a Thicket. When you attack into one, you choose the Rake.',
     'New: fresh card art, and the Almanac with every rule and the notes you meet in play.',
   ],
   icons: ['bud', 'windsown', 'thicket', 'almanac'] as readonly IconName[],

@@ -409,7 +409,8 @@ export function sections(): Section[] {
           id: 'pause',
           title: 'Short pauses',
           icon: 'sunrise',
-          lines: [NOTE.resumeSay.line, Object.values(RESUME_HINT).join(' · ')],
+          // Five stops; the phase bar's "Dawn · before the draw" reads as two here (CONTENT-07).
+          lines: [NOTE.resumeSay.line, Object.values(RESUME_HINT).map((h) => h.replace(' · ', ', ')).join(' · ')],
         },
       ],
     },
