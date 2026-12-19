@@ -74,6 +74,35 @@ describe('subject targets (7.2 step 3)', () => {
       expect(buildScene(byId.get(id)!).subject.drawn, id).toBe(true);
     }
   });
+
+  it('never leave a listed rite on its emoji once the chunk is in (the iPhone list)', () => {
+    // the 21 rites of the Drop 2 stop list, Veil of River Mist, Deepwell Insight and Oath of the Terraces
+    expect(SUBJECT_TARGETS.rite.length).toBe(24);
+    expect(new Set(SUBJECT_TARGETS.rite).size).toBe(24);
+    const glyphs = new Set<string>();
+    for (const id of SUBJECT_TARGETS.rite) {
+      const def = byId.get(id)!;
+      expect(def.type, id).toBe('rite');
+      expect(SUBJECT_VERSIONS[id], id).toBeGreaterThanOrEqual(1);
+      expect(DEFERRED).not.toContain(id);
+      glyphs.add(def.glyph.replace(/\uFE0F/g, ''));
+      // before the chunk: the emoji stands in (never blank)
+      expect(cardArtSvg(def), id).toContain('<text');
+    }
+    useChunk();
+    for (const id of SUBJECT_TARGETS.rite) {
+      const def = byId.get(id)!;
+      const scene = buildScene(def);
+      expect(scene.subject.drawn, id).toBe(true);
+      expect(scene.subject.motif, id).toBe(true);
+      for (const variant of ['full', 'portrait'] as const) expect(cardArtSvg(def, variant), `${id} ${variant}`).not.toContain('<text');
+    }
+    // no other rite slips in on one of these emoji without a drawing
+    for (const def of CARDS) {
+      if (def.type !== 'rite' || !glyphs.has(def.glyph.replace(/\uFE0F/g, ''))) continue;
+      expect(hasDrawnSubject(def.id), `${def.id} shows ${def.glyph}`).toBe(true);
+    }
+  });
 });
 
 describe('drawn subjects', () => {
