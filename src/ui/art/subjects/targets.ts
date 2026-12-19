@@ -13,8 +13,9 @@
  *   padlock, a map, a test tube), which look out of place on Apple emoji (7.4). They
  *   are the 21 of the Drop 2 stop list (carry notes, P9-ART-04), Veil of River Mist
  *   (a city's fog bridge), Deepwell Insight (a plastic bucket) and Oath of the
- *   Terraces (two national flags). Every other rite keeps its emoji over its drawn
- *   motif.
+ *   Terraces (two national flags). The other rites keep their emoji over the drawn
+ *   motif. R2's census (R2-ART-03) found ten more cards on an emoji that is a face, a
+ *   UI symbol or a modern object; they are on V03X_STOP_LIST, for v0.3.x.
  *
  * A card in a list without a drawing yet is one the time-box (K12) moved to v0.3.x
  * with 7.2 step 7; subjects.test.ts names them, so the list stays honest.
@@ -152,3 +153,26 @@ export const ALL_TARGETS: readonly string[] = [...new Set(Object.values(SUBJECT_
  * without a drawing, so it shrinks as subjects land.
  */
 export const DEFERRED: readonly string[] = [];
+
+/**
+ * The v0.3.x stop list (R2-ART-03): cards that are not Drop 2 targets but still show an
+ * emoji that is a face, a UI symbol or a modern object, found by R2's census after the rite
+ * pass. v0.3.x draws them with 7.2 step 7, the faces and UI symbols first. subjects.test.ts
+ * keeps the list honest: each card here is undrawn, and no other undrawn card shows one of
+ * these emoji. Take a card off when it is drawn.
+ */
+export const V03X_STOP_LIST: Readonly<Record<string, string>> = {
+  // a face or a UI symbol: first
+  bd_the_bell_left_unrung: 'a bell crossed out (a mute icon)',
+  ec_ti_deepwater_lullaby: 'the comic sleep symbol',
+  elder_solcinder: 'a sun with a face (a rare spirit)',
+  ta_drowsing_moon_charm: 'a moon with a face',
+  sh_moonless_banquet: 'a modern place setting',
+  // modern objects
+  bd_under_the_eaves: 'a modern house',
+  mu_hedge_and_cairn: 'a modern house with a garden',
+  // borderline
+  sip_of_dusk: 'a wine glass',
+  ec_sh_fen_fever: 'a microbe',
+  drums_of_the_pyre: 'a modern drum',
+};

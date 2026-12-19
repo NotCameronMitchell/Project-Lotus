@@ -6,7 +6,7 @@ import { buildScene } from '../scene';
 import { Svg } from '../svg';
 import { Kit } from './kit';
 import * as CHUNK from './art-subjects';
-import { ALL_TARGETS, DEFERRED, SUBJECT_TARGETS } from './targets';
+import { ALL_TARGETS, DEFERRED, SUBJECT_TARGETS, V03X_STOP_LIST } from './targets';
 import { SUBJECT_VERSIONS, hasDrawnSubject, loadSubjects, loadedSubject, onSubjectsLoaded, setSubjectChunk, subjectsLoaded } from './registry';
 
 const byId = new Map(CARDS.map((c) => [c.id, c]));
@@ -101,6 +101,26 @@ describe('subject targets (7.2 step 3)', () => {
     for (const def of CARDS) {
       if (def.type !== 'rite' || !glyphs.has(def.glyph.replace(/\uFE0F/g, ''))) continue;
       expect(hasDrawnSubject(def.id), `${def.id} shows ${def.glyph}`).toBe(true);
+    }
+  });
+
+  it('name the cards still on a face, UI-symbol or modern emoji for v0.3.x (R2-ART-03)', () => {
+    const stop = Object.keys(V03X_STOP_LIST);
+    expect(stop.length).toBe(10);
+    const glyphs = new Set<string>();
+    for (const id of stop) {
+      const def = byId.get(id);
+      expect(def, id).toBeDefined();
+      expect(hasDrawnSubject(id), `${id} is drawn: take it off the list`).toBe(false);
+      expect(ALL_TARGETS).not.toContain(id);
+      glyphs.add(def!.glyph.replace(/\uFE0F/g, ''));
+    }
+    // the faces and UI symbols the review named are all on it
+    for (const id of ['bd_the_bell_left_unrung', 'ec_ti_deepwater_lullaby', 'elder_solcinder', 'ta_drowsing_moon_charm', 'sh_moonless_banquet']) expect(stop).toContain(id);
+    // no other undrawn card shows one of these emoji
+    for (const def of CARDS) {
+      if (!glyphs.has(def.glyph.replace(/\uFE0F/g, '')) || hasDrawnSubject(def.id)) continue;
+      expect(stop, `${def.id} shows ${def.glyph}`).toContain(def.id);
     }
   });
 });
