@@ -933,6 +933,13 @@
   transform-origin: 0 50%;
 }
 
+/* A line that ends at a compound's join ("Widow-" / "mother", compound.ts): the hyphen is drawn
+   here, so the name's text stays whole. */
+.spirit-name-line.is-hy::after,
+.hand-name-line.is-hy::after {
+  content: '-';
+}
+
 .spirit-name.is-two {
   padding-top: 2px;
   line-height: 1.08;
@@ -1744,14 +1751,28 @@
   border-radius: 0 0 calc(var(--hand-w, 64px) * 0.06) calc(var(--hand-w, 64px) * 0.06);
 }
 
+/* Drop 1 stop list: the name's lines are set by tileName.ts (`plaqueNameFit`), broken between
+   words or at a compound's join, never mid-word ("Knotwoo d"); each is a nowrap box, so a line
+   still too wide ends in a clean ellipsis. A squeezed line is scaled from its left edge, its box
+   widened to match. */
 .hand-tab.is-plaque .hand-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  display: block;
+  width: 100%;
   overflow: hidden;
-  overflow-wrap: anywhere;
   text-align: center;
+}
+
+.hand-name-line {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hand-name-line.is-sq {
+  width: calc(100% / var(--sq));
+  transform: scaleX(var(--sq));
+  transform-origin: 0 50%;
 }
 
 /* Room for the two-line tab: the P/T and the reason glyph stand on it (a two-line plaque on a

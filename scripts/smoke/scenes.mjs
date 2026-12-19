@@ -2534,8 +2534,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (!field.settle || field.sleepyPx < 16) fail(`${this.tag}: the new spirit's shimmer ${field.settle ? 'shows' : 'is missing'}, its sleep glyph is ${field.sleepyPx} px`);
     // LR-06 (P6-PROD-01): the five tiles' names break only between words (checkDuelBars lints
     // every load); here Pale Lantern-Drinker takes a third line to show whole, the Swan and the
-    // Sages show whole, and only Widowmother of the Hollow (an 11-letter word wider than a 12 px
-    // line) is cut, its first line the whole word.
+    // Sages show whole, and at most Widowmother of the Hollow is cut. Its 11-letter word may
+    // break at its join ("Widow-" / "mother", Drop 1 stop list), the hyphen drawn by CSS.
     const names = await page.evaluate(() =>
       [...document.querySelectorAll('[data-testid="field-player"] [data-testid="spirit"] [data-testid="spirit-name"]')].map((n) => ({
         lines: [...n.querySelectorAll('.spirit-name-line')].map((l) => l.textContent),
@@ -2546,8 +2546,10 @@ export class Scenes extends DuelBots(SmokeBase) {
     );
     const pale = names.find((n) => n.lines.join(' ').startsWith('Pale'));
     if (!pale || pale.cut || pale.lines.join('|') !== 'Pale|Lantern-|Drinker') fail(`${this.tag}: Pale Lantern-Drinker's name shows ${JSON.stringify(pale)} (three whole lines wanted)`);
+    const widow = names.find((n) => n.lines.join('').startsWith('Widow'));
+    if (widow && widow.lines[0] !== 'Widowmother' && widow.lines[0] !== 'Widow') fail(`${this.tag}: Widowmother breaks as ${JSON.stringify(widow.lines)} (whole, or at its join)`);
     const cutNames = names.filter((n) => n.cut).map((n) => n.lines.join(' '));
-    if (cutNames.length > 1 || (cutNames.length === 1 && !cutNames[0].startsWith('Widowmother '))) fail(`${this.tag}: cut tile names ${JSON.stringify(cutNames)} (only Widowmother of the Hollow expected)`);
+    if (cutNames.length > 1 || (cutNames.length === 1 && !cutNames[0].startsWith('Widow'))) fail(`${this.tag}: cut tile names ${JSON.stringify(cutNames)} (only Widowmother of the Hollow expected)`);
     if (names.some((n) => n.clipped || n.px < 12)) fail(`${this.tag}: a tile name is clipped or under 12 px: ${JSON.stringify(names)}`);
     // LR-09: the total, then three pip meters.
     const energy = await page.evaluate(() => {

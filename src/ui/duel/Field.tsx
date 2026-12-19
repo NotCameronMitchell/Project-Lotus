@@ -315,13 +315,14 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
                   data-testid="spirit-name"
                   data-lines={nameFit.lines.length}
                 >
-                  {/* LR-06: one nowrap box per line, broken only between words (P6-PROD-01); a
-                      space between them keeps the name's text whole for readers. */}
+                  {/* LR-06: one nowrap box per line, broken only between words (P6-PROD-01) or
+                      at a compound's join, whose hyphen CSS draws (`is-hy`); a space between
+                      words keeps the name's text whole for readers. */}
                   {nameFit.lines.map((line, i) => (
                     <Fragment key={i}>
-                      {i > 0 && !nameFit.lines[i - 1].endsWith('-') ? ' ' : null}
+                      {i > 0 && !nameFit.hy[i - 1] && !nameFit.lines[i - 1].endsWith('-') ? ' ' : null}
                       <span
-                        class={`spirit-name-line ${nameFit.squeeze[i] < 1 ? 'is-sq' : ''}`}
+                        class={`spirit-name-line ${nameFit.squeeze[i] < 1 ? 'is-sq' : ''} ${nameFit.hy[i] ? 'is-hy' : ''}`}
                         style={nameFit.squeeze[i] < 1 ? ({ '--sq': nameFit.squeeze[i] } as JSX.CSSProperties) : undefined}
                       >
                         {line}
@@ -416,6 +417,21 @@ export interface FieldProps {
   onGem?: (uid: string, el: HTMLElement) => void;
   /** Block mode (LR-03): these tiles (the attackers) are scrolled into view. */
   focus?: readonly string[];
+}
+
+/**
+ * Whether the field should scroll to its focus now: the focus has just begun (it was empty),
+ * or the row has just begun to scroll. Not when the focus set only changes (the attack
+ * step's taps), which would pull the row back on every tap (Drop 1 stop list).
+ */
+export function focusStarts(prev: { key: string; scrolls: boolean }, key: string, scrolls: boolean): boolean {
+  if (!key || !scrolls) return false;
+  return prev.key === '' || !prev.scrolls;
+}
+
+/** Whether a tile (its left edge and width in the row) shows whole in the row's view. */
+export function inView(view: { left: number; right: number }, left: number, width: number): boolean {
+  return left >= view.left - 1 && left + width <= view.right + 1;
 }
 
 const GAP = 6;
@@ -639,12 +655,21 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
     if (ref.current) keepThicketsIn(ref.current);
   }, [thicketKey, w, size.width]);
   useFlip(rowRef, ref, `${items.map(({ view, ghost }) => (ghost ? `g${ghost.id}` : view.uid)).join(',')}|${w}|${layout.rows}`);
-  // Block mode: bring the attackers into view (LR-03).
+  // Block mode: bring the attackers into view (LR-03). Only as the focus starts (or the row
+  // starts to scroll): a tap that adds or drops an attacker leaves the row where it is.
   const focusKey = (focus ?? []).join(',');
+  const lastFocus = useRef({ key: '', scrolls: false });
   useEffect(() => {
+    const prev = lastFocus.current;
+    lastFocus.current = { key: focusKey, scrolls };
     const row = rowRef.current;
     if (!row || !scrolls || !focus || focus.length === 0) return;
-    const first = row.querySelector(`[data-uid="${focus[0]}"]`) as HTMLElement | null;
+    if (!focusStarts(prev, focusKey, scrolls)) return;
+    // A focus tile already in view (the one just tapped) needs no scroll.
+    const view = { left: row.scrollLeft, right: row.scrollLeft + row.clientWidth };
+    const tiles = focus.map((uid) => row.querySelector<HTMLElement>(`[data-uid="${uid}"]`)).filter((t): t is HTMLElement => !!t);
+    if (tiles.some((t) => inView(view, t.offsetLeft, t.offsetWidth))) return;
+    const first = tiles[0];
     if (first) row.scrollTo({ left: Math.max(0, first.offsetLeft - 12), behavior: 'smooth' });
   }, [focusKey, scrolls]);
 
