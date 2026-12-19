@@ -107,6 +107,8 @@ export class Scenes extends DuelBots(SmokeBase) {
       // R2 fixes
       'riteReveal',
       'tillDawn',
+      // Close 2 fixes
+      'targetLine',
       // WP-21
       'bigDecks',
       // WP-14
@@ -371,7 +373,6 @@ export class Scenes extends DuelBots(SmokeBase) {
       const inside = (x, y, pad) => boxes.find((b) => x > b.r.left - pad && x < b.r.right + pad && y > b.r.top - pad && y < b.r.bottom + pad);
       for (const svg of document.querySelectorAll('[data-testid="target-line"]')) {
         const c = svg.querySelector('circle');
-        const l = svg.querySelector('line');
         const cx = +c.getAttribute('cx');
         const cy = +c.getAttribute('cy');
         const rr = +c.getAttribute('r') + 1.25;
@@ -381,15 +382,17 @@ export class Scenes extends DuelBots(SmokeBase) {
           const ny = Math.max(b.r.top, Math.min(cy, b.r.bottom));
           if (Math.hypot(cx - nx, cy - ny) < rr) out.push(`the Nip's ring at ${Math.round(cx)},${Math.round(cy)} sits on "${b.what}"`);
         }
-        // The dashed line: sampled along its length.
-        const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((k) => +l.getAttribute(k));
-        for (let i = 0; i <= 60; i++) {
-          const x = x1 + ((x2 - x1) * i) / 60;
-          const y = y1 + ((y2 - y1) * i) / 60;
-          const b = inside(x, y, 1.25);
-          if (b) {
-            out.push(`the Nip's line crosses "${b.what}" at ${Math.round(x)},${Math.round(y)}`);
-            break;
+        // The dashed line (each of its pieces, Close 2 V1): sampled along its length.
+        for (const l of svg.querySelectorAll('line')) {
+          const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((k) => +l.getAttribute(k));
+          for (let i = 0; i <= 60; i++) {
+            const x = x1 + ((x2 - x1) * i) / 60;
+            const y = y1 + ((y2 - y1) * i) / 60;
+            const b = inside(x, y, 1.25);
+            if (b) {
+              out.push(`the Nip's line crosses "${b.what}" at ${Math.round(x)},${Math.round(y)}`);
+              break;
+            }
           }
         }
       }
@@ -731,6 +734,105 @@ export class Scenes extends DuelBots(SmokeBase) {
       await this.shotOf(face, `reveal-${id}`);
     }
     log(`  ${this.tag} rite reveal type lines whole: ${lines.join('; ')}`);
+  }
+
+  /**
+   * Close 2 V1: his targeted cast while it buds. The dashed line from his card to its target
+   * runs under the board's chrome (a gap over the phase bar's "Budding · … → …", your Tailwind
+   * and energy row and the bars): it crossed their text. Its ring marks the spirit's art, clear
+   * of its P/T and name, or your portrait's circle, clear of your life (it sat on the P/T badge's
+   * corner, and on the heart of your life).
+   */
+  async targetLineScene() {
+    const { page } = this;
+    const cases = [
+      ['ec_sh_blackpetal_kiss', 'spirit'],
+      ['cinder_arrow', 'player'],
+    ];
+    const notes = [];
+    for (const [cardId, kind] of cases) {
+      await this.settle();
+      await page.evaluate(
+        ([id, k]) => {
+          const D = window.__lotusDev;
+          const d = structuredClone(D.loadFixture('tillDawn', { hold: true }));
+          const E = d.players.enemy;
+          const def = window.__lotus.engine.getCardDef(id);
+          const shrine = E.shrines[0];
+          E.shrines = Array.from({ length: 8 }, (_, i) => ({ ...shrine, uid: `line-sh${i}`, defId: `shrine_${def.elements[i % def.elements.length]}`, exhausted: false }));
+          E.hand = [{ ...E.hand[0], defId: id, uid: 'line-cast' }];
+          D.loadFixture(d, { hold: true });
+          D.enemyAction((s) => {
+            if (!s.players.enemy.hand.some((c) => c.uid === 'line-cast')) return null;
+            const target = k === 'player' ? { kind: 'player', player: 'player' } : { kind: 'spirit', uid: s.players.player.spirits[0].uid };
+            return { type: 'cast', player: 'enemy', uid: 'line-cast', target };
+          });
+          D.holdEnemy(false);
+        },
+        [cardId, kind],
+      );
+      await page.waitForSelector('[data-testid="target-line"] circle', { timeout: 10_000 }).catch(() => fail(`${this.tag}: his ${cardId} at your ${kind} drew no target line`));
+      await this.waitDuel(() => /^Budding/.test(document.querySelector('[data-testid="phase-title"]')?.textContent ?? ''), null, 5_000, `the Budding title for his ${cardId}`);
+      await page.waitForTimeout(120);
+      const m = await page.evaluate((k) => {
+        const out = [];
+        const boxes = [];
+        const textOf = (el, what) => {
+          if (!el) return;
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (!n.textContent.trim()) continue;
+            const r = document.createRange();
+            r.selectNodeContents(n);
+            for (const b of r.getClientRects()) if (b.width > 0) boxes.push({ what, r: b });
+          }
+        };
+        textOf(document.querySelector('[data-testid="phase-title"]'), 'the phase title');
+        textOf(document.querySelector('[data-testid="phase-hint"]'), 'the phase hint');
+        textOf(document.querySelector('[data-testid="player-shrines"]'), 'your energy row');
+        const ringBoxes = [];
+        for (const life of document.querySelectorAll('.portrait-life')) ringBoxes.push({ what: 'a life pill', r: life.getBoundingClientRect() });
+        for (const sp of document.querySelectorAll('[data-testid="spirit"]')) {
+          const pt = sp.querySelector('.spirit-pt');
+          if (pt) ringBoxes.push({ what: 'a P/T badge', r: pt.getBoundingClientRect() });
+          const nm = sp.querySelector('.spirit-name');
+          if (nm) ringBoxes.push({ what: 'a spirit name', r: nm.getBoundingClientRect() });
+        }
+        const svg = document.querySelector('[data-testid="target-line"]');
+        const c = svg.querySelector('circle');
+        const cx = +c.getAttribute('cx');
+        const cy = +c.getAttribute('cy');
+        const rr = +c.getAttribute('r') + 1.25;
+        for (const b of [...boxes, ...ringBoxes]) {
+          const nx = Math.max(b.r.left, Math.min(cx, b.r.right));
+          const ny = Math.max(b.r.top, Math.min(cy, b.r.bottom));
+          if (Math.hypot(cx - nx, cy - ny) < rr) out.push(`the ring at ${Math.round(cx)},${Math.round(cy)} sits on ${b.what}`);
+        }
+        // the ring marks the target: inside the spirit's art, or inside your portrait's circle
+        const home = k === 'player' ? document.querySelector('[data-testid="player-portrait"] .portrait-ring') : document.querySelector('[data-testid="field-player"] [data-testid="spirit"] .spirit-art');
+        const h = home?.getBoundingClientRect();
+        if (!h || cx < h.left || cx > h.right || cy < h.top || cy > h.bottom) out.push(`the ring at ${Math.round(cx)},${Math.round(cy)} is not on the target's ${k === 'player' ? 'portrait' : 'art'}`);
+        const pieces = [...svg.querySelectorAll('line')];
+        if (!pieces.length) out.push('the line has no pieces');
+        for (const l of pieces) {
+          const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((a) => +l.getAttribute(a));
+          for (let i = 0; i <= 120; i++) {
+            const x = x1 + ((x2 - x1) * i) / 120;
+            const y = y1 + ((y2 - y1) * i) / 120;
+            const b = boxes.find((q) => x > q.r.left - 1.25 && x < q.r.right + 1.25 && y > q.r.top - 1.25 && y < q.r.bottom + 1.25);
+            if (b) {
+              out.push(`the line crosses ${b.what} at ${Math.round(x)},${Math.round(y)}`);
+              break;
+            }
+          }
+        }
+        return { out, pieces: pieces.length };
+      }, kind);
+      if (m.out.length) fail(`${this.tag}: his ${cardId} at your ${kind}: ${[...new Set(m.out)].join('; ')}`);
+      await this.shot(`target-line-${kind}`);
+      notes.push(`${cardId} → your ${kind} (${m.pieces} pieces)`);
+    }
+    log(`  ${this.tag} target line: under the phase bar and your energy row, ring on the target, clear of P/T, names and life: ${notes.join('; ')}`);
   }
 
   /** Till dawn (5.8, R-P8): no wake, no alert, no haptic through his turn. */
