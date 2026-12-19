@@ -159,7 +159,11 @@ export const DEFERRED: readonly string[] = [];
  * emoji that is a face, a UI symbol or a modern object, found by R2's census after the rite
  * pass. v0.3.x draws them with 7.2 step 7, the faces and UI symbols first. subjects.test.ts
  * keeps the list honest: each card here is undrawn, and no other undrawn card shows one of
- * these emoji. Take a card off when it is drawn.
+ * these emoji. Close 2 (CONTENT-01) adds the square picture tiles (a framed scene inside the
+ * card's scene) and comic symbols, and a deny-list: an undrawn card whose art shows one of
+ * those code points must be here. Their glyphs are card data, frozen for Drop 2, and an
+ * art-side swap would re-rasterize every card (ART_VERSION), so v0.3.x draws them or swaps
+ * the glyph. Take a card off when it is drawn.
  */
 export const V03X_STOP_LIST: Readonly<Record<string, string>> = {
   // a face or a UI symbol: first
@@ -175,4 +179,18 @@ export const V03X_STOP_LIST: Readonly<Record<string, string>> = {
   sip_of_dusk: 'a wine glass',
   ec_sh_fen_fever: 'a microbe',
   drums_of_the_pyre: 'a modern drum',
+  // a square picture tile: a whole scene in a framed square, floating in the card's own scene (CONTENT-01)
+  ec_em_sunrise_charge: 'a sunrise tile',
+  scatter_the_cairns: 'a sunrise-over-mountains tile',
+  night_of_fallen_petals: 'a night-sky tile',
+  scorchpetal_squall: 'a fireworks tile',
+  token_cinder: 'a sparkler tile',
+  sh_moonlit_procession: 'a moon-viewing tile',
+  em_sparkfall_drizzle: 'a shooting-star tile',
+  // a comic or UI symbol (CONTENT-01)
+  mire_of_forgetting: 'a thought bubble',
+  ec_mu_seafire_pearl: 'a diamond-with-a-dot symbol',
+  receding_wave: 'comic sweat drops',
+  molten_verdict: 'a comic crash burst',
+  em_bellows_breath: 'a comic dash puff',
 };

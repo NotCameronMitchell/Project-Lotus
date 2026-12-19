@@ -106,7 +106,7 @@ describe('subject targets (7.2 step 3)', () => {
 
   it('name the cards still on a face, UI-symbol or modern emoji for v0.3.x (R2-ART-03)', () => {
     const stop = Object.keys(V03X_STOP_LIST);
-    expect(stop.length).toBe(10);
+    expect(stop.length).toBe(22);
     const glyphs = new Set<string>();
     for (const id of stop) {
       const def = byId.get(id);
@@ -117,11 +117,31 @@ describe('subject targets (7.2 step 3)', () => {
     }
     // the faces and UI symbols the review named are all on it
     for (const id of ['bd_the_bell_left_unrung', 'ec_ti_deepwater_lullaby', 'elder_solcinder', 'ta_drowsing_moon_charm', 'sh_moonless_banquet']) expect(stop).toContain(id);
-    // no other undrawn card shows one of these emoji
+    // no other undrawn card shows one of these emoji (a shrine shows its sigils, not its glyph)
     for (const def of CARDS) {
-      if (!glyphs.has(def.glyph.replace(/\uFE0F/g, '')) || hasDrawnSubject(def.id)) continue;
+      if (!glyphs.has(def.glyph.replace(/\uFE0F/g, '')) || hasDrawnSubject(def.id) || !cardArtSvg(def, 'full').includes('<text')) continue;
       expect(stop, `${def.id} shows ${def.glyph}`).toContain(def.id);
     }
+  });
+
+  it('list every undrawn card whose art shows a square picture tile or a comic symbol (CONTENT-01)', () => {
+    useChunk();
+    // square picture tiles (a framed scene: sunrise, night sky, fireworks, moon viewing, shooting
+    // star, city views) and comic or UI symbols (thought bubble, diamond with a dot, crash, sweat
+    // drops, dash): a picture inside the card's own scene
+    const DENY = [
+      0x1f301, 0x1f303, 0x1f304, 0x1f305, 0x1f306, 0x1f307, 0x1f309, 0x1f30c, 0x1f320, 0x1f386, 0x1f387, 0x1f391, 0x1f4a0, 0x1f4a5, 0x1f4a6,
+      0x1f4a8, 0x1f4ad,
+    ];
+    const stop = Object.keys(V03X_STOP_LIST);
+    const shown: string[] = [];
+    for (const def of CARDS) {
+      if (![...def.glyph].some((ch) => DENY.includes(ch.codePointAt(0)!))) continue;
+      if (!cardArtSvg(def, 'full').includes('<text')) continue; // drawn: the emoji never shows
+      shown.push(def.id);
+      expect(stop, `${def.id} shows ${def.glyph}`).toContain(def.id);
+    }
+    expect(shown.length).toBe(12);
   });
 });
 
