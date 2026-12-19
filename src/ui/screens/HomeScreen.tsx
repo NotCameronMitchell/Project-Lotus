@@ -106,11 +106,12 @@ export function HomeScreen() {
   const [pickDifficulty, setPickDifficulty] = useState(false);
 
   // FC-01, 5.11: the welcome page (or "What's new in the Bud") once, on the first launch of
-  // this version. Leaving Home counts as seen, so it never comes back.
+  // this version. Leaving Home after it showed counts as seen, so it never comes back.
   const [welcome, setWelcome] = useState<WelcomeKind | null>(() =>
     welcomeOn() && !WELCOME_IDS.some(seenNote) ? welcomeKind(meta, run) : null,
   );
-  const welcomeShown = useRef(welcome !== null);
+  // True only once the page is on screen: a page whose chunk never loaded was not seen (R2).
+  const welcomeShown = useRef(welcome !== null && welcomeCard !== null);
   const [, setWelcomeReady] = useState(welcomeCard !== null);
   useEffect(() => {
     if (!welcome || welcomeCard) return undefined;
@@ -118,7 +119,9 @@ export function HomeScreen() {
     import('../almanac/Welcome').then(
       (m) => {
         welcomeCard = m.WelcomeCard;
-        if (live) setWelcomeReady(true);
+        if (!live) return;
+        welcomeShown.current = true;
+        setWelcomeReady(true);
       },
       (err: unknown) => {
         // Offline with a missing chunk: skip the page this time (it shows on a later launch).

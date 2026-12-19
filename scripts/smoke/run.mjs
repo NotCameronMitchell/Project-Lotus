@@ -114,6 +114,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     if (process.env.SMOKE_NOTES === 'only') {
       await this.checkServiceWorker();
       await this.almanacChecks();
+      await this.welcomeChunkFails();
       await this.whatsNewAndOffline();
       await this.whatsNewMidRun();
       await this.notesTour();
@@ -176,6 +177,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.fullHarvest();
     await this.proxyRuns();
     await this.almanacChecks();
+    await this.welcomeChunkFails();
     await this.whatsNewAndOffline();
     await this.whatsNewMidRun();
     await this.notesTour();
@@ -2343,6 +2345,43 @@ export class Smoke extends DuelBots(SmokeBase) {
       if (short && h > vp.height) fail(`the mid-run Home is ${h} px tall at ${vp.width}x${vp.height} (fits the screen wanted)`);
       if (errors.length) fail(`What's new mid-run: console errors: ${errors.join(' | ')}`);
       log(`What's new mid-run at ${vp.width}x${vp.height}: ${m.brief ? 'a banner' : 'the full card'}, ${m.gap} px above the next foe; Home ${m.height} px, then ${h} px after Got it`);
+    } finally {
+      await context.close();
+    }
+  }
+
+  /**
+   * R2: the Welcome chunk fails to load (offline, or a deploy removed it). Home shows without
+   * the page and leaving Home must not save it as seen, so it shows once it can load. The
+   * service worker is blocked here, so the failed request really reaches the network.
+   */
+  async welcomeChunkFails() {
+    const vp = this.page.viewportSize();
+    const context = await this.page.context().browser().newContext({ viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    page.setDefaultTimeout(20_000);
+    try {
+      let aborted = 0;
+      await page.route(/\/assets\/Welcome-[^/]*\.js$/, (route) => {
+        aborted += 1;
+        return route.abort();
+      });
+      await page.goto(this.url, { waitUntil: 'load' });
+      await page.getByTestId('home-screen').waitFor();
+      await page.waitForFunction(() => !!window.__lotus?.store);
+      await page.waitForTimeout(800);
+      if (!aborted) fail('the welcome check never asked for the Welcome chunk');
+      if (await page.getByTestId('welcome').count()) fail('the welcome page showed with its chunk missing');
+      await page.evaluate(() => window.__lotus.store.actions.navigate('settings'));
+      await page.getByTestId('settings-screen').waitFor();
+      await page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+      await page.getByTestId('home-screen').waitFor();
+      const seen = await page.evaluate(() => window.__lotus.store.getState().meta.seenNotes);
+      if (WELCOME_IDS.some((id) => seen.includes(id))) fail(`the welcome page never showed (chunk missing) but was saved as seen: ${JSON.stringify(seen)}`);
+      await page.unroute(/\/assets\/Welcome-[^/]*\.js$/);
+      await page.reload({ waitUntil: 'load' });
+      await page.getByTestId('welcome').waitFor({ timeout: 10_000 }).catch(() => fail('the welcome page did not show on the launch after its chunk failed'));
+      log(`welcome page: with its chunk missing Home shows without it, it is not saved as seen, and it shows on the next launch`);
     } finally {
       await context.close();
     }
