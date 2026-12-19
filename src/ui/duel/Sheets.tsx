@@ -14,6 +14,7 @@ import { CALM_COPY, WAKE_COPY } from '../screens/SettingsScreen';
 import { MENU } from './copy';
 import { OpponentInfo } from './Overlays';
 import { duelCue } from './cues';
+import { ALMANAC_LABEL, openAlmanac } from '../almanac/nav';
 
 const LOG_ICONS: Array<[RegExp, string]> = [
   [/\(Nettle\)\.$/, '🌵'],
@@ -238,6 +239,17 @@ export function MenuSheet({ open, onClose, turn }: { open: boolean; onClose: () 
             }}
           >
             View deck
+          </Button>
+          <Button
+            block
+            icon={<Icon name="almanac" />}
+            onClick={() => {
+              onClose();
+              openAlmanac();
+            }}
+            data-testid="menu-almanac"
+          >
+            {ALMANAC_LABEL}
           </Button>
           <Button
             block
