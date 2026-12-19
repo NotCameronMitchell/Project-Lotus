@@ -6,7 +6,9 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { initGameDb } from '../../data';
 import { REASONS } from '../../engine/bud';
+import { almanacText } from '../almanac/content';
 import {
   ALLOWED_LONG_LABELS,
   BUTTON,
@@ -48,6 +50,18 @@ describe('the duel copy module (plan 5.9)', () => {
     const all = allCopy();
     expect(all.length).toBeGreaterThan(150);
     for (const s of all) {
+      expect(BANNED_UI_TEXT.test(s), s).toBe(false);
+      expect(EXHAUST_LABEL.test(s), s).toBe(false);
+      expect(SPIRIT_SLEEPS.test(s), s).toBe(false);
+      expect(OTHER_CARD_TYPES.test(s), s).toBe(false);
+    }
+  });
+
+  it('the Almanac text passes the same list (FC-01; release step 6)', () => {
+    initGameDb();
+    const text = almanacText();
+    expect(text.length).toBeGreaterThan(150);
+    for (const s of text) {
       expect(BANNED_UI_TEXT.test(s), s).toBe(false);
       expect(EXHAUST_LABEL.test(s), s).toBe(false);
       expect(SPIRIT_SLEEPS.test(s), s).toBe(false);
