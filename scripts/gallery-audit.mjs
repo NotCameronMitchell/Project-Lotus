@@ -281,7 +281,9 @@ async function auditFrames(page, size) {
           if (cs.textOverflow === 'ellipsis') problems.push(`${id}: its summary ends in a CSS ellipsis`);
           if (gist.dataset.cut === 'true') {
             gists.cut++;
-            if (!/[\p{L}\p{N}/+)]…$/u.test(t)) problems.push(`${id}: its cut summary does not end at a word ("${t}")`);
+            // Its drawbacks stay whole after the cut: ", foe gains 3 life", or a later line's after
+            // a " · " ("Arrives: Foe discards… · At dawn: Lose 1 life", Close 2 CONTENT-02/03).
+            if (!/[\p{L}\p{N}/+)]…(?:(?:,| ·) [^…]+)?$/u.test(t)) problems.push(`${id}: its cut summary does not end at a word ("${t}")`);
           } else if (t.endsWith('…')) problems.push(`${id}: its summary ends in "…" but is not marked cut`);
           if (gist.closest('.gist-l3')) gists.three++;
           // P10-PROD-02: a gist of the first sentence and its costs only (tiers 3 and 4, uncut).
