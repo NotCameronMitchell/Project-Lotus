@@ -3344,3 +3344,8 @@ button.status-cell:active {
   background: rgba(255, 255, 255, 0.3);
   pointer-events: none;
 }
+
+/* LR-21: the run end names each relic; a chip opens its text, so it keeps a 44 px target. */
+.run-end-relics .relic-chip {
+  min-height: 44px;
+}

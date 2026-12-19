@@ -1962,6 +1962,13 @@ export class Smoke extends DuelBots(SmokeBase) {
 
   /** LR-20: locked cards are silhouettes that keep the name, the element and a short unlock line. */
   async checkHerbariumLocks() {
+    // Faces mount only near the screen; the locked cards sit further down, so bring one up.
+    const locked = this.page.locator('[data-testid="codex-card"][data-locked]');
+    const total = await locked.count();
+    if (total > 0) {
+      await locked.first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await locked.first().locator('[data-testid="codex-lock"]').waitFor({ timeout: 5_000 });
+    }
     const r = await this.page.evaluate(() => {
       const slots = [...document.querySelectorAll('[data-testid="codex-card"][data-locked]')].filter((s) => s.querySelector('.card'));
       const bad = [];
@@ -1980,7 +1987,10 @@ export class Smoke extends DuelBots(SmokeBase) {
       return { n: slots.length, bad, sample: slots[0]?.querySelector('[data-testid="codex-lock-cond"]')?.textContent ?? '' };
     });
     if (r.bad.length) fail(`Herbarium locked cards (LR-20):\n  ${r.bad.slice(0, 8).join('\n  ')}`);
-    log(`Herbarium: ${r.n} locked slots laid out as silhouettes ("${r.sample}")`);
+    if (total > 0 && r.n === 0) fail(`Herbarium: ${total} locked cards, none drawn near the screen to check (LR-20)`);
+    // Back to the top for the checks that follow.
+    await this.page.evaluate(() => document.querySelector('[data-testid="codex-card"]')?.scrollIntoView({ block: 'start' }));
+    log(`Herbarium: ${total} locked cards; ${r.n} drawn near the screen, laid out as silhouettes ("${r.sample}")`);
   }
 
   /** AF-15 and LR-21: the run end shows a keepsake card and names each relic. */
@@ -1988,9 +1998,12 @@ export class Smoke extends DuelBots(SmokeBase) {
     const r = await this.page.evaluate(() => {
       const run = window.__lotus.store.getState().run;
       const keep = document.querySelector('[data-testid="run-end-keepsake"]');
-      const chips = [...document.querySelectorAll('[data-testid="run-end"] .relic-chip, [data-testid="run-end"] [data-testid="relic-chip"]')].map((c) => c.textContent.trim());
-      return { keep: keep?.dataset.cardId ?? null, deck: run?.deck ?? [], relics: run?.relics?.length ?? 0, chips };
+      const els = [...document.querySelectorAll('[data-testid="run-end"] .relic-chip, [data-testid="run-end"] [data-testid="relic-chip"]')];
+      const chips = els.map((c) => c.textContent.trim());
+      const small = els.map((c) => c.getBoundingClientRect()).filter((b) => b.height < 43.5 || b.width < 43.5).length;
+      return { keep: keep?.dataset.cardId ?? null, deck: run?.deck ?? [], relics: run?.relics?.length ?? 0, chips, small };
     });
+    if (r.small) fail(`${r.small} relic chips on the run end are under 44 px to tap`);
     if (r.deck.length && !r.keep) fail('the run end shows no keepsake card (AF-15)');
     if (r.keep && !r.deck.includes(r.keep)) fail(`the keepsake ${r.keep} is not in the run's deck`);
     if (r.relics > 0 && (r.chips.length < r.relics || r.chips.some((t) => t.length < 3))) fail(`the run end's relics read ${JSON.stringify(r.chips)} for ${r.relics} relics (each named, LR-21)`);

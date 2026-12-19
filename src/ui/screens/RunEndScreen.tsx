@@ -145,7 +145,7 @@ export function RunEndScreen() {
               </div>
             )}
             {run.relics.length > 0 && (
-              <div class="row wrap gap-xs">
+              <div class="row wrap gap-xs run-end-relics">
                 <span class="tiny faint">Relics</span>
                 {run.relics.map((r) => (
                   <RelicChip key={r} relic={r} />
