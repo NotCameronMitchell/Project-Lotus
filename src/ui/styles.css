@@ -2063,8 +2063,10 @@ button.kw-chip {
   }
 }
 
-:root.page-hidden .pond *,
-:root.page-hidden .home-emblem {
+/* A hidden page pauses every loop on Home (the pond, the emblem's breath, the band). */
+:root.page-hidden .screen.home *,
+:root.page-hidden .screen.home *::before,
+:root.page-hidden .screen.home *::after {
   animation-play-state: paused;
 }
 

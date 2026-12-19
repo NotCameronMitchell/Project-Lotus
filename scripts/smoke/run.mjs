@@ -102,6 +102,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('topbar-back'));
     await this.byTestId('home-screen').waitFor();
     await this.calmLoops('Home', { expectLoops: true });
+    await this.checkHomeAmbient();
     await this.checkTransitions();
 
     await this.newRunFromHome();
@@ -549,7 +550,16 @@ export class Smoke extends DuelBots(SmokeBase) {
       if (await this.visible(this.byTestId('draft-screen'))) break;
       if (await this.visible(this.byTestId('confirm-ok'))) await this.tap(this.byTestId('confirm-ok'));
       else if (await this.visible(this.byTestId('difficulty-0'))) {
+        // FC-24: the picker starts on the last Thorn chosen (Begin says which), marked "Last time".
+        const pick = await this.page.evaluate(() => ({
+          last: localStorage.getItem('lotus.lastThorn'),
+          start: document.querySelector('[data-testid="difficulty-start"]')?.textContent ?? '',
+          marked: [...document.querySelectorAll('[data-testid^="difficulty-"] .difficulty-last')].map((b) => b.closest('[data-testid]').dataset.testid),
+        }));
+        if (pick.last !== null && !pick.start.includes(pick.last === '0' ? 'Gentle garden' : `Thorn ${pick.last}`)) fail(`the Thorn picker's Begin reads "${pick.start}" though the last Thorn was ${pick.last}`);
+        if (pick.last !== null && pick.marked.join() !== `difficulty-${pick.last}`) fail(`"Last time" marks ${JSON.stringify(pick.marked)}, expected difficulty-${pick.last}`);
         await this.tap(this.byTestId('difficulty-0'));
+        await this.waitUntil(() => localStorage.getItem('lotus.lastThorn') === '0');
         thorn += 1;
       } else await this.page.waitForTimeout(150);
     }
@@ -772,8 +782,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     if (!/\(at least 16\)/.test(v.rule)) fail(`the shrine rule reads "${v.rule}"`);
     if (v.overflow > 1) fail(`the deck view runs ${v.overflow} px past the screen`);
     await this.shot('deck-view-shrines');
-    await this.tap(this.byTestId('deck-close'));
-    await this.byTestId('draft-screen').waitFor();
+    await this.checkDeckCloses();
     log(`deck view: ${v.total} cards (${v.deck} drafted + ${v.basics} shrines), shrines "${v.attune}"`);
   }
 
@@ -915,6 +924,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     if (await this.visible(this.byTestId('planted-screen'))) await this.planted();
     await this.byTestId('ladder-screen').waitFor();
     await this.expectTitle('ladder-screen', /^The Moonpath$/);
+    await this.checkLadderVersus();
     await this.shotFirst('ladder');
     if (!this.calmChecked.has('the ladder')) await this.calmLoops('the ladder');
     await this.tap(this.byTestId('begin-duel-ladder'));
@@ -946,7 +956,11 @@ export class Smoke extends DuelBots(SmokeBase) {
       const screen = document.querySelector('[data-testid="reward-screen"]');
       const before = screen.dataset.reveal;
       const down = document.querySelectorAll('[data-testid="reward-card"][data-face="down"]').length;
-      if (before === 'done') return { before, down };
+      // AU-11: a face-down card shows the game's own card back (its drawing as the art's image).
+      const backs = [...document.querySelectorAll('[data-testid="reward-card"][data-face="down"] [data-testid="card-back"]')].filter((b) =>
+        /svg/.test(getComputedStyle(b.querySelector('.card-back-art') ?? b).backgroundImage),
+      ).length;
+      if (before === 'done') return { before, down, backs };
       const target = document.querySelector('[data-testid="reward-banner"]');
       const at = { bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: true };
       target.dispatchEvent(new PointerEvent('pointerdown', at));
@@ -956,6 +970,7 @@ export class Smoke extends DuelBots(SmokeBase) {
       return {
         before,
         down,
+        backs,
         after: screen.dataset.reveal,
         downAfter: document.querySelectorAll('[data-testid="reward-card"][data-face="down"]').length,
       };
@@ -966,6 +981,7 @@ export class Smoke extends DuelBots(SmokeBase) {
       return;
     }
     if (r.before === 'done') fail('the Harvest reveal did not play on the first visit');
+    if (r.down > 0 && r.backs < r.down) fail(`${r.down} face-down Harvest cards show ${r.backs} card backs (AU-11)`);
     if (r.after !== 'done' || r.downAfter !== 0) fail(`a tap did not skip the Harvest reveal (${JSON.stringify(r)})`);
     // Once per Harvest: Home and back shows it done.
     await this.tap(this.byTestId('topbar-back'));
@@ -1591,6 +1607,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     const { page } = this;
     await this.byTestId('run-end').waitFor();
     await this.shot('run-end', { settle: 800 });
+    await this.checkRunEndKeepsake();
     await this.checkUnlockIcons('run end');
     await this.runEndCues();
     await this.checkGrowCta();
@@ -1658,6 +1675,7 @@ export class Smoke extends DuelBots(SmokeBase) {
     };
     const mounted = await allCards();
     await this.checkHerbariumFaces();
+    await this.checkHerbariumLocks();
     const fit1 = await fitStats();
     const firstOpen = fit1.measured - fit0.measured;
     log(`Herbarium: ${mounted} card slots, ${firstOpen} fit measurements on opening`);
@@ -1852,6 +1870,133 @@ export class Smoke extends DuelBots(SmokeBase) {
    * The Herbarium's faces (LR-12): under 150 px a face is compact (a one-line summary, no
    * rules box); at 150 px and wider no card text is under 11 px.
    */
+  /**
+   * AF-17: Home's pond, and every loop on Home pauses while the page is hidden (the real
+   * visibilitychange path: feel's `page-hidden` root class). Calm motion stills it (calmLoops).
+   */
+  async checkHomeAmbient() {
+    const r = await this.page.evaluate(async () => {
+      const loops = () =>
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations === Infinity && a.effect.target?.closest?.('[data-testid="home-screen"]'));
+      const pond = document.querySelector('[data-testid="home-pond"]');
+      const running = loops().filter((a) => a.playState === 'running').length;
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 50)));
+      const marked = document.documentElement.classList.contains('page-hidden');
+      const still = loops()
+        .filter((a) => a.playState !== 'paused')
+        .map((a) => `${a.animationName ?? 'animation'} on ${a.effect.target.className}`);
+      delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 50)));
+      return { pond: !!pond, running, marked, still, back: !document.documentElement.classList.contains('page-hidden') && loops().some((a) => a.playState === 'running') };
+    });
+    if (!r.pond) fail('Home has no pond (AF-17)');
+    if (!r.marked) fail('a hidden page does not set the page-hidden root class');
+    if (r.still.length) fail(`Home loops while the page is hidden:\n  ${r.still.join('\n  ')}`);
+    if (!r.back) fail('the loops on Home do not run again once the page shows');
+    log(`Home: the pond and ${r.running} loops pause while the page is hidden and run again after`);
+  }
+
+  /** FC-23: the ladder's versus row (your start life against his) and at most two milestone chips. */
+  async checkLadderVersus() {
+    const v = await this.page.evaluate(() => {
+      const row = document.querySelector('[data-testid="versus-row"]');
+      const life = document.querySelector('[data-testid="your-start-life"]')?.textContent ?? '';
+      const chips = [...document.querySelectorAll('[data-testid="milestone-chip"]')].map((c) => ({ text: c.textContent.trim(), px: parseFloat(getComputedStyle(c).fontSize) }));
+      return { row: !!row, life, chips };
+    });
+    if (!v.row) fail('the ladder has no versus row (FC-23)');
+    if (!/\d/.test(v.life)) fail(`the versus row's start life reads "${v.life}"`);
+    if (v.chips.length > 2) fail(`the ladder shows ${v.chips.length} milestone chips (2 at most)`);
+    for (const c of v.chips) {
+      if (!/^\d+ wins? to /.test(c.text)) fail(`a milestone chip reads "${c.text}"`);
+      if (c.px < 12) fail(`a milestone chip is ${c.px} px (12 px floor)`);
+    }
+    if (!this.versusLogged) log(`ladder: versus row (your life ${v.life.trim()}), chips ${JSON.stringify(v.chips.map((c) => c.text))}`);
+    this.versusLogged = true;
+  }
+
+  /** FC-25: the deck overlay closes by ✕, by Done and by a swipe down on its header. */
+  async checkDeckCloses() {
+    const { page } = this;
+    const reopen = async () => {
+      await this.tap(this.byTestId('draft-view-deck'));
+      await this.byTestId('deck-screen').waitFor();
+      await this.settle('[data-testid="deck-screen"]');
+    };
+    await this.tap(this.byTestId('deck-close'));
+    await this.byTestId('deck-screen').waitFor({ state: 'detached' });
+    await this.byTestId('draft-screen').waitFor();
+    await reopen();
+    const x = page.locator('[data-testid="deck-screen"] [aria-label="Close deck"]');
+    const xb = await x.boundingBox();
+    if (!xb || xb.width < 43.5 || xb.height < 43.5) fail(`the deck's ✕ is ${xb?.width}×${xb?.height} px (44 px wanted)`);
+    await this.tap(x);
+    await this.byTestId('deck-screen').waitFor({ state: 'detached' });
+    await reopen();
+    const grip = await this.byTestId('deck-drag').boundingBox();
+    if (!grip) fail('the deck has no drag zone (FC-25)');
+    // Drag on the zone, clear of its buttons: a short drag springs back, a long one closes.
+    const gx = grip.x + grip.width * 0.5;
+    const gy = grip.y + Math.min(10, grip.height / 2);
+    const drag = async (dy) => {
+      await page.mouse.move(gx, gy);
+      await page.mouse.down();
+      for (let i = 1; i <= 8; i++) await page.mouse.move(gx, gy + (dy * i) / 8);
+      await page.mouse.up();
+    };
+    await page.waitForTimeout(450);
+    await drag(20);
+    await page.waitForTimeout(400);
+    if (!(await this.visible(this.byTestId('deck-screen')))) fail('a short drag down closed the deck (it should spring back)');
+    await page.waitForTimeout(450);
+    await drag(200);
+    await this.byTestId('deck-screen').waitFor({ state: 'detached', timeout: 5_000 });
+    await this.byTestId('draft-screen').waitFor();
+    log('deck view closes by Done, by ✕ and by a swipe down; a short drag springs back');
+  }
+
+  /** LR-20: locked cards are silhouettes that keep the name, the element and a short unlock line. */
+  async checkHerbariumLocks() {
+    const r = await this.page.evaluate(() => {
+      const slots = [...document.querySelectorAll('[data-testid="codex-card"][data-locked]')].filter((s) => s.querySelector('.card'));
+      const bad = [];
+      for (const s of slots.slice(0, 12)) {
+        const lock = s.querySelector('[data-testid="codex-lock"]');
+        const cond = s.querySelector('[data-testid="codex-lock-cond"]');
+        const name = s.querySelector('.card-name');
+        const art = s.querySelector('.card-art-img');
+        if (!lock || !cond || !cond.textContent.trim()) bad.push(`${s.dataset.cardId}: no lock plaque or condition`);
+        else if (parseFloat(getComputedStyle(cond).fontSize) < 12) bad.push(`${s.dataset.cardId}: condition at ${getComputedStyle(cond).fontSize}`);
+        if (!lock?.querySelector('.element-badge, [class*="el-"]')) bad.push(`${s.dataset.cardId}: no element on the plaque`);
+        if (!name || getComputedStyle(name).visibility === 'hidden' || !name.textContent.trim()) bad.push(`${s.dataset.cardId}: the name is hidden`);
+        if (art && !/grayscale/.test(getComputedStyle(art).filter)) bad.push(`${s.dataset.cardId}: the art is not a silhouette`);
+        if (!/^Locked\. ./.test(lock?.getAttribute('aria-label') ?? '')) bad.push(`${s.dataset.cardId}: aria-label "${lock?.getAttribute('aria-label')}"`);
+      }
+      return { n: slots.length, bad, sample: slots[0]?.querySelector('[data-testid="codex-lock-cond"]')?.textContent ?? '' };
+    });
+    if (r.bad.length) fail(`Herbarium locked cards (LR-20):\n  ${r.bad.slice(0, 8).join('\n  ')}`);
+    log(`Herbarium: ${r.n} locked slots laid out as silhouettes ("${r.sample}")`);
+  }
+
+  /** AF-15 and LR-21: the run end shows a keepsake card and names each relic. */
+  async checkRunEndKeepsake() {
+    const r = await this.page.evaluate(() => {
+      const run = window.__lotus.store.getState().run;
+      const keep = document.querySelector('[data-testid="run-end-keepsake"]');
+      const chips = [...document.querySelectorAll('[data-testid="run-end"] .relic-chip, [data-testid="run-end"] [data-testid="relic-chip"]')].map((c) => c.textContent.trim());
+      return { keep: keep?.dataset.cardId ?? null, deck: run?.deck ?? [], relics: run?.relics?.length ?? 0, chips };
+    });
+    if (r.deck.length && !r.keep) fail('the run end shows no keepsake card (AF-15)');
+    if (r.keep && !r.deck.includes(r.keep)) fail(`the keepsake ${r.keep} is not in the run's deck`);
+    if (r.relics > 0 && (r.chips.length < r.relics || r.chips.some((t) => t.length < 3))) fail(`the run end's relics read ${JSON.stringify(r.chips)} for ${r.relics} relics (each named, LR-21)`);
+    log(`run end: keepsake ${r.keep}, relics ${JSON.stringify(r.chips)}`);
+  }
+
   async checkHerbariumFaces() {
     const r = await this.page.evaluate(() => {
       const shown = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0;

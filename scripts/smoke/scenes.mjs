@@ -136,6 +136,10 @@ export class Scenes extends DuelBots(SmokeBase) {
       'dragLinks',
       // WP-15
       'readability',
+      // WP-19
+      'playmat',
+      'lowLife',
+      'shrineDrag',
     ];
     for (const name of scenes) {
       if (only.length && !only.includes(name)) continue;
@@ -1578,6 +1582,118 @@ export class Scenes extends DuelBots(SmokeBase) {
   }
 
   /** LR-03: an 8v8 board at 360×640; he attacks with all eight and every attacker shows. */
+  /**
+   * AU-09 (WP-19): each side's playmat in its deck's elements, meeting at the phase bar, with
+   * the pond strip between; the strip's water flows, stops while the page is hidden or the
+   * duel idles, and never loops under calm motion (the calm lint covers that).
+   */
+  async playmatScene() {
+    const { page } = this;
+    await this.load('eightByEight');
+    const r = await page.evaluate(() => {
+      const mat = document.querySelector('[data-testid="playmat"]');
+      const board = document.querySelector('.board')?.getBoundingClientRect();
+      const bar = document.querySelector('[data-testid="phase-bar"]')?.getBoundingClientRect();
+      const pond = document.querySelector('[data-testid="pond-strip"]');
+      const sides = [...(mat?.querySelectorAll('.playmat-side') ?? [])].map((s) => getComputedStyle(s).backgroundImage);
+      const water = pond?.querySelector('.playmat-pond-water');
+      const flow = water ? water.getAnimations().length : 0;
+      const split = mat ? parseFloat(getComputedStyle(mat).getPropertyValue('--mat-split')) : NaN;
+      document.documentElement.classList.add('page-hidden');
+      const hidden = water ? water.getAnimations().every((a) => a.playState === 'paused') : true;
+      document.documentElement.classList.remove('page-hidden');
+      return {
+        mat: !!mat,
+        enemy: mat?.dataset.enemy ?? '',
+        player: mat?.dataset.player ?? '',
+        sides,
+        pond: !!pond,
+        flow,
+        hidden,
+        splitOff: board && bar ? Math.abs(board.top + split - (bar.top + bar.height / 2)) : 99,
+      };
+    });
+    if (!r.mat || !r.pond) fail(`${this.tag}: no playmat (${r.mat}) or pond strip (${r.pond}) under the board (AU-09)`);
+    if (r.sides.length !== 2 || r.sides.some((b) => !/svg/.test(b))) fail(`${this.tag}: the playmat's two sides draw ${JSON.stringify(r.sides.map((b) => b.slice(0, 40)))}`);
+    if (!r.enemy || !r.player) fail(`${this.tag}: the playmat names no elements (enemy "${r.enemy}", you "${r.player}")`);
+    if (r.splitOff > 2) fail(`${this.tag}: the mats meet ${r.splitOff.toFixed(1)} px off the phase bar's middle`);
+    if (r.flow === 0) fail(`${this.tag}: the pond strip's water does not flow`);
+    if (!r.hidden) fail(`${this.tag}: the pond strip flows while the page is hidden`);
+    await this.checkDuelBars(`the playmat at ${this.tag}`);
+    await this.shot('playmat');
+    log(`  ${this.tag} playmat: his ${r.enemy}, your ${r.player}; the pond strip flows and stops while hidden`);
+  }
+
+  /**
+   * AF-14 (WP-19): at 5 life or less your heart cracks, the edges pulse and the heartbeat
+   * plays (counted once); with his board able to finish you, the alarm is lethal. Both keep
+   * the bars' 12 px and 44 px lints.
+   */
+  async lowLifeScene() {
+    const { page } = this;
+    const beats0 = await page.evaluate(() => window.__lotusDev.cues()['lethal.loop'] ?? 0);
+    await this.load('lowLife');
+    await page.waitForFunction(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.alarm === 'low', null, { timeout: 5_000 }).catch(() => {});
+    const low = await page.evaluate(() => ({
+      alarm: document.querySelector('[data-testid="duel-screen"]')?.dataset.alarm,
+      cracked: !!document.querySelector('[data-testid="player-life"][data-cracked]'),
+      vignette: getComputedStyle(document.querySelector('[data-testid="life-vignette"]')).opacity,
+      beats: window.__lotusDev.cues()['lethal.loop'] ?? 0,
+    }));
+    low.beats -= beats0;
+    if (low.alarm !== 'low') fail(`${this.tag}: at 4 life against a 2-power board the alarm is "${low.alarm}", expected low`);
+    if (!low.cracked) fail(`${this.tag}: at 4 life the heart does not crack`);
+    if (!(Number(low.vignette) > 0)) fail(`${this.tag}: the low-life edges do not show (opacity ${low.vignette})`);
+    if (low.beats !== 1) fail(`${this.tag}: the heartbeat started ${low.beats} times (once wanted)`);
+    await this.checkDuelBars(`low life at ${this.tag}`);
+    await this.shot('low-life');
+    await this.load('lowLifeLethal');
+    await page.waitForFunction(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.alarm === 'lethal', null, { timeout: 5_000 }).catch(() => {});
+    const lethal = await page.evaluate(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.alarm);
+    if (lethal !== 'lethal') fail(`${this.tag}: at 4 life against a 5-power board the alarm is "${lethal}", expected lethal`);
+    await this.shot('low-life-lethal');
+    log(`  ${this.tag} low life: cracked heart, edges at ${low.vignette}, heartbeat once; lethal against 5 power`);
+  }
+
+  /**
+   * FC-21 (WP-19): a shrine dragged from the hand lights the shrine row (hot once over the
+   * board), the field shows no drop zone, and the ghost says what release does.
+   */
+  async shrineDragScene() {
+    const { page } = this;
+    await this.load('lowLife');
+    const uid = await page.evaluate(() => window.__lotusDev.getDuel().players.player.hand.find((c) => c.defId.startsWith('shrine_'))?.uid);
+    if (!uid) fail(`${this.tag}: the lowLife fixture has no shrine in hand`);
+    const card = page.locator(`[data-testid="hand-card"][data-uid="${uid}"]`);
+    const b = await card.boundingBox();
+    const x = b.x + Math.min(12, b.width / 4);
+    const y = b.y + b.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 40, { steps: 4 });
+    await page.mouse.move(x, y - 240, { steps: 8 });
+    await page.waitForTimeout(250);
+    const st = await page.evaluate(() => {
+      const label = document.querySelector('[data-testid="drag-label"]');
+      const r = label?.getBoundingClientRect();
+      return {
+        drop: document.querySelector('[data-testid="player-shrines"]')?.dataset.drop,
+        label: label?.textContent ?? '',
+        px: label ? parseFloat(getComputedStyle(label).fontSize) : 0,
+        inside: r ? r.left >= -0.5 && r.right <= innerWidth + 0.5 : false,
+        zone: !!document.querySelector('[data-testid="drop-zone"]'),
+      };
+    });
+    await this.shot('shrine-drag');
+    await page.mouse.up();
+    if (st.drop !== 'hot') fail(`${this.tag}: a shrine over the board leaves the shrine row "${st.drop}" (hot wanted)`);
+    if (!/shrine/i.test(st.label)) fail(`${this.tag}: the dragged shrine's label reads "${st.label}"`);
+    if (st.px < 12 || !st.inside) fail(`${this.tag}: the drag label is ${st.px} px or off screen`);
+    if (st.zone) fail(`${this.tag}: a dragged shrine shows the field's drop zone`);
+    await this.waitDuel((u) => !window.__lotusDev.getDuel().players.player.hand.some((c) => c.uid === u), uid, 5_000, 'the dropped shrine to leave the hand');
+    log(`  ${this.tag} shrine drag: the row lights, "${st.label}", no field drop zone; released, it is played`);
+  }
+
   async eightByEightScene() {
     const { page } = this;
     await this.load('eightByEight', { hold: true });
@@ -2831,6 +2947,33 @@ export class Scenes extends DuelBots(SmokeBase) {
    * and at its free steps (p95 ≤ 300 ms). The DOM-wide lints are off in it (they would time
    * themselves). `SMOKE_PERF_RATE` changes the throttle (default 4).
    */
+  /**
+   * WP-19: Home, with its pond (AF-17), its next-foe band and its petals, has no long task over
+   * 100 ms at `rate`× throttle: from the step back to Home (it renders) through 3 s of its
+   * ambient loops.
+   */
+  async homePerf(rate) {
+    const { page } = this;
+    await page.evaluate(() => window.__lotus.store.actions.navigate('settings'));
+    await this.byTestId('settings-screen').waitFor();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    try {
+      const mark = await page.evaluate(() => performance.now());
+      await page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+      await this.byTestId('home-screen').waitFor();
+      await this.byTestId('home-pond').waitFor();
+      await page.waitForTimeout(3_000);
+      const long = await page.evaluate((m) => (window.__longTasks ?? []).filter((t) => t.at >= m), mark);
+      const over = long.filter((t) => t.ms > 100);
+      log(`  Home at ${rate}×: long tasks (> 50 ms) ${long.length ? long.map((t) => t.ms).join(', ') : 'none'}`);
+      if (over.length) fail(`Home has ${over.length} long tasks over 100 ms at ${rate}× (${over.map((t) => t.ms).join(', ')} ms)`);
+    } finally {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+      await cdp.detach().catch(() => {});
+    }
+  }
+
   async perfTrace() {
     const { page } = this;
     const rate = Number(process.env.SMOKE_PERF_RATE ?? 4) || 4;
@@ -2849,6 +2992,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     await page.waitForFunction(() => !!window.__lotusDev && !!window.__lotus?.store, null, { timeout: 20_000 });
     log(`perf trace at ${this.tag} (${rate}× CPU throttle, ${turns} turns)`);
     if ((await page.evaluate(() => window.__longTasks)) === null) fail('the perf trace needs the Long Tasks API (PerformanceObserver "longtask")');
+
+    await this.homePerf(rate);
 
     // PF-01: the same duel with the AI in the worker and in-thread (unthrottled: a check of play, not time).
     const same = await page.evaluate(() => window.__lotusDev.aiSameDuel(20261215));
