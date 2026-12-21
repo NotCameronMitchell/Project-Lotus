@@ -1,8 +1,8 @@
 /**
  * The meta screens' moments (plan SH-05, 6.10, 6.11): one table of every place a
  * meta cue belongs, so the screens name a moment and WP-16 tunes the sound in one
- * spot. Each moment plays its cue once; the two with a haptic (6.11: a draft take
- * is `medium`, an unlock `success`) buzz too, and are called from the tap's own
+ * spot. Each moment plays its cue once; the ones with a haptic (6.11: a draft take
+ * is `medium`, an unlock `success`; AF-16: a Lotus Tree growth `success`) buzz too, and are called from the tap's own
  * handler where there is a tap (iOS only ticks inside a gesture).
  */
 import { buzzFor, cue } from '../../feel';
@@ -41,7 +41,7 @@ export const META_MOMENTS = {
   /** A gift from the garden: new unlocks revealed. */
   unlock: { cue: 'unlock', haptic: 'unlock', where: 'Harvest: the gift from the garden; Run end: new unlocks' },
   /** A Lotus Tree upgrade grows. */
-  'tree.grow': { cue: 'tree.grow', where: 'Lotus Tree: an upgrade is bought' },
+  'tree.grow': { cue: 'tree.grow', haptic: 'tree.grow', where: 'Lotus Tree: an upgrade is bought (AF-16: petals stream to the branch)' },
   /** A Thorn (difficulty) is picked for a new run. */
   'thorn.pick': { cue: 'thorn.pick', where: 'Home: a Thorn level is picked in the new-run sheet' },
 } as const satisfies Record<string, MetaMomentSpec>;

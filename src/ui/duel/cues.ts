@@ -12,12 +12,12 @@
  * Vibration API exists (Android), through `duelBuzz`.
  */
 import { buzz, cue, ELEMENT_FAMILIES, haptics } from '../feel';
-import type { CueBase, CueId, ElementVariant, HapticPattern, PlayOptions } from '../feel';
+import type { CueBase, CueHandle, CueId, ElementVariant, HapticPattern, PlayOptions } from '../feel';
 
 /**
  * The duel cue set of 6.10 (SH-02): the UI, card, Bud, combat, turn-flow and duel-end cues.
- * `lethal.loop` is left out: it belongs to AF-14 (P2, placed in WP-14 by 8.6), which plays it
- * while lethal is on the board. The meta cues are WP-12's and WP-16's (SH-05).
+ * `lethal.loop` is left out: AF-14 plays it through `duelLoop` while your life is low (louder
+ * when lethal is on the board). The meta cues are WP-12's and WP-16's (SH-05).
  */
 export const DUEL_CUES = [
   'ui.tap',
@@ -98,6 +98,20 @@ export function duelCue(id: CueId, opts?: PlayOptions): void {
     cue(id, opts);
   } catch (err) {
     console.error('[lotus] cue failed', err);
+  }
+}
+
+/**
+ * Play a looping duel cue and return its handle (stop it to end the loop). `count` false
+ * leaves the count alone, for a retry of a loop the engine dropped.
+ */
+export function duelLoop(id: CueId, opts?: PlayOptions, count = true): CueHandle | null {
+  if (count) cueStats[cueBase(id)] = (cueStats[cueBase(id)] ?? 0) + 1;
+  try {
+    return cue(id, opts);
+  } catch (err) {
+    console.error('[lotus] cue failed', err);
+    return null;
   }
 }
 

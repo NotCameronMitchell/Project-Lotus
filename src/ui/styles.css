@@ -8,6 +8,36 @@
    ========================================================================== */
 
 @import './components/card.css';
+@import './components/board.css';
+
+/* ---------- display face (AU-06) ----------
+   "Lotus Display" is Fraunces (SIL Open Font License 1.1, fonts/OFL.txt; copyright 2020 The
+   Fraunces Project Authors), taken from the @fontsource-variable/fraunces npm package and
+   instanced at opsz 14, wght 700, SOFT 0, WONK 0, with the Latin subset the game prints (ASCII
+   and ’ ‘ “ ” – — … · × − é), as an 11 KB woff2. Its digits are the font's own proportional
+   ones, so "Turn 11" sets evenly in a title; a `tnum` feature added to the subset gives
+   tabular digits (one width, centred) where --font-num asks for `tabular-nums` (P8-PROD-02).
+   Vite hashes it into the build manifest, so the service worker precaches it. Every weight
+   maps to the one face (nothing is synthesised); an italic asks for the system's serif italic
+   (prose quotes should use --font-serif). Body text stays in --font. */
+@font-face {
+  font-family: 'Lotus Display';
+  src: url('./fonts/lotus-display.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Lotus Display';
+  src:
+    local('Iowan Old Style Italic'), local('IowanOldStyle-Italic'), local('Georgia Italic'), local('Georgia-Italic'),
+    local('Palatino Linotype Italic'), local('PalatinoLinotype-Italic'), local('Palatino Italic'), local('Palatino-Italic'),
+    local('Noto Serif Italic'), local('NotoSerif-Italic'), local('DejaVu Serif Italic'), local('DejaVuSerif-Italic');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
 
 /* ---------- tokens ---------- */
 :root {
@@ -45,7 +75,12 @@
 
   --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif,
     'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
-  --font-display: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Noto Serif', serif;
+  /* AU-06: titles, card names and numbers; flavour and quoted prose keep the plain serif. */
+  --font-serif: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Noto Serif', serif;
+  --font-display: 'Lotus Display', var(--font-serif);
+  /* Numbers in the display face. Every rule that sets it also sets `font-variant-numeric:
+     lining-nums tabular-nums`, which turns on the face's `tnum` digits (one width, centred). */
+  --font-num: 'Lotus Display', var(--font);
 
   /* Animation speed: multiply durations by this (0.5 with "fast animations"). */
   --anim: 1;
@@ -86,6 +121,124 @@
 
 :root.fast-anim {
   --anim: 0.5;
+}
+
+/* ---------- icons (AU-03) ----------
+   The icon set (components/icons): inline SVG line icons in the text colour, 1em square, sitting
+   on the text's baseline like a glyph. */
+.icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.14em;
+  overflow: visible;
+}
+
+/* An icon inside a line of copy (IconText) keeps a hair of space from the words around it. */
+.icon-inline {
+  margin: 0 0.06em;
+}
+
+/* Opt-in tints (class "tint"): an icon standing alone where a coloured emoji stood keeps that
+   emoji's colour cue. Without "tint" an icon takes the text colour. */
+.icon.tint.icon-life {
+  color: #ff7d9b;
+}
+
+.icon.tint.icon-fallen {
+  color: #ef9ab4;
+}
+
+.icon.tint.icon-lotus {
+  color: var(--accent);
+}
+
+.icon.tint.icon-energy,
+.icon.tint.icon-spur,
+.icon.tint.icon-extraTurn,
+.icon.tint.icon-crown,
+.icon.tint.icon-cup,
+.icon.tint.icon-gift,
+.icon.tint.icon-rite,
+.icon.tint.icon-talisman {
+  color: var(--gold);
+}
+
+.icon.tint.icon-tillDawn,
+.icon.tint.icon-moonpath {
+  color: #ffe6a0;
+}
+
+.icon.tint.icon-windsown,
+.icon.tint.icon-tailwind,
+.icon.tint.icon-whirl {
+  color: #bff5ea;
+}
+
+.icon.tint.icon-handsown {
+  color: #ffd27a;
+}
+
+.icon.tint.icon-nettle,
+.icon.tint.icon-perennial,
+.icon.tint.icon-sprout,
+.icon.tint.icon-lotusTree,
+.icon.tint.icon-reseed {
+  color: #a6e8a0;
+}
+
+.icon.tint.icon-thirst,
+.icon.tint.icon-block {
+  color: #8fd3ff;
+}
+
+.icon.tint.icon-target,
+.icon.tint.icon-attack,
+.icon.tint.icon-offer {
+  color: #ff9f8f;
+}
+
+.icon.tint.icon-arrived,
+.icon.tint.icon-lock {
+  color: #c9c2e4;
+}
+
+.icon.tint.icon-bloom {
+  color: var(--bloom-a);
+}
+
+.icon.tint.icon-tide {
+  color: var(--tide-a);
+}
+
+.icon.tint.icon-shade {
+  color: #b9a2f0;
+}
+
+.icon.tint.icon-ember {
+  color: var(--ember-a);
+}
+
+.icon.tint.icon-stone {
+  color: var(--stone-a);
+}
+
+/* Icons in the meta screens' lists. */
+.card-row-rite.is-windsown {
+  color: #9ee8da;
+}
+
+.card-row-rite.is-handsown {
+  color: #ffd27a;
+}
+
+.card-row-kws .icon + .icon {
+  margin-left: 0.12em;
+}
+
+/* A glyph that has no icon (relic and opponent emoji) keeps its emoji font. */
+.glyph-text {
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', var(--font);
+  line-height: 1;
 }
 
 /* ---------- base ---------- */
@@ -447,8 +600,14 @@ p {
 }
 
 .btn-icon {
+  display: inline-flex;
+  align-items: center;
   font-size: 1.15em;
   line-height: 1;
+}
+
+.btn-icon .icon {
+  vertical-align: 0;
 }
 
 .btn-primary {
@@ -722,8 +881,10 @@ p {
 }
 
 .petals-glyph {
+  display: inline-flex;
   font-size: 16px;
   line-height: 1;
+  color: var(--accent);
 }
 
 /* ---------- elements ---------- */
@@ -819,9 +980,11 @@ p {
 }
 
 .el-badge-glyph {
-  font-size: 15px;
+  display: inline-flex;
+  font-size: 16px;
   line-height: 1;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
+  color: #fff;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.55));
 }
 
 .el-badge-sm {
@@ -830,7 +993,7 @@ p {
 }
 
 .el-badge-sm .el-badge-glyph {
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .el-badge-lg {
@@ -839,7 +1002,7 @@ p {
 }
 
 .el-badge-lg .el-badge-glyph {
-  font-size: 22px;
+  font-size: 24px;
 }
 
 .el-badge-name {
@@ -869,9 +1032,11 @@ p {
   width: var(--pip);
   height: var(--pip);
   border-radius: 50%;
+  font-family: var(--font-num);
   font-weight: 900;
   font-size: calc(var(--pip) * 0.62);
   line-height: 1;
+  font-variant-numeric: lining-nums tabular-nums;
   box-shadow:
     0 0 0 max(1px, calc(var(--pip) * 0.07)) rgba(255, 238, 196, 0.85),
     0 0 0 max(1.6px, calc(var(--pip) * 0.12)) rgba(0, 0, 0, 0.5),
@@ -902,10 +1067,19 @@ p {
     radial-gradient(circle at 50% 50%, #f4effd, #d4caef 55%, #9a8fc6);
 }
 
+/* The element's icon in a pip (AU-03): white line art on the gem, with a dark halo so it reads on light gems. */
 .pip-glyph {
-  font-size: calc(var(--pip) * 0.56);
+  display: inline-flex;
+  font-size: calc(var(--pip) * 0.7);
   line-height: 1;
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.6));
+  color: #fff;
+  filter: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.9)) drop-shadow(0 0.5px 0.8px rgba(0, 0, 0, 0.5));
+}
+
+.pip.el-stone .pip-glyph,
+.pip.el-bloom .pip-glyph {
+  color: #2b1d33;
+  filter: drop-shadow(0 0 0.8px rgba(255, 255, 255, 0.7));
 }
 
 .pips-sm .pip {
@@ -966,8 +1140,13 @@ button.kw-chip {
   height: 16px;
   border-radius: 50%;
   background: rgba(10, 6, 22, 0.7);
+  color: #fff1c2;
   font-size: var(--fs-xs);
   line-height: 1;
+}
+
+.kw-glyph .icon {
+  vertical-align: 0;
 }
 
 .kw-glossary {
@@ -1094,6 +1273,13 @@ button.kw-chip {
 
 .gallery-md .card {
   --cw: min(150px, calc((min(100vw, 1200px) - 40px) / 3));
+}
+
+/* WP-20: on a desktop the faces are 150 px, so the columns must be too (they overlapped at 118). */
+@media (min-width: 600px) {
+  .gallery-md {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
 }
 
 .gallery-sm,
@@ -1346,11 +1532,16 @@ button.kw-chip {
 }
 
 /* In a duel a toast never covers the board's spirits (Close V4: a block reason hid his attackers'
-   ⚔ badges at 360x640). Where it would, Toast.tsx lifts it over the enemy bar, like the "While
-   you slept" recap. It is opaque there, and taps go through it to the bar and the board (his
-   portrait can be a target); it still goes after 2.8 s. */
+   ⚔ badges at 360x640). Where it would, Toast.tsx moves it over the hand area (below), or, when
+   the hand has no room, over the enemy bar, like the "While you slept" recap. In a duel it is
+   opaque, and taps go through it (his portrait can be a target); it still goes after 2.8 s. */
 .toast-wrap.is-over-bar {
   top: calc(6px + var(--safe-top));
+}
+
+/* Drop 2 carry: the hand area comes first, so his name, life and counters stay in view. */
+.toast-wrap.is-over-hand {
+  top: var(--toast-top);
 }
 
 .app-root:has(> .screen-host:not([inert]) .duel-screen) .toast {
@@ -1512,12 +1703,35 @@ button.kw-chip {
   justify-content: center;
   text-align: center;
   gap: 2px;
-  padding: 0 16px 12px;
+  /* 8 px below (was 12): the Almanac link's room, so a mid-run Home fits 360x640 (P10-PROD-09). */
+  padding: 0 16px 8px;
 }
 
 .home-emblem {
   margin-bottom: -10px;
   animation: float-gentle calc(6000ms * var(--anim)) ease-in-out infinite;
+}
+
+/* AF-15: a won run's lotus opens, petal by petal (LotusEmblem `opening`). */
+.lotus-emblem .lotus-petal {
+  transform-box: view-box;
+  transform-origin: 256px 344px;
+  transform: rotate(var(--a));
+}
+
+.lotus-emblem.is-opening .lotus-petal {
+  animation: lotus-petal-open calc(950ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc((200ms + var(--i) * 150ms) * var(--anim));
+}
+
+@keyframes lotus-petal-open {
+  from {
+    transform: rotate(0deg) scale(0.72);
+  }
+}
+
+:root.calm-motion .lotus-emblem.is-opening .lotus-petal {
+  animation: none;
 }
 
 .home-emblem .lotus-emblem {
@@ -1533,6 +1747,10 @@ button.kw-chip {
   font-weight: 700;
   letter-spacing: 0.03em;
   line-height: 1.05;
+  /* A gradient title (background-clip: text) is painted only inside its box: room for the
+     display face's ascent and descent (the j's hook), with no change to the layout (P8-ART-02). */
+  padding-block: 0.15em;
+  margin-block: -0.15em;
   background: linear-gradient(180deg, #fff6fd 10%, #f6c3e6 55%, #b48cff 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1619,6 +1837,375 @@ button.kw-chip {
 .difficulty-option.is-thorn .difficulty-level {
   background: linear-gradient(135deg, rgba(255, 107, 125, 0.35), rgba(120, 30, 70, 0.5));
   border-color: rgba(255, 107, 125, 0.5);
+}
+
+/* FC-24: the picker starts on the last Thorn. */
+.difficulty-option.is-default {
+  border-color: rgba(246, 165, 214, 0.6);
+  background: rgba(246, 165, 214, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(246, 165, 214, 0.25);
+}
+
+.difficulty-last {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+/* ---------- Home's living pond (AF-17) ----------
+   Compositor-only loops (transform and opacity). They pause while the page is hidden and do
+   not run under calm motion (rules at the end of this block). */
+.home-emblem-wrap {
+  position: relative;
+  isolation: isolate;
+  margin-bottom: -10px;
+}
+
+.home-emblem-wrap .home-emblem {
+  margin-bottom: 0;
+}
+
+/* The title and tagline paint over the pond's lower edge (the wrap is positioned). */
+.home-hero > :not(.home-emblem-wrap) {
+  position: relative;
+}
+
+.pond {
+  position: absolute;
+  left: 50%;
+  /* Under the lotus: its water lines sit at about 78% of the emblem's height. */
+  top: 50%;
+  width: min(440px, 100vw);
+  height: 62%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: -1;
+  overflow: hidden;
+  /* A soft-edged oval of water. */
+  -webkit-mask-image: radial-gradient(closest-side, #000 62%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 62%, transparent 100%);
+}
+
+.pond-water {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(60% 40% at 50% 38%, rgba(111, 224, 214, 0.18), transparent 70%),
+    radial-gradient(closest-side, rgba(40, 70, 120, 0.55), rgba(26, 30, 74, 0.35) 70%, transparent);
+}
+
+.pond-ripples {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  width: 0;
+  height: 0;
+}
+
+.pond-ripple {
+  position: absolute;
+  left: -90px;
+  top: -22px;
+  width: 180px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(160, 236, 230, 0.55);
+  opacity: 0;
+  transform: scale(0.25);
+  animation: pond-ripple 7.5s cubic-bezier(0.2, 0.6, 0.35, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.pond-ripple-2 {
+  animation-delay: -2.5s;
+}
+
+.pond-ripple-3 {
+  animation-delay: -5s;
+}
+
+@keyframes pond-ripple {
+  0% {
+    transform: scale(0.25);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+.pond-petal {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  display: block;
+  width: 20px;
+  height: 12px;
+  opacity: 0.9;
+  will-change: transform;
+  animation: pond-drift 34s linear infinite;
+}
+
+.pond-petal svg {
+  display: block;
+}
+
+.pond-petal-1 {
+  --py: -14px;
+  --pr: 18deg;
+  animation-duration: 38s;
+  animation-delay: -6s;
+}
+
+.pond-petal-2 {
+  --py: 10px;
+  --pr: -24deg;
+  animation-duration: 46s;
+  animation-delay: -29s;
+}
+
+.pond-petal-3 {
+  --py: -2px;
+  --pr: 40deg;
+  animation-duration: 31s;
+  animation-delay: -18s;
+  scale: 0.8;
+}
+
+.pond-petal-4 {
+  --py: 20px;
+  --pr: -8deg;
+  animation-duration: 52s;
+  animation-delay: -41s;
+  scale: 0.7;
+}
+
+/* Drift left to right across the pond's width, bobbing a little. */
+@keyframes pond-drift {
+  0% {
+    transform: translate(-30px, var(--py)) rotate(var(--pr));
+  }
+  50% {
+    transform: translate(calc(min(440px, 112vw) * 0.5), calc(var(--py) + 5px)) rotate(calc(var(--pr) + 50deg));
+  }
+  100% {
+    transform: translate(calc(min(440px, 112vw) + 10px), var(--py)) rotate(calc(var(--pr) + 100deg));
+  }
+}
+
+/* The koi glides under the surface now and then: visible for about a fifth of its cycle. */
+.pond-koi {
+  position: absolute;
+  left: 0;
+  top: 46%;
+  width: 64px;
+  height: 24px;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: pond-koi 27s ease-in-out infinite;
+  animation-delay: 4s;
+}
+
+.pond-koi-svg {
+  display: block;
+  filter: blur(0.6px);
+}
+
+.pond-koi-2 {
+  top: 26%;
+  scale: -0.8 0.8;
+  animation-name: pond-koi-back;
+  animation-duration: 41s;
+  animation-delay: 19s;
+}
+
+@keyframes pond-koi {
+  0% {
+    transform: translate(-80px, 8px) rotate(-4deg);
+    opacity: 0;
+  }
+  3% {
+    opacity: 0.55;
+  }
+  12% {
+    transform: translate(calc(min(440px, 112vw) * 0.45), -4px) rotate(3deg);
+  }
+  20% {
+    opacity: 0.55;
+  }
+  22% {
+    transform: translate(calc(min(440px, 112vw) + 20px), 6px) rotate(-3deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(calc(min(440px, 112vw) + 20px), 6px);
+    opacity: 0;
+  }
+}
+
+/* The second koi swims back (mirrored), less often. */
+@keyframes pond-koi-back {
+  0% {
+    transform: translate(calc(min(440px, 112vw) + 20px), 4px) rotate(3deg);
+    opacity: 0;
+  }
+  3% {
+    opacity: 0.45;
+  }
+  10% {
+    transform: translate(calc(min(440px, 112vw) * 0.5), -6px) rotate(-3deg);
+  }
+  16% {
+    opacity: 0.45;
+  }
+  18% {
+    transform: translate(-80px, 2px);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-80px, 2px);
+    opacity: 0;
+  }
+}
+
+/* A hidden page pauses every loop on Home (the pond, the emblem's breath, the band). */
+:root.page-hidden .screen.home *,
+:root.page-hidden .screen.home *::before,
+:root.page-hidden .screen.home *::after {
+  animation-play-state: paused;
+}
+
+/* Calm motion: still water; the petals rest where they are and no koi swims by. */
+:root.calm-motion .pond * {
+  animation: none !important;
+}
+
+:root.calm-motion .pond-ripple {
+  opacity: 0.35;
+  transform: scale(0.9);
+}
+
+:root.calm-motion .pond-ripple-2,
+:root.calm-motion .pond-ripple-3,
+:root.calm-motion .pond-koi {
+  opacity: 0;
+}
+
+:root.calm-motion .pond-petal-1 {
+  transform: translate(22%, -14px) rotate(18deg);
+}
+
+:root.calm-motion .pond-petal-2 {
+  transform: translate(270px, 10px) rotate(-24deg);
+}
+
+:root.calm-motion .pond-petal-3 {
+  transform: translate(60px, 8px) rotate(40deg);
+}
+
+:root.calm-motion .pond-petal-4 {
+  transform: translate(330px, -12px) rotate(-8deg);
+}
+
+/* ---------- the band: the next foe's card (AF-17) ---------- */
+.home-band {
+  padding: 0 20px 12px;
+  display: flex;
+  justify-content: center;
+}
+
+.home-foe {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 14px 8px 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--panel-border-strong);
+  background:
+    linear-gradient(100deg, rgba(246, 165, 214, 0.1), transparent 55%),
+    var(--panel);
+  color: var(--text);
+  text-align: left;
+  box-shadow: var(--shadow);
+}
+
+.home-foe.tier-elite {
+  border-color: rgba(255, 170, 120, 0.45);
+}
+
+.home-foe.tier-boss {
+  border-color: rgba(246, 213, 142, 0.55);
+}
+
+.home-foe-portrait {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, var(--el-a, #6b5fa8), var(--el-b, #2b2160));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.home-foe-glyph {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.home-foe-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.home-foe-kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.home-foe-kicker .badge {
+  font-size: 12px;
+}
+
+.home-foe-name {
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-foe-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.home-foe-life {
+  font-family: var(--font-num);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-weight: 700;
+  color: #ffc2cc;
+}
+
+/* With the band, the lotus gives up a little height so the menu still fits a 640 px phone. */
+.home.has-band .home-emblem .lotus-emblem {
+  width: clamp(110px, 21dvh, 220px);
 }
 
 /* ==========================================================================
@@ -1981,4 +2568,55 @@ button.kw-chip {
 
 .load-failed.is-under-toast {
   margin-top: calc(140px + var(--safe-top));
+}
+
+/* ---------- desktop widths (LR-18) ----------
+   On a desktop the Herbarium and the deck open up to 960 px (5 to 6 columns), the Sowing
+   and the Harvest up to 720 px (larger offers), and garden art fills the margins. Phones
+   keep the 480 px column. */
+@media (min-width: 1000px) and (min-height: 600px) {
+  :root {
+    --app-wide: 960px;
+    --app-offer: 720px;
+  }
+
+  .app-root:has(> .screen-host .codex-screen) {
+    max-width: var(--app-wide);
+  }
+
+  .app-root:has(> .screen-host .draft-screen),
+  .app-root:has(> .screen-host .reward-screen) {
+    max-width: var(--app-offer);
+  }
+
+  .overlay-screen:has(> * > .deck-screen),
+  .overlay-screen:has(> .deck-screen) {
+    max-width: var(--app-wide);
+  }
+
+  .deck-screen .deck-card-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .deck-screen .deck-card-grid .card {
+    --cw: 132px;
+  }
+
+  .deck-screen .card-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+  }
+
+  /* Garden art in the margins: reeds, lily pads and a lotus bud on each side. */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 640'%3E %3Cg fill='none' stroke-linecap='round'%3E %3Cpath d='M70 640C66 520 58 420 40 300' stroke='%233f7d6c' stroke-width='3' opacity='.55'/%3E %3Cpath d='M96 640C98 540 104 450 120 360' stroke='%233f7d6c' stroke-width='2.5' opacity='.45'/%3E %3Cpath d='M48 640C40 560 26 500 8 440' stroke='%23356a5c' stroke-width='2' opacity='.4'/%3E %3Cpath d='M150 640C150 600 158 560 172 520' stroke='%234c8f7b' stroke-width='2.2' opacity='.45'/%3E %3Cpath d='M190 640C188 590 180 540 200 470' stroke='%239a6aa8' stroke-width='2.2' opacity='.5'/%3E %3C/g%3E %3Cpath d='M40 300c-10-26-6-52 8-70c4 24 2 48-8 70z' fill='%234c8f7b' opacity='.5'/%3E %3Cpath d='M120 360c4-28 18-48 36-58c-6 24-18 44-36 58z' fill='%234c8f7b' opacity='.42'/%3E %3Cpath d='M200 470c-14-14-18-34-12-52c10 6 16 16 18 30c4-12 12-22 24-26c2 20-10 38-30 48z' fill='%23c77dba' opacity='.55'/%3E %3Cpath d='M200 470c-4-14-2-30 6-44c8 14 8 30-6 44z' fill='%23f2b8dd' opacity='.6'/%3E %3Cg opacity='.55'%3E %3Cpath d='M0 602c40-22 116-22 156 0c-14 8-30 12-48 14l-30-12l-6 14c-30 0-56-6-72-16z' fill='%2324564d'/%3E %3Cpath d='M140 628c30-16 86-16 116 0c-20 10-48 12-72 10l-18-10l-6 10c-8 0-16-4-20-10z' fill='%232c6357'/%3E %3Cpath d='M20 600c40-12 100-12 130 0' fill='none' stroke='%235aa58f' stroke-width='1.5' opacity='.6'/%3E %3C/g%3E %3Cg fill='%23ffe9a8'%3E %3Ccircle cx='230' cy='300' r='2' opacity='.5'/%3E %3Ccircle cx='90' cy='200' r='1.6' opacity='.4'/%3E %3Ccircle cx='260' cy='420' r='1.4' opacity='.45'/%3E %3C/g%3E %3C/svg%3E") left bottom / auto min(70vh, 640px) no-repeat,
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 640'%3E%3Cg transform='matrix(-1 0 0 1 300 0)'%3E %3Cg fill='none' stroke-linecap='round'%3E %3Cpath d='M70 640C66 520 58 420 40 300' stroke='%233f7d6c' stroke-width='3' opacity='.55'/%3E %3Cpath d='M96 640C98 540 104 450 120 360' stroke='%233f7d6c' stroke-width='2.5' opacity='.45'/%3E %3Cpath d='M48 640C40 560 26 500 8 440' stroke='%23356a5c' stroke-width='2' opacity='.4'/%3E %3Cpath d='M150 640C150 600 158 560 172 520' stroke='%234c8f7b' stroke-width='2.2' opacity='.45'/%3E %3Cpath d='M190 640C188 590 180 540 200 470' stroke='%239a6aa8' stroke-width='2.2' opacity='.5'/%3E %3C/g%3E %3Cpath d='M40 300c-10-26-6-52 8-70c4 24 2 48-8 70z' fill='%234c8f7b' opacity='.5'/%3E %3Cpath d='M120 360c4-28 18-48 36-58c-6 24-18 44-36 58z' fill='%234c8f7b' opacity='.42'/%3E %3Cpath d='M200 470c-14-14-18-34-12-52c10 6 16 16 18 30c4-12 12-22 24-26c2 20-10 38-30 48z' fill='%23c77dba' opacity='.55'/%3E %3Cpath d='M200 470c-4-14-2-30 6-44c8 14 8 30-6 44z' fill='%23f2b8dd' opacity='.6'/%3E %3Cg opacity='.55'%3E %3Cpath d='M0 602c40-22 116-22 156 0c-14 8-30 12-48 14l-30-12l-6 14c-30 0-56-6-72-16z' fill='%2324564d'/%3E %3Cpath d='M140 628c30-16 86-16 116 0c-20 10-48 12-72 10l-18-10l-6 10c-8 0-16-4-20-10z' fill='%232c6357'/%3E %3Cpath d='M20 600c40-12 100-12 130 0' fill='none' stroke='%235aa58f' stroke-width='1.5' opacity='.6'/%3E %3C/g%3E %3Cg fill='%23ffe9a8'%3E %3Ccircle cx='230' cy='300' r='2' opacity='.5'/%3E %3Ccircle cx='90' cy='200' r='1.6' opacity='.4'/%3E %3Ccircle cx='260' cy='420' r='1.4' opacity='.45'/%3E %3C/g%3E %3C/g%3E%3C/svg%3E") right bottom / auto min(60vh, 560px) no-repeat;
+  }
 }

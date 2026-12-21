@@ -1,0 +1,99 @@
+/* The dev gallery's &strip review (src/ui/art/Gallery.tsx): one row per card at sm, md and lg. */
+.gallery-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.gallery-strip .gallery-strip-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.gallery-strip-label {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: rgba(232, 224, 255, 0.75);
+}
+
+.gallery-strip-label b {
+  color: #f4eeff;
+}
+
+.gallery-strip-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.gallery-strip-size {
+  font-size: 11px;
+  color: rgba(232, 224, 255, 0.6);
+}
+
+/* Art windows as the Drop 1 frames crop them: sm tile (portrait crop), md (aspect 1.91), lg (1.77). */
+.gallery-win {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  background: #000;
+}
+
+.gallery-win .card-art-img,
+.gallery-win .art-inline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 68%;
+}
+
+.gallery-win .card-art-img.art-portrait,
+.gallery-win .art-inline.art-portrait {
+  object-position: 50% 50%;
+}
+
+.gallery-win-sm {
+  width: 72px;
+  height: 74px;
+}
+
+.gallery-win-md {
+  width: 140px;
+  height: 73px;
+}
+
+.gallery-win-lg {
+  width: 281px;
+  height: 159px;
+}
+
+.gallery-win-full {
+  width: 300px;
+  aspect-ratio: 4 / 3;
+}
+
+/* &inline: the SVG in the page (so a page font can stand in for Apple's in calibration) */
+.art-inline svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gallery-pic .art-inline {
+  position: absolute;
+  inset: 0;
+}

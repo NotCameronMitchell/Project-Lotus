@@ -163,15 +163,6 @@ export function enemyStatsCrowded(ps: Pick<PlayerState, 'hand' | 'deck' | 'grave
   return digits >= 5 || ps.pool.length > 0 || ps.extraTurns > 0;
 }
 
-/**
- * WP14-PHONE-06: an elite's or a boss's name row also holds the tier tag, a relic chip and the
- * energy pips; beside the labelled Till dawn pill (390) the name kept about 15 px. The pill
- * drops its label there too, so the name keeps a few letters before its ellipsis.
- */
-export function enemyNameRowCrowded(tier: string, relics: readonly string[]): boolean {
-  return tier !== 'normal' && relics.length > 0;
-}
-
 /** Group shrines in play by the element(s) they produce: basics in wheel order, then duals. */
 export function groupShrines(shrines: readonly ShrineInPlay[]): ShrineGroup[] {
   const map = new Map<string, ShrineGroup>();
@@ -936,9 +927,12 @@ export function barModel({ state: s, enemyName, slipIn, tillDawn = false, planne
     const atSay = s.priority === 'enemy' || !!choice;
     // K25: Slip in explains itself in place while it is offered and not pressed (0b reminder).
     const idle = s.phase === 'declareAttackers' ? HINT.choosingAttackers : option ? HINT.slipInOffer : HINT.casting;
+    const hint = tillDawn ? HINT.tillDawnSet : slipIn ? HINT.slipInSet : atSay ? considers(enemyName) : idle;
     return {
       title: momentTitle(s, enemyName) ?? theirTurn(enemyName),
-      hint: tillDawn ? HINT.tillDawnSet : slipIn ? HINT.slipInSet : atSay ? considers(enemyName) : idle,
+      hint,
+      // Under a two-line title ("Grandmother Hollyhock's turn") the hint keeps one line: a short form, not an ellipsis.
+      ...(hint === HINT.slipInOffer ? { hintShort: HINT.slipInOfferShort } : {}),
       tone: 'theirs',
       primary,
       thinking: true,

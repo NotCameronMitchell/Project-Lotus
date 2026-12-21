@@ -1,0 +1,139 @@
+/* The welcome page on Home (FC-01, 5.11). Loaded with the welcome's own chunk. */
+
+.welcome-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  /* Home's hero slot: centred in the free space above the menu, inset like the menu. */
+  margin: auto 20px;
+  padding: 18px 16px 14px;
+  text-align: center;
+  border-color: rgba(246, 213, 142, 0.35);
+  animation: welcome-in calc(420ms * var(--anim)) var(--ease-enter) both;
+}
+
+@keyframes welcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.welcome-medal {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 1px solid rgba(246, 213, 142, 0.5);
+  background: radial-gradient(circle at 35% 30%, rgba(246, 165, 214, 0.35), rgba(31, 26, 77, 0.7));
+  color: var(--gold);
+  box-shadow: var(--glow-accent);
+}
+.welcome-medal .icon {
+  width: 38px;
+  height: 38px;
+}
+
+.welcome-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  color: var(--text);
+}
+.welcome-title-icon {
+  color: var(--gold);
+}
+
+.welcome-line {
+  margin: 0;
+  max-width: 34ch;
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+
+.welcome-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.welcome-lines li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.welcome-line-icon {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--accent);
+}
+
+.welcome-dots {
+  display: flex;
+  gap: 8px;
+}
+.welcome-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--panel-border-strong);
+}
+.welcome-dot.is-on {
+  background: var(--gold);
+}
+
+.welcome-actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.welcome-actions .btn {
+  flex: 1 1 0;
+  /* One line per label: on a narrow card the buttons stack rather than wrap their text. */
+  min-width: max-content;
+  white-space: nowrap;
+}
+
+/* P10-PROD-09: What's new as a one-line banner (a short screen with a run under way): the
+   title, Read and Got it in a row, centred in the hero's room, at least 8 px clear of the next
+   foe's card below. */
+.welcome-card.whats-new-brief {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: auto 20px;
+  padding: 6px 8px 6px 12px;
+  text-align: left;
+}
+.whats-new-brief-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+}
+.whats-new-brief .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}

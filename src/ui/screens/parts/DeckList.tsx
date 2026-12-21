@@ -1,9 +1,11 @@
 import type { ComponentChildren } from 'preact';
 import { ELEMENTS, KEYWORD_INFO } from '../../../engine';
+import { speedOf } from '../../../data';
 import type { CardDef, Element } from '../../../engine';
 import { CardFace } from '../../components/CardFace';
 import { showCardDetail } from '../../components/CardDetailSheet';
 import { CostPips } from '../../components/CostPips';
+import { Icon, KeywordIcon } from '../../components/icons';
 import { elementClasses } from '../../components/elements';
 import { useLongPress } from '../../components/useLongPress';
 import { CardArt } from '../../art/CardArt';
@@ -61,7 +63,9 @@ export function CardRow({ def, count, onClick, trailing, disabled, class: cls, t
           {kws.length > 0 && (
             <span class="card-row-kws" aria-label={kws.map((k) => KEYWORD_INFO[k].name).join(', ')}>
               {' · '}
-              {kws.map((k) => KEYWORD_INFO[k].glyph).join('')}
+              {kws.map((k) => (
+                <KeywordIcon key={k} k={k} />
+              ))}
             </span>
           )}
         </span>
@@ -72,13 +76,13 @@ export function CardRow({ def, count, onClick, trailing, disabled, class: cls, t
         </span>
       )}
       {def.type === 'rite' && (
-        <span class="card-row-rite" aria-hidden="true">
-          ✦
+        <span class={`card-row-rite is-${speedOf(def)}`} aria-hidden="true">
+          <Icon name={speedOf(def)} />
         </span>
       )}
       {def.type === 'talisman' && (
         <span class="card-row-rite card-row-talisman" aria-hidden="true">
-          ◈
+          <Icon name="talisman" />
         </span>
       )}
       {count !== undefined && count > 1 && <span class="card-row-count">×{count}</span>}

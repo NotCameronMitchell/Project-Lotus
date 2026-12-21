@@ -38,7 +38,7 @@
  *   against the registration scope, so it works under any base path (e.g.
  *   https://user.github.io/project-lotus/).
  */
-const VERSION = 'v3-0.3.0';
+const VERSION = 'v3-0.3.1';
 /** Replaced at build time with a hash of the build (see vite.config.ts); 'dev' in the source. */
 const BUILD = 'dev';
 const CACHE = `lotus-${VERSION}-${BUILD}`;

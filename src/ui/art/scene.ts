@@ -11,10 +11,38 @@ import { Rng } from '../../engine/rng';
 import type { CardDef, Effect, Keyword } from '../../engine/types';
 import { ELEMENT_INFO } from '../../engine/types';
 import { mix, tone } from './color';
+import {
+  CAPS,
+  EMOJI_FONT_STACK,
+  HEAD_LINE,
+  MD_PIPS,
+  RITE_PIPS,
+  ambientColor,
+  castShadow,
+  emojiPresentation,
+  fitSpiritSize,
+  frameCapSize,
+  frontGrass,
+  frontParticles,
+  frontPetals,
+  glyphFilter,
+  gradeStrength,
+  lightDir,
+  mdPipRow,
+  rimOpacity,
+  ritePipBottom,
+  ritePipLeft,
+  subjectSize,
+} from './integration';
 import { BASE, resolvePalette } from './palettes';
 import type { Palette, PaletteKey, Time } from './palettes';
 import * as sc from './scenery';
 import { H, W, rr } from './scenery';
+import { riteMotifKind } from './motifs/kind';
+import { shrineSigil } from './sigils';
+import type { MotifPlace } from './motifs/types';
+import { loadedSubject, subjectChunk } from './subjects/registry';
+import type { HeadBox, SubjectDef } from './subjects/types';
 import { Svg, esc, f, polyPath } from './svg';
 
 export type ArtVariant = 'full' | 'portrait';
@@ -28,8 +56,6 @@ export function hashString(str: string): number {
   }
   return h >>> 0;
 }
-
-const EMOJI_FONT = `'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji','Segoe UI Symbol',sans-serif`;
 
 interface Ctx {
   s: Svg;
@@ -46,6 +72,15 @@ interface Ctx {
   sx: number;
   cy: number;
   size: number;
+  /** how far a floating subject hovers above the ground line */
+  lift: number;
+  /** the subject's visible top and bottom (scene y), for the sm crop */
+  top: number;
+  bottom: number;
+  /** a second random stream for the integration pass, so the scenery stays as v0.3.0 drew it */
+  irng: Rng;
+  /** the card's drawn subject, when the art-subjects chunk is loaded and has one */
+  drawn: SubjectDef | undefined;
   lightX: number;
   lightY: number;
   water: boolean;
@@ -54,6 +89,16 @@ interface Ctx {
   simple: boolean;
   floating: boolean;
   keywords: Keyword[];
+  /** a rite drew its motif (the chunk is loaded) */
+  motif?: boolean;
+  /** a shrine drew its sigil */
+  sigil?: boolean;
+  /** the drawn subject's group id, when something (a phantom's after-images) reuses it */
+  subjectRef?: string;
+  /** a drawn rite's share of its size, when it shrank to keep its main read clear of the pips (R2-ART-01) */
+  shrink: number;
+  /** a drawn rite's own ground line (scene y), once it is drawn */
+  drawnGround?: number;
 }
 
 type BiomeDraw = (c: Ctx) => void;
@@ -543,8 +588,8 @@ const BIOMES: Record<PaletteKey, Biome[]> = {
         for (let y = c.gy0 + 6, k = 6; y < H; k *= 1.45, y += k) d += `M0,${f(y)}H320`;
         s.add(`<path d="${d}" stroke="${tone(p.ground[0], 0.25)}" stroke-width=".8" opacity=".35"/>`);
         sides(c, (x, y, k) => sc.pillar(s, x < 160 ? 18 : 302, y + 40, 22 * k, 220, p.rock, false, 0));
-        sc.paperLantern(s, sc.rr(rng, 80, 120), 40, 0.9, '#ffd68a', '#000');
-        sc.paperLantern(s, sc.rr(rng, 200, 240), 46, 0.8, '#ffd68a', '#000');
+        sc.paperLantern(s, sc.rr(rng, 80, 120), 40, 0.9, '#ffd68a', '#2a2438');
+        sc.paperLantern(s, sc.rr(rng, 200, 240), 46, 0.8, '#ffd68a', '#2a2438');
       },
     },
     {
@@ -636,24 +681,10 @@ function lavaRiver(c: Ctx): void {
 // Subjects
 // ---------------------------------------------------------------------------
 
-/** Glow + rim light + soft colored aura on the glyph (one small filter). */
-function subjectFilter(c: Ctx, glow: string, rim: string, blur: number): string {
-  const id = c.s.id();
-  const dx = c.lightX < c.sx ? 2.5 : -2.5;
-  c.s.def(
-    `<filter id="${id}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">` +
-      `<feGaussianBlur in="SourceAlpha" stdDeviation="${f(blur)}" result="b"/>` +
-      `<feFlood flood-color="${glow}" flood-opacity=".85"/><feComposite in2="b" operator="in" result="g"/>` +
-      `<feOffset in="SourceAlpha" dx="${dx}" dy="2.5" result="o"/>` +
-      `<feComposite in="SourceAlpha" in2="o" operator="out" result="e"/>` +
-      `<feFlood flood-color="${rim}" flood-opacity=".7"/><feComposite in2="e" operator="in" result="r"/>` +
-      `<feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/><feMergeNode in="r"/></feMerge></filter>`,
-  );
-  return `url(#${id})`;
-}
-
-function glyphText(c: Ctx, x: number, y: number, size: number, extra = ''): string {
-  return `<text x="${f(x)}" y="${f(y)}" font-size="${f(size)}" text-anchor="middle" dominant-baseline="central" font-family="${EMOJI_FONT}"${extra}>${esc(c.def.glyph)}</text>`;
+/** The glyph as SVG text at em size `em`, centred on (x, y), with emoji presentation forced (7.4). */
+function glyphText(c: Ctx, x: number, y: number, em: number, extra = ''): string {
+  c.s.style(`text{font-family:${EMOJI_FONT_STACK}}`);
+  return `<text x="${f(x)}" y="${f(y)}" font-size="${f(em)}" text-anchor="middle" dominant-baseline="central"${extra}>${esc(emojiPresentation(c.def.glyph))}</text>`;
 }
 
 function aura(c: Ctx, x: number, y: number, r: number, color: string, strength: number): void {
@@ -673,24 +704,229 @@ function groundShadow(c: Ctx, x: number, y: number, rx: number, strength: number
   c.s.add(`<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(rx)}" ry="${f(rx * 0.22)}" fill="${g}"/>`);
 }
 
-function drawGlyph(c: Ctx, x: number, y: number, size: number, glowColor: string): void {
-  const filter = subjectFilter(c, glowColor, c.p.light, Math.max(2, size * 0.035));
-  if (c.water && !c.floating) {
-    const g = c.s.blur(1.2);
-    c.s.add(`<g transform="translate(0 ${f(2 * c.groundY)}) scale(1 -1)" opacity=".3" filter="${g}">${glyphText(c, x, y, size)}</g>`);
-    const ripple = tone(c.p.light, 0.2);
-    c.s.add(
-      `<g fill="none" stroke="${ripple}" stroke-width="1" opacity=".55"><ellipse cx="${f(x)}" cy="${f(c.groundY)}" rx="${f(size * 0.42)}" ry="${f(size * 0.07)}"/><ellipse cx="${f(x)}" cy="${f(c.groundY + 3)}" rx="${f(size * 0.62)}" ry="${f(size * 0.1)}" opacity=".6"/></g>`,
-    );
+/** A reflection of `markup` in still water at the ground line, with ripples. */
+function reflection(c: Ctx, markup: string, x: number, width: number): void {
+  const g = c.s.blur(1.2);
+  c.s.add(`<g transform="translate(0 ${f(2 * c.groundY)}) scale(1 -1)" opacity=".3" filter="${g}">${markup}</g>`);
+  const ripple = tone(c.p.light, 0.2);
+  c.s.add(
+    `<g fill="none" stroke="${ripple}" stroke-width="1" opacity=".55"><ellipse cx="${f(x)}" cy="${f(c.groundY)}" rx="${f(width * 0.42)}" ry="${f(width * 0.07)}"/><ellipse cx="${f(x)}" cy="${f(c.groundY + 3)}" rx="${f(width * 0.62)}" ry="${f(width * 0.1)}" opacity=".6"/></g>`,
+  );
+}
+
+/**
+ * An emoji subject with the integration pass (7.2 step 1, 7.4): a cast shadow
+ * (spirits only), the keyline, the grade and the rim light in one filter.
+ */
+function drawGlyph(c: Ctx, x: number, y: number, size: number, shadowGround: number | null): void {
+  const em = size * CAPS.emFactor;
+  const [lx, ly] = lightDir(x, y, c.lightX, c.lightY);
+  const bare = glyphText(c, x, y, em);
+  if (c.water && !c.floating && shadowGround !== null) reflection(c, bare, x, size);
+  else if (shadowGround !== null) castShadow(c.s, bare, c.floating ? c.groundY + 6 : shadowGround, lx, c.p.ink, em * 0.03, c.floating);
+  const rimD = Math.max(1.6, em * 0.028);
+  const filter = glyphFilter(c.s, {
+    ink: c.p.ink,
+    light: c.p.light,
+    tint: ambientColor(c.p),
+    grade: gradeStrength(c.p),
+    rim: rimOpacity(x, c.lightX),
+    rimDx: Math.abs(lx) * rimD,
+    rimDy: ly * rimD * 0.4,
+  });
+  c.s.add(glyphText(c, x, y, em, ` filter="${filter}"`));
+}
+
+/** The scene facts a drawn subject draws with. */
+function subjectMeta(c: Ctx): import('./subjects/types').SubjectMeta {
+  return { el: c.el, ink: c.p.ink, light: c.p.light, glow: c.p.accent, foliage: c.p.foliage, particles: c.p.particles, dark: c.p.dark };
+}
+
+/** A drawn subject's scale (scene units per subject unit) at subject size `size`. */
+function drawnScale(subj: SubjectDef, size: number): number {
+  return ((size * CAPS.emFactor) / 100) * (subj.scale ?? 1);
+}
+
+/** Which way a drawn subject faces at x: 1 as drawn (lit from the left), -1 mirrored (the light is on its right). */
+function facing(x: number, lightX: number): 1 | -1 {
+  return lightX > x + 8 ? -1 : 1;
+}
+
+type Box = [number, number, number, number];
+
+/** One of a drawn subject's head boxes (SubjectDef.head) in scene units, standing on `ground` at x at scale k. */
+function headBox(head: HeadBox, k: number, x: number, ground: number, lightX: number): Box {
+  const flip = facing(x, lightX);
+  const a = x + head[0] * k * flip;
+  const b = x + head[2] * k * flip;
+  return [Math.min(a, b), ground + (head[1] - 44) * k, Math.max(a, b), ground + (head[3] - 44) * k];
+}
+
+/** The most a spirit steps left to keep its head clear of the cost pips (scene units). */
+const PIP_STEP_MAX = 40;
+
+/**
+ * Keep a drawn spirit's heads clear of the md cost pips (P9-ART-02). Returns the spirit's x
+ * and the scene's light x. A head that reaches under the pip row (MD_PIPS) steps the spirit
+ * left by the overlap. When facing the other way saves 8 units or more of that step, the
+ * light moves to the other side of the sky instead, so the spirit is still lit from the side
+ * it faces.
+ */
+function clearOfPips(def: CardDef, heads: readonly HeadBox[], k: number, sx: number, ground: number, lightX: number): [number, number] {
+  const [x0, y0, , y1] = mdPipRow(def);
+  const limit = x0 - MD_PIPS.clear;
+  const place = (lx: number): number => {
+    let x = sx;
+    // a step left can turn the spirit (the light is then on its right), so settle again
+    for (let i = 0; i < 3; i++) {
+      let over = 0;
+      for (const head of heads) {
+        const box = headBox(head, k, x, ground, lx);
+        if (box[3] >= y0 && box[1] <= y1) over = Math.max(over, box[2] - limit);
+      }
+      if (over <= 0) break;
+      x = Math.max(sx - PIP_STEP_MAX, x - over);
+    }
+    return x;
+  };
+  const kept = place(lightX);
+  const turned = place(W - lightX);
+  return sx - turned <= sx - kept - 8 ? [turned, W - lightX] : [kept, lightX];
+}
+
+/** The most a drawn rite steps left to keep its main read clear of the cost pips (scene units). */
+const RITE_STEP_MAX = 56;
+
+/** The sizes a drawn rite may shrink to, in turn, when stepping left is not enough (R2-ART-01). */
+const RITE_SHRINK = [1, 0.92, 0.85] as const;
+
+interface RitePlace {
+  x: number;
+  lightX: number;
+  shrink: number;
+  /** where the drawing's middle floats (scene y) */
+  cy: number;
+  /** how far the main read still reaches under the pips (0 when clear) */
+  over: number;
+}
+
+/**
+ * Keep a drawn rite's main read (SubjectDef.head) clear of the cost pips on the smallest
+ * faces (RITE_PIPS, R2-ART-01). The rite floats with its drawing's middle at cy. A box that
+ * reaches under the pip row steps the rite left, by up to RITE_STEP_MAX; the light may move
+ * to the other side of the sky when the mirrored drawing needs a shorter step (as for
+ * spirits), or low into the left sky. When no step is enough, the drawing shrinks a step
+ * at a time, its ground line kept, so it also sinks under the row on a full window.
+ */
+function riteClearOfPips(def: CardDef, subj: SubjectDef, size: number, sx: number, cy: number, lightX: number): RitePlace {
+  const heads = subj.head ?? [];
+  const span = 44 - (subj.top ?? -50);
+  const k0 = drawnScale(subj, size);
+  const ground = cy + (span / 2) * k0;
+  const limit = ritePipLeft(def) - RITE_PIPS.clear;
+  let best: RitePlace | null = null;
+  for (const shrink of RITE_SHRINK) {
+    const k = k0 * shrink;
+    const bottom = ritePipBottom(ground - span * k);
+    const overAt = (x: number, lx: number): number => {
+      let over = 0;
+      for (const head of heads) {
+        const box = headBox(head, k, x, ground, lx);
+        if (box[1] < bottom) over = Math.max(over, box[2] - limit);
+      }
+      return over;
+    };
+    const place = (lx: number): [number, number] => {
+      let x = sx;
+      // a step left can turn the drawing (the light is then on its right), so settle again
+      for (let i = 0; i < 3; i++) {
+        const over = overAt(x, lx);
+        if (over <= 0) break;
+        x = Math.max(sx - RITE_STEP_MAX, x - over);
+      }
+      return [x, Math.max(0, overAt(x, lx))];
+    };
+    // the light where it was, on the other side of the sky, or low in the left sky (where a
+    // step far left still leaves the drawing lit from its left, as drawn)
+    let [x, over] = place(lightX);
+    let lx = lightX;
+    for (const other of [W - lightX, 30 + (Math.min(lightX, W - lightX) - 30) * 0.4]) {
+      const [ox, oOver] = place(other);
+      if (oOver < over || (oOver === over && ox >= x + 8)) [x, over, lx] = [ox, oOver, other];
+    }
+    const here: RitePlace = { x, lightX: lx, shrink, cy: ground - (span / 2) * k, over };
+    if (over <= 0) return here;
+    if (!best || over < best.over) best = here;
   }
-  c.s.add(glyphText(c, x, y, size, ` filter="${filter}"`));
+  return best!;
+}
+
+/**
+ * A drawn subject (7.2 step 2) standing on `ground` at x: mirrored when the light is
+ * on the right, with a cast shadow for spirits. Returns nothing; adds to the scene.
+ */
+function drawSubject(c: Ctx, subj: SubjectDef, x: number, ground: number, size: number, shadow: boolean): void {
+  const chunk = subjectChunk();
+  if (!chunk) return;
+  const k = drawnScale(subj, size);
+  const flip = facing(x, c.lightX);
+  const body = subj.draw(chunk.makeKit(c.s, subjectMeta(c)));
+  const group = `<g transform="translate(${f(x)} ${f(ground - 44 * k)}) scale(${f(Math.round(k * flip * 1000) / 1000)} ${f(Math.round(k * 1000) / 1000)})">${body}</g>`;
+  const [lx] = lightDir(x, ground - 50 * k, c.lightX, c.lightY);
+  if (c.water && !c.floating) reflection(c, group, x, size);
+  else if (shadow) castShadow(c.s, group, c.floating ? c.groundY + 6 : ground, lx, c.p.ink, 1.2 / Math.max(0.2, k), c.floating || !!subj.floats);
+  c.s.add(c.subjectRef ? group.replace('<g ', `<g id="${c.subjectRef}" `) : group);
+}
+
+/**
+ * Grass and particles over the subject's feet (7.2 step 1): blades in front of the
+ * base on solid ground, and a few element particles across the subject.
+ */
+function subjectFront(c: Ctx, x: number, ground: number, size: number): void {
+  const { s, irng: rng, p } = c;
+  const top = ground - size * 0.9;
+  const box: [number, number, number, number] = [x - size * 0.5, top + size * 0.1, x + size * 0.5, ground];
+  const onGround = !c.floating && !c.water && !c.underwater && !c.interior;
+  const k = size / 100;
+  if (onGround && c.el !== 'none') {
+    const fol = p.foliage;
+    const colors =
+      c.el === 'ember'
+        ? [tone(p.ground[1], -0.2), tone(fol[0], -0.1), fol[1]]
+        : c.el === 'stone'
+          ? [mix(fol[0], '#8a8a5a', 0.5), mix(fol[2], '#b8a870', 0.5), fol[1]]
+          : [tone(fol[0], -0.15), fol[1], fol[2]];
+    frontGrass(s, rng, x, ground, size * 0.42, colors, Math.round(10 + 8 * k), 4 + 3 * k, 9 + 6 * k);
+  }
+  switch (c.el) {
+    case 'bloom':
+      frontPetals(s, rng, box, p.flowers.slice(0, 3), 4);
+      break;
+    case 'ember':
+      frontParticles(s, rng, [box[0], box[1] + size * 0.3, box[2], ground + 6], ['#ffb347', '#ffe08a', '#ff6a3a'], 6, 0.6, 1.3);
+      break;
+    case 'tide':
+      frontParticles(s, rng, [box[0], ground - size * 0.35, box[2], ground + 2], ['#ffffff', '#d8f6ff'], c.water || c.underwater ? 8 : 5, 0.4, 1);
+      break;
+    case 'shade':
+      frontParticles(s, rng, box, p.particles, 5, 0.6, 1.3);
+      break;
+    case 'stone':
+      frontParticles(s, rng, box, ['#fff2d0', '#ffffff'], 5, 0.4, 0.9);
+      break;
+    default:
+      frontParticles(s, rng, box, ['#ffffff', '#ffe9b8', p.accent], 5, 0.4, 1);
+  }
 }
 
 function spiritSubject(c: Ctx): void {
   const { sx, cy, size } = c;
-  aura(c, sx, cy, size * 0.95, c.p.accent, c.def.rarity === 'mythic' ? 0.75 : 0.5);
-  if (!c.water || c.floating) groundShadow(c, sx, c.groundY + 1, size * (c.floating ? 0.3 : 0.44), c.floating ? 0.3 : 0.55);
-  drawGlyph(c, sx, cy, size, c.p.accent);
+  const ground = c.groundY - c.lift;
+  aura(c, sx, cy, size * 0.95, c.p.accent, c.def.rarity === 'mythic' ? 0.42 : 0.26);
+  if (!c.water || c.floating) groundShadow(c, sx, c.groundY + 1, size * (c.floating ? 0.3 : 0.4), c.floating ? 0.22 : 0.4);
+  if (c.drawn) drawSubject(c, c.drawn, sx, ground, size, true);
+  else drawGlyph(c, sx, cy, size, ground);
+  subjectFront(c, sx, ground, size);
 }
 
 const EFFECT_TINT: Partial<Record<Effect['kind'], string>> = {
@@ -706,6 +942,33 @@ const EFFECT_TINT: Partial<Record<Effect['kind'], string>> = {
   wheel: '#d8c8ff',
   addEnergy: '#fff2a8',
 };
+
+/**
+ * The rite's motif (7.2 step 4, AU-05): drawn by the lazy chunk on the sigil circle,
+ * in a box with its origin at the circle's centre and a unit of size / 100. Adds what
+ * goes behind the floating subject and returns what goes in front (or '' before the
+ * chunk is in). It draws no random numbers, so the scenery stays where it was.
+ */
+function riteMotif(c: Ctx, color: string, cy0: number, rx: number, ry: number): string {
+  const chunk = subjectChunk();
+  const motif = chunk?.MOTIFS[riteMotifKind(c.def)];
+  if (!chunk || !motif) return '';
+  const u = c.size / 100;
+  const place: MotifPlace = {
+    color,
+    bright: tone(color, 0.55),
+    rx: rx / u,
+    ry: ry / u,
+    subjectY: (c.cy - cy0) / u,
+    subjectR: 46,
+    seed: (hashString(c.def.id) % 997) / 997,
+  };
+  const parts = motif.draw(chunk.makeKit(c.s, subjectMeta(c)), place);
+  const open = `<g transform="translate(${f(c.sx)} ${f(cy0)}) scale(${f(Math.round(u * 1000) / 1000)})">`;
+  if (parts.back) c.s.add(open + parts.back + '</g>');
+  c.motif = true;
+  return parts.front ? open + parts.front + '</g>' : '';
+}
 
 function riteSubject(c: Ctx): void {
   const { s, rng, sx } = c;
@@ -758,9 +1021,22 @@ function riteSubject(c: Ctx): void {
       (k === 0 ? 'l1.5,-2.5l1.5,2.5' : k === 1 ? 'm1.5,-2.6v3.2m-1.3,-1.6h2.6' : k === 2 ? 'm0,-2h2.8l-2.8,2h2.8' : 'm.3,-2.2l2.4,2.4m0,-2.4l-2.4,2.4');
   }
   s.add(`<path d="${runes}" stroke="${tone(color, 0.45)}" stroke-width=".9" fill="none"/>`);
-  // floating glyph
-  aura(c, sx, c.cy, c.size * 1.05, color, 0.65);
-  drawGlyph(c, sx, c.cy, c.size, color);
+  // the rite's motif on the circle (7.2 step 4), once the art-subjects chunk is in
+  const front = riteMotif(c, color, cy0, rx, ry);
+  // the floating subject: its drawing, or the integration-pass glyph
+  aura(c, sx, c.cy, c.size * 1.05, color, 0.4);
+  if (c.drawn) {
+    const k = drawnScale(c.drawn, c.size * c.shrink);
+    // the drawing's middle (between its top and its ground line) floats where the glyph would
+    const ground = c.cy + ((44 - (c.drawn.top ?? -50)) / 2) * k;
+    drawSubject(c, c.drawn, sx, ground, c.size * c.shrink, false);
+    c.top = ground - (44 - (c.drawn.top ?? -50)) * k;
+    c.drawnGround = ground;
+  } else {
+    drawGlyph(c, sx, c.cy, c.size, null);
+    c.top = c.cy - c.size * 0.5;
+  }
+  if (front) s.add(front);
   // orbiting motes
   const orbit: Array<[number, number]> = [];
   for (let i = 0; i < 5; i++) {
@@ -770,39 +1046,119 @@ function riteSubject(c: Ctx): void {
   sc.sparkles(s, orbit, 3.2, tone(color, 0.5), 0.95);
 }
 
+/**
+ * A talisman's still life (AU-05): the object set on a low lacquered table with a
+ * cloth runner in the element's colour, a companion object or two that fit its
+ * element, and a soft shaft of light from the scene's light side. Replaces the
+ * marble pedestal and the spotlight. Draws no random numbers.
+ */
+function stillLife(c: Ctx, base: number): number {
+  const { s, sx, p } = c;
+  const top = base - 30;
+  // the light, slanting in from the light's side
+  const side = c.lightX < sx ? -1 : 1;
+  const shaft = s.linear([
+    [0, p.light, 0.32],
+    [1, p.light, 0.04],
+  ], side < 0 ? 0 : 1, 0, side < 0 ? 1 : 0, 1);
+  s.add(`<path d="M${f(sx + side * 130)},0H${f(sx + side * 70)}L${f(sx - side * 46)},${f(base)}H${f(sx + side * 56)}Z" fill="${shaft}"/>`);
+  groundShadow(c, sx, base + 1, 70, 0.5);
+  // the table: legs, apron, top
+  const wood = mix(p.wood, p.lacquer, 0.35);
+  const topFill = s.linear([
+    [0, tone(wood, 0.35)],
+    [1, tone(wood, -0.15)],
+  ]);
+  const body = s.linear([
+    [0, tone(wood, -0.1)],
+    [1, tone(wood, -0.55)],
+  ]);
+  s.add(
+    `<path d="M${f(sx - 54)},${f(top + 6)}h7l-2,${f(base - top - 6)}h-6ZM${f(sx + 47)},${f(top + 6)}h7l1,${f(base - top - 6)}h-6Z" fill="${body}"/>` +
+      `<path d="M${f(sx - 58)},${f(top + 4)}h116v7h-116Z" fill="${body}"/>` +
+      `<path d="M${f(sx - 62)},${f(top)}h124l-3,5h-118Z" fill="${topFill}"/>` +
+      `<path d="M${f(sx - 61)},${f(top + 0.6)}h122" stroke="${tone(wood, 0.6)}" stroke-width=".9" opacity=".8"/>`,
+  );
+  // the runner, in the element's colour, hanging over the front edge
+  const [ca, cb] = c.el === 'none' ? ['#e8e0ff', '#8a7ab0'] : ELEMENT_INFO[c.el].colors;
+  const cloth = s.linear([
+    [0, mix(ca, '#ffffff', 0.15)],
+    [1, mix(cb, '#000000', 0.25)],
+  ]);
+  s.add(`<path d="M${f(sx - 22)},${f(top)}h44l-2,${f(18)}l-4,2l-4,-2l-4,2l-4,-2l-4,2l-4,-2l-4,2l-4,-2l-4,2l-4,-2Z" fill="${cloth}"/>`);
+  s.add(`<path d="M${f(sx - 21)},${f(top + 12)}h42" stroke="${mix(ca, '#ffffff', 0.5)}" stroke-width="1" opacity=".7"/>`);
+  // a companion on the far side from the light, a smaller one on the near side
+  stillCompanion(c, sx - side * 44, top, 1);
+  stillCompanion(c, sx + side * 46, top, 0.7);
+  return top;
+}
+
+/** One small object on the talisman's table, chosen by element. */
+function stillCompanion(c: Ctx, x: number, y: number, k: number): void {
+  const { s, p } = c;
+  const ink = p.ink;
+  const line = `stroke="${ink}" stroke-width="${f(0.9 * k)}" stroke-linejoin="round"`;
+  const ceramic = s.linear([
+    [0, '#ffffff'],
+    [1, '#b8b0c8'],
+  ], 0, 0, 1, 0);
+  switch (c.el) {
+    case 'bloom': {
+      // a bud vase with a sprig
+      s.add(`<path d="M${f(x)},${f(y - 22 * k)}V${f(y - 40 * k)}M${f(x)},${f(y - 30 * k)}l${f(6 * k)},${f(-6 * k)}" stroke="${p.foliage[0]}" stroke-width="${f(1.2 * k)}"/>`);
+      s.add(`<circle cx="${f(x)}" cy="${f(y - 41 * k)}" r="${f(3.4 * k)}" fill="${p.flowers[0]}" ${line}/><circle cx="${f(x + 6.5 * k)}" cy="${f(y - 37 * k)}" r="${f(2.4 * k)}" fill="${p.flowers[1] ?? p.flowers[0]}" ${line}/>`);
+      s.add(`<path d="M${f(x - 2 * k)},${f(y - 22 * k)}C${f(x - 2 * k)},${f(y - 16 * k)} ${f(x - 7 * k)},${f(y - 12 * k)} ${f(x - 7 * k)},${f(y - 6 * k)}C${f(x - 7 * k)},${f(y - 1 * k)} ${f(x - 4 * k)},${f(y)} ${f(x)},${f(y)}C${f(x + 4 * k)},${f(y)} ${f(x + 7 * k)},${f(y - 1 * k)} ${f(x + 7 * k)},${f(y - 6 * k)}C${f(x + 7 * k)},${f(y - 12 * k)} ${f(x + 2 * k)},${f(y - 16 * k)} ${f(x + 2 * k)},${f(y - 22 * k)}Z" fill="${ceramic}" ${line}/>`);
+      break;
+    }
+    case 'tide': {
+      // a shallow bowl of water and a shell
+      s.add(`<path d="M${f(x - 11 * k)},${f(y - 6 * k)}Q${f(x)},${f(y + 2 * k)} ${f(x + 11 * k)},${f(y - 6 * k)}Z" fill="${ceramic}" ${line}/>`);
+      s.add(`<ellipse cx="${f(x)}" cy="${f(y - 6 * k)}" rx="${f(11 * k)}" ry="${f(2.4 * k)}" fill="${p.accent}" ${line}/>`);
+      s.add(`<path d="M${f(x + 12 * k)},${f(y)}l${f(4 * k)},${f(-7 * k)}l${f(4 * k)},${f(7 * k)}Z" fill="#ffe2d8" ${line}/>`);
+      break;
+    }
+    case 'shade': {
+      // a candle on a dish
+      s.add(`<ellipse cx="${f(x)}" cy="${f(y - 1 * k)}" rx="${f(8 * k)}" ry="${f(2 * k)}" fill="${tone(p.rock, -0.2)}" ${line}/>`);
+      s.add(`<path d="M${f(x - 3 * k)},${f(y - 2 * k)}V${f(y - 18 * k)}h${f(6 * k)}V${f(y - 2 * k)}Z" fill="${ceramic}" ${line}/>`);
+      sc.glowAt(s, x, y - 23 * k, 8 * k, '#ffd68a', 0.8);
+      s.add(`<path d="M${f(x)},${f(y - 27 * k)}q${f(2.4 * k)},${f(4 * k)} 0,${f(6 * k)}q${f(-2.4 * k)},${f(-2 * k)} 0,${f(-6 * k)}Z" fill="#fff2c0"/>`);
+      break;
+    }
+    case 'ember': {
+      // an incense burner with a curl of smoke
+      s.add(`<path d="M${f(x - 8 * k)},${f(y - 8 * k)}h${f(16 * k)}q0,${f(7 * k)} ${f(-8 * k)},${f(7 * k)}q${f(-8 * k)},0 ${f(-8 * k)},${f(-7 * k)}Z" fill="${tone(p.rock, -0.1)}" ${line}/>`);
+      s.add(`<path d="M${f(x)},${f(y - 9 * k)}c${f(-4 * k)},${f(-6 * k)} ${f(4 * k)},${f(-10 * k)} 0,${f(-16 * k)}s${f(4 * k)},${f(-10 * k)} ${f(2 * k)},${f(-14 * k)}" fill="none" stroke="#ffffff" stroke-width="${f(1.2 * k)}" opacity=".55"/>`);
+      s.add(`<circle cx="${f(x)}" cy="${f(y - 9 * k)}" r="${f(1.4 * k)}" fill="#ffb347"/>`);
+      break;
+    }
+    case 'stone': {
+      // a small stack of river stones
+      s.add(`<ellipse cx="${f(x)}" cy="${f(y - 3 * k)}" rx="${f(9 * k)}" ry="${f(3.4 * k)}" fill="${tone(p.rock, 0.1)}" ${line}/><ellipse cx="${f(x + 1 * k)}" cy="${f(y - 9 * k)}" rx="${f(6.5 * k)}" ry="${f(3 * k)}" fill="${tone(p.rock, 0.25)}" ${line}/><ellipse cx="${f(x)}" cy="${f(y - 14 * k)}" rx="${f(4 * k)}" ry="${f(2.4 * k)}" fill="${tone(p.rock, 0.4)}" ${line}/>`);
+      break;
+    }
+    default: {
+      // a rolled scroll tied with a cord (blank: no writing)
+      s.add(`<path d="M${f(x - 10 * k)},${f(y - 7 * k)}h${f(20 * k)}v${f(6 * k)}h${f(-20 * k)}Z" fill="#f4ecd8" ${line}/>`);
+      s.add(`<path d="M${f(x)},${f(y - 7 * k)}v${f(6 * k)}" stroke="${p.lacquer}" stroke-width="${f(1.6 * k)}"/>`);
+    }
+  }
+}
+
 function talismanSubject(c: Ctx): void {
   const { s, sx, p, rng } = c;
   const base = c.groundY;
-  const marble = s.linear(
-    [
-      [0, tone(p.rock, 0.35)],
-      [0.55, p.rock],
-      [1, tone(p.rock, -0.4)],
-    ],
-    0,
-    0,
-    1,
-    0,
-  );
-  // spotlight
-  const spot = s.linear([
-    [0, p.light, 0.05],
-    [1, p.light, 0.35],
-  ]);
-  s.add(`<path d="M${f(sx - 14)},0H${f(sx + 14)}L${f(sx + 58)},${f(base)}H${f(sx - 58)}Z" fill="${spot}"/>`);
-  groundShadow(c, sx, base + 1, 46, 0.55);
-  const colTop = base - 40;
-  s.add(
-    `<path d="M${f(sx - 34)},${f(base)}h68v-7h-68ZM${f(sx - 28)},${f(base - 7)}h56v-5h-56ZM${f(sx - 15)},${f(base - 12)}h30V${f(colTop + 6)}h-30ZM${f(sx - 26)},${f(colTop + 6)}h52v-7h-52Z" fill="${marble}"/>`,
-  );
-  s.add(`<path d="M${f(sx - 8)},${f(base - 12)}V${f(colTop + 6)}M${f(sx)},${f(base - 12)}V${f(colTop + 6)}M${f(sx + 8)},${f(base - 12)}V${f(colTop + 6)}" stroke="${tone(p.rock, -0.35)}" stroke-width="1" opacity=".6"/>`);
-  // trim
-  const trim = c.def.rarity === 'mythic' || c.def.rarity === 'rare' ? '#f6d58e' : tone(p.rock, 0.4);
-  s.add(`<path d="M${f(sx - 26)},${f(colTop - 1)}h52M${f(sx - 34)},${f(base - 7)}h68" stroke="${trim}" stroke-width="1.2" opacity=".85"/>`);
+  const colTop = stillLife(c, base) + 1;
   const cy = colTop - 1 - c.size * 0.42;
   c.cy = cy;
-  aura(c, sx, cy, c.size * 1.1, p.accent, 0.6);
-  drawGlyph(c, sx, cy, c.size, p.accent);
+  aura(c, sx, cy, c.size * 1.1, p.accent, 0.36);
+  if (c.drawn) {
+    drawSubject(c, c.drawn, sx, colTop - 1, c.size, false);
+    c.top = colTop - 1 - (44 - (c.drawn.top ?? -50)) * drawnScale(c.drawn, c.size);
+  } else {
+    drawGlyph(c, sx, cy, c.size, null);
+    c.top = cy - c.size * 0.5;
+  }
   // energy orbs for producers
   const produces = c.def.produces ?? [];
   if (produces.length) {
@@ -828,6 +1184,45 @@ function talismanSubject(c: Ctx): void {
   sc.sparkles(s, shine, 5, '#ffffff', 0.95);
 }
 
+/**
+ * A shrine's approach (AU-05, shrines as vistas): a flagstone path from the bottom edge
+ * up to the steps, narrowing with distance, and a lit stone lantern on each side. It
+ * draws no random numbers, so the scenery around it stays where it was.
+ */
+function shrineApproach(c: Ctx, base: number, stone: string): void {
+  const { s, sx, p } = c;
+  if (c.water || c.underwater) return;
+  const y0 = base;
+  const y1 = H + 2;
+  const w0 = 26;
+  const w1 = 78;
+  const fill = s.linear([
+    [0, tone(stone, -0.05)],
+    [1, tone(stone, -0.35)],
+  ]);
+  s.add(`<path d="M${f(sx - w0)},${f(y0)}L${f(sx - w1)},${f(y1)}H${f(sx + w1)}L${f(sx + w0)},${f(y0)}Z" fill="${fill}" opacity=".9"/>`);
+  // joints: rows closer together toward the steps, and a staggered seam in each row
+  let joints = '';
+  let y = y0;
+  for (let i = 0; y < y1; i++) {
+    const t = (y - y0) / (y1 - y0);
+    const step = 4 + 10 * t;
+    const ny = Math.min(y1, y + step);
+    const half = w0 + (w1 - w0) * ((ny - y0) / (y1 - y0));
+    joints += `M${f(sx - half)},${f(ny)}H${f(sx + half)}`;
+    const seam = (i % 2 ? 0.25 : -0.25) * half;
+    joints += `M${f(sx + seam)},${f(y)}V${f(ny)}`;
+    y = ny;
+  }
+  s.add(`<path d="${joints}" stroke="${tone(stone, -0.55)}" stroke-width=".8" opacity=".5"/>`);
+  s.add(`<path d="M${f(sx - w0)},${f(y0)}L${f(sx - w1)},${f(y1)}M${f(sx + w0)},${f(y0)}L${f(sx + w1)},${f(y1)}" stroke="${tone(stone, 0.3)}" stroke-width="1" opacity=".5"/>`);
+  // the lanterns, a step in front of the shrine
+  const ly = base + 16;
+  const lit = mix(p.light, '#ffd68a', 0.5);
+  sc.stoneLantern(s, sx - 84, ly, 0.85, tone(stone, -0.2), lit);
+  sc.stoneLantern(s, sx + 84, ly, 0.85, tone(stone, -0.2), lit);
+}
+
 function shrineSubject(c: Ctx): void {
   const { s, sx, p, rng } = c;
   const base = c.groundY;
@@ -846,6 +1241,8 @@ function shrineSubject(c: Ctx): void {
     [0, tone(stone, 0.2)],
     [1, tone(stone, -0.3)],
   ]);
+  // the vista (AU-05): a flagstone path leads in from the viewer to the steps, between two lit lanterns
+  shrineApproach(c, base, stone);
   // steps
   s.add(`<path d="M${f(sx - 66)},${f(base)}h132v-6h-132ZM${f(sx - 56)},${f(base - 6)}h112v-6h-112Z" fill="${stoneFill}"/>`);
   let orbY: number;
@@ -878,17 +1275,11 @@ function shrineSubject(c: Ctx): void {
   }
   c.cy = orbY;
   aura(c, sx, orbY, 46, glowCol, 0.85);
-  const el = c.def.elements;
-  const ca = el[0] ? ELEMENT_INFO[el[0]].colors : ['#e8e0ff', '#8a7ab0'];
-  const cb = el[1] ? ELEMENT_INFO[el[1]].colors : ca;
-  const orb = s.radial([
-    [0, '#ffffff', 0.95],
-    [0.45, ca[0], 0.75],
-    [1, cb[1], 0.6],
-  ], 0.4, 0.35, 0.65);
-  s.add(`<circle cx="${f(sx)}" cy="${f(orbY)}" r="${f(c.size * 0.55)}" fill="${orb}"/>`);
-  s.add(`<circle cx="${f(sx)}" cy="${f(orbY)}" r="${f(c.size * 0.55)}" fill="none" stroke="#ffffff" stroke-width="1" opacity=".6"/>`);
-  drawGlyph(c, sx, orbY, c.size * 0.7, glowCol);
+  // the sigil (7.2 step 5): the shrine's carved emblem, in place of the orb emoji
+  const r = c.size * 0.5;
+  s.add(shrineSigil(s, sx, orbY, r, c.def.elements, { ink: c.p.ink, light: c.p.light }));
+  c.top = orbY - 46;
+  c.sigil = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -941,8 +1332,14 @@ function keywordsBack(c: Ctx): void {
       // fading after-images trailing the subject, in a pale veil
       sc.mist(s, cy, size * 0.45, '#e8f0ff', 0.35, sx - size * 0.3, size * 0.9);
       const dir = rng.next() < 0.5 ? -1 : 1;
+      // a drawn subject trails copies of its drawing (one <use> each, drawn later under this id)
+      const ref = c.drawn && subjectChunk() ? (c.subjectRef = s.id()) : null;
       for (const [dx, op] of [[0.46, 0.09], [0.26, 0.17]] as const) {
-        s.add(`<g opacity="${f(op)}">${glyphText(c, sx + dir * dx * size, cy - size * 0.04, size)}</g>`);
+        s.add(
+          ref
+            ? `<g opacity="${f(op * 1.6)}"><use href="#${ref}" x="${f(dir * dx * size)}"/></g>`
+            : `<g opacity="${f(op)}">${glyphText(c, sx + dir * dx * size, cy - size * 0.04, size * CAPS.emFactor)}</g>`,
+        );
       }
     } else if (k === 'dread') {
       // a looming shadow with burning eyes above the subject
@@ -1246,10 +1643,55 @@ function pickBiome(def: CardDef, key: PaletteKey, rng: Rng): Biome {
   return rng.weighted(list, (b) => b.weight ?? 1);
 }
 
+/**
+ * The sm crop (9:10) around the subject: tall enough for the whole subject with a
+ * margin, so a big spirit is never cut on a board tile, and a small one still fills
+ * a good share of it.
+ */
+function portraitCrop(c: Ctx): [number, number, number, number] {
+  const top = Math.min(c.top, c.cy - c.size * 0.46);
+  const bottom = Math.max(c.bottom, c.cy + c.size * 0.3);
+  const span = bottom - top;
+  const ph = Math.max(150, Math.min(H, span * 1.32));
+  const pw = Math.min(W, ph * (176 / 196));
+  const px = Math.max(0, Math.min(W - pw, c.sx - pw / 2));
+  const py = Math.max(0, Math.min(H - ph, top - (ph - span) * 0.55));
+  return [px, py, pw, ph];
+}
+
+/** Where the subject landed (the gallery's &strip labels and the art tests read it). */
+export interface SubjectInfo {
+  /** subject size in scene units (the emoji's em is CAPS.emFactor × this) */
+  size: number;
+  /** the subject's top and the line it stands on (scene y) */
+  top: number;
+  ground: number;
+  /** the subject box's centre and width (scene x; the emoji's em box, or a drawing's) */
+  x: number;
+  width: number;
+  /**
+   * The scene y a short art window shows from, so the subject keeps its head: its top
+   * (or a Looming shadow's eyes) less a margin, never below 0 (P8-ART-01). CardArt
+   * hands it to card.css as `--art-top`.
+   */
+  focus: number;
+  /** a drawn subject (7.2 step 2) rather than the integration-pass emoji */
+  drawn: boolean;
+  /** a rite whose motif is drawn on its circle (7.2 step 4) */
+  motif: boolean;
+  /** a shrine whose sigil replaces the orb emoji (7.2 step 5) */
+  sigil: boolean;
+  /** share of the subject's height above the head line (HEAD_LINE; 7.4 caps it at 8%) */
+  overflow: number;
+  /** a drawn spirit's head boxes, or a drawn rite's main read (x0, y0, x1, y1), in scene units, when its drawing marks them (P9-ART-02, R2-ART-01) */
+  heads?: Box[];
+}
+
 export interface Scene {
   svg: Svg;
   /** Portrait crop (x, y, w, h) around the subject. */
   portrait: [number, number, number, number];
+  subject: SubjectInfo;
 }
 
 export function buildScene(def: CardDef): Scene {
@@ -1268,28 +1710,39 @@ export function buildScene(def: CardDef): Scene {
   const horizon = sc.rr(rng, 128, 154);
   const gy0 = horizon + sc.rr(rng, 14, 24);
   const groundY = sc.rr(rng, 196, 208);
-  const pt = (def.power ?? 0) + (def.toughness ?? 0);
-  let size: number;
-  switch (def.type) {
-    case 'spirit':
-      size = simple ? 74 : 80 + Math.min(12, pt) * 3;
-      if (def.rarity === 'mythic') size += 8;
-      break;
-    case 'rite':
-      size = 78;
-      break;
-    case 'talisman':
-      size = 62;
-      break;
-    default:
-      size = 54;
-  }
   const floating = keywords.includes('drift') || biome.underwater === true;
-  const sx = W / 2 + sc.rr(rng, -14, 14);
-  let cy = groundY - size * 0.44 - (floating ? sc.rr(rng, 14, 22) : 0);
+  let sx = W / 2 + sc.rr(rng, -14, 14);
+  // A floating spirit hovers (the same draws as v0.3.0, so the scenery stays where it was).
+  const lift = floating ? sc.rr(rng, 14, 22) : 0;
+  const drawn = loadedSubject(def.id);
+  // Subject size by type, cost and power/toughness (7.2 step 1). A big spirit is pressed
+  // into the room under the cost pips, so its head reaches past their line by at most 8%
+  // of its height (7.4, P8-ART-01) and heft order is kept.
+  let size = subjectSize(def);
+  const dread = keywords.includes('dread');
+  if (def.type === 'spirit') {
+    let cap: number;
+    if (drawn) {
+      // a drawing is (44 - top) subject units tall at drawnScale per unit of size
+      const perSize = (44 - (drawn.top ?? -50)) * drawnScale(drawn, 1);
+      cap = (groundY - lift - HEAD_LINE) / (1 - CAPS.overflow) / perSize;
+    } else {
+      cap = frameCapSize(groundY, lift);
+    }
+    // Looming (dread) draws its shadow and eyes above the subject: the eyes stay under the line too.
+    if (dread) cap = Math.min(cap, (groundY - lift - HEAD_LINE) / 1.16);
+    size = fitSpiritSize(size, cap);
+  }
+  let cy = groundY - size * 0.44 - lift;
   if (def.type === 'rite') cy = groundY - size * 0.95;
-  const lightX = sc.rr(rng, 30, 290);
+  let lightX = sc.rr(rng, 30, 290);
   const lightY = sc.rr(rng, 26, horizon - 40);
+  // a drawn spirit's head stays clear of the md cost pips (P9-ART-02): it steps left, or turns
+  if (drawn?.head && def.type === 'spirit') [sx, lightX] = clearOfPips(def, drawn.head, drawnScale(drawn, size), sx, groundY - lift, lightX);
+  // so does a drawn rite's main read, on the smallest faces (R2-ART-01): it steps left, turns or shrinks
+  let shrink = 1;
+  if (drawn?.head && def.type === 'rite') ({ x: sx, lightX, shrink, cy } = riteClearOfPips(def, drawn, size, sx, cy, lightX));
+  const top = drawn && def.type === 'spirit' ? groundY - lift - (44 - (drawn.top ?? -50)) * drawnScale(drawn, size) : cy - size * 0.46;
 
   const c: Ctx = {
     s,
@@ -1304,6 +1757,11 @@ export function buildScene(def: CardDef): Scene {
     sx,
     cy,
     size,
+    lift,
+    top,
+    bottom: groundY + 6,
+    irng: new Rng(hashString(def.id) ^ 0x5eed11),
+    drawn,
     lightX,
     lightY,
     water: !!biome.water,
@@ -1312,6 +1770,7 @@ export function buildScene(def: CardDef): Scene {
     simple,
     floating,
     keywords,
+    shrink,
   };
 
   // 1. sky
@@ -1388,12 +1847,34 @@ export function buildScene(def: CardDef): Scene {
   // 7. vignette
   sc.vignette(s, biome.interior || biome.noSky ? 0.6 : 0.42, tone(p.sky[0], -0.6));
 
-  // portrait crop: center on the subject
-  const pw = 176;
-  const ph = 196;
-  const px = Math.max(0, Math.min(W - pw, sx - pw / 2));
-  const top = Math.max(0, Math.min(H - ph, c.cy - size * 0.5 - 52));
-  return { svg: s, portrait: [px, top, pw, ph] };
+  const ground = def.type === 'spirit' ? groundY - lift : c.groundY;
+  // the visible height: a drawn subject's own, or the emoji's em box (Apple fills all of it)
+  const height = Math.max(1, c.drawn ? ground - c.top : c.size * CAPS.emFactor);
+  const width = c.size * CAPS.emFactor * (c.drawn?.scale ?? 1);
+  // a Looming spirit's eyes (keywordsBack) sit above its top, with a glow of 12 units
+  const eyes = dread && def.type === 'spirit' ? c.cy - c.size * 0.72 - 12 : c.top;
+  return {
+    svg: s,
+    portrait: portraitCrop(c),
+    subject: {
+      size: c.size,
+      top: c.top,
+      ground,
+      x: sx,
+      width,
+      focus: Math.max(0, Math.min(c.top, eyes) - 8),
+      drawn: !!c.drawn,
+      motif: !!c.motif,
+      sigil: !!c.sigil,
+      overflow: def.type === 'spirit' ? Math.max(0, HEAD_LINE - c.top) / height : 0,
+      heads:
+        c.drawn?.head && def.type === 'spirit'
+          ? c.drawn.head.map((h) => headBox(h, drawnScale(c.drawn!, c.size), sx, ground, c.lightX))
+          : c.drawn?.head && def.type === 'rite' && c.drawnGround !== undefined
+            ? c.drawn.head.map((h) => headBox(h, drawnScale(c.drawn!, c.size * c.shrink), sx, c.drawnGround!, c.lightX))
+            : undefined,
+    },
+  };
 }
 
 export function renderScene(scene: Scene, variant: ArtVariant): string {

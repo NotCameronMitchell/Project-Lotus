@@ -1,8 +1,9 @@
 /**
  * The player's hand: a row of small cards that overlaps (fans) to fit the screen (LR-02: 40% of
  * each card shows up to 8 cards, and beyond 8 the fan compresses down to strips; only a hand
- * too big for even that scrolls). Each covered card shows a strip with 14 px cost pips and a
- * 12 px name tab; the whole card shows its name tab on its plaque.
+ * too big for even that scrolls). Each covered card shows a strip with 15 px cost pips and its
+ * name at 12 px, in as many lines as the strip has room for (WP-20, `stripNameFit`); the whole
+ * card shows its name on its plaque, in two lines or a third (`plaqueNameFit`).
  *
  * Tap selects a card (the lifted preview with Play, FC-19), long-press shows details, pressing
  * a card and moving it up picks it up to drag it onto the battlefield (drag.ts), and sliding
@@ -11,19 +12,23 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { memo } from 'preact/compat';
+import { Fragment } from 'preact';
 import type { ComponentChildren, JSX } from 'preact';
 import { cardTypeLine } from '../../data';
 import { getCardDef } from '../../engine';
 import type { CardInstance } from '../../engine';
 import { CardFace } from '../components/CardFace';
 import { CostPips } from '../components/CostPips';
+import { Glyph, Icon } from '../components/icons';
 import { BudIcon } from './BudChip';
 import { REASON_GLYPH, REASON_LABEL } from './copy';
 import { useNoScrollWhileDragging } from './drag';
 import type { HandPeek } from './drag';
-import { PEEK_SCALE, WIDE_STRIP, handFan, peekLeft } from './handFan';
+import { PEEK_SCALE, handFan, peekLeft } from './handFan';
 import { useElementSize } from './hooks';
 import type { HandLook } from './logic';
+import { plaqueNameFit, stripNameFit } from './tileName';
+import type { PlaqueNameFit } from './tileName';
 
 export interface HandProps {
   cards: CardInstance[];
@@ -107,8 +112,6 @@ export function Hand({ cards, cardWidth, selected, looks, dimOthers, onSelect, d
   const n = cards.length;
   const fan = handFan(n, cardWidth, size.width);
   const fanned = fan.overlapped && !fan.scrolls;
-  /** A strip wide enough for the name to run the card's height with the pips beside it. */
-  const wide = fan.step >= WIDE_STRIP;
 
   return (
     <div class={`hand ${dragUid ? 'is-dragging' : ''} ${dealing ? 'is-dealing' : ''} ${preview ? 'has-preview' : ''} ${peek ? 'is-peeking' : ''}`} ref={ref} data-testid="hand">
@@ -135,8 +138,7 @@ export function Hand({ cards, cardWidth, selected, looks, dimOthers, onSelect, d
               cardWidth={cardWidth}
               // LR-02: a covered card shows its strip (pips and a name tab); the last one shows whole.
               strip={fan.overlapped && i < n - 1 && !isSel}
-              stripW={Math.max(19, Math.round(fan.step) - 5)}
-              wide={wide}
+              stripW={Math.max(19, Math.round(fan.step) - 4)}
               selected={isSel}
               canPlay={!!look?.glow}
               reason={look && !look.glow ? look.reason : null}
@@ -166,7 +168,6 @@ interface HandSlotProps {
   strip: boolean;
   /** The strip tab's width (px). */
   stripW: number;
-  wide: boolean;
   selected: boolean;
   canPlay: boolean;
   reason: HandLook['reason'] | null;
@@ -179,12 +180,47 @@ interface HandSlotProps {
 }
 
 /**
+ * A name set in lines by tileName.ts: broken between words or at a compound's join (its hyphen
+ * drawn by CSS), never mid-word; a name too long even so ends in a clean ellipsis. Each line is
+ * its own nowrap box, as on a spirit tile.
+ */
+function NameLines({ fit }: { fit: PlaqueNameFit }) {
+  return (
+    <span class={`hand-name ${fit.cut ? 'is-cut' : ''}`} data-testid="hand-name" data-lines={fit.lines.length} data-cut={fit.cut ? 'true' : undefined}>
+      {fit.lines.map((line, i) => (
+        <Fragment key={i}>
+          {i > 0 && !fit.hy[i - 1] && !fit.lines[i - 1].endsWith('-') ? ' ' : null}
+          <span
+            class={`hand-name-line ${fit.squeeze[i] < 1 ? 'is-sq' : ''} ${fit.hy[i] ? 'is-hy' : ''}`}
+            style={fit.squeeze[i] < 1 ? ({ '--sq': fit.squeeze[i] } as JSX.CSSProperties) : undefined}
+          >
+            {line}
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** The cost pips a strip shows (CostPips: the generic pip, or a 0 on a free non-shrine card, then each element's). */
+function stripPips(cost: { generic: number; pips: readonly unknown[] }, showZero: boolean): number {
+  const total = cost.generic + cost.pips.length;
+  if (total === 0) return showZero ? 1 : 0;
+  return (cost.generic > 0 ? 1 : 0) + cost.pips.length;
+}
+
+/**
  * One hand card. PF-01: memoized on plain props, so a state change re-renders only the cards it
  * touches; and no custom property that changes with the fan sits on it or on the row (an
  * inherited one restyles the whole card under it on every draw and play: tens of ms at 4×).
  */
 const HandSlot = memo(function HandSlot(p: HandSlotProps) {
   const def = getCardDef(p.defId);
+  // WP-20: the name in as many lines as the strip or plaque has room for (worked out, not measured).
+  const strip = p.strip
+    ? stripNameFit(def.name, { cardW: p.cardWidth, stripW: p.stripW, pips: stripPips(def.cost, def.type !== 'shrine'), glyph: p.windsown, reason: !!p.reason })
+    : null;
+  const plaque = p.strip ? null : plaqueNameFit(def.name, p.cardWidth);
   const style = {
     marginLeft: p.first ? 0 : `${p.overlap}px`,
     zIndex: p.z,
@@ -192,7 +228,7 @@ const HandSlot = memo(function HandSlot(p: HandSlotProps) {
   } as JSX.CSSProperties;
   return (
     <div
-      class={`hand-slot ${p.strip ? 'is-strip' : ''} ${p.selected ? 'is-selected' : ''} ${p.canPlay ? 'is-playable' : ''} ${p.reason ? 'is-reason-dim' : ''} ${p.dragSource ? 'is-drag-source' : ''} ${p.peeked ? 'is-peeked' : ''}`}
+      class={`hand-slot ${p.strip ? 'is-strip' : ''} ${plaque && plaque.lines.length > 2 ? 'is-plaque3' : plaque && plaque.lines.length === 2 ? 'is-plaque2' : ''} ${p.selected ? 'is-selected' : ''} ${p.canPlay ? 'is-playable' : ''} ${p.reason ? 'is-reason-dim' : ''} ${p.dragSource ? 'is-drag-source' : ''} ${p.peeked ? 'is-peeked' : ''}`}
       data-testid="hand-card"
       data-uid={p.uid}
       data-playable={p.canPlay ? 'true' : 'false'}
@@ -203,28 +239,28 @@ const HandSlot = memo(function HandSlot(p: HandSlotProps) {
     >
       <CardFace card={def} size="sm" width={p.cardWidth} selected={p.selected} glow={p.canPlay && !p.selected} class={p.muted ? 'is-muted' : ''} onClick={() => p.onSelect(p.uid)} />
       {p.strip ? (
-        <span class={`hand-tab is-strip ${p.wide ? 'is-wide' : ''} ${p.reason ? 'has-reason' : ''}`} style={{ width: `${p.stripW}px` }} data-testid="hand-tab" aria-hidden="true">
+        <span class={`hand-tab is-strip ${strip?.side ? 'is-side' : 'is-top'} ${p.reason ? 'has-reason' : ''}`} style={{ width: `${p.stripW}px` }} data-testid="hand-tab" aria-hidden="true">
           <CostPips cost={def.cost} size="sm" showZero={def.type !== 'shrine'} class="hand-tab-pips" />
-          {p.windsown && <span class="hand-tab-glyph">🌬️</span>}
-          <span class="hand-name" data-testid="hand-name">
-            {def.name}
-          </span>
+          {p.windsown && (
+            <span class="hand-tab-glyph">
+              <Icon name="windsown" class="tint" />
+            </span>
+          )}
+          {strip && strip.lines.length > 0 && <NameLines fit={strip} />}
         </span>
       ) : (
         <span class="hand-tab is-plaque" data-testid="hand-tab" aria-hidden="true">
-          <span class="hand-name" data-testid="hand-name">
-            {def.name}
-          </span>
+          {plaque && <NameLines fit={plaque} />}
         </span>
       )}
       {p.windsown && !p.strip && (
         <span class="hand-windsown" aria-hidden="true" title="Windsown">
-          🌬️
+          <Icon name="windsown" class="tint" />
         </span>
       )}
       {p.reason && (
         <span class={`hand-reason reason-${p.reason}`} title={REASON_LABEL[p.reason]} aria-label={REASON_LABEL[p.reason]} data-testid="hand-reason">
-          {p.reason === 'budFull' ? <BudIcon size={12} /> : REASON_GLYPH[p.reason]}
+          {p.reason === 'budFull' ? <BudIcon size={12} /> : <Glyph g={REASON_GLYPH[p.reason]} />}
         </span>
       )}
     </div>

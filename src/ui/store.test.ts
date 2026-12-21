@@ -124,6 +124,18 @@ describe('Sound on and off (5.10)', () => {
   });
 });
 
+describe('Almanac notes seen (5.11)', () => {
+  it('markNotesSeen saves new ids once, in order, and leaves the meta alone for repeats', () => {
+    store.actions.markNotesSeen(['bud', 'nip', 'bud']);
+    const saved = JSON.parse(ls.getItem(R.META_KEY)!);
+    expect(saved.seenNotes).toEqual(expect.arrayContaining(['bud', 'nip']));
+    expect(saved.seenNotes.filter((id: string) => id === 'bud')).toHaveLength(1);
+    const meta = store.getState().meta;
+    store.actions.markNotesSeen(['nip']);
+    expect(store.getState().meta).toBe(meta);
+  });
+});
+
 describe("the result card's tally across a reload (AF-09, P5-PROD-04)", () => {
   it('is kept with the duel state it was tallied up to, and a state that matches nothing is partial', async () => {
     const { whoMustAct } = await import('../engine');

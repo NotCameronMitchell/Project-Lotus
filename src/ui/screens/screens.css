@@ -319,31 +319,14 @@
   }
 }
 
-/* A face-down card (the Harvest deal). */
-.card.card-back {
+/* A face-down card (the Harvest deal): CardBack's lacquer back at the offer's width. */
+.offer-slot .card.card-back {
   --cw: 104px;
   width: var(--cw);
   height: calc(var(--cw) * 1.4);
-  border-radius: calc(var(--cw) * 0.07);
-  background:
-    radial-gradient(circle at 50% 42%, rgba(246, 165, 214, 0.35), transparent 55%),
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.05) 0 6px, transparent 6px 12px),
-    linear-gradient(160deg, var(--plum), var(--indigo));
   box-shadow:
     inset 0 0 0 2px rgba(246, 213, 142, 0.55),
     0 4px 14px rgba(0, 0, 0, 0.5);
-}
-
-.card.card-back .card-inner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-}
-
-.card-back-mark {
-  font-size: calc(var(--cw) * 0.34);
-  filter: drop-shadow(0 0 8px rgba(246, 165, 214, 0.7));
 }
 
 /* The large preview of the selected card (LR-12): at least 150 px wide, above Take. */
@@ -1335,8 +1318,143 @@ button.path-node-btn:active {
 }
 
 .foe-passives,
-.foe-taunt {
+.foe-taunt,
+.versus {
   grid-column: 1 / -1;
+}
+
+/* LR-21: the versus row, foe against your lotus. */
+.versus {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+}
+
+.versus-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 8px 9px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--panel-border);
+}
+
+.versus-side.is-you {
+  background: linear-gradient(180deg, rgba(246, 165, 214, 0.1), rgba(255, 255, 255, 0.03));
+  border-color: rgba(246, 165, 214, 0.28);
+}
+
+.versus-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.versus-glyph {
+  flex: 0 0 auto;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.versus-side.is-you .versus-glyph {
+  color: var(--accent);
+}
+
+.versus-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.versus-life {
+  font-family: var(--font-num);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #ffc2cc;
+  white-space: nowrap;
+}
+
+.versus-life .icon {
+  width: 0.72em;
+  height: 0.72em;
+  vertical-align: -0.02em;
+}
+
+.versus-note {
+  white-space: nowrap;
+}
+
+.versus-vs {
+  align-self: center;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--text-faint);
+}
+
+.turn-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  padding: 2px 9px 2px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.turn-token.is-first {
+  color: #ffe2a0;
+  background: rgba(246, 213, 142, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(246, 213, 142, 0.4);
+}
+
+.turn-token.is-second {
+  color: #c8c2ef;
+  background: rgba(150, 140, 220, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(150, 140, 220, 0.3);
+}
+
+.turn-token .icon {
+  font-size: 15px;
+}
+
+/* FC-23: milestones this run can still reach. */
+.milestone-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.milestone-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 12px 4px 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gold);
+  background: rgba(246, 213, 142, 0.08);
+  border: 1px solid rgba(246, 213, 142, 0.3);
+}
+
+.milestone-chip.is-near {
+  background: rgba(246, 213, 142, 0.16);
+  border-color: rgba(246, 213, 142, 0.55);
 }
 
 .foe-passives {
@@ -1443,6 +1561,9 @@ button.status-cell:active {
   font-weight: 700;
   line-height: 1.1;
   letter-spacing: 0.02em;
+  /* Room for descenders under the gradient (background-clip: text), layout unchanged (P8-ART-02). */
+  padding-block: 0.15em;
+  margin-block: -0.15em;
   background: linear-gradient(180deg, #fffbe9 15%, var(--gold) 60%, #e7a95b);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1622,6 +1743,120 @@ button.status-cell:active {
   filter: saturate(0.7) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.5));
 }
 
+/* AF-15, a lost run: the petals scatter from the wilted flower, once. */
+.runend-wilt {
+  position: relative;
+}
+
+.runend-scatter {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.runend-scatter-petal {
+  position: absolute;
+  left: -10px;
+  top: -6px;
+  display: block;
+  width: 20px;
+  height: 12px;
+  opacity: 0;
+  animation: petal-scatter calc(1500ms * var(--anim)) cubic-bezier(0.2, 0.7, 0.4, 1) both;
+  animation-delay: calc((180ms + var(--i) * 35ms) * var(--anim));
+}
+
+.runend-scatter-petal svg {
+  display: block;
+}
+
+@keyframes petal-scatter {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(0.6);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  60% {
+    transform: translate(var(--dx), var(--dy)) rotate(var(--r)) scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    /* They settle downward as they fade. */
+    transform: translate(calc(var(--dx) * 1.15), calc(var(--dy) + 70px)) rotate(calc(var(--r) * 1.6)) scale(0.9);
+    opacity: 0;
+  }
+}
+
+/* AF-15, a won run: the gauntlet's nodes light one after another. */
+.path-mini.is-lighting .path-mini-node.is-done {
+  animation: node-light calc(420ms * var(--anim)) cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  animation-delay: calc((350ms + var(--i) * 110ms) * var(--anim));
+}
+
+@keyframes node-light {
+  0% {
+    background: #1d1538;
+    border-color: var(--panel-border-strong);
+    color: transparent;
+    transform: scale(0.8);
+  }
+  60% {
+    box-shadow: 0 0 14px rgba(126, 225, 154, 0.9);
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* AF-15: the keepsake of the final card. */
+.runend-keepsake {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px 10px 10px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(246, 213, 142, 0.35);
+  background: radial-gradient(90% 120% at 0% 50%, rgba(246, 213, 142, 0.14), transparent 70%), var(--panel);
+  animation: card-pop calc(420ms * var(--anim)) ease-out calc(500ms * var(--anim)) both;
+}
+
+.runend-keepsake-card {
+  flex: 0 0 auto;
+  transform: rotate(-4deg);
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+}
+
+.runend-keepsake-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.runend-keepsake-kicker {
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.runend-keepsake-name {
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+:root.calm-motion .runend-scatter {
+  display: none;
+}
+
 .runend-kicker {
   font-weight: 800;
   letter-spacing: 0.16em;
@@ -1634,6 +1869,9 @@ button.status-cell:active {
   font-size: 31px;
   font-weight: 700;
   line-height: 1.12;
+  /* Room for descenders under the gradient (background-clip: text), layout unchanged (P8-ART-02). */
+  padding-block: 0.15em;
+  margin-block: -0.15em;
   background: linear-gradient(180deg, #fff6fd 10%, #f6c3e6 55%, #b48cff 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1719,6 +1957,35 @@ button.status-cell:active {
 .unlock-reward {
   display: block;
   margin-top: 2px;
+}
+
+/* FC-23: a locked milestone's progress. */
+.unlock-progress {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 4px;
+  margin-top: 6px;
+  max-width: 220px;
+}
+
+.unlock-progress-bar {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.unlock-progress-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f6d58e, var(--accent));
+}
+
+.unlock-progress-text {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold);
 }
 
 .unlock-glyph-faint {
@@ -1889,6 +2156,78 @@ button.status-cell:active {
 .tree-name {
   font-weight: 800;
   font-size: 16px;
+}
+
+/* AF-16: petals stream from the balance to the branch, then the blossom opens. */
+.grow-petals {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.grow-petal {
+  position: absolute;
+  display: block;
+  width: 18px;
+  height: 11px;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 0 4px rgba(246, 165, 214, 0.7));
+}
+
+.grow-petal svg {
+  display: block;
+}
+
+.tree-glyph {
+  position: relative;
+}
+
+.tree-node.is-blooming .tree-glyph {
+  animation: tree-bloom calc(620ms * var(--anim)) cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+
+@keyframes tree-bloom {
+  0% {
+    transform: scale(0.55) rotate(-25deg);
+  }
+  55% {
+    transform: scale(1.22) rotate(6deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+/* A ring of light opens around the blossom. */
+.tree-bloom {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 208, 234, 0.85);
+  box-shadow: 0 0 18px rgba(246, 165, 214, 0.7);
+  pointer-events: none;
+  animation: tree-bloom-ring calc(700ms * var(--anim)) ease-out both;
+}
+
+@keyframes tree-bloom-ring {
+  from {
+    transform: scale(0.6);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+:root.calm-motion .tree-node.is-blooming .tree-glyph {
+  animation: fade-in calc(150ms) ease-out both;
+}
+
+:root.calm-motion .tree-bloom {
+  display: none;
 }
 
 .level-pips {
@@ -2183,39 +2522,109 @@ button.status-cell:active {
   background: linear-gradient(160deg, #3a335a, #1b1630);
 }
 
-.codex-slot.is-locked .card-inner {
-  filter: grayscale(1) brightness(0.3) contrast(1.2);
+/* LR-20: a locked card is a silhouette. The art goes dark and flat, under a glow of the
+   card's element; the name stays readable; the cost, icons and rules are hidden, and the
+   lock shows the element and the unlock condition. */
+/* The scene in hard grey, multiplied over the art box's element fill: the sky takes the
+   element's colour and the subject stands dark against it. */
+.codex-slot.is-locked .card-art-img {
+  filter: grayscale(1) contrast(2.6) brightness(0.62);
+  mix-blend-mode: multiply;
 }
 
+.codex-slot.is-locked .art-foil {
+  display: none;
+}
+
+.codex-slot.is-locked .card-cost,
+.codex-slot.is-locked .card-kw-icons,
+.codex-slot.is-locked .card-gem,
+.codex-slot.is-locked .card-timing,
+.codex-slot.is-locked .card-summary,
+.codex-slot.is-locked .card-text,
+.codex-slot.is-locked .card-pt,
+.codex-slot.is-locked .card-crest {
+  visibility: hidden;
+}
+
+.codex-slot.is-locked .card-name {
+  color: var(--text-dim);
+}
+
+/* The lock plaque over the rules: a lock, the element and the unlock condition. */
 .codex-lock {
   position: absolute;
-  inset: 0;
+  left: 6%;
+  right: 6%;
+  bottom: 4%;
   z-index: 2;
+  min-height: 32%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px;
+  gap: 4px;
+  padding: 6px 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border-strong);
+  background: rgba(12, 8, 26, 0.9);
   text-align: center;
   pointer-events: none;
 }
 
-.codex-lock-icon {
-  font-size: 26px;
-  line-height: 1;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+.codex-lock-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
-.codex-lock-name {
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--panel-border-strong);
-  background: rgba(10, 6, 22, 0.8);
+.codex-lock-icon {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text-dim);
+}
+
+.codex-lock-cond {
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.25;
-  color: var(--text);
+  color: var(--gold);
+}
+
+/* P9 fix: on a compact face (the 3-column Herbarium on a phone) the art window is small, so
+   the plaque sits low, over the summary band, with one short line: at most a quarter of the
+   card, and most of the silhouette stays in view. */
+.codex-lock.is-compact {
+  left: 3cqw;
+  right: 3cqw;
+  bottom: 3cqw;
+  min-height: 0;
+  max-height: 25%;
+  gap: 1px;
+  padding: 3px 3px 4px;
+  border-radius: 1.6cqw;
+  overflow: hidden;
+}
+
+.codex-lock.is-compact .codex-lock-icon {
+  font-size: 13px;
+}
+
+.codex-lock.is-compact .el-badge-sm {
+  width: 16px;
+  height: 16px;
+}
+
+.codex-lock.is-compact .el-badge-sm .el-badge-glyph {
+  font-size: 11px;
+}
+
+.codex-lock.is-compact .codex-lock-cond {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .lock-note {
@@ -2645,7 +3054,8 @@ button.status-cell:active {
 
 .harvest-gift-glyphs {
   flex: none;
-  letter-spacing: 1px;
+  display: inline-flex;
+  gap: 2px;
 }
 
 .harvest-gift-more {
@@ -2949,4 +3359,29 @@ button.status-cell:active {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 10px rgba(246, 213, 142, 0.6);
   pointer-events: none;
   animation: card-pop calc(260ms * var(--anim)) ease-out both;
+}
+
+/* ---------- deck overlay: swipe down to close (FC-25) ---------- */
+.deck-drag {
+  position: relative;
+  flex: none;
+  touch-action: none;
+}
+
+.deck-grip {
+  position: absolute;
+  top: calc(var(--safe-top) + 6px);
+  left: 50%;
+  z-index: 11;
+  width: 40px;
+  height: 4px;
+  margin-left: -20px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+  pointer-events: none;
+}
+
+/* LR-21: the run end names each relic; a chip opens its text, so it keeps a 44 px target. */
+.run-end-relics .relic-chip {
+  min-height: 44px;
 }

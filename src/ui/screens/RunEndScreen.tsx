@@ -3,15 +3,42 @@ import { useEffect } from 'preact/hooks';
 import { deckElements, fullDeck, petalMultiplier } from '../../run';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
+import { CardFace } from '../components/CardFace';
+import { Glyph, Icon } from '../components/icons';
 import { ElementBadge } from '../components/ElementBadge';
 import { LotusEmblem } from '../components/LotusEmblem';
 import { RelicChip } from '../components/RelicChip';
 import { GauntletMini, lookupOpponent } from './parts/GauntletPath';
-import { plural, unlockDef } from './parts/deckInfo';
+import { defOf, plural, unlockDef } from './parts/deckInfo';
 import { canGrowAfterBanking } from './parts/growth';
+import { KEEPSAKE_LABEL, keepsakeFor, loadKeepsake } from './parts/keepsake';
 import { metaMomentOnce } from './parts/moments';
 import { useHideUnlockToast } from './parts/useHarvest';
 import './screens.css';
+
+/** The petals that scatter on a lost run (AF-15): a fixed spray, each petal its own path. */
+const SCATTER = [
+  [-118, -64, -160], [-84, -112, 120], [-40, -126, -60], [12, -118, 200], [66, -104, -140], [112, -70, 90],
+  [-132, 6, 240], [-70, 40, -90], [-16, 58, 150], [44, 46, -210], [96, 18, 60], [138, -14, -120],
+] as const;
+
+function PetalScatter() {
+  return (
+    <span class="runend-scatter" aria-hidden="true" data-testid="petal-scatter">
+      {SCATTER.map(([dx, dy, r], i) => (
+        <span
+          key={i}
+          class="runend-scatter-petal"
+          style={{ '--dx': `${dx}px`, '--dy': `${dy}px`, '--r': `${r}deg`, '--i': i } as JSX.CSSProperties}
+        >
+          <svg viewBox="0 0 20 12" width="20" height="12">
+            <path d="M1 6C4 1.5 11 0.5 19 6C11 11.5 4 10.5 1 6Z" fill={i % 3 === 0 ? '#e9a1cf' : i % 3 === 1 ? '#c98fd8' : '#f6c3e6'} />
+          </svg>
+        </span>
+      ))}
+    </span>
+  );
+}
 
 /** End of a run (stage victory/defeat): result, progress, petals, unlocks, Return home. */
 export function RunEndScreen() {
@@ -38,13 +65,23 @@ export function RunEndScreen() {
   const bonusPct = Math.round((petalMultiplier(run.difficulty) - 1) * 100);
   const top = deckElements(run).slice(0, 2);
   const unlocks = run.newUnlocks.map((id) => ({ id, def: unlockDef(id) }));
+  // AF-15: a keepsake of the final card.
+  const keepsake = keepsakeFor(run, loadKeepsake());
+  const keepDef = keepsake ? defOf(keepsake.defId) : undefined;
 
   return (
     <div class={`screen screen-fixed runend-screen ${won ? 'is-won' : 'is-lost'}`} data-testid="run-end">
       <div class="screen-body stack runend-body">
         <header class="runend-hero">
           <div class="runend-emblem anim-card-pop" aria-hidden="true">
-            {won ? <LotusEmblem size={150} /> : <span class="runend-wilt">🥀</span>}
+            {won ? (
+              <LotusEmblem size={150} opening />
+            ) : (
+              <span class="runend-wilt">
+                <Icon name="fallen" class="tint" />
+                <PetalScatter />
+              </span>
+            )}
           </div>
           <div class="runend-kicker tiny">{won ? 'Run complete' : 'Run over'}</div>
           <h1 class="runend-title">{won ? 'The garden is yours' : 'The petals scatter'}</h1>
@@ -57,7 +94,20 @@ export function RunEndScreen() {
           </p>
         </header>
 
-        <GauntletMini gauntlet={run.gauntlet} position={run.position} fell={!won} />
+        <GauntletMini gauntlet={run.gauntlet} position={run.position} fell={!won} lightUp />
+
+        {keepsake && keepDef && (
+          <section class="runend-keepsake" aria-label={KEEPSAKE_LABEL} data-testid="run-end-keepsake" data-card-id={keepsake.defId}>
+            <div class="runend-keepsake-card">
+              <CardFace card={keepDef} size="sm" />
+            </div>
+            <div class="runend-keepsake-text">
+              <span class="runend-keepsake-kicker tiny" data-testid="run-end-keepsake-kicker">{KEEPSAKE_LABEL}</span>
+              <span class="runend-keepsake-name">{keepDef.name}</span>
+              <span class="tiny muted">{keepsake.from === 'best' ? 'Your best play in the final duel' : 'The last card you took'}</span>
+            </div>
+          </section>
+        )}
 
         <section class="runend-stats" aria-label="Run results">
           <div class="runend-stat">
@@ -68,7 +118,7 @@ export function RunEndScreen() {
             <span class="tiny faint">duels won</span>
           </div>
           <div class="runend-stat is-petals" data-testid="run-end-petals">
-            <span class="runend-stat-val gold">+{run.petalsEarned} 🪷</span>
+            <span class="runend-stat-val gold">+{run.petalsEarned} <Icon name="lotus" class="tint" /></span>
             <span class="tiny faint">petals earned</span>
           </div>
           <div class="runend-stat">
@@ -81,7 +131,7 @@ export function RunEndScreen() {
           {run.difficulty > 0
             ? `Includes the Thorn ${run.difficulty} bonus (+${bonusPct}% petals). `
             : 'Raise the Thorn level for +20% petals per level. '}
-          Petals are banked when you return home ({banked} → {banked + run.petalsEarned} 🪷).
+          Petals are banked when you return home ({banked} → {banked + run.petalsEarned} <Icon name="lotus" class="tint" />).
         </p>
 
         {(top.length > 0 || run.relics.length > 0) && (
@@ -95,10 +145,10 @@ export function RunEndScreen() {
               </div>
             )}
             {run.relics.length > 0 && (
-              <div class="row wrap gap-xs">
+              <div class="row wrap gap-xs run-end-relics">
                 <span class="tiny faint">Relics</span>
                 {run.relics.map((r) => (
-                  <RelicChip key={r} relic={r} compact />
+                  <RelicChip key={r} relic={r} />
                 ))}
               </div>
             )}
@@ -116,7 +166,7 @@ export function RunEndScreen() {
                 data-testid="run-end-unlock"
               >
                 <span class="unlock-glyph" aria-hidden="true">
-                  {u.def?.glyph ?? '🔓'}
+                  {u.def?.glyph ? <Glyph g={u.def.glyph} class="tint" /> : <Icon name="unlock" />}
                 </span>
                 <span class="grow">
                   <span class="unlock-name">{u.def?.name ?? u.id}</span>
@@ -145,7 +195,7 @@ export function RunEndScreen() {
           <Button
             variant="secondary"
             block
-            icon="🌳"
+            icon={<Icon name="lotusTree" />}
             sub={`${canGrow} can grow`}
             onClick={() => {
               actions.finishRun();

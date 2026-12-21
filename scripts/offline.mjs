@@ -12,7 +12,8 @@
  *    is a first visit offline: `/`, `index.html`, `?sfx` and `?gallery`, then
  *    every screen (Home, Settings, Lotus Tree, Herbarium, Sowing, the deck,
  *    the ladder, a duel, the Harvest and the run's end). Every JS file in the
- *    manifest imports offline and the AI worker starts offline.
+ *    manifest imports offline (the art-subjects chunk among them) and the AI
+ *    worker starts offline; the display face (the woff2) loads offline.
  *    Then, with no worker, a missing Herbarium or duel-board chunk online shows
  *    a failure panel with Back to home below the update toast (P6-PROD-02).
  * 4. Serves B on the same address and asks the page for an update check: the
@@ -87,6 +88,15 @@ function sourceStartsWorker() {
       d.isDirectory() ? walk(path.join(dir, d.name)) : /\.(ts|tsx)$/.test(d.name) && !/\.test\./.test(d.name) ? [path.join(dir, d.name)] : [],
     );
   return walk(path.join(ROOT, 'src')).some((f) => /new Worker\(/.test(readFileSync(f, 'utf8')));
+}
+
+/** Whether any source file (TS, TSX or CSS, tests left out) matches `re`. */
+function sourceHas(re) {
+  const walk = (dir) =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+      d.isDirectory() ? walk(path.join(dir, d.name)) : /\.(ts|tsx|css)$/.test(d.name) && !/\.test\./.test(d.name) ? [path.join(dir, d.name)] : [],
+    );
+  return walk(path.join(ROOT, 'src')).some((f) => re.test(readFileSync(f, 'utf8')));
 }
 
 class OfflineCheck {
@@ -276,6 +286,25 @@ class OfflineCheck {
       return bad;
     }, css);
     if (cssBad.length) fail(`offline stylesheets missing: ${cssBad.join(', ')}`);
+
+    // Drop 2 (8.1 step 8): WP-11's lazy art chunk and WP-17's display face load offline.
+    // The chunk was imported above with every other JS file; here it must be in the manifest.
+    const artChunk = js.find((f) => /\/art-subjects-[^/]*\.js$/.test(f));
+    if (!artChunk && sourceHas(/import\(\s*['"]\.\/art-subjects['"]\s*\)/)) fail('the source loads ./art-subjects lazily but the build manifest lists no art-subjects chunk');
+    if (artChunk) log(`  offline: the art chunk ${artChunk} imports ✓`);
+    const fontFile = files.find((f) => f.endsWith('.woff2'));
+    if (fontFile) {
+      const font = await page.evaluate(async () => {
+        try {
+          const faces = await document.fonts.load('700 20px "Lotus Display"', 'Lotus');
+          return { faces: faces.length, loaded: faces.every((f) => f.status === 'loaded'), check: document.fonts.check('700 20px "Lotus Display"', 'Lotus') };
+        } catch (err) {
+          return { error: String(err && err.message) };
+        }
+      });
+      if (font.error || !font.faces || !font.loaded || !font.check) fail(`offline: the display face (${fontFile}) did not load: ${JSON.stringify(font)}`);
+      log(`  offline: the display face ${fontFile} loads ✓`);
+    } else if (sourceHas(/\.woff2['"]\)/)) fail('the source declares a woff2 face but the build manifest lists no .woff2 file');
 
     // The AI worker (WP-15, PF-01) starts offline.
     for (const w of workers) {

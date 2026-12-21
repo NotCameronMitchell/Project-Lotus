@@ -7,6 +7,8 @@ import { ElementBadge } from '../../components/ElementBadge';
 import { showCardDetail } from '../../components/CardDetailSheet';
 import { basicShrines, draftedShrines, groupDeck, pipCounts, plural, shrineRuleText, zeroByElement } from './deckInfo';
 import { Segmented } from './Segmented';
+import { Icon } from '../../components/icons';
+import { openAlmanac } from '../../almanac/nav';
 
 /** Stacked share bar (one segment per element, proportional to `values`). */
 function ShareBar({ values, label }: { values: Record<Element, number>; label: string }) {
@@ -183,6 +185,10 @@ export function AttunementPanel({ run, locked }: AttunementPanelProps) {
       <p class="tiny faint" data-testid="attune-rule">
         {shrineRuleText()}
       </p>
+      {/* LR-19: pips are explained once, in the Almanac. */}
+      <Button variant="ghost" size="sm" icon={<Icon name="almanac" />} onClick={() => openAlmanac({ section: 'cards', entry: 'pips' })} data-testid="attune-pips">
+        About pips
+      </Button>
     </section>
   );
 }

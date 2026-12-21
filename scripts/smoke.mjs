@@ -57,6 +57,8 @@
  * PF-01 (WP-15): a throttled perf trace (`SMOKE_SCENES=perf` alone): the same AI-vs-AI duel
  * with the AI in the worker and in-thread, then a run's first duel at 4× CPU throttle for 10
  * turns with no long task over 100 ms and the AI's decision times logged (scenes.mjs).
+ * P9-PROD-01: a boss duel's entry from the Ladder, full-speed animations, at 4×, three times at
+ * each scene viewport on fresh pages, with no long task over 100 ms (`SMOKE_SCENES=ladderEntry`).
  *
  * Layout: this runner; scripts/smoke/common.mjs (paths, server, page helpers),
  * run.mjs (the meta screens), duel.mjs (the duel bots), scenes.mjs (the scenes).
@@ -256,6 +258,37 @@ async function main() {
           timeout,
         ]);
         await context.close();
+      }
+      if (only.length === 0 || only.includes('perf') || only.includes('ladderEntry')) {
+        // P9-PROD-01: a boss duel's entry from the Ladder, full-speed animations, at 4× throttle,
+        // three times at each scene viewport, each on a fresh page: no long task over 100 ms.
+        const rate = Number(process.env.SMOKE_PERF_RATE ?? 4) || 4;
+        for (const viewport of viewports) {
+          const runs = [];
+          for (let i = 0; i < 3; i++) {
+            const context = await phoneContext(browser, viewport);
+            const page = await context.newPage();
+            page.setDefaultTimeout(30_000);
+            const scenes = new Scenes(page, sceneUrl, viewport);
+            scenes.tag = `entry-${viewport.join('x')}`;
+            scenes.shotPrefix = 'entry-';
+            const res = await Promise.race([
+              scenes.ladderEntryOnce(rate).catch(async (err) => {
+                await scenes.failureReport();
+                throw err;
+              }),
+              timeout,
+            ]);
+            scenes.checkErrors();
+            runs.push(res);
+            await context.close();
+          }
+          const fmt = (r) => `${r.foe} [${r.tasks.map((t) => `${t.ms}@${t.at}`).join(' ') || 'none'}]`;
+          const longest = Math.max(0, ...runs.flatMap((r) => r.tasks.map((t) => t.ms)));
+          log(`Ladder → boss duel at ${viewport.join('x')}, ${rate}×, full-speed animations (long tasks > 50 ms, ms@offset from Begin): ${runs.map(fmt).join('; ')}; longest ${longest} ms`);
+          const over = runs.flatMap((r) => r.tasks.filter((t) => t.ms > 100).map((t) => `${t.ms} ms at ${t.at} (${r.foe})`));
+          if (over.length) fail(`the Ladder → boss duel entry at ${viewport.join('x')} has long tasks over 100 ms at ${rate}× (P9-PROD-01): ${over.join('; ')}`);
+        }
       }
       if (only.length === 0 || only.includes('iosTicks')) {
         const viewport = [390, 844];

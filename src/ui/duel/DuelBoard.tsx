@@ -17,8 +17,10 @@ import { REASONS, budView, canAttack, getCardDef, getEnergy, getOpponentDef, get
 import type { Action, DuelState, OpponentDef, PlayerId, RunState, SpiritView, SpurOption, TargetRef } from '../../engine';
 import { actions, getDuelTally, getState, useStore } from '../store';
 import { buzz, buzzFor, haptics, useFeel } from '../feel';
-import { duelPetals } from '../../run';
+import type { CueHandle } from '../feel';
+import { deckElements, duelPetals } from '../../run';
 import { Button } from '../components/Button';
+import { Icon } from '../components/icons';
 import { showCardDetail, useCardDetailOpen } from '../components/CardDetailSheet';
 import { installRenderTasks } from '../components/renderTasks';
 import { useBackLayer } from '../backNav';
@@ -65,11 +67,14 @@ import { Ticker } from './Ticker';
 import { nextRecentPlays } from './recentPlays';
 import type { RecentPlay } from './recentPlays';
 import { useAnimSpeed, useDuelFx, useEnemyDriver, useViewport, wakeStats } from './hooks';
-import { duelCue } from './cues';
+import { duelCue, duelLoop } from './cues';
+import { boardPower, HEARTBEAT_GAIN, lifeAlarm } from './lowLife';
+import type { LifeAlarm } from './lowLife';
 import { useBoardMotion } from './motionDom';
 import { useAfterPaint } from './afterPaint';
 import { useIdleGlows } from './idle';
 import { bestPlay } from './tally';
+import { saveKeepsake } from '../screens/parts/keepsake';
 import {
   EMPTY_BLOCK_PLAN,
   EMPTY_SLEPT,
@@ -109,8 +114,10 @@ import type { SpotFx } from './fx';
 import { BudFxLayer, FxLayer, GameOverOverlay, OpeningOverlay, TurnBanners } from './Overlays';
 import type { DuelResult } from './Overlays';
 import { PhaseBar } from './PhaseBar';
+import { Playmat } from './PlaymatLayer';
 import type { PhaseBarProps, PhaseButton } from './PhaseBar';
 import { LogSheet, MenuSheet, OpponentSheet, PileSheet } from './Sheets';
+import { boardMark, noteRefusal, useOverlayUp } from '../almanac/overlay';
 import './duel.css';
 
 type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | 'bud' | null;
@@ -118,12 +125,21 @@ type Panel = 'log' | 'menu' | 'pile-player' | 'pile-enemy' | 'opponent' | 'bud' 
 /**
  * The duel's staged arrival (see `arrival` in DuelBoard), one step a frame: how many opening-hand
  * faces the first steps draw (all from the step after), then the step each part of the board
- * joins at. The last step has everything.
+ * joins at, then how many cards of your hand the next steps hold. The last step has everything.
+ * P9-PROD-01: a boss duel's entry at 4x throttle still reached 100 ms in the faces' steps (the
+ * paint of a drawn face's art), the bars' step, the fields' step and the hand's step. So the
+ * faces come one a step, the bars before the rows on the board, the enemy's field before yours,
+ * and the hand two cards a step. The opening hand covers the board meanwhile, so only its own
+ * faces are seen arriving.
  */
-const ARRIVAL_FACES = [2, 4];
-const ARRIVAL_BARS = 3;
-const ARRIVAL_FIELDS = 4;
-const ARRIVAL_DONE = 5;
+const ARRIVAL_FACES = [1, 2, 3, 4, 5, 6];
+const ARRIVAL_BARS = ARRIVAL_FACES.length + 1;
+const ARRIVAL_ROWS = ARRIVAL_BARS + 1;
+const ARRIVAL_FIELD_ENEMY = ARRIVAL_ROWS + 1;
+const ARRIVAL_FIELD_PLAYER = ARRIVAL_FIELD_ENEMY + 1;
+const ARRIVAL_HAND_AT = ARRIVAL_FIELD_PLAYER + 1;
+const ARRIVAL_HAND = [2, 4, 6];
+const ARRIVAL_DONE = ARRIVAL_HAND_AT + ARRIVAL_HAND.length;
 
 const FALLBACK_OPPONENT: OpponentDef = {
   id: 'unknown',
@@ -208,6 +224,33 @@ function opponentFor(run: RunState): OpponentDef {
   }
 }
 
+/**
+ * AF-14: the heartbeat. `lethal.loop` plays while the alarm is on, louder when lethal; a
+ * change of alarm restarts it (and buzzes where the device vibrates). A loop the audio
+ * engine dropped (sound off, no tap yet) is tried again on the next render.
+ */
+function useHeartbeat(alarm: LifeAlarm): void {
+  const beat = useRef<{ alarm: LifeAlarm; handle: CueHandle | null }>({ alarm: 'off', handle: null });
+  useEffect(() => {
+    const b = beat.current;
+    if (b.alarm === alarm && (alarm === 'off' || b.handle)) return;
+    const changed = b.alarm !== alarm;
+    b.handle?.stop();
+    b.handle = null;
+    b.alarm = alarm;
+    if (alarm === 'off') return;
+    if (changed && haptics.path() === 'vibrate') buzzFor('life.low');
+    b.handle = duelLoop('lethal.loop', { gain: HEARTBEAT_GAIN[alarm] }, changed);
+  });
+  useEffect(
+    () => () => {
+      beat.current.handle?.stop();
+      beat.current.handle = null;
+    },
+    [],
+  );
+}
+
 /** The duel screen's content: the board, or a way home when there is no duel. */
 export function DuelBoardScreen() {
   const run = useStore((s) => s.run);
@@ -234,6 +277,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const fast = settings.fastAnimations;
   const screen = useStore((s) => s.screen);
   const opponent = useMemo(() => opponentFor(run), [run.gauntlet, run.position]);
+  // AU-09: your mat shows your deck's two main elements.
+  const matPlayer = useMemo(() => deckElements(run).slice(0, 2), [run.deck]);
   const enemyName = opponent.name;
   const speed = useAnimSpeed(fast);
   const viewport = useViewport();
@@ -384,6 +429,14 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     return () => clearTimeout(t);
   }, [live.winner, gameOverAt]);
 
+  // AF-15: keep the duel's best play for the run end's keepsake.
+  useEffect(() => {
+    if (!live.winner) return;
+    const tally = getDuelTally(live);
+    const best = tally.partial ? null : bestPlay(tally);
+    if (best) saveKeepsake({ seed: run.seed, position: run.position, defId: best.defId });
+  }, [live.winner]);
+
   // FC-18: "While you slept" at your Dawn after an enemy turn you slept through.
   const lastLive = useRef(live);
   useEffect(() => {
@@ -413,22 +466,27 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   // PF-01 with AF-11 (the P6 gate): the ladder's view transition renders the duel's arrival in
   // one task, which at 4x throttle came to 200-250 ms with the whole board in it. A duel opens
   // under its opening hand, which covers the board, so the board joins in steps, a task and a
-  // frame apart (ARRIVAL_*): the opening hand's faces a few at a time, then the bars, then the
-  // fields, then the hand. The hand measures itself on mount, which lays it out in its render's
-  // task, so its paint is the next frame's alone. A duel shown past its opening hand (a reload)
-  // mounts everything at once.
+  // frame apart (ARRIVAL_*): the opening hand's faces one at a time, then the bars, the rows,
+  // the fields, and the hand two cards at a time. The hand measures itself on mount, which lays
+  // it out in its render's task, so its paint is the next frame's alone. A duel shown past its
+  // opening hand (a reload) mounts everything at once.
   const [arrival, setArrival] = useState(() => (opening ? 0 : ARRIVAL_DONE));
   useEffect(() => {
     if (arrival < ARRIVAL_DONE) setArrival(arrival + 1);
   }, [arrival]);
   const openingFaces = arrival < ARRIVAL_FACES.length ? ARRIVAL_FACES[arrival] : undefined;
   const barsIn = arrival >= ARRIVAL_BARS;
-  const fieldsIn = arrival >= ARRIVAL_FIELDS;
-  const handIn = arrival >= ARRIVAL_DONE;
+  const rowsIn = arrival >= ARRIVAL_ROWS;
+  const enemyFieldIn = arrival >= ARRIVAL_FIELD_ENEMY;
+  const playerFieldIn = arrival >= ARRIVAL_FIELD_PLAYER;
+  const handIn = arrival >= ARRIVAL_HAND_AT;
+  const handShown = arrival >= ARRIVAL_DONE ? hand : hand.slice(0, ARRIVAL_HAND[arrival - ARRIVAL_HAND_AT] ?? 0);
   const detailOpen = useCardDetailOpen();
+  // A one-time note or the Almanac sheet over the board (5.11): read like any other sheet.
+  const overlayUp = useOverlayUp();
   // The enemy waits while the player reads something (any sheet or menu is open),
-  // so nothing happens unseen behind it.
-  const anySheet = panel !== null || detailOpen || (inHand(selected) && !targetUid) || popover !== null;
+  // so nothing happens unseen behind it. The auto-end ring stops too (P10-ALM-01).
+  const anySheet = panel !== null || detailOpen || (inHand(selected) && !targetUid) || popover !== null || overlayUp;
   useEnemyDriver({
     duel: live,
     style: opponent.aiStyle,
@@ -804,8 +862,10 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const hotKey = dragView?.phase === 'drag' && dragView.hover.kind === 'target' ? dragView.hover.key : null;
   const dragDef = dragView ? getCardDef(dragView.defId) : null;
   const overBoard = dragView?.hover.kind === 'board';
+  // FC-21: a held shrine lights the shrine row, its landing place, not the field.
+  const shrineDrop = !!dragCheck?.ok && dragDef?.type === 'shrine';
   const fieldDrop =
-    dragCheck?.ok && dragDef
+    dragCheck?.ok && dragDef && !shrineDrop
       ? dragAim
         ? overBoard
           ? { label: dragCheck.autoTarget ? DROP_LABEL.rite : HINT.releaseThenTap, hot: true }
@@ -844,6 +904,10 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
 
   const enemyViews = useMemo(() => getSpiritViews(duel, 'enemy'), [duel]);
   const playerViews = useMemo(() => getSpiritViews(duel, me), [duel, me]);
+  // AF-14: low life (5 or less) cracks the heart, rims the board red and plays a heartbeat;
+  // stronger when lethal is on the board.
+  const alarm = lifeAlarm(duel.players.player.life, boardPower(enemyViews), lethal, !!live.winner);
+  useHeartbeat(alarm);
   const attackPower = liveAttackers.reduce((n, u) => n + (playerViews.find((v) => v.uid === u)?.power ?? 0), 0);
   const viewsBy = new Map([...enemyViews, ...playerViews].map((v) => [v.uid, v]));
 
@@ -996,6 +1060,11 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
     act({ type: 'endTurn', player: me });
   };
   const [autoEndStopped, setAutoEndStopped] = useState<string | null>(null);
+  // A note or the Almanac over the board counts as a tap: closing it doesn't start the ring
+  // again in the same step (FC-11, P10-PROD-01). The player ends the turn themselves.
+  useEffect(() => {
+    if (overlayUp) setAutoEndStopped(stepKey);
+  }, [overlayUp, stepKey]);
   const ringOn =
     settings.autoEnd &&
     !staged &&
@@ -1275,6 +1344,12 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   const selCheck = sel ? checkPlay(duel, sel) : null;
   // FC-19: the lifted preview (not while a card is held up to drag).
   const previewOpen = !!selDef && !!selCheck && !targetUid && !(dragView && dragView.phase !== 'land');
+  // A refused card's preview shows its reason inline and raises no toast: tell the note layer,
+  // so the Handsown note (5.11 item 3) fires on a tap too (P10-ALM-02).
+  const refusedReason = previewOpen && selCheck && !selCheck.ok ? (selCheck.reason ?? null) : null;
+  useEffect(() => {
+    if (refusedReason) noteRefusal(refusedReason);
+  }, [refusedReason, sel]);
   const energy = getEnergy(duel, me).total;
   const lifted =
     previewOpen && selDef && selCheck ? (
@@ -1299,6 +1374,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
   if (wheelNow > lastWheel.current) lastWheel.current = wheelNow;
   const ghostOk = dragView?.phase === 'land' ? true : !!(dragView && inHand(dragView.uid) && checkPlay(duel, dragView.uid).ok);
   const ghostReason = dragView && !ghostOk && inHand(dragView.uid) ? checkPlay(duel, dragView.uid).short : undefined;
+  // FC-21: the drop label rides above the held card, so the finger never hides it.
+  const ghostLabel = shrineDrop ? DROP_LABEL.shrine : fieldDrop?.label;
   const enemyTurn = live.active === 'enemy' && !live.winner && live.phase !== 'mulligan';
   const popSrc = popover ? spurSource(duel, popover.uid) : null;
   const popInfo = popover && popSrc ? spursOf(popSrc.def).find((x) => x.index === popover.option.index) : undefined;
@@ -1316,7 +1393,9 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       data-till-dawn={stops.tillDawn ? 'true' : undefined}
       data-testid="duel-screen"
       data-idle={idle ? 'true' : undefined}
+      data-alarm={alarm === 'off' ? undefined : alarm}
       data-settled={settled ? 'true' : undefined}
+      data-settled-for={settled && !staged ? boardMark(live) : undefined}
       ref={screenRef}
     >
       {/* Shown only in short landscape windows (CSS), where the board can't fit. */}
@@ -1350,14 +1429,16 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
             : null
         }
         glimpse={glimpse ? glimpseLifeText(glimpse.life.enemy) : undefined}
+        viewportWidth={viewport.width}
         rolls={fx.rolls}
         finish={fx.finish[0] ?? null}
       />
       )}
       <div class="board" ref={boardRef}>
-        {barsIn && <Ticker notices={fx.notices} onMore={() => setPanel('log')} />}
-        {barsIn && <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} />}
-        {fieldsIn && (
+        <Playmat boardRef={boardRef} enemy={opponent.elements} player={matPlayer} />
+        {rowsIn && <Ticker notices={fx.notices} onMore={() => setPanel('log')} />}
+        {rowsIn && <TalismanRow owner="enemy" talismans={duel.players.enemy.talismans} marks={fx.marks} onOpen={onTalismanOpen} vw={viewport.width} />}
+        {enemyFieldIn && (
         <Field
           owner="enemy"
           views={enemyViews}
@@ -1370,8 +1451,8 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           focus={blockMode ? combatAttackers : undefined}
         />
         )}
-        {barsIn && <BudFan rows={budRows} open={budTargets.size > 0} targets={budTargets} hot={hotKey} onTap={(id) => tryTarget({ kind: 'bud', id })} />}
-        {barsIn && (
+        {rowsIn && <BudFan rows={budRows} open={budTargets.size > 0} targets={budTargets} hot={hotKey} onTap={(id) => tryTarget({ kind: 'bud', id })} />}
+        {rowsIn && (
         <PhaseBar
           budChip={budChip}
           dayDot={duel.phase === 'mulligan' ? null : model.dayDot}
@@ -1382,7 +1463,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           banner={fx.banners.length ? fx.banners[fx.banners.length - 1] : null}
         />
         )}
-        {fieldsIn && (
+        {playerFieldIn && (
         <Field
           owner="player"
           views={playerViews}
@@ -1397,7 +1478,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           focus={attackMode ? liveAttackers : undefined}
         />
         )}
-        {barsIn && (
+        {rowsIn && (
         <TalismanRow
           owner="player"
           talismans={duel.players.player.talismans}
@@ -1406,6 +1487,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
           onGem={onGem}
           onOpen={onTalismanOpen}
           paying={paying}
+          vw={viewport.width}
         />
         )}
         <BlockLines boardRef={boardRef} pairs={pairs} attackerSide={duel.active === 'enemy' ? 'enemy' : 'player'} />
@@ -1413,7 +1495,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
         <TurnBanners fx={fx} />
       </div>
       {barsIn && (
-        <ShrineRow duel={duel} newShrines={newShrines} floats={fx.floats} drop={!!dragCheck?.ok && dragDef?.type === 'shrine'} paying={paying} vw={viewport.width} />
+        <ShrineRow duel={duel} newShrines={newShrines} floats={fx.floats} drop={shrineDrop ? (overBoard ? 'hot' : true) : false} paying={paying} vw={viewport.width} />
       )}
       {barsIn && (
       <PlayerBar
@@ -1437,7 +1519,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       <Hand
         key={`hand-${lastWheel.current}`}
         preview={lifted}
-        cards={hand}
+        cards={handShown}
         cardWidth={handW}
         selected={sel}
         looks={looks}
@@ -1453,9 +1535,10 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
       />
       )}
 
+      <div class="life-vignette" aria-hidden="true" data-testid="life-vignette" />
       <FxLayer fx={fx} held={heldSpot} onHold={setHeldSpot} />
       <div class="fx-fliers" ref={flyRef} aria-hidden="true" />
-      <DragLayer drag={drag} ok={ghostOk} reason={ghostReason} />
+      <DragLayer drag={drag} ok={ghostOk} reason={ghostReason} label={ghostLabel} hot={shrineDrop ? overBoard : !!fieldDrop?.hot} />
 
       {recap && !live.winner && (
         <button
@@ -1467,7 +1550,7 @@ function DuelBoard({ run, duel: live }: { run: RunState; duel: DuelState }) {
             setPanel('log');
           }}
         >
-          🌙 {recap}
+          <Icon name="tillDawn" class="tint" /> {recap}
         </button>
       )}
       {popover && popSrc && (

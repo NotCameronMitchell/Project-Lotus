@@ -32,7 +32,7 @@ describe('fitKey', () => {
 describe('stepFit', () => {
   it('steps while the text overflows, marks cut at the last level, then settles', () => {
     let s = fit.startFit('a|md|110|', true);
-    expect(s).toEqual({ key: 'a|md|110|', steps: 0, dots: false, cut: false, settled: false });
+    expect(s).toEqual({ key: 'a|md|110|', steps: 0, dots: false, bare: false, cut: false, settled: false, grow: 0, full: false });
     s = fit.stepFit(s, 2, laidOut(true), true);
     expect(s).toMatchObject({ steps: 1, cut: false, settled: false });
     // At the last level an overflow can't step: the box is cut (fades out), then it settles.
@@ -49,10 +49,84 @@ describe('stepFit', () => {
     expect(s).toMatchObject({ dots: true, settled: true });
   });
 
+  it('a timed type line that still overflows with dots drops its medallion, then settles (R2)', () => {
+    // The enemy's cast reveal at 360x640 (a 94 px face): "Handsown rite ●" plus the sun medallion
+    // was 6-7 px too wide for every rite, so each showed "Handsown ri…".
+    const timed = { laidOut: true, over: false, typeOver: true, typeIcon: true };
+    let s = fit.stepFit(fit.startFit('e|md|94|', true), 1, timed, true);
+    expect(s).toMatchObject({ dots: true, bare: false, settled: false });
+    s = fit.stepFit(s, 1, timed, true);
+    expect(s).toMatchObject({ dots: true, bare: true, settled: false });
+    // Without the medallion it fits: settled, and remembered for this card and width.
+    s = fit.stepFit(s, 1, laidOut(), true);
+    expect(s).toMatchObject({ dots: true, bare: true, settled: true });
+    expect(fit.startFit('e|md|94|', true)).toMatchObject({ dots: true, bare: true, settled: true });
+  });
+
+  it('keeps the medallion while dots are enough, and an untimed type line has none to drop', () => {
+    let s = fit.stepFit(fit.startFit('f|md|120|', true), 1, { laidOut: true, over: false, typeOver: true, typeIcon: true }, true);
+    s = fit.stepFit(s, 1, laidOut(), true);
+    expect(s).toMatchObject({ dots: true, bare: false, settled: true });
+    let u = fit.stepFit(fit.startFit('g|md|94|', true), 1, laidOut(false, true), true);
+    u = fit.stepFit(u, 1, laidOut(false, true), true);
+    expect(u).toMatchObject({ dots: true, bare: false, settled: true });
+  });
+
   it('a face with no layout (hidden) learns nothing and remembers nothing', () => {
     const s = fit.startFit('c|md|110|', true);
     expect(fit.stepFit(s, 0, { laidOut: false, over: false, typeOver: false }, true)).toBe(s);
     expect(fit.fitStats()).toEqual({ measured: 1, cached: 0 });
+  });
+});
+
+describe('LR-11: the text-adaptive frame', () => {
+  const fits = (slack: number, oneLine = false) => ({ laidOut: true, over: false, typeOver: false, slack, oneLine });
+
+  it('a fitting face gives its spare height to the art and settles in the same reading', () => {
+    const s = fit.stepFit(fit.startFit('g|md|150|', true), 0, fits(37.6), true);
+    expect(s).toMatchObject({ grow: 37, settled: true });
+    expect(fit.fitStats().measured).toBe(1);
+    // Measured once per card, size and width: a remount starts grown and settled.
+    expect(fit.startFit('g|md|150|', true)).toMatchObject({ grow: 37, settled: true });
+  });
+
+  it('a face that steps denser grows only from the reading where its text fits', () => {
+    let s = fit.startFit('i|md|150|', true);
+    s = fit.stepFit(s, 0, { laidOut: true, over: true, typeOver: false, slack: 0 }, true);
+    expect(s).toMatchObject({ steps: 1, grow: 0, settled: false });
+    s = fit.stepFit(s, 1, fits(9.9), true);
+    expect(s).toMatchObject({ steps: 1, grow: 9, settled: true });
+  });
+
+  it('a sliver of spare height (under GROW_MIN_PX) is left alone', () => {
+    const s = fit.stepFit(fit.startFit('h|md|150|', true), 0, fits(fit.GROW_MIN_PX - 1), true);
+    expect(s).toMatchObject({ grow: 0, settled: true });
+  });
+
+  it('one line of rules (or none) marks the full-art frame; an overflowing reading never does', () => {
+    expect(fit.stepFit(fit.startFit('k|md|150|', true), 0, fits(0, true), true)).toMatchObject({ full: true, settled: true });
+    const over = fit.stepFit(fit.startFit('l|md|150|', true), 0, { laidOut: true, over: true, typeOver: false, oneLine: true }, true);
+    expect(over.full).toBe(false);
+    expect(fit.stepFit(fit.startFit('m|md|150|', true), 0, fits(0, false), true).full).toBe(false);
+  });
+});
+
+describe('AU-06: fits wait for the display face', () => {
+  it('without a font API fonts count as loaded; a loading font defers the reading until fonts are ready', async () => {
+    expect(fit.fontsPending()).toBe(false);
+    let ready!: () => void;
+    const fonts = { status: 'loading', ready: new Promise<void>((r) => (ready = r)) };
+    vi.stubGlobal('document', { fonts });
+    expect(fit.fontsPending()).toBe(true);
+    const runs: string[] = [];
+    fit.afterFonts(() => runs.push('a'));
+    const stop = fit.afterFonts(() => runs.push('b'));
+    stop();
+    fonts.status = 'loaded';
+    ready();
+    await fonts.ready;
+    expect(runs).toEqual(['a']);
+    expect(fit.fontsPending()).toBe(false);
   });
 });
 
@@ -64,7 +138,7 @@ describe('the session cache', () => {
     expect(s).toMatchObject({ steps: 1, settled: true });
     expect(fit.fitStats()).toEqual({ measured: 2, cached: 1 });
     // A remount (the Herbarium opened again) starts settled at the measured level.
-    expect(fit.startFit('d|md|114|', true)).toEqual({ key: 'd|md|114|', steps: 1, dots: false, cut: false, settled: true });
+    expect(fit.startFit('d|md|114|', true)).toEqual({ key: 'd|md|114|', steps: 1, dots: false, bare: false, cut: false, settled: true, grow: 0, full: false });
     // Another width is another fit.
     expect(fit.startFit('d|md|150|', true).settled).toBe(false);
   });

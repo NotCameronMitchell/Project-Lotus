@@ -4,17 +4,19 @@ import { CARDS, CARD_SET_NAME, RELICS, cardSetOf } from '../../data';
 import { ELEMENTS, ELEMENT_INFO } from '../../engine';
 import type { CardDef, Element, MetaState, Rarity, RelicDef } from '../../engine';
 import { actions, useStore } from '../store';
-import { CardFace } from '../components/CardFace';
+import { CardFace, isCompactFace, rowGistLines } from '../components/CardFace';
 import { FIT_DEFER_ATTR } from '../components/cardFit';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { ElementBadge } from '../components/ElementBadge';
 import { RelicInfo } from '../components/RelicChip';
 import { Button } from '../components/Button';
+import { Glyph, Icon } from '../components/icons';
 import { Sheet } from '../components/Sheet';
 import { TopBar } from '../components/TopBar';
 import { Segmented } from './parts/Segmented';
 import { useElementWidth } from './parts/useSize';
 import { unlockDef } from './parts/deckInfo';
+import { lockLine, lockLineShort } from './parts/milestones';
 import {
   activeFilterCount,
   cardMatches,
@@ -32,15 +34,20 @@ import {
 import type { CodexFilters, FilterOption } from './parts/codexFilter';
 import { useMountWhenNear, useProgressiveCount } from './parts/nearScreen';
 import { withPress } from '../feel/press';
+import { AlmanacView } from '../almanac/Almanac';
+import { ALMANAC_LABEL } from '../almanac/nav';
 import './screens.css';
 
-type Tab = 'cards' | 'relics';
+/** The Herbarium's tabs; the Almanac is the gardener's rulebook (FC-01, FC-28's label). */
+type Tab = 'cards' | 'relics' | 'almanac';
 
 /** Horizontal gap between codex cards (keep in sync with .codex-row in screens.css). */
 const GRID_GAP = 8;
 /** Narrowest card we accept before dropping from three columns to two (keeps card text legible). */
 const MIN_CARD_W = 110;
 const MAX_CARD_W = 150;
+/** A desktop's wide Herbarium shows up to this many columns (LR-18). */
+const MAX_COLS = 6;
 
 const isUnlocked = (meta: MetaState, unlock: string | undefined): boolean =>
   unlock === undefined || (meta.unlocks as readonly string[]).includes(unlock);
@@ -50,7 +57,7 @@ function LockNote({ unlock }: { unlock: string }) {
   return (
     <div class="lock-note">
       <span class="lock-note-icon" aria-hidden="true">
-        🔒
+        <Icon name="lock" />
       </span>
       <div>
         <div class="small">
@@ -72,7 +79,7 @@ function SetNote({ name }: { name: string }) {
 }
 
 /** A card slot: always mounted (its size is the card's), the face drawn once it nears the screen (PF-02). */
-const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef; locked: boolean; width: number }) {
+const CodexCard = memo(function CodexCard({ def, locked, width, rowLines }: { def: CardDef; locked: boolean; width: number; rowLines: 2 | 3 }) {
   const [ref, near] = useMountWhenNear<HTMLDivElement>();
   const open = () => {
     const setName = CARD_SET_NAME[cardSetOf(def.id)];
@@ -80,6 +87,9 @@ const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef
     showCardDetail(def, setName || lock ? { actions: <>{setName && <SetNote name={setName} />}{lock}</> } : {});
   };
   const u = def.unlock ? unlockDef(def.unlock) : undefined;
+  // P9 fix: a compact face has a small art window, so its plaque is one short line over the
+  // summary band (the full condition is in the aria-label and the card's details).
+  const compactLock = locked && isCompactFace('md', width, true);
   return (
     <div
       ref={ref}
@@ -91,11 +101,26 @@ const CodexCard = memo(function CodexCard({ def, locked, width }: { def: CardDef
       style={{ '--slot-w': `${width}px` }}
     >
       {near ? (
-        <CardFace card={def} size="md" width={width} compact onClick={open} onLongPress={open}>
+        <CardFace card={def} size="md" width={width} compact rowLines={rowLines} onClick={open} onLongPress={open}>
           {locked && (
-            <span class="codex-lock" aria-label={`Locked: ${u?.name ?? ''}`}>
-              <span class="codex-lock-icon">🔒</span>
-              <span class="codex-lock-name">{u?.name ?? 'Locked'}</span>
+            // LR-20: a silhouette that keeps the name, the element and the unlock condition.
+            <span
+              class={`codex-lock ${compactLock ? 'is-compact' : ''}`}
+              data-testid="codex-lock"
+              role="img"
+              aria-label={`Locked. ${u?.condition ?? ''}`}
+            >
+              <span class="codex-lock-top" aria-hidden="true">
+                <span class="codex-lock-icon">
+                  <Icon name="lock" />
+                </span>
+                {def.elements.map((e) => (
+                  <ElementBadge key={e} element={e} size="sm" />
+                ))}
+              </span>
+              <span class="codex-lock-cond" data-testid="codex-lock-cond" aria-hidden="true">
+                {def.unlock ? (compactLock ? lockLineShort(def.unlock) : lockLine(def.unlock)) : 'Locked'}
+              </span>
             </span>
           )}
         </CardFace>
@@ -136,7 +161,7 @@ function ChoiceRow<T extends string>({
             {name === 'rarity' && o.value !== 'all' && <span class={`card-gem gem-${o.value} filter-gem`} aria-hidden="true" />}
             {o.glyph && (
               <span class="filter-glyph" aria-hidden="true">
-                {o.glyph}
+                <Glyph g={o.glyph} />
               </span>
             )}
             {o.label}
@@ -264,7 +289,8 @@ const ROW_GAP = 10;
 function CardsTab({ meta, filters }: { meta: MetaState; filters: CodexFilters }) {
   const [ref, width] = useElementWidth<HTMLDivElement>();
   // Three cards per row when they stay legible, otherwise two; measured so it never wraps.
-  const cols = width > 0 && Math.floor((width - 2 * GRID_GAP) / 3) < MIN_CARD_W ? 2 : 3;
+  // 3 columns on a phone (2 when narrow); up to 6 on a desktop's wider Herbarium (LR-18).
+  const cols = Math.max(2, Math.min(MAX_COLS, Math.floor((width + GRID_GAP) / (MIN_CARD_W + GRID_GAP))));
   const cardW = width > 0 ? Math.min(MAX_CARD_W, Math.floor((width - (cols - 1) * GRID_GAP) / cols)) : 0;
   const unlocked = (c: CardDef) => isUnlocked(meta, c.unlock);
   const shown = useMemo(() => ALL_CARDS.filter((c) => cardMatches(c, filters, unlocked(c))), [filters, meta]);
@@ -302,13 +328,17 @@ function CardsTab({ meta, filters }: { meta: MetaState; filters: CodexFilters })
                 <span class="tiny faint">{g.cards.length}</span>
               </h2>
               <div class="codex-rows" style={{ '--row-h': `${Math.round(cardW * 1.4)}px` }}>
-                {chunk(g.cards.slice(0, take), cols).map((row) => (
-                  <div class="codex-row" key={row[0].id}>
-                    {row.map((c) => (
-                      <CodexCard key={c.id} def={c} width={cardW} locked={!unlocked(c)} />
-                    ))}
-                  </div>
-                ))}
+                {chunk(g.cards.slice(0, take), cols).map((row) => {
+                  // P10-ART-01: one summary height per row, so the row keeps one art window.
+                  const rowLines = rowGistLines(row, cardW);
+                  return (
+                    <div class="codex-row" key={row[0].id}>
+                      {row.map((c) => (
+                        <CodexCard key={c.id} def={c} width={cardW} locked={!unlocked(c)} rowLines={rowLines} />
+                      ))}
+                    </div>
+                  );
+                })}
               </div>
             </section>
           );
@@ -337,7 +367,11 @@ function RelicRow({ relic, locked }: { relic: RelicDef; locked: boolean }) {
     >
       <div class="codex-relic-name">
         {relic.name}
-        {locked && <span class="badge">🔒 {u?.name ?? 'Locked'}</span>}
+        {locked && (
+          <span class="badge">
+            <Icon name="lock" /> {u?.name ?? 'Locked'}
+          </span>
+        )}
       </div>
       <RelicInfo relic={relic} />
       {locked && u && <div class="tiny faint codex-relic-lock">{u.condition}</div>}
@@ -406,11 +440,22 @@ export function CodexScreen() {
           options={[
             { value: 'cards', label: `Cards ${cardsOpen}/${cards.length}`, testId: 'codex-tab-cards' },
             { value: 'relics', label: `Relics ${relicsOpen}/${relics.length}`, testId: 'codex-tab-relics' },
+            { value: 'almanac', label: ALMANAC_LABEL, testId: 'codex-tab-almanac' },
           ]}
         />
       </div>
       {tab === 'cards' && <FilterBar filters={filters} onElement={(element) => setFilters({ ...filters, element })} onOpen={() => setSheet(true)} />}
-      <div class="screen-body">{tab === 'cards' ? <CardsTab meta={meta} filters={filters} /> : <RelicsTab meta={meta} />}</div>
+      <div class="screen-body">
+        {tab === 'cards' ? (
+          <CardsTab meta={meta} filters={filters} />
+        ) : tab === 'relics' ? (
+          <RelicsTab meta={meta} />
+        ) : (
+          <div class="codex-almanac">
+            <AlmanacView />
+          </div>
+        )}
+      </div>
       <FilterSheet open={sheet && tab === 'cards'} filters={filters} matching={matching} onChange={setFilters} onClose={() => setSheet(false)} />
     </div>
   );

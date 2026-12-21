@@ -102,7 +102,14 @@ export class Scenes extends DuelBots(SmokeBase) {
       'talismanGem',
       // fix-p6
       'compactGems',
+      // fix-p8
+      'bigReveal',
+      // R2 fixes
+      'riteReveal',
       'tillDawn',
+      // Close 2 fixes
+      'targetLine',
+      'talismanNames',
       // WP-21
       'bigDecks',
       // WP-14
@@ -134,6 +141,12 @@ export class Scenes extends DuelBots(SmokeBase) {
       'dragLinks',
       // WP-15
       'readability',
+      // P10 fixes
+      'longNames',
+      // WP-19
+      'playmat',
+      'lowLife',
+      'shrineDrag',
     ];
     for (const name of scenes) {
       if (only.length && !only.includes(name)) continue;
@@ -336,7 +349,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.checkDuelBars(`the Bud scene, budding, at ${this.tag}`);
     // Close V3: his cast over his empty half hides "Old Ruo has no spirits yet" (it showed in the
     // gap between the card and its caption), and the Nip's mark on the Bud chip leaves its label
-    // ("Bud", the glyph, "×2") clear (it sat on "Bud", and hid the glyph at 360×640).
+    // ("Bud", the glyph, "×2") clear (it sat on "Bud", and hid the glyph at 360×640), and the
+    // day track's dots too (at the chip's top-right it covered the first dot).
     await page.waitForSelector('[data-testid="target-line"] circle', { timeout: 5_000 });
     const clash = await page.evaluate(() => {
       const out = [];
@@ -355,10 +369,11 @@ export class Scenes extends DuelBots(SmokeBase) {
       }
       const icon = chip.querySelector('.bud-icon');
       if (icon) boxes.push({ what: 'the bud glyph', r: icon.getBoundingClientRect() });
+      // Drop 2 carry: and clear of the day track's dots beside the chip (it covered the first).
+      for (const [i, dot] of [...document.querySelectorAll('[data-testid="day-track"] i')].entries()) boxes.push({ what: `day dot ${i + 1}`, r: dot.getBoundingClientRect() });
       const inside = (x, y, pad) => boxes.find((b) => x > b.r.left - pad && x < b.r.right + pad && y > b.r.top - pad && y < b.r.bottom + pad);
       for (const svg of document.querySelectorAll('[data-testid="target-line"]')) {
         const c = svg.querySelector('circle');
-        const l = svg.querySelector('line');
         const cx = +c.getAttribute('cx');
         const cy = +c.getAttribute('cy');
         const rr = +c.getAttribute('r') + 1.25;
@@ -368,15 +383,17 @@ export class Scenes extends DuelBots(SmokeBase) {
           const ny = Math.max(b.r.top, Math.min(cy, b.r.bottom));
           if (Math.hypot(cx - nx, cy - ny) < rr) out.push(`the Nip's ring at ${Math.round(cx)},${Math.round(cy)} sits on "${b.what}"`);
         }
-        // The dashed line: sampled along its length.
-        const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((k) => +l.getAttribute(k));
-        for (let i = 0; i <= 60; i++) {
-          const x = x1 + ((x2 - x1) * i) / 60;
-          const y = y1 + ((y2 - y1) * i) / 60;
-          const b = inside(x, y, 1.25);
-          if (b) {
-            out.push(`the Nip's line crosses "${b.what}" at ${Math.round(x)},${Math.round(y)}`);
-            break;
+        // The dashed line (each of its pieces, Close 2 V1): sampled along its length.
+        for (const l of svg.querySelectorAll('line')) {
+          const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((k) => +l.getAttribute(k));
+          for (let i = 0; i <= 60; i++) {
+            const x = x1 + ((x2 - x1) * i) / 60;
+            const y = y1 + ((y2 - y1) * i) / 60;
+            const b = inside(x, y, 1.25);
+            if (b) {
+              out.push(`the Nip's line crosses "${b.what}" at ${Math.round(x)},${Math.round(y)}`);
+              break;
+            }
           }
         }
       }
@@ -406,13 +423,32 @@ export class Scenes extends DuelBots(SmokeBase) {
   /** Slip in on the enemy's turn (5.8): woken at the next say where you hold an option. */
   async slipInScene() {
     const { page } = this;
+    // P10 gate: a long foe name takes two title lines; the Slip in hint then keeps one line in
+    // its short form, never an ellipsis ("…at your next chan…" at 390, "…next ch…" at 360).
+    await this.load('slipIn', { hold: true, opponentId: 'grandmother_hollyhock' });
+    await this.byTestId('slip-in').waitFor();
+    await page.waitForTimeout(300);
+    const long = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="phase-hint"]');
+      const title = document.querySelector('[data-testid="phase-title"]');
+      const vis = [...el.querySelectorAll('.hint-full, .hint-short')].find((s) => getComputedStyle(s).display !== 'none') ?? el;
+      const r = document.createRange();
+      r.selectNodeContents(vis);
+      const cs = getComputedStyle(el);
+      const inner = el.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      const width = r.getBoundingClientRect().width;
+      const cut = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || width > inner + 0.25;
+      return { text: vis.textContent, cut, width: Math.round(width), inner: Math.round(inner), titleH: Math.round(title.getBoundingClientRect().height) };
+    });
+    if (long.cut || !/Slip in/.test(long.text)) fail(`${this.tag}: beside Slip in, under "Grandmother Hollyhock's turn", the hint reads "${long.text}"${long.cut ? ` (cut: ${long.width} of ${long.inner} px)` : ''}`);
+    log(`  ${this.tag} Slip in under a two-line title (${long.titleH} px): "${long.text}" (${long.width} of ${long.inner} px)`);
     await this.load('slipIn', { hold: true });
     const slip = this.byTestId('slip-in');
     await slip.waitFor();
     if ((await slip.getAttribute('data-label')) !== 'Slip in') fail(`${this.tag}: the enemy-turn primary is not "Slip in"`);
     // K25 (WP14-PHONE-02): while Slip in is offered, the bar's hint says what it does.
     const offer = await this.phaseText();
-    if (!/Tap Slip in to pause at your next chance/.test(offer.hint) || offer.hintCut) fail(`${this.tag}: beside Slip in the hint reads "${offer.hint}"${offer.hintCut ? ' (cut)' : ''}`);
+    if (offer.hintShown !== 'Tap Slip in to pause at your next chance' || offer.hintCut) fail(`${this.tag}: beside Slip in the hint reads "${offer.hintShown}"${offer.hintCut ? ' (cut)' : ''}`);
     // ...and the Tailwind chip (his turn, Ember Flick in hand) explains itself on a tap.
     const tailwind = page.locator('[data-testid="energy-total"][data-tailwind="true"]');
     if (!(await this.visible(tailwind))) fail(`${this.tag}: no Tailwind chip on his turn with Ember Flick and its energy`);
@@ -445,7 +481,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.unfurlAll('Ember Flick');
     const after = await this.duel();
     if (!after.players.player.graveyard.some((c) => c.defId === 'ember_flick')) fail(`${this.tag}: Ember Flick did not unfurl on his turn`);
-    log(`  ${this.tag} Slip in: "${offer.hint}" while offered, the Tailwind chip (${Math.round(twBox.width)}×${Math.round(twBox.height)} px) explains itself on a tap; woken at ${d.phase} on his turn, Ember Flick cast and unfurled`);
+    log(`  ${this.tag} Slip in: "${offer.hintShown}" while offered, the Tailwind chip (${Math.round(twBox.width)}×${Math.round(twBox.height)} px) explains itself on a tap; woken at ${d.phase} on his turn, Ember Flick cast and unfurled`);
   }
 
   /** A Spur with a target (5.7): the gem, its popover, Spur, a target, Unfurl. */
@@ -559,6 +595,334 @@ export class Scenes extends DuelBots(SmokeBase) {
     await this.tap(this.byTestId('spur-popover').locator('button', { hasText: 'Close' }));
     await this.byTestId('spur-popover').waitFor({ state: 'detached', timeout: 5_000 });
     log(`  ${this.tag} compact gems: layout ${layout}, a gem ${gap} px below its tile's middle; ${chosen} of ${uids.length} tiles chosen by a tap on the middle, the gem opens its Spur`);
+  }
+
+  /**
+   * P8-ART-01: a big spirit keeps its head in his cast reveal (an md face: 150 px at 390x844,
+   * 96 px at 360x640). Elder Solcinder (a full window) had the cost pips on its face; the
+   * Countess of the Unlit Hall (a short window: her name takes two lines) lost her head above
+   * the window's top. The subject's top (CardArt's `--art-top` + 8, in scene units) must be
+   * inside the window, and in a full window also below the middle of the pip row. The window's
+   * placement repeats card.css: cover at the window's width, 68% down, and a short window moved
+   * up to `--art-top` (never down).
+   */
+  async bigRevealScene() {
+    const { page } = this;
+    for (const id of ['elder_solcinder', 'ec_sh_countess_of_the_unlit_hall']) {
+      await this.settle();
+      await page.evaluate((cardId) => {
+        const D = window.__lotusDev;
+        const d = structuredClone(D.loadFixture('tillDawn', { hold: true }));
+        const E = d.players.enemy;
+        const def = window.__lotus.engine.getCardDef(cardId);
+        const shrine = E.shrines[0];
+        E.shrines = Array.from({ length: 8 }, (_, i) => ({ ...shrine, uid: `big-sh${i}`, defId: `shrine_${def.elements[0]}`, exhausted: false }));
+        E.hand = [{ ...E.hand[0], defId: cardId, uid: 'big-cast' }];
+        D.loadFixture(d, { hold: true });
+        D.enemyAction((s) => (s.players.enemy.hand.some((c) => c.uid === 'big-cast') ? { type: 'cast', player: 'enemy', uid: 'big-cast' } : null));
+        D.holdEnemy(false);
+      }, id);
+      const face = page.locator('[data-testid="enemy-cast"] .card').first();
+      try {
+        await face.waitFor({ timeout: 10_000 });
+      } catch {
+        fail(`${this.tag}: his scripted ${id} cast showed no reveal`);
+      }
+      // the face's fit (LR-11) settles a frame or two after it mounts
+      await page.waitForTimeout(250);
+      const m = await face.evaluate((card) => {
+        const img = card.querySelector('.card-art > .card-art-img');
+        const cost = card.querySelector('.card-cost');
+        if (!img || !cost) return null;
+        const b = img.getBoundingClientRect();
+        const s = b.width / 320;
+        const short = card.classList.contains('art-short') || card.classList.contains('art-shorter');
+        const artTop = Number(img.style.getPropertyValue('--art-top'));
+        const placed = 0.68 * (b.height - 240 * s);
+        const offset = short && Number.isFinite(artTop) ? Math.max(placed, -artTop * s) : placed;
+        const head = offset + (artTop + 8) * s;
+        const p = cost.getBoundingClientRect();
+        return { short, w: Math.round(card.getBoundingClientRect().width), win: `${Math.round(b.width)}×${Math.round(b.height)}`, head, pipMid: (p.top + p.bottom) / 2 - b.top, hasTop: img.style.getPropertyValue('--art-top') !== '' };
+      });
+      if (!m) fail(`${this.tag}: the ${id} reveal has no art window or cost pips`);
+      if (!m.hasTop) fail(`${this.tag}: the ${id} reveal's art has no --art-top`);
+      if (m.head < -0.5) fail(`${this.tag}: the ${id} reveal (${m.w} px, window ${m.win}${m.short ? ', short' : ''}) cuts the subject's head: its top is ${(-m.head).toFixed(1)} px above the window`);
+      if (!m.short && m.head < m.pipMid) fail(`${this.tag}: the ${id} reveal (${m.w} px, window ${m.win}) has the cost pips on the subject's face: its top is ${m.head.toFixed(1)} px into the window, above the pip row's middle (${m.pipMid.toFixed(1)} px)`);
+      await this.shotOf(face, `reveal-${id}`);
+      log(`  ${this.tag} big reveal ${id}: ${m.w} px face, window ${m.win}${m.short ? ' (short)' : ''}, head ${m.head.toFixed(1)} px into it, pip row middle at ${m.pipMid.toFixed(1)} px`);
+    }
+  }
+
+  /**
+   * R2-ART-01: a drawn rite keeps its main read (the boxes its drawing marks: the horn's bell,
+   * the cairn, the drum's head) clear of the cost pips in his cast reveal, the smallest md face
+   * that shows a rite's pips at 360x640 (96 px). Each box is mapped through the picture's
+   * cover fit and object position (as gallery-audit.mjs does) and must not meet the pip row.
+   * R2: the reveal's type line shows whole ("Handsown rite ●", not "Handsown ri…"), for these
+   * three, a Windsown rite and a rite of two elements.
+   */
+  async riteRevealScene() {
+    const { page } = this;
+    const reveal = async (id) => {
+      await page.evaluate((cardId) => {
+        const D = window.__lotusDev;
+        const d = structuredClone(D.loadFixture('tillDawn', { hold: true }));
+        const E = d.players.enemy;
+        const def = window.__lotus.engine.getCardDef(cardId);
+        const shrine = E.shrines[0];
+        E.shrines = Array.from({ length: 8 }, (_, i) => ({ ...shrine, uid: `rite-sh${i}`, defId: `shrine_${def.elements[i % def.elements.length]}`, exhausted: false }));
+        E.hand = [{ ...E.hand[0], defId: cardId, uid: 'rite-cast' }];
+        D.loadFixture(d, { hold: true });
+        D.enemyAction((s) => (s.players.enemy.hand.some((c) => c.uid === 'rite-cast') ? { type: 'cast', player: 'enemy', uid: 'rite-cast' } : null));
+        D.holdEnemy(false);
+      }, id);
+      const face = page.locator('[data-testid="enemy-cast"] .card').first();
+      try {
+        await face.waitFor({ timeout: 10_000 });
+      } catch {
+        fail(`${this.tag}: his scripted ${id} cast showed no reveal`);
+      }
+      // the face's fit (LR-11, LR-13) settles a frame or two after it mounts
+      await page.waitForTimeout(250);
+      const type = await face.evaluate((card) => {
+        const t = card.querySelector('.card-type-text');
+        return t ? { over: t.scrollWidth - t.clientWidth, text: t.getAttribute('title') ?? t.textContent, medal: !!card.querySelector('.card-timing') } : null;
+      });
+      if (!type) fail(`${this.tag}: the ${id} reveal has no type line`);
+      if (type.over > 0) fail(`${this.tag}: the ${id} reveal cuts its type line "${type.text}" (${type.over} px over)`);
+      return { face, type };
+    };
+    const lines = [];
+    for (const id of ['ec_bl_hornblast_of_the_wild', 'st_oath_of_ten_thousand_stones', 'em_cinderstorm_revel']) {
+      await this.settle();
+      // the drawn subjects first, so the face draws its rite and the boxes match it
+      const heads = await page.evaluate((cardId) => window.__lotusDev.artHeads(cardId), id);
+      if (!heads?.length) fail(`${this.tag}: the ${id} drawing marks no main read`);
+      const { face, type } = await reveal(id);
+      lines.push(`${type.text}${type.medal ? '' : ' (no medallion)'}`);
+      const m = await face.evaluate((card, boxes) => {
+        const img = card.querySelector('.card-art > .card-art-img');
+        const pips = [...card.querySelectorAll('.card-cost .pip')].map((p) => p.getBoundingClientRect());
+        if (!img || !pips.length) return null;
+        // the picture's placement repeats card.css (see bigRevealScene): cover at the window's
+        // width, centred across, 68% down, and a short window moved up to `--art-top`
+        const e = img.getBoundingClientRect();
+        const k = e.width / 320;
+        const short = card.classList.contains('art-short') || card.classList.contains('art-shorter');
+        const artTop = Number(img.style.getPropertyValue('--art-top'));
+        const placed = 0.68 * (e.height - 240 * k);
+        const ox = e.left;
+        const oy = e.top + (short && Number.isFinite(artTop) ? Math.max(placed, -artTop * k) : placed);
+        const [l, t, r, b] = [Math.min(...pips.map((p) => p.left)), Math.min(...pips.map((p) => p.top)), Math.max(...pips.map((p) => p.right)), Math.max(...pips.map((p) => p.bottom))];
+        let gap = Infinity;
+        let under = 0;
+        for (const h of boxes) {
+          const [x0, y0, x1, y1] = [ox + h[0] * k, oy + h[1] * k, ox + h[2] * k, oy + h[3] * k];
+          if (x1 > l && x0 < r && y1 > t && y0 < b) under = Math.max(under, Math.min(x1 - l, r - x0, y1 - t, b - y0));
+          else gap = Math.min(gap, Math.max(l - x1, y0 - b, 0));
+        }
+        return { w: Math.round(card.getBoundingClientRect().width), pips: pips.length, short, under, gap };
+      }, heads);
+      if (!m) fail(`${this.tag}: the ${id} reveal has no art window or cost pips`);
+      if (m.under > 0) fail(`${this.tag}: the ${id} reveal (${m.w} px${m.short ? ', short window' : ''}) has its main read ${m.under.toFixed(1)} px under the cost pips`);
+      await this.shotOf(face, `reveal-${id}`);
+      log(`  ${this.tag} rite reveal ${id}: ${m.w} px face${m.short ? ' (short window)' : ''}, ${m.pips} pips, main read ${m.gap.toFixed(1)} px clear of them`);
+    }
+    for (const id of ['ec_sh_blackpetal_kiss', 'mu_monsoon_blessing']) {
+      await this.settle();
+      const { face, type } = await reveal(id);
+      lines.push(`${type.text}${type.medal ? '' : ' (no medallion)'}`);
+      await this.shotOf(face, `reveal-${id}`);
+    }
+    log(`  ${this.tag} rite reveal type lines whole: ${lines.join('; ')}`);
+  }
+
+  /**
+   * Close 2 V1: his targeted cast while it buds. The dashed line from his card to its target
+   * runs under the board's chrome (a gap over the phase bar's "Budding · … → …", your Tailwind
+   * and energy row and the bars): it crossed their text. Its ring marks the spirit's art, clear
+   * of its P/T and name, or your portrait's circle, clear of your life (it sat on the P/T badge's
+   * corner, and on the heart of your life).
+   */
+  async targetLineScene() {
+    const { page } = this;
+    const cases = [
+      ['ec_sh_blackpetal_kiss', 'spirit'],
+      ['cinder_arrow', 'player'],
+    ];
+    const notes = [];
+    for (const [cardId, kind] of cases) {
+      await this.settle();
+      await page.evaluate(
+        ([id, k]) => {
+          const D = window.__lotusDev;
+          const d = structuredClone(D.loadFixture('tillDawn', { hold: true }));
+          const E = d.players.enemy;
+          const def = window.__lotus.engine.getCardDef(id);
+          const shrine = E.shrines[0];
+          E.shrines = Array.from({ length: 8 }, (_, i) => ({ ...shrine, uid: `line-sh${i}`, defId: `shrine_${def.elements[i % def.elements.length]}`, exhausted: false }));
+          E.hand = [{ ...E.hand[0], defId: id, uid: 'line-cast' }];
+          D.loadFixture(d, { hold: true });
+          D.enemyAction((s) => {
+            if (!s.players.enemy.hand.some((c) => c.uid === 'line-cast')) return null;
+            const target = k === 'player' ? { kind: 'player', player: 'player' } : { kind: 'spirit', uid: s.players.player.spirits[0].uid };
+            return { type: 'cast', player: 'enemy', uid: 'line-cast', target };
+          });
+          D.holdEnemy(false);
+        },
+        [cardId, kind],
+      );
+      await page.waitForSelector('[data-testid="target-line"] circle', { timeout: 10_000 }).catch(() => fail(`${this.tag}: his ${cardId} at your ${kind} drew no target line`));
+      await this.waitDuel(() => /^Budding/.test(document.querySelector('[data-testid="phase-title"]')?.textContent ?? ''), null, 5_000, `the Budding title for his ${cardId}`);
+      await page.waitForTimeout(120);
+      const m = await page.evaluate((k) => {
+        const out = [];
+        const boxes = [];
+        const textOf = (el, what) => {
+          if (!el) return;
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (!n.textContent.trim()) continue;
+            const r = document.createRange();
+            r.selectNodeContents(n);
+            for (const b of r.getClientRects()) if (b.width > 0) boxes.push({ what, r: b });
+          }
+        };
+        textOf(document.querySelector('[data-testid="phase-title"]'), 'the phase title');
+        textOf(document.querySelector('[data-testid="phase-hint"]'), 'the phase hint');
+        textOf(document.querySelector('[data-testid="player-shrines"]'), 'your energy row');
+        const ringBoxes = [];
+        for (const life of document.querySelectorAll('.portrait-life')) ringBoxes.push({ what: 'a life pill', r: life.getBoundingClientRect() });
+        for (const sp of document.querySelectorAll('[data-testid="spirit"]')) {
+          const pt = sp.querySelector('.spirit-pt');
+          if (pt) ringBoxes.push({ what: 'a P/T badge', r: pt.getBoundingClientRect() });
+          const nm = sp.querySelector('.spirit-name');
+          if (nm) ringBoxes.push({ what: 'a spirit name', r: nm.getBoundingClientRect() });
+        }
+        const svg = document.querySelector('[data-testid="target-line"]');
+        const c = svg.querySelector('circle');
+        const cx = +c.getAttribute('cx');
+        const cy = +c.getAttribute('cy');
+        const rr = +c.getAttribute('r') + 1.25;
+        for (const b of [...boxes, ...ringBoxes]) {
+          const nx = Math.max(b.r.left, Math.min(cx, b.r.right));
+          const ny = Math.max(b.r.top, Math.min(cy, b.r.bottom));
+          if (Math.hypot(cx - nx, cy - ny) < rr) out.push(`the ring at ${Math.round(cx)},${Math.round(cy)} sits on ${b.what}`);
+        }
+        // the ring marks the target: inside the spirit's art, or inside your portrait's circle
+        const home = k === 'player' ? document.querySelector('[data-testid="player-portrait"] .portrait-ring') : document.querySelector('[data-testid="field-player"] [data-testid="spirit"] .spirit-art');
+        const h = home?.getBoundingClientRect();
+        if (!h || cx < h.left || cx > h.right || cy < h.top || cy > h.bottom) out.push(`the ring at ${Math.round(cx)},${Math.round(cy)} is not on the target's ${k === 'player' ? 'portrait' : 'art'}`);
+        const pieces = [...svg.querySelectorAll('line')];
+        if (!pieces.length) out.push('the line has no pieces');
+        for (const l of pieces) {
+          const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((a) => +l.getAttribute(a));
+          for (let i = 0; i <= 120; i++) {
+            const x = x1 + ((x2 - x1) * i) / 120;
+            const y = y1 + ((y2 - y1) * i) / 120;
+            const b = boxes.find((q) => x > q.r.left - 1.25 && x < q.r.right + 1.25 && y > q.r.top - 1.25 && y < q.r.bottom + 1.25);
+            if (b) {
+              out.push(`the line crosses ${b.what} at ${Math.round(x)},${Math.round(y)}`);
+              break;
+            }
+          }
+        }
+        return { out, pieces: pieces.length };
+      }, kind);
+      if (m.out.length) fail(`${this.tag}: his ${cardId} at your ${kind}: ${[...new Set(m.out)].join('; ')}`);
+      await this.shot(`target-line-${kind}`);
+      notes.push(`${cardId} → your ${kind} (${m.pieces} pieces)`);
+    }
+    log(`  ${this.tag} target line: under the phase bar and your energy row, ring on the target, clear of P/T, names and life: ${notes.join('; ')}`);
+  }
+
+  /**
+   * Close 2 V2: talisman names on the duel board. One or two chips in a row show their names
+   * (three or more are compact, no name). A name shows whole, on one or two lines, or is cut
+   * after a whole word with "…" (it was cut mid-word by the chip's edge: "Bone Wind-C…",
+   * "Patient Wate…"). No line runs past its box, the text keeps the 12 px floor, the rows don't
+   * scroll and every chip keeps a 44 px tap area (beside its Spur gem, if it has one).
+   */
+  async talismanNamesScene() {
+    const { page } = this;
+    const sets = [
+      // [your talismans, his talismans]: the review's two names, then the longest names.
+      [['ta_patient_water_clock', 'bd_bone_wind_chime'], ['ta_teapot_of_second_steeping']],
+      [['st_helm_of_the_first_defender'], ['pr_first_coin_of_the_mountain', 'ec_mu_the_hungering_standard']],
+      [['bd_the_bell_that_says_wait', 'ta_emberglass_alembic'], ['ta_wanderers_satchel', 'ta_teapot_of_second_steeping']],
+    ];
+    const whole = new Set();
+    let cuts = 0;
+    for (const [si, [mine, his]] of sets.entries()) {
+      await this.settle();
+      await page.evaluate(
+        ([mine, his]) => {
+          const D = window.__lotusDev;
+          const d = structuredClone(D.loadFixture('talismanGems', { hold: true }));
+          const base = d.players.player.talismans[0];
+          const mk = (owner, ids) => ids.map((id, i) => ({ ...base, uid: `names-${owner}-${i}`, defId: id, owner, exhausted: false, sick: false }));
+          d.players.player.talismans = mk('player', mine);
+          d.players.enemy.talismans = mk('enemy', his);
+          D.loadFixture(d, { hold: true });
+        },
+        [mine, his],
+      );
+      await page.waitForFunction((n) => document.querySelectorAll('[data-testid="talisman"]').length === n, mine.length + his.length, { timeout: 10_000 });
+      await this.settle();
+      await this.checkDuelBars(`talisman names, set ${si + 1}, at ${this.tag}`);
+      const m = await page.evaluate(() => {
+        const chips = [...document.querySelectorAll('[data-testid="talisman"]')].map((chip) => {
+          const name = chip.querySelector('.talisman-name');
+          const r = chip.getBoundingClientRect();
+          const gem = chip.closest('.talisman-slot')?.querySelector('[data-testid="spur-gem"]')?.getBoundingClientRect();
+          const covered = gem ? Math.max(0, Math.min(r.right, gem.right) - Math.max(r.left, gem.left)) : 0;
+          // His chips draw 34 px with a 44 px tap area (LR-08: an ::after reaching 5 px out).
+          const after = getComputedStyle(chip, '::after');
+          const reach = after.content !== 'none' ? Math.max(0, -parseFloat(after.top) || 0) + Math.max(0, -parseFloat(after.bottom) || 0) : 0;
+          const out = { label: chip.getAttribute('aria-label') ?? chip.getAttribute('title') ?? '', w: r.width - covered, h: r.height + reach };
+          if (!name) return out;
+          const lines = [...name.querySelectorAll('.talisman-name-line')];
+          const boxes = lines.length ? lines : [name];
+          let shown = '';
+          for (const b of boxes) {
+            const t = b.textContent;
+            shown += shown && !shown.endsWith('-') && !b.previousElementSibling?.classList.contains('is-hy') ? ` ${t}` : t;
+          }
+          return {
+            ...out,
+            shown,
+            over: boxes.filter((b) => b.scrollWidth > b.clientWidth + 0.5).map((b) => `"${b.textContent}" ${b.scrollWidth}/${b.clientWidth}`),
+            px: Math.min(...boxes.map((b) => parseFloat(getComputedStyle(b).fontSize))),
+            sq: Math.min(...boxes.map((b) => parseFloat(getComputedStyle(b).getPropertyValue('--sq')) || 1)),
+          };
+        });
+        const rows = [...document.querySelectorAll('.talisman-chips')].map((row) => [row.scrollWidth, row.clientWidth]);
+        return { chips, rows };
+      });
+      const names = await page.evaluate((ids) => ids.map((id) => window.__lotus.engine.getCardDef(id).name), [...mine, ...his]);
+      for (const [sw, cw] of m.rows) if (sw > cw + 1) fail(`${this.tag}: set ${si + 1}: a talisman row scrolls (${sw} px in ${cw})`);
+      for (const c of m.chips) {
+        if (c.w < 44 || c.h < 44) fail(`${this.tag}: set ${si + 1}: a talisman chip keeps only ${Math.round(c.w)}×${Math.round(c.h)} px to tap (44 wanted)`);
+        if (c.shown === undefined) continue;
+        const name = names.find((n) => c.label.includes(n)) ?? names.find((n) => n.startsWith(c.shown.replace(/…$/, '')));
+        if (!name) fail(`${this.tag}: set ${si + 1}: the talisman name "${c.shown}" is none of ${names.join(', ')}`);
+        if (c.over.length) fail(`${this.tag}: set ${si + 1}: "${name}" runs past its box: ${c.over.join('; ')}`);
+        if (c.px < 12) fail(`${this.tag}: set ${si + 1}: "${name}" shows at ${c.px} px (12 px floor)`);
+        if (c.shown === name) {
+          whole.add(name);
+          continue;
+        }
+        const head = c.shown.endsWith('…') ? c.shown.slice(0, -1) : null;
+        const next = head === null ? '' : name.charAt(head.length);
+        if (head === null || !head || !name.startsWith(head) || (next !== ' ' && !head.endsWith('-'))) {
+          fail(`${this.tag}: set ${si + 1}: "${name}" shows as "${c.shown}" (whole, or cut after a whole word with "…")`);
+        }
+        cuts += 1;
+      }
+      await this.shot(`talisman-names-${si + 1}`);
+    }
+    for (const n of ['Bone Wind-Chime', 'Patient Water-Clock']) if (!whole.has(n)) fail(`${this.tag}: "${n}" is not shown whole on its chip`);
+    log(`  ${this.tag} talisman names: ${whole.size} whole (${[...whole].join(', ')}), ${cuts} cut after a whole word; no line past its box, rows don't scroll, chips keep 44 px`);
   }
 
   /** Till dawn (5.8, R-P8): no wake, no alert, no haptic through his turn. */
@@ -1135,8 +1499,15 @@ export class Scenes extends DuelBots(SmokeBase) {
           // Overflow: a box whose content is wider than it (and doesn't scroll on purpose; a
           // tile's name line ends in an ellipsis by design, the details show it whole).
           const clipped = cs.textOverflow === 'ellipsis' || el.classList.contains('sr-only');
-          if (!clipped && el.scrollWidth > el.clientWidth + 1 && cs.overflowX !== 'auto' && cs.overflowX !== 'scroll' && el.clientWidth > 0 && !['svg', 'path', 'img'].includes(el.tagName.toLowerCase())) {
-            out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} overflows (${el.scrollWidth} > ${el.clientWidth})`);
+          // A Thicket hangs past its tile's sides by design (it may be wider than the tile); its
+          // own checks (on screen, off the bars, off names and other tiles) cover it. Measured
+          // without it, the tile must still hold its contents.
+          const thickets = el.classList.contains('has-thicket') ? [...el.querySelectorAll(':scope .thicket')] : [];
+          for (const t of thickets) t.style.display = 'none';
+          const sw = el.scrollWidth;
+          for (const t of thickets) t.style.removeProperty('display');
+          if (!clipped && sw > el.clientWidth + 1 && cs.overflowX !== 'auto' && cs.overflowX !== 'scroll' && el.clientWidth > 0 && !['svg', 'path', 'img'].includes(el.tagName.toLowerCase())) {
+            out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} overflows (${sw} > ${el.clientWidth})`);
           }
           if (el.matches('button, [role="button"]') && !el.closest('[aria-hidden="true"]')) {
             if (r.width < 43.5 || r.height < 43.5) out.push(`tap target "${el.getAttribute('data-testid') || el.getAttribute('aria-label') || el.className}" is ${r.width.toFixed(1)}×${r.height.toFixed(1)} px`);
@@ -1328,16 +1699,22 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (!(await page.locator(`[data-uid="${swan}"] .fx-refuse`).count())) fail(`${this.tag}: the illegal join did not shake the Swan`);
     // Close V4: the reason sits over his bar, not over the board's spirits (it hid his attackers'
     // ⚔ badges at 360×640), and taps go through it.
-    const toastBox = await page.evaluate(() => {
+    const toastBox = await page.evaluate(async () => {
       const t = document.querySelector('.toast');
+      // Read it where it rests, after its entrance (which slides it down from above).
+      const settled = Promise.all(t.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
+      await Promise.race([settled, new Promise((res) => setTimeout(res, 1500))]);
       const r = t.getBoundingClientRect();
       const hit = (b) => r.left < b.right - 0.5 && r.right > b.left + 0.5 && r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5;
       const under = [...document.querySelectorAll('[data-testid="spirit"], [data-testid="pair-badge"]')]
         .filter((el) => hit(el.getBoundingClientRect()))
         .map((el) => el.dataset.uid ?? el.textContent);
-      return { top: Math.round(r.top), bottom: Math.round(r.bottom), under, taps: getComputedStyle(t).pointerEvents };
+      // Drop 2 carry: nor over his bar (name, life, counters), when the hand area has room.
+      const bar = document.querySelector('.enemy-bar')?.getBoundingClientRect();
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), under, taps: getComputedStyle(t).pointerEvents, overBar: !!bar && hit(bar) };
     });
     if (toastBox.under.length) fail(`${this.tag}: the reason toast (${toastBox.top}–${toastBox.bottom}) covers ${toastBox.under.join(', ')}`);
+    if (toastBox.overBar) fail(`${this.tag}: the reason toast (${toastBox.top}–${toastBox.bottom}) covers his bar`);
     if (toastBox.taps !== 'none') fail(`${this.tag}: the reason toast in the duel catches taps (pointer-events ${toastBox.taps})`);
     await this.tap(this.tile(sage)); // drop the pending blocker
     // The Thicket: two blockers on the Bison.
@@ -1349,12 +1726,37 @@ export class Scenes extends DuelBots(SmokeBase) {
     await chip.waitFor({ timeout: 5_000 });
     const chipText = await chip.getAttribute('data-text');
     if (chipText !== 'Thicket ×2 · 5 vs 6') fail(`${this.tag}: the Thicket chip reads "${chipText}"`);
+    // Drop 2 carry: the Thicket never sits on the phase bar's top edge (at 360x640 it goes above
+    // the Bison), nor under his bar.
+    const thicketPlace = await page.evaluate(async (b) => {
+      // Placed in the frame after the commit that added the chip (beforePaint), so read it painted.
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+      const th = document.querySelector(`[data-uid="${b}"] [data-testid="thicket"]`).getBoundingClientRect();
+      const bar = document.querySelector('[data-testid="phase-bar"]').getBoundingClientRect();
+      const top = document.querySelector('.enemy-bar').getBoundingClientRect();
+      const hit = (r) => th.left < r.right - 0.5 && th.right > r.left + 0.5 && th.top < r.bottom - 0.5 && th.bottom > r.top + 0.5;
+      const others = [...document.querySelectorAll('[data-testid="spirit"]')]
+        .filter((t) => t.dataset.uid !== String(b) && hit(t.getBoundingClientRect()))
+        .map((t) => t.dataset.uid);
+      const vw = document.documentElement.clientWidth;
+      return {
+        top: Math.round(th.top),
+        bottom: Math.round(th.bottom),
+        onBar: th.bottom > bar.top + 0.5,
+        underHisBar: th.top < top.bottom - 0.5,
+        offScreen: th.left < -0.5 || th.right > vw + 0.5,
+        others,
+      };
+    }, bison);
+    if (thicketPlace.onBar || thicketPlace.underHisBar) fail(`${this.tag}: the Thicket (${thicketPlace.top}–${thicketPlace.bottom}) sits on ${thicketPlace.onBar ? 'the phase bar' : 'his bar'}`);
+    if (thicketPlace.offScreen) fail(`${this.tag}: the Thicket runs off the screen`);
+    if (thicketPlace.others.length) fail(`${this.tag}: the Thicket covers other tiles (${thicketPlace.others.join(', ')})`);
     const fan = await page.locator(`[data-uid="${bison}"] .thicket-fan-card`).count();
     if (fan !== 2) fail(`${this.tag}: the Thicket fans ${fan} blockers, expected 2`);
     // The Glimpse (FC-02): marks inside the tiles, at least 12 px; your life −2 (the Swan).
     // PF-01: it is worked out after the frame that changed the blocks has painted.
     await page
-      .waitForFunction((b) => [...document.querySelectorAll(`[data-uid="${b}"] [data-testid="glimpse-mark"]`)].some((m) => m.textContent === '🥀'), bison, { timeout: 3_000 })
+      .waitForFunction((b) => [...document.querySelectorAll(`[data-uid="${b}"] [data-testid="glimpse-mark"]`)].some((m) => m.querySelector('[data-icon="fallen"]')), bison, { timeout: 3_000 })
       .catch(() => {});
     const marks = await page.evaluate(() =>
       [...document.querySelectorAll('[data-testid="glimpse-mark"]')].map((m) => {
@@ -1362,7 +1764,9 @@ export class Scenes extends DuelBots(SmokeBase) {
         const r = m.getBoundingClientRect();
         return {
           uid: m.closest('[data-testid="spirit"]').dataset.uid,
+          // AU-03: the mark's glyph is an icon (🥀 is the `fallen` icon).
           text: m.textContent,
+          icon: m.querySelector('[data-icon]')?.getAttribute('data-icon') ?? null,
           px: parseFloat(getComputedStyle(m).fontSize),
           inside: r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.top >= t.top - 0.5 && r.bottom <= t.bottom + 0.5,
         };
@@ -1375,7 +1779,7 @@ export class Scenes extends DuelBots(SmokeBase) {
       if (m.px < 12) fail(`${this.tag}: a Glimpse mark is ${m.px} px (12 px floor)`);
       if (!m.inside) fail(`${this.tag}: a Glimpse mark sticks out of its tile (LR-10)`);
     }
-    if (!marks.some((m) => m.uid === bison && m.text === '🥀')) fail(`${this.tag}: the Glimpse doesn't show the Bison falling: ${JSON.stringify(marks)}`);
+    if (!marks.some((m) => m.uid === bison && m.icon === 'fallen')) fail(`${this.tag}: the Glimpse doesn't show the Bison falling: ${JSON.stringify(marks)}`);
     if (life.trim() !== '−2') fail(`${this.tag}: your life chip reads "${life}", expected −2`);
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const glimpseHint = await this.phaseText();
@@ -1406,7 +1810,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     const d = await this.duel();
     const declared = Object.entries(d.combat?.blocks ?? {}).filter(([, a]) => a === bison).length;
     if (d.combat && declared !== 2) fail(`${this.tag}: the declared Thicket holds ${declared} blockers`);
-    log(`  ${this.tag} Thicket: "${chipText}", fan of 2, illegal join "${toast}", ${marks.length} Glimpse marks (${marks.map((m) => m.text).join(' ')}), life −2`);
+    log(`  ${this.tag} Thicket: "${chipText}", fan of 2, illegal join "${toast}", ${marks.length} Glimpse marks (${marks.map((m) => m.icon ?? m.text).join(' ')}), life −2`);
   }
 
   /**
@@ -1456,7 +1860,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (n !== 5) fail(`${this.tag}: the Rake sheet has ${n} blocker rows, expected 5`);
     const texts = await rows.allInnerTexts();
     if (!texts.every((t) => /needs \d/.test(t))) fail(`${this.tag}: a Rake row has no "needs N": ${JSON.stringify(texts)}`);
-    const nettles = texts.filter((t) => t.includes('🌵')).length;
+    // AU-03: the Nettle warning carries the nettle icon (it was 🌵).
+    const nettles = await rows.evaluateAll((els) => els.filter((el) => el.querySelector('[data-icon="nettle"]')).length);
     if (nettles !== 2) fail(`${this.tag}: ${nettles} Rake rows warn of Nettle, expected 2`);
     const player = this.byTestId('rake-player');
     if ((await player.getAttribute('aria-disabled')) !== 'true') fail(`${this.tag}: the → Old Ruo row is enabled before every blocker has lethal`);
@@ -1498,10 +1903,124 @@ export class Scenes extends DuelBots(SmokeBase) {
     const d = await this.duel();
     const rake = d.combat?.rake?.[wyrm];
     if (!rake) fail(`${this.tag}: Confirm sent no Rake (combat.rake ${JSON.stringify(d.combat?.rake)})`);
-    log(`  ${this.tag} Rake: planned → Attack ×1 → Brink; ${n} rows (${nettles} 🌵), → Old Ruo locked, split ${split.join('/')} sent${body.scrolls ? ', body scrolls' : ''}`);
+    log(`  ${this.tag} Rake: planned → Attack ×1 → Brink; ${n} rows (${nettles} with the nettle icon), → Old Ruo locked, split ${split.join('/')} sent${body.scrolls ? ', body scrolls' : ''}`);
   }
 
   /** LR-03: an 8v8 board at 360×640; he attacks with all eight and every attacker shows. */
+  /**
+   * AU-09 (WP-19): each side's playmat in its deck's elements, meeting at the phase bar, with
+   * the pond strip between; the strip's water flows, stops while the page is hidden or the
+   * duel idles, and never loops under calm motion (the calm lint covers that).
+   */
+  async playmatScene() {
+    const { page } = this;
+    await this.load('eightByEight');
+    // PF-01: the pictures are set a task after the board's first paint.
+    await page.locator('[data-testid="playmat"].is-drawn').waitFor({ timeout: 5_000 });
+    const r = await page.evaluate(() => {
+      const mat = document.querySelector('[data-testid="playmat"]');
+      const board = document.querySelector('.board')?.getBoundingClientRect();
+      const bar = document.querySelector('[data-testid="phase-bar"]')?.getBoundingClientRect();
+      const pond = document.querySelector('[data-testid="pond-strip"]');
+      const sides = [...(mat?.querySelectorAll('.playmat-side') ?? [])].map((s) => getComputedStyle(s).backgroundImage);
+      const water = pond?.querySelector('.playmat-pond-water');
+      const flow = water ? water.getAnimations().length : 0;
+      const split = mat ? parseFloat(getComputedStyle(mat).getPropertyValue('--mat-split')) : NaN;
+      document.documentElement.classList.add('page-hidden');
+      const hidden = water ? water.getAnimations().every((a) => a.playState === 'paused') : true;
+      document.documentElement.classList.remove('page-hidden');
+      return {
+        mat: !!mat,
+        enemy: mat?.dataset.enemy ?? '',
+        player: mat?.dataset.player ?? '',
+        sides,
+        pond: !!pond,
+        flow,
+        hidden,
+        splitOff: board && bar ? Math.abs(board.top + split - (bar.top + bar.height / 2)) : 99,
+      };
+    });
+    if (!r.mat || !r.pond) fail(`${this.tag}: no playmat (${r.mat}) or pond strip (${r.pond}) under the board (AU-09)`);
+    if (r.sides.length !== 2 || r.sides.some((b) => !/svg/.test(b))) fail(`${this.tag}: the playmat's two sides draw ${JSON.stringify(r.sides.map((b) => b.slice(0, 40)))}`);
+    if (!r.enemy || !r.player) fail(`${this.tag}: the playmat names no elements (enemy "${r.enemy}", you "${r.player}")`);
+    if (r.splitOff > 2) fail(`${this.tag}: the mats meet ${r.splitOff.toFixed(1)} px off the phase bar's middle`);
+    if (r.flow === 0) fail(`${this.tag}: the pond strip's water does not flow`);
+    if (!r.hidden) fail(`${this.tag}: the pond strip flows while the page is hidden`);
+    await this.checkDuelBars(`the playmat at ${this.tag}`);
+    await this.shot('playmat');
+    log(`  ${this.tag} playmat: his ${r.enemy}, your ${r.player}; the pond strip flows and stops while hidden`);
+  }
+
+  /**
+   * AF-14 (WP-19): at 5 life or less your heart cracks, the edges pulse and the heartbeat
+   * plays (counted once); with his board able to finish you, the alarm is lethal. Both keep
+   * the bars' 12 px and 44 px lints.
+   */
+  async lowLifeScene() {
+    const { page } = this;
+    const beats0 = await page.evaluate(() => window.__lotusDev.cues()['lethal.loop'] ?? 0);
+    await this.load('lowLife');
+    await page.waitForFunction(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.alarm === 'low', null, { timeout: 5_000 }).catch(() => {});
+    const low = await page.evaluate(() => ({
+      alarm: document.querySelector('[data-testid="duel-screen"]')?.dataset.alarm,
+      cracked: !!document.querySelector('[data-testid="player-life"][data-cracked]'),
+      vignette: getComputedStyle(document.querySelector('[data-testid="life-vignette"]')).opacity,
+      beats: window.__lotusDev.cues()['lethal.loop'] ?? 0,
+    }));
+    low.beats -= beats0;
+    if (low.alarm !== 'low') fail(`${this.tag}: at 4 life against a 2-power board the alarm is "${low.alarm}", expected low`);
+    if (!low.cracked) fail(`${this.tag}: at 4 life the heart does not crack`);
+    if (!(Number(low.vignette) > 0)) fail(`${this.tag}: the low-life edges do not show (opacity ${low.vignette})`);
+    if (low.beats !== 1) fail(`${this.tag}: the heartbeat started ${low.beats} times (once wanted)`);
+    await this.checkDuelBars(`low life at ${this.tag}`);
+    await this.shot('low-life');
+    await this.load('lowLifeLethal');
+    await page.waitForFunction(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.alarm === 'lethal', null, { timeout: 5_000 }).catch(() => {});
+    const lethal = await page.evaluate(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.alarm);
+    if (lethal !== 'lethal') fail(`${this.tag}: at 4 life against a 5-power board the alarm is "${lethal}", expected lethal`);
+    await this.shot('low-life-lethal');
+    log(`  ${this.tag} low life: cracked heart, edges at ${low.vignette}, heartbeat once; lethal against 5 power`);
+  }
+
+  /**
+   * FC-21 (WP-19): a shrine dragged from the hand lights the shrine row (hot once over the
+   * board), the field shows no drop zone, and the ghost says what release does.
+   */
+  async shrineDragScene() {
+    const { page } = this;
+    await this.load('lowLife');
+    const uid = await page.evaluate(() => window.__lotusDev.getDuel().players.player.hand.find((c) => c.defId.startsWith('shrine_'))?.uid);
+    if (!uid) fail(`${this.tag}: the lowLife fixture has no shrine in hand`);
+    const card = page.locator(`[data-testid="hand-card"][data-uid="${uid}"]`);
+    const b = await card.boundingBox();
+    const x = b.x + Math.min(12, b.width / 4);
+    const y = b.y + b.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 40, { steps: 4 });
+    await page.mouse.move(x, y - 240, { steps: 8 });
+    await page.waitForTimeout(250);
+    const st = await page.evaluate(() => {
+      const label = document.querySelector('[data-testid="drag-label"]');
+      const r = label?.getBoundingClientRect();
+      return {
+        drop: document.querySelector('[data-testid="player-shrines"]')?.dataset.drop,
+        label: label?.textContent ?? '',
+        px: label ? parseFloat(getComputedStyle(label).fontSize) : 0,
+        inside: r ? r.left >= -0.5 && r.right <= innerWidth + 0.5 : false,
+        zone: !!document.querySelector('[data-testid="drop-zone"]'),
+      };
+    });
+    await this.shot('shrine-drag');
+    await page.mouse.up();
+    if (st.drop !== 'hot') fail(`${this.tag}: a shrine over the board leaves the shrine row "${st.drop}" (hot wanted)`);
+    if (!/shrine/i.test(st.label)) fail(`${this.tag}: the dragged shrine's label reads "${st.label}"`);
+    if (st.px < 12 || !st.inside) fail(`${this.tag}: the drag label is ${st.px} px or off screen`);
+    if (st.zone) fail(`${this.tag}: a dragged shrine shows the field's drop zone`);
+    await this.waitDuel((u) => !window.__lotusDev.getDuel().players.player.hand.some((c) => c.uid === u), uid, 5_000, 'the dropped shrine to leave the hand');
+    log(`  ${this.tag} shrine drag: the row lights, "${st.label}", no field drop zone; released, it is played`);
+  }
+
   async eightByEightScene() {
     const { page } = this;
     await this.load('eightByEight', { hold: true });
@@ -1515,10 +2034,15 @@ export class Scenes extends DuelBots(SmokeBase) {
         const t = document.querySelector(`[data-testid="spirit"][data-uid="${u}"]`).getBoundingClientRect();
         return t.left < row.left - 1 || t.right > row.right + 1 || t.top < 0 || t.bottom > innerHeight || t.width < 40;
       });
-      return { n: d.combat.attackers.length, hidden: hidden.length, layout: field.dataset.layout, width: Math.round(document.querySelector(`[data-uid="${d.combat.attackers[0]}"]`).getBoundingClientRect().width) };
+      // AU-08: every spirit tile shows its rarity gem (the ::before of its body), not only mythics.
+      const noGem = [...document.querySelectorAll('[data-testid="spirit"]')]
+        .filter((t) => !/\brarity-(common|uncommon|rare|mythic)\b/.test(t.className) || getComputedStyle(t.querySelector('.spirit-body'), '::before').content === 'none')
+        .map((t) => t.dataset.uid);
+      return { n: d.combat.attackers.length, hidden: hidden.length, noGem, layout: field.dataset.layout, width: Math.round(document.querySelector(`[data-uid="${d.combat.attackers[0]}"]`).getBoundingClientRect().width) };
     });
     if (r.n !== 8) fail(`${this.tag}: ${r.n} attackers, expected 8`);
     if (r.hidden) fail(`${this.tag}: ${r.hidden} of 8 attackers are off screen while you block (layout ${r.layout})`);
+    if (r.noGem.length) fail(`${this.tag}: ${r.noGem.length} spirit tiles show no rarity gem (AU-08): ${r.noGem.join(', ')}`);
     await this.checkDuelBars(`8v8 blocks at ${this.tag}`);
     await this.shot('8v8-block');
     log(`  ${this.tag} 8v8: every attacker on screen while you block (layout ${r.layout}, ${r.width} px tiles)`);
@@ -2317,6 +2841,7 @@ export class Scenes extends DuelBots(SmokeBase) {
         shown: document.querySelector('[data-testid="enemy-life"]')?.textContent.replace(/[^\d-]+/g, ''),
         continues: conts.length,
         result: document.querySelector('[data-testid="duel-result"]')?.innerText.replace(/\s+/g, ' ').trim(),
+        petalIcons: [...document.querySelectorAll('[data-testid="duel-result"] [data-icon]')].map((i) => i.getAttribute('data-icon')),
       };
     });
     if (end.shown !== '0') fail(`${this.tag}: at ${end.engine} life his counter shows "${end.shown}", expected 0 (AF-08)`);
@@ -2324,8 +2849,10 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (!/Turns/.test(end.result ?? '') || !/Damage dealt 3/.test(end.result ?? '') || !/Cards played 1/.test(end.result ?? '') || !/Best play Cinder Arrow/.test(end.result ?? '')) {
       fail(`${this.tag}: the result card reads "${end.result}" (AF-09: turns, damage dealt, cards played, best play)`);
     }
-    // 0b: petals are 🪷 (🌸 is Bloom).
-    if (/Petals/.test(end.result ?? '') && !/Petals \+\d+ 🪷/.test(end.result ?? '')) fail(`${this.tag}: the result card's petals read "${end.result}" (0b: 🪷)`);
+    // 0b: petals are 🪷 (🌸 is Bloom); AU-03 draws it as the lotus icon.
+    if (/Petals/.test(end.result ?? '') && (!/Petals \+\d+/.test(end.result ?? '') || !end.petalIcons.includes('lotus') || end.petalIcons.includes('bloom'))) {
+      fail(`${this.tag}: the result card's petals read "${end.result}" with icons ${end.petalIcons.join(', ')} (0b: the lotus)`);
+    }
     await this.checkDuelText(`the result card at ${this.tag}`);
     await this.shot('result-card');
 
@@ -2371,6 +2898,60 @@ export class Scenes extends DuelBots(SmokeBase) {
    * - FC-10: his Swan in the recent-plays strip, which opens the log, whose card chips open cards.
    * The bar, 12 px and 44 px lints run at each load (`checkDuelBars`).
    */
+  /**
+   * P10-ART-02, P10-ART-03, P10-ART-05: whole hand cards with long names (two 4-card hands). Each
+   * name line keeps clear of the corner disc and the P/T, and sits on the face's own plaque; a
+   * three-line plaque shows its name whole. Then the 11-card hand: no strip shows a bare letter.
+   */
+  async longNamesScene() {
+    const { page } = this;
+    const report = [];
+    for (const name of ['longNames', 'longNames2']) {
+      await this.load(name, { hold: true });
+      await page.waitForFunction(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.settled === 'true');
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => {
+        const bad = [];
+        let three = 0;
+        const over = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        for (const slot of document.querySelectorAll('[data-testid="hand-card"]:not(.is-strip)')) {
+          const id = slot.dataset.uid;
+          const lines = [...slot.querySelectorAll('.hand-tab.is-plaque .hand-name-line')].map((l) => l.getBoundingClientRect());
+          const name = slot.querySelector('[data-testid="hand-name"]');
+          if (slot.classList.contains('is-plaque3')) {
+            three++;
+            if (name?.dataset.cut === 'true') bad.push(`${id}: three plaque lines and still cut ("${name.textContent}")`);
+          }
+          for (const sel of ['.card-type-mark', '.card-pt']) {
+            const el = slot.querySelector(sel);
+            if (!el || getComputedStyle(el).visibility === 'hidden') continue;
+            const b = el.getBoundingClientRect();
+            const hit = lines.reduce((a, l) => a + over(l, b), 0);
+            if (hit > 1) bad.push(`${id}: its name runs under ${sel} (${hit.toFixed(0)} px²)`);
+          }
+          const plaque = slot.querySelector('.card-sm .card-name')?.getBoundingClientRect();
+          const top = Math.min(...lines.map((l) => l.top));
+          if (plaque && lines.length && top < plaque.top - 1) bad.push(`${id}: its first name line sits ${(plaque.top - top).toFixed(0)} px above the face's plaque`);
+        }
+        return { bad, three, cards: document.querySelectorAll('[data-testid="hand-card"]:not(.is-strip)').length };
+      });
+      for (const b of r.bad) fail(`${this.tag}: ${name}: ${b}`);
+      report.push(`${name}: ${r.cards} whole cards, ${r.three} three-line plaques`);
+      await this.shot(`hand-${name}`);
+    }
+    // P10-ART-05: in the 11-card hand no strip shows a bare initial: a cut line keeps two letters.
+    await this.load('readability', { hold: true });
+    await page.waitForFunction(() => document.querySelector('[data-testid="duel-screen"]')?.dataset.settled === 'true');
+    const strips = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="hand-card"].is-strip [data-testid="hand-name"]')].map((n) => ({
+        text: n.textContent.replace(/\s+/g, ''),
+        cut: n.dataset.cut === 'true',
+      })),
+    );
+    for (const s of strips) if (s.cut && [...s.text].length < 2) fail(`${this.tag}: a hand strip shows "${s.text}" (a bare letter, no sign of the cut)`);
+    log(`  ${this.tag} hand plaques: ${report.join('; ')}; ${strips.length} strip names, ${strips.filter((s) => s.cut).length} cut`);
+  }
+
   async readabilityScene() {
     const { page } = this;
     await this.load('readability', { hold: true });
@@ -2381,21 +2962,32 @@ export class Scenes extends DuelBots(SmokeBase) {
       const tabs = [...document.querySelectorAll('[data-testid="hand-tab"]')].map((t) => {
         const name = t.querySelector('[data-testid="hand-name"]');
         const pips = [...t.querySelectorAll('.pip')].filter((p) => p.getBoundingClientRect().width > 0).map((p) => p.getBoundingClientRect().width);
-        return { strip: t.classList.contains('is-strip'), px: name ? parseFloat(getComputedStyle(name).fontSize) : 0, minPip: pips.length ? Math.min(...pips) : null };
+        // P10-ART-05: a strip too short for two letters and "…" shows its pips alone (no name).
+        return { strip: t.classList.contains('is-strip'), px: name ? parseFloat(getComputedStyle(name).fontSize) : null, minPip: pips.length ? Math.min(...pips) : null };
       });
       // P6-PROD-04: the whole front card is read without a peek: its cost digits and P/T at 12 px or more.
       const front = [...document.querySelectorAll('[data-testid="hand-card"]:not(.is-strip)')].flatMap((slot) =>
         [...slot.querySelectorAll('.card-top .pip-generic, .card-pt-face')].map((el) => ({ text: el.textContent.trim(), px: parseFloat(getComputedStyle(el).fontSize) })),
       );
-      return { fan: row?.dataset.fan, cards: document.querySelectorAll('[data-testid="hand-card"]').length, tabs, front };
+      // WP-20: a strip's tab (pips and name lines) stays inside its strip, short of the next card.
+      const slots = [...document.querySelectorAll('[data-testid="hand-card"]')];
+      const spills = slots.flatMap((slot, i) => {
+        const tab = slot.querySelector('.hand-tab.is-strip');
+        const next = slots[i + 1];
+        if (!tab || !next) return [];
+        const over = tab.getBoundingClientRect().right - next.getBoundingClientRect().left;
+        return over > 0.5 ? [`${slot.dataset.uid} by ${over.toFixed(1)} px`] : [];
+      });
+      return { fan: row?.dataset.fan, cards: slots.length, tabs, front, spills };
     });
+    if (hand.spills.length) fail(`${this.tag}: a hand strip's tab runs into the next card: ${hand.spills.join(', ')}`);
     if (hand.cards !== 11) fail(`${this.tag}: the readability hand shows ${hand.cards} cards, expected 11`);
     if (hand.front.length < 2 || hand.front.some((f) => f.px < 12)) fail(`${this.tag}: the front hand card's cost and P/T read ${JSON.stringify(hand.front)} (12 px or more wanted)`);
     if (!['fanned', 'compressed'].includes(hand.fan)) fail(`${this.tag}: 11 cards should fan, the hand is "${hand.fan}"`);
     const strips = hand.tabs.filter((t) => t.strip);
     if (strips.length < 8) fail(`${this.tag}: only ${strips.length} hand strips carry a name tab`);
     for (const t of hand.tabs) {
-      if (t.px < 12) fail(`${this.tag}: a hand name tab is ${t.px} px (12 wanted)`);
+      if (t.px !== null && t.px < 12) fail(`${this.tag}: a hand name tab is ${t.px} px (12 wanted)`);
       if (t.strip && t.minPip !== null && t.minPip < 13.5) fail(`${this.tag}: a hand strip's cost pip is ${t.minPip.toFixed(1)} px (14 wanted)`);
     }
     await this.shot('readability');
@@ -2465,8 +3057,8 @@ export class Scenes extends DuelBots(SmokeBase) {
     if (!field.settle || field.sleepyPx < 16) fail(`${this.tag}: the new spirit's shimmer ${field.settle ? 'shows' : 'is missing'}, its sleep glyph is ${field.sleepyPx} px`);
     // LR-06 (P6-PROD-01): the five tiles' names break only between words (checkDuelBars lints
     // every load); here Pale Lantern-Drinker takes a third line to show whole, the Swan and the
-    // Sages show whole, and only Widowmother of the Hollow (an 11-letter word wider than a 12 px
-    // line) is cut, its first line the whole word.
+    // Sages show whole, and at most Widowmother of the Hollow is cut. Its 11-letter word may
+    // break at its join ("Widow-" / "mother", Drop 1 stop list), the hyphen drawn by CSS.
     const names = await page.evaluate(() =>
       [...document.querySelectorAll('[data-testid="field-player"] [data-testid="spirit"] [data-testid="spirit-name"]')].map((n) => ({
         lines: [...n.querySelectorAll('.spirit-name-line')].map((l) => l.textContent),
@@ -2477,8 +3069,10 @@ export class Scenes extends DuelBots(SmokeBase) {
     );
     const pale = names.find((n) => n.lines.join(' ').startsWith('Pale'));
     if (!pale || pale.cut || pale.lines.join('|') !== 'Pale|Lantern-|Drinker') fail(`${this.tag}: Pale Lantern-Drinker's name shows ${JSON.stringify(pale)} (three whole lines wanted)`);
+    const widow = names.find((n) => n.lines.join('').startsWith('Widow'));
+    if (widow && widow.lines[0] !== 'Widowmother' && widow.lines[0] !== 'Widow') fail(`${this.tag}: Widowmother breaks as ${JSON.stringify(widow.lines)} (whole, or at its join)`);
     const cutNames = names.filter((n) => n.cut).map((n) => n.lines.join(' '));
-    if (cutNames.length > 1 || (cutNames.length === 1 && !cutNames[0].startsWith('Widowmother '))) fail(`${this.tag}: cut tile names ${JSON.stringify(cutNames)} (only Widowmother of the Hollow expected)`);
+    if (cutNames.length > 1 || (cutNames.length === 1 && !cutNames[0].startsWith('Widow'))) fail(`${this.tag}: cut tile names ${JSON.stringify(cutNames)} (only Widowmother of the Hollow expected)`);
     if (names.some((n) => n.clipped || n.px < 12)) fail(`${this.tag}: a tile name is clipped or under 12 px: ${JSON.stringify(names)}`);
     // LR-09: the total, then three pip meters.
     const energy = await page.evaluate(() => {
@@ -2605,7 +3199,7 @@ export class Scenes extends DuelBots(SmokeBase) {
     await page.locator('.overlay').waitFor({ state: 'detached' });
     await page.evaluate(() => window.__lotus.store.actions.resetStops?.());
     log(
-      `  ${this.tag} readability: fan ${hand.fan}, ${strips.length} strips (tabs ≥ ${Math.min(...hand.tabs.map((t) => t.px))} px), peek "${peek.name}", pick-up on a rise; ` +
+      `  ${this.tag} readability: fan ${hand.fan}, ${strips.length} strips (tabs ≥ ${Math.min(...hand.tabs.filter((t) => t.px !== null).map((t) => t.px))} px, ${hand.tabs.filter((t) => t.px === null).length} with no name), peek "${peek.name}", pick-up on a rise; ` +
         `bow ${field.bowDeg}°, dots ${field.dups.join('/')}, sleep glyph ${field.sleepyPx} px; meters ${energy.meters.join(' ')}; ` +
         `banners in the bar (${rec.hiddenUnder} frames over hidden contents), ticker ${JSON.stringify(rec.ticker)}, recent ${plays.join(',')}, log chips ${logView.chips.length}`,
     );
@@ -2745,6 +3339,157 @@ export class Scenes extends DuelBots(SmokeBase) {
    * and at its free steps (p95 ≤ 300 ms). The DOM-wide lints are off in it (they would time
    * themselves). `SMOKE_PERF_RATE` changes the throttle (default 4).
    */
+  /**
+   * WP-19: Home, with its pond (AF-17), its next-foe band and its petals, has no long task over
+   * 100 ms at `rate`× throttle: from the step back to Home (it renders) through 3 s of its
+   * ambient loops.
+   */
+  async homePerf(rate) {
+    const { page } = this;
+    await page.evaluate(() => window.__lotus.store.actions.navigate('settings'));
+    await this.byTestId('settings-screen').waitFor();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    try {
+      const mark = await page.evaluate(() => performance.now());
+      await page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+      await this.byTestId('home-screen').waitFor();
+      await this.byTestId('home-pond').waitFor();
+      await page.waitForTimeout(3_000);
+      const long = await page.evaluate((m) => (window.__longTasks ?? []).filter((t) => t.at >= m), mark);
+      const over = long.filter((t) => t.ms > 100);
+      log(`  Home at ${rate}×: long tasks (> 50 ms) ${long.length ? long.map((t) => t.ms).join(', ') : 'none'}`);
+      if (over.length) fail(`Home has ${over.length} long tasks over 100 ms at ${rate}× (${over.map((t) => t.ms).join(', ')} ms)`);
+    } finally {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+      await cdp.detach().catch(() => {});
+    }
+  }
+
+  /**
+   * P10-PROD-04: the Almanac opens at `rate`× throttle with no long task over 100 ms: as a sheet
+   * from Home, and as the Herbarium's tab. Each is timed from the tap until every section is in
+   * (it mounts a section a frame) and a second after.
+   */
+  async almanacPerf(rate) {
+    const { page } = this;
+    await page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+    await this.byTestId('nav-almanac').waitFor();
+    // The session's first gesture starts its audio (feel/audio.ts), whatever it taps: Home's
+    // cost, not the Almanac's, so it happens here, before the clock (as in the duel trace).
+    await page.mouse.click(1, 1);
+    await page.waitForTimeout(1_500);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    const all = async () => {
+      await this.byTestId('almanac').waitFor({ timeout: 15_000 });
+      await page.waitForFunction(() => document.querySelectorAll('.almanac-section').length >= 11, null, { timeout: 15_000 });
+      await page.waitForTimeout(1_000);
+    };
+    const report = [];
+    try {
+      for (const [what, open] of [
+        ['from Home', async () => this.tap(this.byTestId('nav-almanac'))],
+        [
+          'as the Herbarium tab',
+          async () => {
+            await this.tap(this.byTestId('sheet-close'));
+            await this.byTestId('almanac').waitFor({ state: 'detached', timeout: 5_000 });
+            await page.evaluate(() => window.__lotus.store.actions.navigate('codex'));
+            await this.byTestId('codex-tab-almanac').waitFor();
+            await page.waitForTimeout(3_000);
+            return 'mark';
+          },
+        ],
+      ]) {
+        let mark = await page.evaluate(() => performance.now());
+        if ((await open()) === 'mark') {
+          mark = await page.evaluate(() => performance.now());
+          await this.tap(this.byTestId('codex-tab-almanac'));
+        }
+        await all();
+        const long = await page.evaluate((m) => (window.__longTasks ?? []).filter((t) => t.at >= m), mark);
+        const over = long.filter((t) => t.ms > 100);
+        report.push(`${what}: ${long.length ? long.map((t) => t.ms).join(', ') : 'none'}`);
+        if (over.length) fail(`the Almanac ${what} has ${over.length} long tasks over 100 ms at ${rate}× (${over.map((t) => t.ms).join(', ')} ms)`);
+      }
+      log(`  the Almanac at ${rate}×, long tasks (> 50 ms): ${report.join('; ')}`);
+    } finally {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+      await cdp.detach().catch(() => {});
+    }
+    await page.evaluate(() => window.__lotus.store.actions.navigate('home'));
+    await this.byTestId('home-screen').waitFor();
+  }
+
+  /**
+   * P9-PROD-01: a boss duel's entry from the Ladder at `rate`× throttle with full-speed
+   * animations (fastAnimations off), on a fresh page: a run the store builds (its Sowing taken by
+   * the first offers), its ladder moved on to the boss rung in the saved run, a reload, then the
+   * Ladder at `rate`× for 3 s (where the duel's art is built ahead) and Begin, and 4 s of the
+   * opening hand. Returns the long tasks (> 50 ms) from the Ladder on, each with its offset from
+   * the tap on Begin; the caller fails on any over 100 ms.
+   */
+  async ladderEntryOnce(rate = 4) {
+    const { page } = this;
+    await page.addInitScript(() => {
+      window.__entryTasks = [];
+      try {
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) window.__entryTasks.push({ at: Math.round(e.startTime), ms: Math.round(e.duration) });
+        }).observe({ type: 'longtask', buffered: true });
+      } catch {
+        window.__entryTasks = null;
+      }
+    });
+    await page.goto(this.url, { waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__lotus?.store, null, { timeout: 20_000 });
+    if ((await page.evaluate(() => window.__entryTasks)) === null) fail('the Ladder entry trace needs the Long Tasks API');
+    const foe = await page.evaluate(() => {
+      const L = window.__lotus;
+      L.store.actions.setSettings({ fastAnimations: false, autoEnd: false });
+      L.store.actions.newRun(0);
+      for (let i = 0; i < 60; i++) {
+        const r = L.store.getState().run;
+        if (!r || r.stage !== 'draft') break;
+        L.store.actions.draftPick(r.draft.offer[0]);
+      }
+      const run = JSON.parse(localStorage.getItem('lotus.run.v1') ?? 'null');
+      if (!run || run.stage !== 'ladder') return null;
+      const at = run.gauntlet.findIndex((g) => g.tier === 'boss');
+      run.gauntlet.forEach((g, i) => (g.defeated = i < at));
+      run.position = at;
+      localStorage.setItem('lotus.run.v1', JSON.stringify(run));
+      return run.gauntlet[at].opponentId;
+    });
+    if (!foe) fail(`${this.tag}: the store-built run did not reach its ladder`);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => !!window.__lotus?.store, null, { timeout: 20_000 });
+    // The session's first gesture starts its audio (as on Home in real play), before the trace.
+    await page.mouse.click(1, 1);
+    await page.waitForTimeout(300);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    try {
+      await page.evaluate(() => {
+        window.__entryTasks.length = 0;
+        window.__lotus.store.actions.continueRun();
+      });
+      await this.byTestId('ladder-screen').waitFor();
+      await page.waitForTimeout(3_000);
+      const tap = await page.evaluate(() => performance.now());
+      await this.tap(this.byTestId('begin-duel-ladder'));
+      await this.byTestId('duel-screen').waitFor();
+      await this.byTestId('opening-hand').waitFor();
+      await page.waitForTimeout(4_000);
+      const tasks = await page.evaluate((t) => window.__entryTasks.map((x) => ({ ...x, at: Math.round(x.at - t) })), tap);
+      return { foe, tasks };
+    } finally {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+      await cdp.detach().catch(() => {});
+    }
+  }
+
   async perfTrace() {
     const { page } = this;
     const rate = Number(process.env.SMOKE_PERF_RATE ?? 4) || 4;
@@ -2763,6 +3508,9 @@ export class Scenes extends DuelBots(SmokeBase) {
     await page.waitForFunction(() => !!window.__lotusDev && !!window.__lotus?.store, null, { timeout: 20_000 });
     log(`perf trace at ${this.tag} (${rate}× CPU throttle, ${turns} turns)`);
     if ((await page.evaluate(() => window.__longTasks)) === null) fail('the perf trace needs the Long Tasks API (PerformanceObserver "longtask")');
+
+    await this.homePerf(rate);
+    await this.almanacPerf(rate);
 
     // PF-01: the same duel with the AI in the worker and in-thread (unthrottled: a check of play, not time).
     const same = await page.evaluate(() => window.__lotusDev.aiSameDuel(20261215));

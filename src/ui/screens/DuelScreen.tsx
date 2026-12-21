@@ -2,13 +2,14 @@
  * The duel screen. The board itself (`duel/DuelBoard.tsx`, every duel module and duel.css) is
  * its own chunk, loaded on demand and fetched at idle soon after start, so the main bundle
  * stays inside its budget (2.5). Until it has loaded, the screen shows the duel's backdrop.
+ * The Almanac notes of 5.11 (`almanac/NotesLayer.tsx`) load and mount beside the board.
  */
 import { useEffect, useState } from 'preact/hooks';
 import type { FunctionComponent } from 'preact';
 import { chunkFailed } from './parts/appUpdate';
 import { LOAD_FAILED_COPY, LoadFailedPanel } from './parts/lazyScreen';
 
-type BoardModule = { DuelBoardScreen: FunctionComponent };
+type BoardModule = { DuelBoardScreen: FunctionComponent; NotesLayer: FunctionComponent };
 
 let loading: Promise<BoardModule> | null = null;
 let loaded: BoardModule | null = null;
@@ -16,8 +17,8 @@ let loaded: BoardModule | null = null;
 /** Load the duel board's chunk (once; a failed load can be tried again). */
 export function loadDuelBoard(): Promise<BoardModule> {
   if (!loading) {
-    loading = import('../duel/DuelBoard').then(
-      (m) => (loaded = m),
+    loading = Promise.all([import('../duel/DuelBoard'), import('../almanac/NotesLayer')]).then(
+      ([board, notes]) => (loaded = { DuelBoardScreen: board.DuelBoardScreen, NotesLayer: notes.NotesLayer }),
       (err: unknown) => {
         loading = null;
         throw err;
@@ -54,7 +55,13 @@ export function DuelScreen() {
       live = false;
     };
   }, [mod, failed]);
-  if (mod) return <mod.DuelBoardScreen />;
+  if (mod)
+    return (
+      <>
+        <mod.DuelBoardScreen />
+        <mod.NotesLayer />
+      </>
+    );
   return (
     <div class="screen screen-fixed duel-loading" data-testid="duel-loading" aria-busy={failed ? undefined : 'true'}>
       {failed && (

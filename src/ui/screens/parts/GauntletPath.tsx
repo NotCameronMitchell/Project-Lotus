@@ -1,6 +1,7 @@
 import type { GauntletSlot, OpponentDef } from '../../../engine';
 import { getGameDb } from '../../../engine';
 import { TIER_INFO } from './deckInfo';
+import { Glyph, Icon } from '../../components/icons';
 
 function opponent(id: string): OpponentDef | undefined {
   try {
@@ -41,7 +42,7 @@ export function GauntletPath({ gauntlet, position, onNode }: GauntletPathProps) 
               {state === 'current' && <span class="badge badge-accent">Next</span>}
               {slot.tier !== 'normal' && (
                 <span class={`badge path-tier tier-${slot.tier}`}>
-                  {tier.icon} {tier.label}
+                  <Glyph g={tier.icon} /> {tier.label}
                 </span>
               )}
             </span>
@@ -74,22 +75,25 @@ export function GauntletMini({
   gauntlet,
   position,
   fell,
+  lightUp,
 }: {
   gauntlet: readonly GauntletSlot[];
   position: number;
   /** Mark the current slot as where the run ended. */
   fell?: boolean;
+  /** The beaten nodes light one after another as the screen opens (AF-15). */
+  lightUp?: boolean;
 }) {
   return (
-    <ol class="path-mini" aria-label="Moonpath progress">
+    <ol class={`path-mini${lightUp ? ' is-lighting' : ''}`} aria-label="Moonpath progress">
       {gauntlet.map((slot, i) => {
         const o = opponent(slot.opponentId);
         const lost = fell && i === position && !slot.defeated;
         const cls = slot.defeated ? 'is-done' : lost ? 'is-lost' : 'is-future';
         return (
-          <li key={i} class={`path-mini-node ${cls} tier-${slot.tier}`} title={`${i + 1}. ${o?.name ?? ''}`}>
+          <li key={i} class={`path-mini-node ${cls} tier-${slot.tier}`} title={`${i + 1}. ${o?.name ?? ''}`} style={{ '--i': i }}>
             <span aria-hidden="true">
-              {slot.defeated ? '✓' : lost ? '✗' : slot.tier === 'boss' ? '👑' : slot.tier === 'elite' ? '⚔️' : ''}
+              {slot.defeated ? '✓' : lost ? '✗' : slot.tier === 'boss' ? <Icon name="crown" /> : slot.tier === 'elite' ? <Icon name="attack" /> : ''}
             </span>
             <span class="sr-only">
               {i + 1}. {o?.name}: {slot.defeated ? 'beaten' : lost ? 'fell here' : 'not reached'}

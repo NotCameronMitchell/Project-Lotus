@@ -4,6 +4,7 @@ import { getGameDb } from '../../engine';
 import type { CardInstance, DuelState, LogEntry, OpponentDef } from '../../engine';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
+import { Glyph, Icon } from '../components/icons';
 import { CardFace } from '../components/CardFace';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { ConfirmModal, Sheet } from '../components/Sheet';
@@ -13,6 +14,7 @@ import { CALM_COPY, WAKE_COPY } from '../screens/SettingsScreen';
 import { MENU } from './copy';
 import { OpponentInfo } from './Overlays';
 import { duelCue } from './cues';
+import { ALMANAC_LABEL, openAlmanac } from '../almanac/nav';
 
 const LOG_ICONS: Array<[RegExp, string]> = [
   [/\(Nettle\)\.$/, '🌵'],
@@ -114,12 +116,12 @@ export function LogSheet({ open, log, onClose, enemyName, enemyGlyph = '👤', t
                 <p key={j} class={`log-line ${actor === 'player' ? 'is-mine' : actor === 'enemy' ? 'is-theirs' : ''}`} data-testid="log-line">
                   {actor && (
                     <span class={`log-actor is-${actor}`} aria-hidden="true">
-                      {actor === 'player' ? '🪷' : enemyGlyph}
+                      {actor === 'player' ? <Icon name="lotus" class="tint" /> : enemyGlyph}
                     </span>
                   )}
                   {icon && (
                     <span class="log-icon" aria-hidden="true">
-                      {icon}
+                      <Glyph g={icon} class="tint" />
                     </span>
                   )}
                   {logSegments(name(l)).map((seg, k) =>
@@ -169,7 +171,8 @@ function MenuToggle({ title, sub, checked, onChange, testId }: { title: string; 
 
 /**
  * The duel menu: the turn number (moved here from the phase bar, 5.2), the Feel and Duel
- * settings without leaving the duel (5.10, 5.8: the wake setting), deck, leave, abandon.
+ * settings without leaving the duel (5.10: wake, auto-end and tips; 5.8: the wake setting),
+ * deck, leave, abandon.
  */
 export function MenuSheet({ open, onClose, turn }: { open: boolean; onClose: () => void; turn: number }) {
   const settings = useStore((s) => s.meta.settings);
@@ -200,6 +203,7 @@ export function MenuSheet({ open, onClose, turn }: { open: boolean; onClose: () 
               <span class="list-item-sub">{WAKE_COPY[settings.wake]}</span>
             </div>
             <MenuToggle title={MENU.autoEnd} sub={MENU.autoEndHint} checked={settings.autoEnd} onChange={(v) => set({ autoEnd: v })} testId="menu-auto-end" />
+            <MenuToggle title={MENU.tips} sub={MENU.tipsHint} checked={settings.tips} onChange={(v) => set({ tips: v })} testId="menu-tips" />
             <h3 class="section-label">{MENU.feel}</h3>
             <MenuToggle title={MENU.sound} checked={settings.sfxVolume > 0} onChange={(v) => actions.setSound(v)} testId="menu-sound" />
             <MenuToggle
@@ -237,6 +241,17 @@ export function MenuSheet({ open, onClose, turn }: { open: boolean; onClose: () 
             }}
           >
             View deck
+          </Button>
+          <Button
+            block
+            icon={<Icon name="almanac" />}
+            onClick={() => {
+              onClose();
+              openAlmanac();
+            }}
+            data-testid="menu-almanac"
+          >
+            {ALMANAC_LABEL}
           </Button>
           <Button
             block
@@ -303,11 +318,19 @@ export function OpponentSheet({ open, opponent, duel, onClose, onFallen }: {
       <div class="stack">
         <OpponentInfo opponent={opponent} life={ps.life} relics={ps.relics} compact />
         <div class="row center gap-sm wrap">
-          <span class="badge">✋ {ps.hand.length} in hand</span>
-          <span class="badge">🎴 {ps.deck.length} in deck</span>
-          <span class="badge">⛩️ {ps.shrines.length} {ps.shrines.length === 1 ? 'shrine' : 'shrines'}</span>
+          <span class="badge">
+            <Icon name="hand" /> {ps.hand.length} in hand
+          </span>
+          <span class="badge">
+            <Icon name="deck" /> {ps.deck.length} in deck
+          </span>
+          <span class="badge">
+            <Icon name="shrine" /> {ps.shrines.length} {ps.shrines.length === 1 ? 'shrine' : 'shrines'}
+          </span>
           {ps.talismans.length > 0 && (
-            <span class="badge">◈ {ps.talismans.length} {ps.talismans.length === 1 ? 'talisman' : 'talismans'}</span>
+            <span class="badge">
+              <Icon name="talisman" /> {ps.talismans.length} {ps.talismans.length === 1 ? 'talisman' : 'talismans'}
+            </span>
           )}
         </div>
         <Button block onClick={onFallen} icon="🥀">

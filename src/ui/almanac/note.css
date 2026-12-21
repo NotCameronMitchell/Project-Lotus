@@ -1,0 +1,100 @@
+/* One-time notes in play (5.11): a card-sized sheet. Loads with the duel board's chunk. */
+
+.modal.note-card {
+  width: min(310px, 88vw);
+  max-width: min(310px, 88vw);
+  border: 1px solid rgba(246, 213, 142, 0.4);
+  box-shadow:
+    var(--shadow-lg),
+    0 0 26px rgba(246, 213, 142, 0.14);
+}
+.modal.note-card .sheet-body {
+  padding-top: 18px;
+}
+
+.note-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+/* The tiny illustration: a medallion with the note's icon inside two faint rings. */
+.note-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  margin-bottom: 2px;
+}
+.note-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgba(246, 213, 142, 0.28);
+}
+.note-ring-a {
+  inset: 0;
+}
+.note-ring-b {
+  inset: 10px;
+  border-color: rgba(246, 165, 214, 0.3);
+  border-style: dashed;
+  animation: note-turn calc(24s / max(var(--anim), 0.01)) linear infinite;
+}
+.note-medal {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(246, 165, 214, 0.38), rgba(31, 26, 77, 0.85));
+  box-shadow: var(--glow-accent);
+  color: var(--gold);
+}
+.note-medal .icon {
+  width: 32px;
+  height: 32px;
+}
+@keyframes note-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+:root.calm-motion .note-ring-b,
+:root.page-hidden .note-ring-b {
+  animation: none;
+}
+
+.note-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  color: var(--text);
+}
+.note-line {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+.note-more {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+.note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.note-actions .btn {
+  flex: 1 1 0;
+  /* One line per label: on a narrow card the buttons stack rather than wrap their text. */
+  min-width: max-content;
+  white-space: nowrap;
+}

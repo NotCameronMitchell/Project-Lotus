@@ -9,12 +9,15 @@ import { RelicChip, RelicInfo } from '../components/RelicChip';
 import { Modal } from '../components/Sheet';
 import { useLongPress } from '../components/useLongPress';
 import { CardArt } from '../art/CardArt';
+import { Icon, IconText } from '../components/icons';
+import { isCracked } from './lowLife';
 import { BUTTON, GLIMPSE, STATIC } from './copy';
 import type { FinishFx, FlashFx, FloatFx, RollFx } from './fx';
 import { energyMeters, readySources, spentPips, tailwindOf } from './energyMeters';
 import type { EnergyMeter } from './energyMeters';
 import type { RecentPlay } from './recentPlays';
-import { enemyNameRowCrowded, enemyStatsCrowded, groupShrines } from './logic';
+import { enemyStatsCrowded, groupShrines } from './logic';
+import { APP_MAX_W, barNameFit } from './barName';
 import { MountLater } from './Overlays';
 import { actions } from '../store';
 
@@ -29,7 +32,7 @@ function Floats({ floats, at }: { floats: FloatFx[]; at: string }) {
             class={`float-num duel-float float-${f.cls === 'dmg' ? 'dmg' : f.cls === 'heal' ? 'heal' : 'buff'}`}
             style={{ animationDelay: `${f.delay}ms` }}
           >
-            {f.text}
+            <IconText text={f.text} tint />
           </span>
         ))}
     </>
@@ -103,17 +106,39 @@ export interface PortraitProps {
   finish?: FinishFx | null;
   onClick?: () => void;
   label: string;
+  /** WP-20: an elite's or a boss's tag, on the portrait's foot (the name row keeps its room). */
+  tier?: OpponentDef['tier'];
+}
+
+/**
+ * AF-14: the life number as an odometer. Each digit is a wheel of 0 to 9 (drawn by CSS, so
+ * the element's text stays the number) that turns to its digit as the life rolls.
+ */
+export function Odometer({ value }: { value: number }) {
+  const digits = String(Math.max(0, value)).split('');
+  return (
+    <span class="odo" data-value={value}>
+      <span class="odo-text">{Math.max(0, value)}</span>
+      <span class="odo-wheels" aria-hidden="true">
+        {digits.map((d, i) => (
+          <span key={digits.length - i} class="odo-wheel" style={{ '--d': d } as JSX.CSSProperties} />
+        ))}
+      </span>
+    </span>
+  );
 }
 
 /** Round glyph portrait with a life pill; also the player's target button. */
 const NO_ROLLS: readonly RollFx[] = [];
 const PETALS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
-export function Portrait({ player, glyph, life: rawLife, maxLife, elements, target, hot, glimpse, lethal, floats, flashes, rolls = NO_ROLLS, finish, onClick, label }: PortraitProps) {
+export function Portrait({ player, glyph, life: rawLife, maxLife, elements, target, hot, glimpse, lethal, floats, flashes, rolls = NO_ROLLS, finish, onClick, label, tier }: PortraitProps) {
   const flash = flashes.find((f) => f.player === player);
   // AF-08: never below 0 on screen.
   const life = useRolledLife(rawLife, player, rolls);
   const low = life <= Math.max(5, Math.round(maxLife * 0.25));
+  // AF-14: the heart cracks at the last few points.
+  const cracked = isCracked(life);
   const fin = finish && ((finish.kind === 'win' && player === 'enemy') || (finish.kind === 'loss' && player === 'player')) ? finish : null;
   const style = {
     ...(flash ? { '--fx-delay': `${flash.delay}ms` } : {}),
@@ -132,15 +157,20 @@ export function Portrait({ player, glyph, life: rawLife, maxLife, elements, targ
       <span class={`portrait-ring ${elementClasses(elements)}`}>
         <span class="portrait-face">
           <span class="portrait-glyph" aria-hidden="true">
-            {glyph}
+            {glyph === '🪷' ? <Icon name="lotus" class="tint" /> : glyph}
           </span>
         </span>
+        {tier && tier !== 'normal' && (
+          <span class={`tier-tag portrait-tier tier-${tier}`} data-testid="tier-tag">
+            {tier === 'boss' ? 'Boss' : 'Elite'}
+          </span>
+        )}
       </span>
-      <span class={`portrait-life ${low ? 'is-low' : ''}`} data-testid={`${player}-life`}>
+      <span class={`portrait-life ${low ? 'is-low' : ''} ${cracked ? 'is-cracked' : ''}`} data-testid={`${player}-life`} data-cracked={cracked || undefined}>
         <span class="life-heart" aria-hidden="true">
-          ❤
+          <Icon name={cracked ? 'lifeCracked' : 'life'} />
         </span>
-        {life}
+        <Odometer value={life} />
       </span>
       {glimpse && (
         <span class={`portrait-glimpse ${lethal ? 'is-lethal' : ''}`} data-testid="glimpse-life" aria-label={GLIMPSE.markLabel(label, glimpse)}>
@@ -177,7 +207,7 @@ function Counter({ icon, value, label, at, onClick, children }: {
   const content = (
     <>
       <span class={`ico ico-${icon}`} aria-hidden="true">
-        {icon === 'fallen' ? '🥀' : ''}
+        {icon === 'fallen' ? <Icon name="fallen" class="tint" /> : ''}
       </span>
       <span class="counter-num">{value}</span>
       {children}
@@ -224,7 +254,7 @@ function PoolChips({ pool, small }: { pool: ReadonlyArray<Element | 'any'>; smal
         <span key={g.key} class={`pool-chip ${g.key === 'any' ? 'is-any' : `el-${g.key}`}`}>
           +{g.n}
           <span class="pool-chip-glyph" aria-hidden="true">
-            {g.glyph}
+            <IconText text={g.glyph} />
           </span>
         </span>
       ))}
@@ -238,7 +268,7 @@ function PoolChips({ pool, small }: { pool: ReadonlyArray<Element | 'any'>; smal
  * on your turn while the enemy holds cards and ready energy: a Windsown threat (public facts
  * only).
  */
-export function EnemyEnergyPips({ duel }: { duel: DuelState }) {
+export function EnemyEnergyPips({ duel, short }: { duel: DuelState; short?: boolean }) {
   const ps = duel.players.enemy;
   const groups = groupShrines(ps.shrines);
   const talismans = ps.talismans.filter((t) => (getCardDef(t.defId).produces ?? []).length > 0);
@@ -246,13 +276,23 @@ export function EnemyEnergyPips({ duel }: { duel: DuelState }) {
   const total = groups.reduce((n, g) => n + g.total, 0) + talismans.length;
   const threat = duel.active === 'player' && ps.hand.length > 0 && ready > 0 && duel.phase !== 'mulligan' && duel.phase !== 'ended';
   const label = `Energy ready: ${ready} of ${total}`;
-  if (total === 0 && ps.pool.length === 0) return <span class="enemy-pips faint tiny">no shrines</span>;
+  if (total === 0 && ps.pool.length === 0) {
+    // WP-20: beside a long name, one empty pip says it (the words keep their room for the name).
+    if (short) {
+      return (
+        <span class="enemy-pips is-none" aria-label="No shrines" title="No shrines" data-testid="enemy-energy" data-ready={0}>
+          <span class="enemy-pip is-empty" aria-hidden="true" />
+        </span>
+      );
+    }
+    return <span class="enemy-pips faint tiny">no shrines</span>;
+  }
   const pips: Array<{ key: string; cls: string; on: boolean }> = [];
   for (const g of groups) {
     for (let i = 0; i < g.total; i++) pips.push({ key: `${g.key}-${i}`, cls: elementClasses(g.elements), on: i < g.ready });
   }
   for (const t of talismans) pips.push({ key: t.uid, cls: `${elementClasses(getCardDef(t.defId).produces ?? [])} is-talisman`, on: !t.exhausted });
-  const many = pips.length > 4;
+  const many = pips.length > (short ? 2 : 4);
   return (
     <span class={`enemy-pips ${threat ? 'is-threat' : ''} ${many ? 'is-many' : ''}`} aria-label={label} title={label} data-testid="enemy-energy" data-ready={ready}>
       {many ? (
@@ -288,7 +328,7 @@ export function TillDawnPill({ on, onTap, compact }: { on: boolean; onTap: () =>
       data-testid="till-dawn"
       {...lp}
     >
-      <span aria-hidden="true">🌙</span>
+      <Icon name="tillDawn" class="tint" />
       <span class="till-dawn-label">{BUTTON.tillDawn}</span>
     </button>
   );
@@ -317,8 +357,16 @@ function RecentPlays({ plays, name, onTap }: { plays: readonly RecentPlay[]; nam
               <MountLater>
                 <CardArt def={def} variant="portrait" />
               </MountLater>
-              {PLAY_BADGE[p.status] && <span class="recent-play-badge">{PLAY_BADGE[p.status]}</span>}
-              {p.kind === 'spur' && <span class="recent-play-badge is-spur">✴️</span>}
+              {PLAY_BADGE[p.status] && (
+                <span class="recent-play-badge">
+                  <IconText text={PLAY_BADGE[p.status]} />
+                </span>
+              )}
+              {p.kind === 'spur' && (
+                <span class="recent-play-badge is-spur">
+                  <Icon name="spur" class="tint" />
+                </span>
+              )}
             </span>
           );
         })}
@@ -347,10 +395,14 @@ export interface EnemyBarProps {
   /** AF-02 life rolls and the AF-09 finisher. */
   rolls?: readonly RollFx[];
   finish?: FinishFx | null;
+  /** The viewport's width (the bar is as wide, up to the app's 480 px): the name's room (WP-20). */
+  viewportWidth?: number;
 }
 
-export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onOpponent, recent = NO_PLAYS, onRecent, tillDawn, glimpse, rolls, finish }: EnemyBarProps) {
+export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortrait, onOpponent, recent = NO_PLAYS, onRecent, tillDawn, glimpse, rolls, finish, viewportWidth = 390 }: EnemyBarProps) {
   const ps = duel.players.enemy;
+  // WP-20: the name whole (a step smaller, or two lines; the pill and pips kept short), set once per duel.
+  const fit = barNameFit(opponent.name, Math.min(viewportWidth, APP_MAX_W), ps.relics.length);
   return (
     <header class="duel-bar enemy-bar">
       <Portrait
@@ -368,11 +420,27 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
         finish={finish}
         onClick={onPortrait}
         label={opponent.name}
+        tier={opponent.tier}
       />
       <div class="bar-info">
-        <div class="bar-name-row">
-          <span class="bar-name">{opponent.name}</span>
-          {opponent.tier !== 'normal' && <span class={`tier-tag tier-${opponent.tier}`}>{opponent.tier === 'boss' ? 'Boss' : 'Elite'}</span>}
+        <div class={`bar-name-row ${fit.lines.length > 1 ? 'is-two' : ''}`}>
+          <span
+            class={`bar-name ${fit.lines.length > 1 ? 'is-two' : ''}`}
+            style={fit.px !== 16 ? ({ fontSize: `${fit.px}px` } as JSX.CSSProperties) : undefined}
+            data-testid="enemy-name"
+            data-px={fit.px}
+            data-cut={fit.cut ? 'true' : undefined}
+          >
+            {fit.lines.length > 1 ? (
+              <>
+                {fit.lines[0]}
+                <br />
+                {fit.lines[1]}
+              </>
+            ) : (
+              opponent.name
+            )}
+          </span>
           {ps.relics.length > 0 && (
             <span class="bar-relics enemy-relics">
               {ps.relics.map((r) => (
@@ -380,7 +448,7 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
               ))}
             </span>
           )}
-          <EnemyEnergyPips duel={duel} />
+          <EnemyEnergyPips duel={duel} short={fit.shortPips} />
         </div>
         <div class="bar-stats">
           {/* LR-08: hand, deck and Fallen pile in one chip that opens the opponent sheet. */}
@@ -405,12 +473,12 @@ export function EnemyBar({ duel, opponent, target, hot, floats, flashes, onPortr
           </span>
           {ps.extraTurns > 0 && (
             <span class="extra-turn-chip is-small" title="Extra turn coming" aria-label={`${ps.extraTurns} extra turn${ps.extraTurns === 1 ? '' : 's'} coming`}>
-              ⏳+{ps.extraTurns}
+              <Icon name="extraTurn" />+{ps.extraTurns}
             </span>
           )}
         </div>
       </div>
-      {tillDawn && <TillDawnPill on={tillDawn.on} onTap={tillDawn.onTap} compact={enemyStatsCrowded(ps) || enemyNameRowCrowded(opponent.tier, ps.relics)} />}
+      {tillDawn && <TillDawnPill on={tillDawn.on} onTap={tillDawn.onTap} compact={enemyStatsCrowded(ps) || fit.pillIcon} />}
     </header>
   );
 }
@@ -460,10 +528,10 @@ export function PlayerBar({ duel, target, hot, glimpse, lethal, floats, flashes,
       <span class="bar-spacer" />
       {ps.relics.length > 0 && <RelicsButton relics={ps.relics} />}
       <button type="button" class="bar-btn" onClick={onLog} aria-label="Duel log" title="Duel log" data-testid="log-button">
-        <span aria-hidden="true">📜</span>
+        <Icon name="log" />
       </button>
       <button type="button" class="bar-btn" onClick={onMenu} aria-label="Menu" title="Menu" data-testid="duel-menu">
-        <span aria-hidden="true">☰</span>
+        <Icon name="menu" />
       </button>
     </div>
   );
@@ -520,7 +588,7 @@ function EnergyMeterChip({ m, flash, spending, paying }: { m: EnergyMeter; flash
       {...lp}
     >
       <span class={`energy-meter-orb ${m.key === 'any' ? 'is-any' : elementClasses(m.elements)}`} aria-hidden="true">
-        {m.glyph}
+        <IconText text={m.glyph} />
       </span>
       <span class="energy-pips" aria-hidden="true">
         {m.pips.map((p, i) => (
@@ -546,7 +614,8 @@ export function ShrineRow({
   duel: DuelState;
   newShrines: Set<string>;
   floats?: FloatFx[];
-  drop?: boolean;
+  /** FC-21: a held shrine can land here (`hot`: it is over the board, so a release plays it). */
+  drop?: boolean | 'hot';
   /** The sources a payment preview would exhaust (the stake prompt, 5.4d): outlined. */
   paying?: ReadonlySet<string>;
   /** Unused since LR-09 (the row wraps instead of measuring); kept for callers. */
@@ -572,7 +641,7 @@ export function ShrineRow({
   }, [readySig]);
   const pool = ps.pool.length;
   return (
-    <div class={`shrine-row energy-row ${drop ? 'is-drop-zone' : ''}`} data-testid="player-shrines">
+    <div class={`shrine-row energy-row ${drop ? 'is-drop-zone' : ''} ${drop === 'hot' ? 'is-drop-hot' : ''}`} data-testid="player-shrines" data-drop={drop ? (drop === 'hot' ? 'hot' : 'on') : undefined}>
       {/* The Tailwind chip (0b) is the total itself, while that energy can carry a Windsown card or
           Spur in. K25 (WP14-PHONE-02): a tap shows its 0b reminder (touch never shows `title`). */}
       <span
@@ -590,7 +659,7 @@ export function ShrineRow({
           : {})}
       >
         <span class="energy-icon" aria-hidden="true">
-          {tailwind !== null ? '🌬️' : '✦'}
+          <Icon name={tailwind !== null ? 'tailwind' : 'energy'} />
         </span>
         <span class="energy-num">{energy}</span>
         {tailwind !== null ? (

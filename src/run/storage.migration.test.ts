@@ -5,6 +5,7 @@ import { initGameDb } from '../data';
 import { applyAction, MAX_BUD, MAX_TRIGGERS_PER_TURN, RESUME_PHASE, whoMustAct } from '../engine';
 import type { BudItem, Choice, DuelState, Phase, PlayerId, ResumeStep, RunState } from '../engine';
 import { draftPick, loadRun, newMeta, saveRun, startDuel, startRun } from './index';
+import { normalizeMeta } from './meta';
 import { migrateDuel, normalizeRun, validDuel } from './storage';
 
 beforeAll(initGameDb);
@@ -403,6 +404,68 @@ function aiming(s: DuelState): DuelState {
   d.choices = [{ kind: 'aim', player: 'player', id: it.id, targets: [{ kind: 'spirit', uid: 'e1' }, { kind: 'spirit', uid: 'e2' }] }];
   return d;
 }
+
+/** A v0.3.0 save made mid-duel while the player has an open choice (R2, plan 8.1 step 9). */
+interface V030Fixture {
+  kind: Choice['kind'];
+  from: string;
+  meta: unknown;
+  run: RunState;
+  end: {
+    winner: PlayerId | null;
+    turn: number;
+    actions: number;
+    life: Record<PlayerId, number>;
+    logLines: number;
+    lastLog: string[];
+  };
+}
+
+/** Made by v0.3.0 itself (commit 626d97f), with how v0.3.0 played each duel on. Frozen. */
+const V030_FIXTURES = (
+  JSON.parse(readFileSync(new URL('./fixtures/v030-open-choices.json', import.meta.url), 'utf8')) as { saves: V030Fixture[] }
+).saves;
+
+describe('save migration (frozen v0.3.0 saves with an open choice)', () => {
+  afterEach(() => saveRun(null));
+
+  it('loads unchanged, keeps the choice open, and plays on to the end v0.3.0 reached', () => {
+    expect(V030_FIXTURES.map((f) => f.kind).sort()).toEqual(['order', 'stake']);
+    for (const f of V030_FIXTURES) {
+      const raw = f.run;
+      expect(raw.duel!.version, f.kind).toBe(2);
+      expect(validDuel(clone(raw.duel)), f.kind).toBe(true);
+      const loaded = normalizeRun(clone(raw))!;
+      expect(loaded, f.kind).toEqual(raw);
+      const duel = loaded.duel!;
+      expect(duel.choices[0], f.kind).toMatchObject({ kind: f.kind, player: 'player' });
+      expect(whoMustAct(duel), f.kind).toBe('player');
+      // The meta loads as it was saved (seen notes empty, so What's new shows once).
+      expect(normalizeMeta(clone(f.meta)), f.kind).toEqual(f.meta);
+      // Saved again by v0.3.1, it loads unchanged.
+      saveRun(loaded);
+      expect(loadRun(), f.kind).toEqual(loaded);
+      // And the AI plays it on to exactly the end v0.3.0 reached: same rules, same choices.
+      let s = duel;
+      let actions = 0;
+      for (let next = step(s); next; next = step(s)) {
+        s = next;
+        actions += 1;
+      }
+      expect(
+        {
+          winner: s.winner,
+          turn: s.turn,
+          actions,
+          life: { player: s.players.player.life, enemy: s.players.enemy.life },
+          logLines: s.log.length,
+          lastLog: s.log.slice(-3).map((l) => l.text),
+        },
+        f.kind,
+      ).toEqual(f.end);
+    }
+  });
+});
 
 describe('validDuel (v2 states with the Bud, says and choices)', () => {
   afterEach(() => saveRun(null));

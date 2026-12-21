@@ -15,6 +15,7 @@ import type { JSX } from 'preact';
 import { getCardDef, KEYWORD_INFO } from '../../engine';
 import type { Keyword, PlayerId, SpiritView } from '../../engine';
 import { CardArt } from '../art/CardArt';
+import { Glyph, Icon, IconText, KeywordIcon } from '../components/icons';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { elementClasses } from '../components/elements';
 import { useLongPress } from '../components/useLongPress';
@@ -29,11 +30,7 @@ import { duplicateIndex, tileNameFit } from './tileName';
 
 /** The bramble of the Thicket chip (interim SVG, 5.6; the icon set redraws it in Drop 2). */
 export function BrambleIcon({ size = 14 }: { size?: number }) {
-  return (
-    <svg class="bramble-icon" width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path d="M2 14 C5 10 6 7 8 2 M8 2 C9 6 11 9 14 13 M4 11 L2.5 9.5 M6.4 7 L4.6 6.2 M10 6.5 L11.8 5.6 M11.8 10 L13.6 9.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-    </svg>
-  );
+  return <Icon name="thicket" size={size} class="bramble-icon" />;
 }
 
 /** Per-spirit UI state decided by the screen (selection modes, combat pairing). */
@@ -91,7 +88,12 @@ export function SpurGemButton({ state, name, onTap }: { state: 'ready' | 'sick';
       }}
     >
       <span class="spur-gem-face" aria-hidden="true">
-        ✴️{state === 'sick' && <span class="spur-gem-sick">💤</span>}
+        <Icon name="spur" />
+        {state === 'sick' && (
+          <span class="spur-gem-sick">
+            <Icon name="arrived" />
+          </span>
+        )}
       </span>
     </button>
   );
@@ -223,6 +225,8 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
     ui.hot ? 'is-drop-hover' : '',
     ui.dim ? 'is-dim' : '',
     mythic ? 'is-mythic' : '',
+    // AU-08: the rarity gem in the frame's top edge (components/board.css).
+    `rarity-${def.rarity}`,
     (nameFit?.lines.length ?? 0) >= 2 ? 'has-name2' : '',
     nameFit?.lines.length === 3 ? 'has-name3' : '',
     view.exhausted ? 'is-exhausted' : '',
@@ -280,7 +284,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
                 <span class={`spirit-kws ${kwGrid ? 'is-grid' : ''}`} aria-hidden="true" data-testid="spirit-keywords">
                   {shownKws.map((k) => (
                     <span key={k} class={`spirit-kw ${temp.has(k) ? 'is-granted' : ''}`} title={KEYWORD_INFO[k].name}>
-                      {KEYWORD_INFO[k].glyph}
+                      <KeywordIcon k={k} />
                     </span>
                   ))}
                   {moreKws > 0 && <span class="spirit-kws-more">+{moreKws}</span>}
@@ -291,7 +295,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
                   {/* FC-20: a settling shimmer at the tile's base, and a 16 px 💤. */}
                   <span class="spirit-settle" data-testid="spirit-settle" aria-hidden="true" />
                   <span class="spirit-sleepy" data-testid="spirit-sleepy" title="Just arrived: can't attack this turn" aria-hidden="true">
-                    💤
+                    <Icon name="arrived" />
                   </span>
                 </>
               )}
@@ -311,13 +315,14 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
                   data-testid="spirit-name"
                   data-lines={nameFit.lines.length}
                 >
-                  {/* LR-06: one nowrap box per line, broken only between words (P6-PROD-01); a
-                      space between them keeps the name's text whole for readers. */}
+                  {/* LR-06: one nowrap box per line, broken only between words (P6-PROD-01) or
+                      at a compound's join, whose hyphen CSS draws (`is-hy`); a space between
+                      words keeps the name's text whole for readers. */}
                   {nameFit.lines.map((line, i) => (
                     <Fragment key={i}>
-                      {i > 0 && !nameFit.lines[i - 1].endsWith('-') ? ' ' : null}
+                      {i > 0 && !nameFit.hy[i - 1] && !nameFit.lines[i - 1].endsWith('-') ? ' ' : null}
                       <span
-                        class={`spirit-name-line ${nameFit.squeeze[i] < 1 ? 'is-sq' : ''}`}
+                        class={`spirit-name-line ${nameFit.squeeze[i] < 1 ? 'is-sq' : ''} ${nameFit.hy[i] ? 'is-hy' : ''}`}
                         style={nameFit.squeeze[i] < 1 ? ({ '--sq': nameFit.squeeze[i] } as JSX.CSSProperties) : undefined}
                       >
                         {line}
@@ -331,12 +336,12 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
           {buff && <span class="spirit-buff-ring" style={{ '--fx-delay': `${buff.delay}ms` } as JSX.CSSProperties} />}
           {thorns && (
             <span class="spirit-thorns" style={{ '--fx-delay': `${thorns.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
-              🌵
+              <Icon name="nettle" class="tint" />
             </span>
           )}
           {badge && (
             <span class="spirit-badge" data-testid="notice-badge" style={{ '--fx-delay': `${badge.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
-              {badge.icon}
+              <Glyph g={badge.icon ?? ''} />
             </span>
           )}
           {fizzle && <span class="spirit-fizzle" data-testid="fizzle" style={{ '--fx-delay': `${fizzle.delay}ms` } as JSX.CSSProperties} aria-hidden="true" />}
@@ -344,12 +349,12 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
       </div>
       {ui.lifted && (
         <span class="sword-ribbon" data-testid="sword-ribbon" aria-hidden="true">
-          ⚔
+          <Icon name="attack" />
         </span>
       )}
       {ui.pair && (
         <span class={`pair-badge pair-${ui.pair.role}`} style={{ '--pair': ui.pair.color } as JSX.CSSProperties} data-testid="pair-badge">
-          <span aria-hidden="true">{ui.pair.role === 'attacker' ? '⚔' : '🛡'}</span>
+          <Icon name={ui.pair.role === 'attacker' ? 'attack' : 'block'} />
           {ui.pair.n}
         </span>
       )}
@@ -377,7 +382,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
       {ui.gem && !ghost && <SpurGemButton state={ui.gem} name={def.name} onTap={(el) => onGem?.(view.uid, el)} />}
       {ghost?.kind === 'perennial' && (
         <span class="spirit-perennial" style={{ '--ghost-delay': `${ghost.delay}ms` } as JSX.CSSProperties} aria-hidden="true">
-          🔁
+          <Icon name="perennial" class="tint" />
         </span>
       )}
       {ghost?.dissolve !== undefined && <span class="spirit-dissolve" aria-hidden="true" />}
@@ -387,7 +392,7 @@ function SpiritTileView({ view, width, ui = {}, ghost, marks, floats, onTap, onG
           class={`float-num duel-float float-${f.cls === 'dmg' ? 'dmg' : f.cls === 'heal' ? 'heal' : 'buff'} ${f.pop ? 'is-pop' : ''}`}
           style={{ animationDelay: `${f.delay}ms`, ...(f.slot ? { '--slot': f.slot } : {}) } as JSX.CSSProperties}
         >
-          {f.text}
+          <IconText text={f.text} tint />
         </span>
       ))}
     </div>
@@ -412,6 +417,21 @@ export interface FieldProps {
   onGem?: (uid: string, el: HTMLElement) => void;
   /** Block mode (LR-03): these tiles (the attackers) are scrolled into view. */
   focus?: readonly string[];
+}
+
+/**
+ * Whether the field should scroll to its focus now: the focus has just begun (it was empty),
+ * or the row has just begun to scroll. Not when the focus set only changes (the attack
+ * step's taps), which would pull the row back on every tap (Drop 1 stop list).
+ */
+export function focusStarts(prev: { key: string; scrolls: boolean }, key: string, scrolls: boolean): boolean {
+  if (!key || !scrolls) return false;
+  return prev.key === '' || !prev.scrolls;
+}
+
+/** Whether a tile (its left edge and width in the row) shows whole in the row's view. */
+export function inView(view: { left: number; right: number }, left: number, width: number): boolean {
+  return left >= view.left - 1 && left + width <= view.right + 1;
 }
 
 const GAP = 6;
@@ -489,20 +509,66 @@ export function edgeShift(left: number, right: number, lo: number, hi: number): 
   return 0;
 }
 
-/** Slide each Thicket (fan and chip) of a field back inside the field and the screen. */
-function keepThicketsIn(root: HTMLElement): void {
+export interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const overlaps = (a: Rect, b: Rect): boolean => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+
+/**
+ * Drop 2 carry: whether an enemy attacker's Thicket goes above its tile. Below the tile (Close
+ * V1) it sits on the phase bar's top edge at 360x640, where his row meets the bar. It goes up
+ * when it would touch the bar there, and the room above (below his bar, clear of other tiles)
+ * holds it whole.
+ */
+export function thicketAbove(below: Rect, above: Rect, bar: Rect | null, ceiling: number, tiles: readonly Rect[]): boolean {
+  if (!bar || !overlaps(below, bar)) return false;
+  return above.top >= ceiling + 1 && !tiles.some((t) => overlaps(above, t));
+}
+
+/**
+ * Place each Thicket (fan and chip) of a field: above an enemy tile when below would sit on the
+ * phase bar (`thicketAbove`), then slid back inside the field and the screen.
+ */
+function keepThicketsIn(root: HTMLElement, owner: PlayerId): void {
   const els = root.querySelectorAll<HTMLElement>('.thicket');
   if (els.length === 0) return;
   // Measured at rest: the board's shake (AF-01) moves the field a few px, not the screen's edge.
   const shake = { translate: root.style.translate, rotate: root.style.rotate };
   root.style.removeProperty('translate');
   root.style.removeProperty('rotate');
+  for (const el of els) {
+    el.style.removeProperty('--thicket-dx');
+    el.classList.remove('is-above');
+  }
+  if (owner === 'enemy') {
+    const box = (el: Element): Rect => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    };
+    const barEl = document.querySelector('[data-testid="phase-bar"]');
+    const bar = barEl ? box(barEl) : null;
+    const below = Array.from(els, box);
+    const touching = Array.from(els).filter((_, i) => bar && overlaps(below[i], bar));
+    if (touching.length && bar) {
+      const enemyBar = document.querySelector('.enemy-bar');
+      const ceiling = enemyBar ? enemyBar.getBoundingClientRect().bottom : root.getBoundingClientRect().top;
+      for (const el of touching) el.classList.add('is-above');
+      const tiles = Array.from(root.querySelectorAll('[data-testid="spirit"]'), box);
+      const stay = touching.map((el) => thicketAbove(below[Array.prototype.indexOf.call(els, el)], box(el), bar, ceiling, tiles));
+      touching.forEach((el, i) => {
+        if (!stay[i]) el.classList.remove('is-above');
+      });
+    }
+  }
   const fr = root.getBoundingClientRect();
   const vw = document.documentElement.clientWidth || window.innerWidth;
   const lo = Math.max(fr.left, 0) + EDGE_ROOM;
   const hi = Math.min(fr.right, vw) - EDGE_ROOM;
   // All reads, then all writes: one layout, not one per Thicket.
-  for (const el of els) el.style.removeProperty('--thicket-dx');
   const shifts = Array.from(els, (el) => {
     const r = el.getBoundingClientRect();
     return Math.round(edgeShift(r.left, r.right, lo, hi));
@@ -594,13 +660,14 @@ function useFlip(rowRef: { current: HTMLElement | null }, rootRef: { current: HT
 export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, emptyText, class: cls, drop, onGem, focus }: FieldProps) {
   const ref = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
-  const size = useElementSize(ref);
+  const items = withGhosts(views, ghosts, owner);
+  // An empty field (a duel's start) has no tiles to size: no forced layout as it mounts (P9-PROD-01).
+  const size = useElementSize(ref, items.length > 0);
   // Stable callbacks for the memoized tiles (they call the latest handlers).
   const handlers = useRef({ onTap, onGem });
   handlers.current = { onTap, onGem };
   const tap = useCallback((uid: string) => handlers.current.onTap(uid, owner), [owner]);
   const gem = useCallback((uid: string, el: HTMLElement) => handlers.current.onGem?.(uid, el), []);
-  const items = withGhosts(views, ghosts, owner);
   const n = Math.max(1, items.length);
   const rowsNow = useRef(1);
   const layout = fitTiles(n, size.width, size.height, rowsNow.current);
@@ -632,15 +699,24 @@ export function Field({ owner, views, ghosts, marks, floats, uiFor, onTap, empty
     .map(({ view, ghost }) => (ghost ? `g${ghost.id}` : `${view.uid}${uiFor(view).thicket?.count ?? ''}`))
     .join(',');
   useBeforePaint(() => {
-    if (ref.current) keepThicketsIn(ref.current);
+    if (ref.current) keepThicketsIn(ref.current, owner);
   }, [thicketKey, w, size.width]);
   useFlip(rowRef, ref, `${items.map(({ view, ghost }) => (ghost ? `g${ghost.id}` : view.uid)).join(',')}|${w}|${layout.rows}`);
-  // Block mode: bring the attackers into view (LR-03).
+  // Block mode: bring the attackers into view (LR-03). Only as the focus starts (or the row
+  // starts to scroll): a tap that adds or drops an attacker leaves the row where it is.
   const focusKey = (focus ?? []).join(',');
+  const lastFocus = useRef({ key: '', scrolls: false });
   useEffect(() => {
+    const prev = lastFocus.current;
+    lastFocus.current = { key: focusKey, scrolls };
     const row = rowRef.current;
     if (!row || !scrolls || !focus || focus.length === 0) return;
-    const first = row.querySelector(`[data-uid="${focus[0]}"]`) as HTMLElement | null;
+    if (!focusStarts(prev, focusKey, scrolls)) return;
+    // A focus tile already in view (the one just tapped) needs no scroll.
+    const view = { left: row.scrollLeft, right: row.scrollLeft + row.clientWidth };
+    const tiles = focus.map((uid) => row.querySelector<HTMLElement>(`[data-uid="${uid}"]`)).filter((t): t is HTMLElement => !!t);
+    if (tiles.some((t) => inView(view, t.offsetLeft, t.offsetWidth))) return;
+    const first = tiles[0];
     if (first) row.scrollTo({ left: Math.max(0, first.offsetLeft - 12), behavior: 'smooth' });
   }, [focusKey, scrolls]);
 

@@ -86,6 +86,12 @@
   min-width: 0;
 }
 
+/* WP-20: a long name in two lines (barName.ts sets the break and the size). */
+.bar-name.is-two {
+  line-height: 1.04;
+  padding-block: 1px;
+}
+
 .tier-tag {
   flex: 0 0 auto;
   font-size: var(--fs-xs);
@@ -101,6 +107,36 @@
 .tier-elite {
   background: rgba(180, 140, 255, 0.26);
   color: #e0d2ff;
+}
+
+/* WP-20: the tier tag rides on the enemy portrait's foot, so the name row keeps its room. */
+.portrait-ring {
+  position: relative;
+}
+
+.portrait-tier {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  z-index: 2;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  line-height: 15px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  pointer-events: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
+}
+
+.portrait-tier.tier-elite {
+  background: linear-gradient(180deg, #6a4fb8, #46317f);
+  color: #f1e9ff;
+}
+
+.portrait-tier.tier-boss {
+  background: linear-gradient(180deg, #b23a55, #7a1f3a);
+  color: #ffe6ec;
 }
 
 .tier-boss {
@@ -933,6 +969,13 @@
   transform-origin: 0 50%;
 }
 
+/* A line that ends at a compound's join ("Widow-" / "mother", compound.ts): the hyphen is drawn
+   here, so the name's text stays whole. */
+.spirit-name-line.is-hy::after,
+.hand-name-line.is-hy::after {
+  content: '-';
+}
+
 .spirit-name.is-two {
   padding-top: 2px;
   line-height: 1.08;
@@ -1744,14 +1787,28 @@
   border-radius: 0 0 calc(var(--hand-w, 64px) * 0.06) calc(var(--hand-w, 64px) * 0.06);
 }
 
+/* Drop 1 stop list: the name's lines are set by tileName.ts (`plaqueNameFit`), broken between
+   words or at a compound's join, never mid-word ("Knotwoo d"); each is a nowrap box, so a line
+   still too wide ends in a clean ellipsis. A squeezed line is scaled from its left edge, its box
+   widened to match. */
 .hand-tab.is-plaque .hand-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  display: block;
+  width: 100%;
   overflow: hidden;
-  overflow-wrap: anywhere;
   text-align: center;
+}
+
+.hand-name-line {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hand-name-line.is-sq {
+  width: calc(100% / var(--sq));
+  transform: scaleX(var(--sq));
+  transform-origin: 0 50%;
 }
 
 /* Room for the two-line tab: the P/T and the reason glyph stand on it (a two-line plaque on a
@@ -1778,12 +1835,42 @@
   bottom: max(calc(28% + 2px), calc(4% + 30px));
 }
 
-/* A covered card's strip: its pips in a column, then its name reading upward. */
+/* P10-ART-02: the corner disc (a rite's seed or sun, a talisman's charm) stands on the tab like
+   the P/T, never under a name line. */
+.hand-slot .card-sm .card-type-mark {
+  bottom: max(calc(26% + 2.5cqw), calc(4% + 31px));
+}
+
+/* WP-20: a plaque of three lines (a long name on a narrow card) grows into the art; the P/T,
+   the corner disc and the reason glyph stand on it, and the face's own plaque grows under all
+   three lines (P10-ART-02). */
+.hand-slot.is-plaque3 .card-sm .card-pt,
+.hand-slot.is-plaque3 .card-sm .card-type-mark {
+  bottom: calc(4% + 43px);
+}
+
+.hand-slot.is-plaque3 .card-sm .card-name {
+  height: max(26%, calc(4% + 42px));
+}
+
+/* P10-ART-02: a two-line name sits on the face's plaque too (on a 64 px card the plaque's 26%
+   is 23 px; the two lines reach 4% + 28 px). */
+.hand-slot.is-plaque2 .card-sm .card-name {
+  height: max(26%, calc(4% + 30px));
+}
+
+.hand-slot.is-plaque3:not(.is-strip) .hand-reason {
+  bottom: calc(4% + 43px);
+}
+
+/* A covered card's strip (WP-20): its pips in the top-left corner, its name reading down the
+   strip beside them ("side", the strip's whole height) or below them ("top", the strip's whole
+   width), in as many lines as tileName.ts (`stripNameFit`) works out. */
 .hand-tab.is-strip {
   top: 4px;
   bottom: 4px;
-  left: 3px;
-  /* The strip's width less 5 px, set inline (Hand.tsx). */
+  left: 2px;
+  /* The strip's width less 4 px, set inline (Hand.tsx). */
   width: 19px;
   display: flex;
   flex-direction: column;
@@ -1791,34 +1878,34 @@
   gap: 3px;
 }
 
-.hand-tab.is-strip.has-reason {
+.hand-tab.is-strip.is-top.has-reason {
   bottom: 23px;
 }
 
-/* A wide strip (a fan of 8 or fewer): the name runs the card's whole height, the pips beside it. */
-.hand-tab.is-strip.is-wide {
-  bottom: 4px;
+.hand-tab.is-strip.is-side {
   display: grid;
-  grid-template-columns: 16px 15px;
+  grid-template-columns: 15px auto;
   grid-template-rows: auto auto 1fr;
-  column-gap: 2px;
+  /* the name's column is as wide as its lines, not the strip */
+  justify-content: start;
+  column-gap: 1px;
   row-gap: 3px;
   align-items: start;
 }
 
-.hand-tab.is-wide .hand-name {
-  grid-column: 1;
+.hand-tab.is-side .hand-name {
+  grid-column: 2;
   grid-row: 1 / -1;
   height: 100%;
 }
 
-.hand-tab.is-wide .hand-tab-pips {
-  grid-column: 2;
+.hand-tab.is-side .hand-tab-pips {
+  grid-column: 1;
   grid-row: 1;
 }
 
-.hand-tab.is-wide .hand-tab-glyph {
-  grid-column: 2;
+.hand-tab.is-side .hand-tab-glyph {
+  grid-column: 1;
   grid-row: 2;
 }
 
@@ -1844,32 +1931,37 @@
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
 }
 
+/* Lines stack right to left (vertical-rl): the first line is the one read first. */
 .hand-tab.is-strip .hand-name {
+  display: block;
   flex: 1 1 0;
   min-height: 0;
   max-width: 100%;
-  padding: 4px 1px;
+  padding: 4px 0.5px;
   border-radius: 6px;
+  line-height: 1.04;
   background: rgba(14, 8, 30, 0.84);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
   writing-mode: vertical-rl;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* In a strip the reason glyph is a 16 px disc at the strip's foot (beside the name when wide). */
+.hand-tab.is-strip .hand-name-line.is-sq {
+  width: auto;
+  height: calc(100% / var(--sq));
+  transform: scaleY(var(--sq));
+  transform-origin: 50% 0;
+}
+
+/* In a strip the reason glyph is a 16 px disc at the strip's foot, under the pips. */
 .hand-slot.is-strip .hand-reason {
-  left: 3px;
+  left: 2px;
   bottom: 4px;
   min-width: 16px;
   height: 16px;
   padding: 0;
   font-size: 10px;
-}
-
-.hand-slot.is-strip:has(.hand-tab.is-wide) .hand-reason {
-  left: 21px;
 }
 
 /* The thumb-peek: the card under a sliding thumb, 1.6× above its strip with its full name,
@@ -2394,6 +2486,9 @@
 .gameover-title {
   font-size: 44px;
   line-height: 1;
+  /* Room for the y's tail under the gradient (background-clip: text), layout unchanged (P8-ART-02). */
+  padding-block: 0.15em;
+  margin-block: -0.15em;
 }
 
 .is-win .gameover-title {
@@ -3104,10 +3199,80 @@
   box-shadow: 0 0 14px rgba(111, 224, 214, 0.5);
 }
 
-.shrine-row.is-drop-zone .shrine-chips {
+/* FC-21: a held shrine lights the shrine row as its target; over the board (a release plays
+   it) the row glows full. */
+.shrine-row.is-drop-zone {
+  position: relative;
   border-radius: 18px;
-  box-shadow: inset 0 0 0 2px rgba(111, 224, 214, 0.55);
+  box-shadow: inset 0 0 0 2px rgba(111, 224, 214, 0.6);
   background: rgba(111, 224, 214, 0.08);
+}
+
+/* The glow pulses by opacity alone (compositor only). */
+.shrine-row.is-drop-zone::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px rgba(190, 255, 246, 0.9),
+    inset 0 0 22px rgba(111, 224, 214, 0.35),
+    0 0 22px rgba(111, 224, 214, 0.45);
+  opacity: 0.35;
+  animation: shrine-target calc(1100ms * var(--anim)) ease-in-out infinite alternate;
+}
+
+.shrine-row.is-drop-hot {
+  background: rgba(111, 224, 214, 0.14);
+}
+
+.shrine-row.is-drop-hot::after {
+  animation: none;
+  opacity: 1;
+}
+
+@keyframes shrine-target {
+  to {
+    opacity: 0.85;
+  }
+}
+
+:root.calm-motion .shrine-row.is-drop-zone::after {
+  animation: none;
+}
+
+/* The drop label rides above the held card (DragLayer), never under the finger. */
+.drop-zone-label {
+  display: none;
+}
+
+.drag-ghost-label {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 14px);
+  /* Centred over the card, but never past either edge of the screen (8 px in): --gx is the
+     card's left edge on screen, --gw its width (drag.ts, DragLayer.tsx). */
+  transform: translateX(clamp(calc(8px - var(--gx, 0px) - var(--gw, 0px) / 2), -50%, calc(100vw - 8px - var(--gx, 0px) - var(--gw, 0px) / 2 - 100%)));
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(16, 32, 40, 0.94);
+  border: 1px solid rgba(111, 224, 214, 0.6);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  color: #d2fff8;
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  animation: zone-in calc(160ms * var(--anim)) ease-out both;
+}
+
+.drag-ghost-label.is-hot {
+  background: rgba(30, 90, 90, 0.97);
+  border-color: rgba(190, 255, 246, 0.95);
+  box-shadow:
+    0 0 14px rgba(111, 224, 214, 0.5),
+    0 6px 16px rgba(0, 0, 0, 0.5);
 }
 
 .portrait.is-drop-hover .portrait-ring {
@@ -3320,7 +3485,7 @@
   gap: 5px;
   flex: 0 0 auto;
   height: 30px;
-  max-width: 168px;
+  /* no max-width: the name's room is set by TalismanRow (Close 2 V2) */
   padding: 2px 7px 2px 2px;
   border-radius: 10px;
   border: 1px solid var(--panel-border-strong);
@@ -3358,19 +3523,35 @@
   inset: 0;
 }
 
+/* Close 2 V2: the name's room comes from TalismanRow (chipNameRoom: a lone chip has the row,
+   two named chips and their Spur gems fit a 360 px row). One line, else two broken between
+   words (tileName.ts chipNameFit); each line is its own box, its ellipsis only a safety net. */
 .talisman-name {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  max-width: 92px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: left;
 }
 
-/* Two named chips with their Spur gems fit a 360 px row. */
-@media (max-width: 380px) {
-  .talisman-name {
-    max-width: 70px;
-  }
+.talisman-name.is-two {
+  line-height: 1.04;
+}
+
+.talisman-name-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.talisman-name-line.is-sq {
+  width: calc(100% / var(--sq));
+  transform: scaleX(var(--sq));
+  transform-origin: 0 50%;
+}
+
+.talisman-name-line.is-hy::after {
+  content: '-';
 }
 
 .talisman-makes {
@@ -4468,6 +4649,13 @@
   border-radius: 4px;
 }
 
+/* WP-20: no shrines yet, beside a long name: one empty pip. */
+.enemy-pip.is-empty {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.45);
+  background: none;
+}
+
 .enemy-pips-num {
   font-weight: 900;
   font-size: 13px;
@@ -5012,6 +5200,36 @@
    bar, which it may touch at 360x640), yours below the tile, clear of the bar it sits under. */
 .spirit .thicket {
   top: 100%;
+}
+
+/* Drop 2 carry: at 360x640 an enemy attacker's Thicket sat on the phase bar's top edge. Where it
+   would, and his row has the room above (Field.tsx `thicketAbove`), it sits over the tile instead,
+   its chip on one line, clear of the tile's top ornament. */
+.spirit .thicket.is-above {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.thicket.is-above .thicket-chip {
+  flex-direction: row;
+  gap: 4px;
+  padding: 2px 5px;
+}
+
+.thicket.is-above .thicket-chip-vs::before {
+  content: '·';
+  margin-right: 4px;
+  opacity: 0.75;
+}
+
+.thicket.is-above .thicket-fan-card {
+  width: 13px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+.thicket.is-above .thicket-fan-card + .thicket-fan-card {
+  margin-left: -5px;
 }
 
 .thicket-fan {
@@ -6272,4 +6490,196 @@
 
 .hand-slot:has(.card.is-muted) .hand-tab {
   opacity: 0.55;
+}
+
+/* ---------- playmat and pond strip (AU-09) ----------
+   The board's first child, under every row (they are all positioned and come later). Each
+   side's mat runs to the middle of the phase bar (--mat-split, set by PlaymatLayer.tsx); the pond
+   strip lies behind the bar, where the Bud fan opens. The water drifts slowly: compositor
+   only, paused while the page is hidden or the board is idle, still under calm motion. */
+.playmat {
+  --mat-split: 50%;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.playmat-side {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+/* PF-01: each part's picture is set at an idle moment after the board's first paint
+   (PlaymatLayer.tsx); it fades in over the plain board then, rather than pop. */
+.playmat-side,
+.playmat-pond {
+  opacity: 0;
+  transition: opacity calc(320ms * var(--anim)) ease-out;
+}
+
+.playmat.has-enemy .playmat-side.is-enemy,
+.playmat.has-player .playmat-side.is-player,
+.playmat.has-pond .playmat-pond {
+  opacity: 1;
+}
+
+.playmat-side.is-enemy {
+  top: 0;
+  height: var(--mat-split);
+  background-image: var(--mat-enemy);
+}
+
+.playmat-side.is-player {
+  top: var(--mat-split);
+  bottom: 0;
+  background-image: var(--mat-player);
+}
+
+.playmat-pond {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--mat-split) - 56px);
+  height: 112px;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(36, 104, 128, 0), rgba(40, 116, 140, 0.34) 50%, rgba(36, 104, 128, 0));
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 28%, #000 72%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 28%, #000 72%, transparent);
+}
+
+.playmat-pond-water {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: -280px;
+  background-image: var(--pond);
+  background-size: 280px 100%;
+  background-repeat: repeat-x;
+  animation: pond-flow 48s linear infinite;
+  will-change: transform;
+}
+
+@keyframes pond-flow {
+  to {
+    transform: translateX(-280px);
+  }
+}
+
+:root.page-hidden .playmat-pond-water,
+.duel-screen[data-idle] .playmat-pond-water {
+  animation-play-state: paused;
+}
+
+:root.calm-motion .playmat-pond-water {
+  animation: none;
+}
+
+/* ---------- AF-14: odometer life, cracked heart, low-life vignette ----------
+   The number's text holds the layout (and stays the element's text); the wheels sit over
+   it, one per digit, each a column of 0 to 9 moved to its digit (transform only). */
+.odo {
+  position: relative;
+  display: inline-block;
+  line-height: 1;
+}
+
+.odo-text {
+  visibility: hidden;
+}
+
+.odo-wheels {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.odo-wheel {
+  position: relative;
+  width: 1ch;
+  height: 1em;
+  overflow: hidden;
+}
+
+.odo-wheel::before {
+  content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  white-space: pre;
+  line-height: 1;
+  text-align: center;
+  transform: translateY(calc(var(--d, 0) * -1em));
+  transition: transform calc(150ms * var(--anim)) cubic-bezier(0.2, 0.8, 0.25, 1);
+}
+
+.portrait-life.is-cracked .life-heart {
+  color: #ff5470;
+  animation: heart-beat calc(1600ms * var(--anim)) ease-in-out infinite;
+}
+
+@keyframes heart-beat {
+  0%,
+  40%,
+  100% {
+    transform: scale(1);
+  }
+  10% {
+    transform: scale(1.22);
+  }
+  24% {
+    transform: scale(1.1);
+  }
+}
+
+/* The vignette: a faint red rim round the screen at low life, stronger and quicker when lethal
+   is on the board. It never takes a tap. */
+.life-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: inset 0 0 46px 6px rgba(225, 30, 60, 0.42);
+  transition: opacity calc(600ms * var(--anim)) ease;
+}
+
+.duel-screen[data-alarm='low'] .life-vignette {
+  opacity: 0.7;
+  animation: vignette-beat calc(1600ms * var(--anim)) ease-in-out infinite;
+}
+
+.duel-screen[data-alarm='lethal'] .life-vignette {
+  opacity: 1;
+  box-shadow: inset 0 0 70px 14px rgba(235, 30, 60, 0.55);
+  animation: vignette-beat calc(1000ms * var(--anim)) ease-in-out infinite;
+}
+
+@keyframes vignette-beat {
+  0%,
+  45%,
+  100% {
+    opacity: 0.75;
+  }
+  12% {
+    opacity: 1;
+  }
+}
+
+:root.page-hidden .life-vignette,
+:root.page-hidden .portrait-life.is-cracked .life-heart,
+.duel-screen[data-idle] .portrait-life.is-cracked .life-heart {
+  animation-play-state: paused;
+}
+
+:root.calm-motion .life-vignette,
+:root.calm-motion .portrait-life.is-cracked .life-heart {
+  animation: none;
 }

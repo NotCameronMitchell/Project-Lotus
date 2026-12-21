@@ -5,17 +5,16 @@ import { actions, getState, useStore } from '../store';
 import type { Settings } from '../store';
 import { ConfirmModal } from '../components/Sheet';
 import { TopBar } from '../components/TopBar';
-import { APP_VERSION, DOCS_URL } from '../components/version';
-import { audio, buzz, cue, haptics, MUSIC_AVAILABLE, TIPS_AVAILABLE } from '../feel';
-import { MENU } from '../duel/copy';
+import { APP_VERSION } from '../components/version';
+import { Icon } from '../components/icons';
+import { openAlmanac } from '../almanac/nav';
+import { audio, buzz, cue, haptics, MUSIC_AVAILABLE } from '../feel';
+import { MENU, WAKE_REMINDER } from '../duel/copy';
 import { Segmented } from './parts/Segmented';
 import './screens.css';
 
-/** Reminder lines of the two wake settings (0b term table). */
-export const WAKE_COPY = {
-  light: 'Default: the game wakes you only when you hold a play that fits this moment, and sleeps through the rest.',
-  wide: 'Wake me at every moment I could cast or Spur anything.',
-} as const;
+/** Reminder lines of the two wake settings (0b term table; the text lives in copy.ts). */
+export const WAKE_COPY = WAKE_REMINDER;
 
 /** Sub-lines of the calm motion choices. */
 export const CALM_COPY = {
@@ -226,15 +225,13 @@ export function SettingsScreen() {
               onChange={(v) => setSetting({ autoEnd: v })}
               testId="setting-auto-end"
             />
-            {TIPS_AVAILABLE && (
-              <ToggleRow
-                title="Tips"
-                sub="One-time notes when something new happens."
-                checked={settings.tips}
-                onChange={(v) => setSetting({ tips: v })}
-                testId="setting-tips"
-              />
-            )}
+            <ToggleRow
+              title={MENU.tips}
+              sub={MENU.tipsHint}
+              checked={settings.tips}
+              onChange={(v) => setSetting({ tips: v })}
+              testId="setting-tips"
+            />
           </div>
         </section>
 
@@ -280,17 +277,17 @@ export function SettingsScreen() {
               </span>
               <span class="muted">{APP_VERSION}</span>
             </div>
-            <a class="list-item" href={DOCS_URL} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none' }}>
+            <button type="button" class="list-item settings-row-button" data-testid="setting-almanac" onClick={() => openAlmanac()}>
               <span class="list-item-text">
-                <span class="list-item-title" style={{ display: 'block', color: 'var(--text)' }}>
-                  Rules &amp; design notes
+                <span class="list-item-title" style={{ display: 'block' }}>
+                  <Icon name="almanac" style={{ color: 'var(--gold)', verticalAlign: '-0.15em' }} /> Almanac
                 </span>
-                <span class="list-item-sub">docs/DESIGN.md — how duels, runs and the Lotus Tree work</span>
+                <span class="list-item-sub">The rules of duels and runs, and every note you have met.</span>
               </span>
               <span class="muted" aria-hidden="true">
-                ↗
+                ›
               </span>
-            </a>
+            </button>
           </div>
           <p class="tiny faint text-center" style={{ marginTop: '14px' }}>
             Project Lotus · an original card duel in a moonlit garden.

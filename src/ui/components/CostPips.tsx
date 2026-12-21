@@ -1,6 +1,6 @@
-import { ELEMENT_INFO } from '../../engine/types';
 import type { Cost, Element } from '../../engine/types';
 import { formatCost } from '../../data';
+import { ElementIcon } from './icons';
 
 export interface CostPipsProps {
   cost: Cost;
@@ -22,7 +22,9 @@ export function CostPips({ cost, size = 'md', showZero, class: cls }: CostPipsPr
       {(cost.generic > 0 || total === 0) && <span class="pip pip-generic">{cost.generic}</span>}
       {pips.map((e, i) => (
         <span key={i} class={`pip el-grad el-${e}`}>
-          <span class="pip-glyph">{ELEMENT_INFO[e].glyph}</span>
+          <span class="pip-glyph">
+            <ElementIcon e={e} />
+          </span>
         </span>
       ))}
     </span>

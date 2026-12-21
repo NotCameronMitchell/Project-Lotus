@@ -11,6 +11,7 @@ import { initGameDb } from '../data';
 import { applyAction, hasSay, validateAction } from '../engine';
 import type { Action, DuelState, Element, MetaState, RunState, StopPolicy } from '../engine';
 import * as R from '../run';
+import { markNotesSeen } from '../run/meta';
 import type { RunSummary } from '../run';
 import { noteSays, recordSays } from './duel/pacing';
 import { emptyTally, freshTally, readSavedTally, savedTallyText, TALLY_KEY, tallyAction } from './duel/tally';
@@ -650,6 +651,13 @@ export const actions = {
     if (meta.settings.sfxVolume > 0) lastVolume = meta.settings.sfxVolume;
     if (partial.sfxVolume !== undefined && partial.sfxVolume > 0) lastVolume = partial.sfxVolume;
     setState({ meta: { ...meta, settings: { ...meta.settings, ...partial } } });
+  },
+
+  /** Remembers Almanac notes and the welcome as seen (5.11, FC-01). Ids already seen are skipped. */
+  markNotesSeen(ids: readonly string[]): void {
+    const { meta } = getState();
+    const next = markNotesSeen(meta, ids);
+    if (next !== meta) setState({ meta: next });
   },
 
   /**

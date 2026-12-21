@@ -14,6 +14,7 @@ import type { DuelState, RakeSplit } from '../../engine';
 import { getCardDef, getSpiritView } from '../../engine';
 import { CardArt } from '../art/CardArt';
 import { Button } from '../components/Button';
+import { IconText } from '../components/icons';
 import { Sheet } from '../components/Sheet';
 import { useLongPress } from '../components/useLongPress';
 import { buzz } from '../feel';
@@ -52,7 +53,11 @@ function RakeRowButton(props: { label: string; sub: string; warn?: string; n: nu
         <span class="rake-row-main">
           <span class="rake-row-name">{props.label}</span>
           <span class="rake-row-sub small">{props.sub}</span>
-          {props.warn && <span class="rake-row-warn small">{props.warn}</span>}
+          {props.warn && (
+            <span class="rake-row-warn small">
+              <IconText text={props.warn} tint />
+            </span>
+          )}
         </span>
         <span class="rake-row-n">
           <Pips n={props.n} needs={props.needs} />

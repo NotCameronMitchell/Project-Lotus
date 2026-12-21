@@ -17,16 +17,25 @@ What you earn carries over to the next run.
   including the 17 cards of the new **Small Hours** set.
 - **40-card decks:** a 23-seed Sowing, against hand-built opponent decks of
   40–41 cards.
-- Every card has its own **procedurally drawn illustration**, generated in code
-  (no image files), and every sound is synthesized (no audio files).
+- Every card has its own **illustration, drawn in code** (no image files), and
+  every sound is synthesized (no audio files). v0.3.1 adds 110 hand-drawn
+  subjects (the mythics, Spur cards, people, modern objects and 24 rites),
+  rite motifs, shrine sigils, frames by rarity and timing, drawn icons, a card
+  back, a duel playmat and the Lotus Display title face (from Fraunces, SIL
+  Open Font License).
+- **The Almanac**, the rulebook inside the game: every rule of duels and runs,
+  with real cards beside the keywords. Short one-time **notes** explain each
+  new thing the first time it happens in a duel, and `Read more` opens the
+  Almanac at that rule. New players get a three-page welcome.
 - An installable web app (PWA) that works offline once loaded, with a toast
   when a new version is ready.
 - Saves after every action. Close the tab mid-duel and pick up where you left
-  off; v0.2 saves load in v0.3.
+  off; v0.2 and v0.3.0 saves load in v0.3.1, mid-duel too.
 - All content is original: elements, cards, keywords, rules terms, relics and
   opponents.
 
-The full rules (and the rules page the game links to) are in
+In the game, the rules are in the **Almanac** (Home, Settings, or the
+Herbarium's third tab). The full design and rules reference is
 **[docs/DESIGN.md](docs/DESIGN.md)**; the balance passes are written up in
 **[docs/BALANCE.md](docs/BALANCE.md)**; the v0.3 build plan is
 [docs/v0.3-PLAN.md](docs/v0.3-PLAN.md).
@@ -125,15 +134,19 @@ elite, and finally the **boss**.
   the 🌙 **Till dawn** pill for no pauses until your Dawn. Hold the enemy-turn
   button to speed it up. At your Dawn, "While you slept" sums up their turn.
 - Press and hold any card (or tap ⓘ) for full details.
+- **Notes:** a short note shows the first time something new happens.
+  `Got it` closes it; `Read more` opens the Almanac at that rule.
 - **Settings:** sound and volume, music, haptics, calm motion, fast
   animations, **Wake me** (Light sleep: pause only for plays that fit the
-  moment; Wide awake: pause at every chance) and Auto-end. The duel menu
-  reaches them without leaving the duel.
+  moment; Wide awake: pause at every chance), Auto-end and **Tips** (the
+  notes on or off). The duel menu reaches them without leaving the duel.
+  Settings also opens the Almanac.
 
 **Between runs.** Petals 🪷 buy permanent upgrades in the **Lotus Tree**.
 Milestones unlock new cards, relics and the **Thorn** difficulty levels.
 The **Herbarium** lists every card and relic you've found (filter by type,
-Windsown or Handsown, rarity, keyword, Spur and set).
+Windsown or Handsown, rarity, keyword, Spur and set), with the Almanac as its
+third tab.
 
 ## Getting started
 
@@ -163,6 +176,7 @@ phone.
 | `npm run smoke` | End-to-end mobile smoke test. Run `npm run build` first. Details below. |
 | `node scripts/offline.mjs` | Builds the app twice and checks offline play and the update toast. |
 | `node scripts/gallery-audit.mjs` | Checks that no card face overflows at three sizes and three screen widths. |
+| `node scripts/art-bench.mjs` | Times card art at two sizes and checks that drawn faces come back from the browser's cache after a reload, that a held-back art chunk shows the stand-in emoji first, and that no drawn subject sinks into a dark scene. Run `npm run build` first. |
 
 **What the smoke test does.** It serves `dist/` with `vite preview` on a free
 port and opens it in headless Chromium as a 390×844 touch phone. Then it plays
@@ -180,6 +194,8 @@ through real taps:
   at 390×844 and 360×640: the Bud, Slip in, Spurs, Thickets and the Rake, the
   Glimpse, the order sheet, the stake prompt, a re-aim, ability rows and the
   decision beats;
+- it checks the welcome page, "What's new in the Bud", the Almanac (online
+  and offline) and plays a tour of every one-time note;
 - last, a 10-turn duel at 4× CPU throttle must show no long task over 100 ms.
 
 Every screen is checked for overflow, 44 px tap targets and the 12 px text
@@ -252,12 +268,14 @@ src/
   ui/       Preact app: store.ts (state + actions), App.tsx (router),
             screens/, duel/ (duel board, drag-to-play, copy.ts with every
             duel string, the AI worker), feel/ (sound, music, haptics),
-            art/ (procedural card art and the ?gallery page), components/, CSS
+            art/ (card art: scenes, drawn subjects, motifs, sigils, the
+            raster cache and the ?gallery page), almanac/ (the Almanac,
+            notes, welcome), components/ (with the icon set), fonts/, CSS
   main.tsx  entry: registers the game data, mounts the app, registers the
             service worker, exposes the window.__lotus debug hook
 public/     web manifest, service worker, icons
 scripts/    smoke.mjs + smoke/ (Playwright smoke test), offline.mjs,
-            gallery-audit.mjs, make-icons.mjs (icon generator)
+            gallery-audit.mjs, art-bench.mjs, make-icons.mjs (icon generator)
 docs/       DESIGN.md: game design and rules; BALANCE.md: balance notes;
             v0.3-PLAN.md: the v0.3 build plan
 ```

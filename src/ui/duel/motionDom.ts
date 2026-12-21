@@ -18,8 +18,11 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import { addTrauma, CALM_CROSSFADE_MS, decayTrauma, EASE, shakeAmplitude } from '../feel';
 import { beforePaint } from '../components/beforePaint';
+import { cardBackHtml } from '../components/CardBack';
 import { lungeVector, WINDUP_PX } from './choreo';
 import type { CounterFx, DrawFx, FxState, GhostFx, LungeFx } from './fx';
+
+/** The card back's lotus (AU-03), built once. */
 
 type Point = { x: number; y: number; h: number };
 
@@ -224,6 +227,7 @@ export function flyDraw(root: ParentNode, layer: HTMLElement, d: DrawFx, calm: b
     if (!pa || !pb || calm) return;
     const el = flier(layer, 'fx-draw-back card card-sm card-back', pa, 18, 25);
     el.style.setProperty('--cw', '18px');
+    el.innerHTML = cardBackHtml();
     const anim = canAnimate(el)
       ? safeAnimate(
           el,
@@ -255,7 +259,7 @@ export function flyDraw(root: ParentNode, layer: HTMLElement, d: DrawFx, calm: b
   const back = document.createElement('div');
   back.className = 'card card-sm card-back fx-draw-face';
   back.style.setProperty('--cw', `${to.width}px`);
-  back.innerHTML = '<div class="card-inner"><span class="card-back-mark">🪷</span></div>';
+  back.innerHTML = cardBackHtml();
   const front = slot.cloneNode(true) as HTMLElement;
   front.className = `${front.className} fx-draw-face`;
   front.removeAttribute('data-testid');

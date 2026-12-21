@@ -9,6 +9,7 @@ import { Button } from '../components/Button';
 import { CardFace } from '../components/CardFace';
 import { showCardDetail } from '../components/CardDetailSheet';
 import { ElementBadge } from '../components/ElementBadge';
+import { Icon, IconText } from '../components/icons';
 import { elementClasses } from '../components/elements';
 import { LotusEmblem } from '../components/LotusEmblem';
 import { RelicInfo } from '../components/RelicChip';
@@ -18,6 +19,8 @@ import { LIFE_NUM_HOLD_MS } from './fx';
 import { resultPetals } from './copy';
 import { mulliganDrawCount, mulligansLeft } from './logic';
 import { CURVE_LABELS, openingSummary } from './opening';
+import { lineAround, ringOnArt } from './targetLine';
+import type { Box, Piece, Pt } from './targetLine';
 
 const TIER_LABEL: Record<OpponentDef['tier'], string> = { normal: 'Duel', elite: 'Elite duel', boss: 'Boss duel' };
 
@@ -50,7 +53,9 @@ export function OpponentInfo({ opponent, life, relics, compact }: {
         {opponent.elements.map((e) => (
           <ElementBadge key={e} element={e} size="sm" showName />
         ))}
-        <span class="badge badge-danger">❤ {life} life</span>
+        <span class="badge badge-danger">
+          <Icon name="life" /> {life} life
+        </span>
       </div>
       {passives.length > 0 && (
         <section class="opp-passives">
@@ -131,7 +136,9 @@ export function OpeningOverlay({ opponent, duel, position, total, viewport, onKe
           </div>
           <div class="opening-foe-name title-display">{opponent.name}</div>
           <div class="opening-foe-meta">
-            <span class="badge badge-danger">❤ {duel.players.enemy.life}</span>
+            <span class="badge badge-danger">
+              <Icon name="life" /> {duel.players.enemy.life}
+            </span>
             {opponent.elements.map((e) => (
               <ElementBadge key={e} element={e} size="sm" />
             ))}
@@ -149,7 +156,7 @@ export function OpeningOverlay({ opponent, duel, position, total, viewport, onKe
       </p>
       <div class="opening-sum">
         <span class="opening-shrines" data-testid="opening-shrines">
-          <span aria-hidden="true">⛩️</span> {sum.shrines} {sum.shrines === 1 ? 'shrine' : 'shrines'}
+          <Icon name="shrine" /> {sum.shrines} {sum.shrines === 1 ? 'shrine' : 'shrines'}
         </span>
         <div class="opening-curve" role="img" aria-label={`Cost curve: ${curveText}`} data-testid="opening-curve">
           {sum.curve.map((n, i) => (
@@ -222,7 +229,7 @@ export function GameOverOverlay({ won, opponent, rebirths, result, onContinue }:
             <LotusEmblem size={120} animate />
           ) : (
             <span class="gameover-glyph" aria-hidden="true">
-              🥀
+              <Icon name="fallen" class="tint" />
             </span>
           )}
         </div>
@@ -251,7 +258,9 @@ export function GameOverOverlay({ won, opponent, rebirths, result, onContinue }:
             {result.petals !== null && (
               <div>
                 <dt>Petals</dt>
-                <dd>{resultPetals(result.petals)}</dd>
+                <dd>
+                  <IconText text={resultPetals(result.petals)} tint />
+                </dd>
               </div>
             )}
             {result.best && (
@@ -387,35 +396,81 @@ function centerOfSel(sel: string): { x: number; y: number } | null {
 }
 
 /**
- * Where a line to the Bud ends: the chip's top-right corner, so the ring stays clear of its label
- * ("Bud", the glyph and "×N"; Close V3: centred, it sat on "Bud" and hid the glyph at 360x640).
+ * Where a line to the Bud ends: the chip's top-left corner, so the ring stays clear of its label
+ * ("Bud", the glyph and "×N"; Close V3: centred, it sat on "Bud" and hid the glyph at 360x640)
+ * and of the day track's dots just right of the chip (Drop 2 carry: at the top-right corner it
+ * covered the first dot). Only the bar's own edge lies left of the chip.
  */
 function budCorner(): { x: number; y: number } | null {
   const el = document.querySelector('[data-testid="bud-chip"]');
   if (!el) return null;
   const r = el.getBoundingClientRect();
   if (r.width === 0 && r.height === 0) return null;
-  return { x: r.right, y: r.top };
+  return { x: r.left, y: r.top };
 }
 
-/** The dashed line from an enemy cast to its target (AF-03): drawn once the card has risen, under it. */
+const boxOf = (el: Element | null): Box | null => {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return r.width === 0 && r.height === 0 ? null : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+};
+const middle = (b: Box): Pt => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
+
+/** The ring's radius (px). */
+const RING_R = 9;
+
+/**
+ * Where the line to a target ends and its ring sits (Close 2 V1): a spirit's art, clear of its
+ * P/T; a player's own circle, clear of the life pill; the Bud chip's corner.
+ */
+function targetPoint(key: string): Pt | null {
+  if (key.startsWith('b:')) return budCorner();
+  if (key.startsWith('p:')) {
+    const portrait = document.querySelector(`[data-testid="${key.slice(2)}-portrait"]`);
+    const ring = boxOf(portrait?.querySelector('.portrait-ring') ?? null) ?? boxOf(portrait);
+    return ring && middle(ring);
+  }
+  const spirit = document.querySelector(`[data-testid="spirit"][data-uid="${key.slice(2)}"]`);
+  const art = boxOf(spirit?.querySelector('.spirit-art') ?? null);
+  if (art) return ringOnArt(art, boxOf(spirit!.querySelector('.spirit-pt')), RING_R + 1.25);
+  const whole = boxOf(spirit);
+  return whole && middle(whole);
+}
+
+/** The board's chrome the line runs under: the phase bar, your energy row, both bars and the hand. */
+const UNDER = '[data-testid="phase-bar"], .energy-row, .duel-bar, .hand';
+
+/**
+ * The dashed line from an enemy cast to its target (AF-03): drawn once the card has risen, under
+ * it, with a gap over the board's chrome so it never crosses the phase bar's "Budding · … → …" or
+ * your Tailwind and energy labels (Close 2 V1). Measured again if the phase bar changes size.
+ */
 function TargetLine({ spot }: { spot: SpotFx }) {
-  const [pts, setPts] = useState<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(null);
+  const [pts, setPts] = useState<{ pieces: Piece[]; ring: Pt } | null>(null);
   useLayoutEffect(() => {
     if (!spot.target) return undefined;
     const key = spot.target;
-    const sel = key.startsWith('p:')
-      ? `[data-testid="${key.slice(2)}-portrait"]`
-      : key.startsWith('s:')
-        ? `[data-testid="spirit"][data-uid="${key.slice(2)}"]`
-        : '[data-testid="bud-chip"]';
+    let ro: ResizeObserver | null = null;
+    const measure = () => {
+      const a = centerOfSel(`[data-spot-id="${spot.id}"] .card-face`) ?? centerOfSel(`[data-spot-id="${spot.id}"]`);
+      const b = targetPoint(key);
+      if (!a || !b) return;
+      const boxes = [...document.querySelectorAll(UNDER)].map(boxOf).filter((x): x is Box => x !== null);
+      setPts({ pieces: lineAround(a, b, boxes), ring: b });
+    };
     // Measure where the card rests (after its rise), not where it starts.
     const tm = setTimeout(() => {
-      const a = centerOfSel(`[data-spot-id="${spot.id}"] .card-face`) ?? centerOfSel(`[data-spot-id="${spot.id}"]`);
-      const b = key.startsWith('b:') ? budCorner() : centerOfSel(sel);
-      if (a && b) setPts({ a, b });
+      measure();
+      const bar = document.querySelector('[data-testid="phase-bar"]');
+      if (bar && typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(measure);
+        ro.observe(bar);
+      }
     }, Math.max(0, spot.delay) + (spot.rise ?? 0) + 30);
-    return () => clearTimeout(tm);
+    return () => {
+      clearTimeout(tm);
+      ro?.disconnect();
+    };
   }, [spot.id, spot.target]);
   if (!pts) return null;
   return (
@@ -424,8 +479,10 @@ function TargetLine({ spot }: { spot: SpotFx }) {
       style={{ '--fx-delay': '0ms', '--spot-dur': `${Math.max(200, spot.duration - (spot.rise ?? 0) - 30)}ms` } as JSX.CSSProperties}
       data-testid="target-line"
     >
-      <line x1={pts.a.x} y1={pts.a.y} x2={pts.b.x} y2={pts.b.y} />
-      <circle cx={pts.b.x} cy={pts.b.y} r="9" />
+      {pts.pieces.map((p, i) => (
+        <line key={i} x1={p.a.x} y1={p.a.y} x2={p.b.x} y2={p.b.y} stroke-dashoffset={-p.from} />
+      ))}
+      <circle cx={pts.ring.x} cy={pts.ring.y} r={RING_R} />
     </svg>
   );
 }
@@ -569,7 +626,9 @@ export function FxLayer({ fx, held, onHold }: { fx: FxState; held?: SpotFx | nul
         >
           <span class="vortex-swirl" />
           <span class="vortex-swirl vortex-swirl-2" />
-          <span class="vortex-core">🌀</span>
+          <span class="vortex-core">
+            <Icon name="whirl" class="tint" />
+          </span>
         </div>
       ))}
       {spots.filter((s) => s.target).map((s) => (

@@ -4,6 +4,7 @@ import { draftLean, offerSize } from '../../run';
 import { feelState } from '../feel';
 import { actions, useStore } from '../store';
 import { Button } from '../components/Button';
+import { ElementIcon } from '../components/icons';
 import { TopBar } from '../components/TopBar';
 import { DeckStrip } from './parts/DeckStrip';
 import { OfferGrid, openOfferDetail } from './parts/OfferGrid';
@@ -102,7 +103,7 @@ export function DraftScreen() {
                 · leaning{' '}
                 {lean.map((e) => (
                   <span key={e} aria-label={ELEMENT_INFO[e].name}>
-                    {ELEMENT_INFO[e].glyph}
+                    <ElementIcon e={e} />
                   </span>
                 ))}
               </span>

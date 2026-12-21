@@ -316,6 +316,8 @@ export function useHandDrag(cfg: HandDragConfig): HandDrag {
         const cx = g.x + g.offX;
         const cy = g.y + g.offY;
         el.style.transform = `translate3d(${(cx - g.w / 2).toFixed(1)}px, ${(cy - g.h / 2).toFixed(1)}px, 0) rotate(${g.tilt.toFixed(2)}deg)`;
+        // FC-21: the label above the card keeps inside the screen (duel.css reads --gx).
+        el.style.setProperty('--gx', `${Math.round(cx - g.w / 2)}px`);
       };
 
       const tick = () => {

@@ -7,7 +7,7 @@
  * (`driverScript`), so its decisions keep their beats and the bar, the Bud and the stops
  * behave exactly as in play.
  */
-import { applyAction, createDuel, getOpponentDef, hasSay, whoMustAct } from '../../engine';
+import { applyAction, createDuel, getCardDef, getOpponentDef, hasSay, whoMustAct } from '../../engine';
 import type { AiStyle, DuelState, PlayerId } from '../../engine';
 import { build } from '../../engine/testkit';
 import type { BuildSpec } from '../../engine/testkit';
@@ -18,6 +18,8 @@ import { aiClient } from './aiClient';
 import type { AiClient } from './aiClient';
 import { resetPacingStats } from './driver';
 import type { ScriptedEnemyAction } from './hooks';
+import { buildScene } from '../art/scene';
+import { loadSubjects } from '../art/subjects/registry';
 
 const shrines = (id: string, n: number, exhausted = false) => Array.from({ length: n }, () => ({ defId: id, exhausted }));
 const deckOf = (id: string, n = 12) => Array.from({ length: n }, () => id);
@@ -158,6 +160,27 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     },
   }),
   /** End turn arming (FC-09): your main phase with a castable Handsown Mistveil Swan. */
+  /**
+   * Long names on whole hand cards (P10-ART-02): four rites, talismans and a spirit whose names
+   * take three plaque lines on a narrow card. The name lines never meet the corner disc or the
+   * P/T, and each sits on the face's own plaque.
+   */
+  longNames: () => ({
+    player: {
+      hand: ['ec_mu_march_of_the_hollow_pilgrims', 'st_oath_of_ten_thousand_stones', 'ec_sh_umbravore_the_lantern_eater', 'ta_teapot_of_second_steeping'],
+      shrines: shrines('shrine_stone', 2),
+      deck: deckOf('shrine_stone'),
+    },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
+  longNames2: () => ({
+    player: {
+      hand: ['pr_the_great_returning', 'ec_ti_the_ebb_before_the_flood', 'st_helm_of_the_first_defender', 'ec_st_chant_of_unbroken_stone'],
+      shrines: shrines('shrine_stone', 2),
+      deck: deckOf('shrine_stone'),
+    },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
+  }),
   endTurnArm: () => ({
     player: { hand: ['mistveil_swan'], shrines: shrines('shrine_tide', 3), deck: deckOf('shrine_tide') },
     enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
@@ -383,6 +406,20 @@ const FIXTURES: Record<string, () => BuildSpec> = {
     player: { hand: [], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember'), spirits: ['em_scorchhorn_bison', 'wildfire_wyrm'] },
     enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide') },
   }),
+  /**
+   * Low life (AF-14): your main phase at 4 life. His Swan can't finish you, so the alarm is
+   * low: the cracked heart, a faint vignette and the heartbeat. A shrine in your hand for the
+   * FC-21 drag (the shrine row lights as its target).
+   */
+  lowLife: () => ({
+    player: { life: 4, hand: ['shrine_ember', 'ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['mistveil_swan'] },
+  }),
+  /** Low life with lethal on the board (AF-14): his Scorchhorn Bison (5) could end the duel at 4. */
+  lowLifeLethal: () => ({
+    player: { life: 4, hand: ['ember_flick'], shrines: shrines('shrine_ember', 2), deck: deckOf('shrine_ember') },
+    enemy: { hand: [], shrines: shrines('shrine_tide', 2), deck: deckOf('shrine_tide'), spirits: ['em_scorchhorn_bison'] },
+  }),
 };
 
 /** A scene fixture's spec by name (for the unit tests that pin a scene's premise), or null. */
@@ -569,6 +606,14 @@ const dev = {
   },
   /** Distinct ability batches that budded since `resetCues`. */
   abilityBatches: (): number => abilityBatches.size,
+  /**
+   * A drawn subject's marked boxes (a spirit's heads, a rite's main read) in scene units, once
+   * the subject chunk is in (the reveal scenes check them against the cost pips: R2-ART-01).
+   */
+  artHeads: async (id: string): Promise<Array<[number, number, number, number]> | null> => {
+    await loadSubjects();
+    return buildScene(getCardDef(id)).subject.heads ?? null;
+  },
 };
 
 /** A short fingerprint of a long text (FNV-1a). */

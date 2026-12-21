@@ -1,5 +1,6 @@
 import { ELEMENT_INFO } from '../../engine/types';
 import type { Element } from '../../engine/types';
+import { ElementIcon } from './icons';
 
 export interface ElementBadgeProps {
   element: Element;
@@ -18,7 +19,9 @@ export function ElementBadge({ element, size = 'md', showName, count, class: cls
   return (
     <span class={`el-badge-wrap ${cls ?? ''}`} title={info.name}>
       <span class={`el-badge el-badge-${size} el-grad el-${element}`} aria-label={info.name} role="img">
-        <span class="el-badge-glyph">{info.glyph}</span>
+        <span class="el-badge-glyph">
+          <ElementIcon e={element} />
+        </span>
       </span>
       {showName && <span class="el-badge-name">{info.name}</span>}
       {count !== undefined && <span class="el-badge-count">{count}</span>}

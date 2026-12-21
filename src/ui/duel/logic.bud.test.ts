@@ -72,4 +72,17 @@ describe('the phase bar while the enemy holds the say (plan 5.2; P2 review P2-PR
     const blocks: DuelState = { ...humansTurn(), phase: 'declareBlockers' };
     expect(bar(blocks)).toMatchObject({ title: 'Old Ruo blocks', hint: 'Old Ruo considers blocks…', wait: '…' });
   });
+
+  it('the Slip in reminder has a short form for a two-line title (a long foe name; P10 gate)', () => {
+    const s: DuelState = { ...humansTurn(), active: 'enemy', phase: 'main1', priority: null };
+    const offered = barModel({ state: s, enemyName: 'Grandmother Hollyhock', slipIn: false });
+    expect(offered.primary.label).toBe('Slip in');
+    expect(offered.hint).toBe('Tap Slip in to pause at your next chance');
+    expect(offered.hintShort).toBe('Slip in pauses at your next chance');
+    expect(offered.hintShort!.length).toBeLessThan(offered.hint.length);
+    // Pressed, the hint says so, with no short form.
+    const pressed = barModel({ state: s, enemyName: 'Grandmother Hollyhock', slipIn: true });
+    expect(pressed.hint).toBe("You'll get the next chance to act.");
+    expect(pressed.hintShort).toBeUndefined();
+  });
 });

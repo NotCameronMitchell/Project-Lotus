@@ -5,8 +5,13 @@
  * two allow-listed; reminder lines: 120 characters).
  */
 import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseSync } from 'vite';
 import { describe, expect, it } from 'vitest';
+import { initGameDb } from '../../data';
 import { REASONS } from '../../engine/bud';
+import { almanacText } from '../almanac/content';
 import {
   ALLOWED_LONG_LABELS,
   BUTTON,
@@ -48,6 +53,18 @@ describe('the duel copy module (plan 5.9)', () => {
     const all = allCopy();
     expect(all.length).toBeGreaterThan(150);
     for (const s of all) {
+      expect(BANNED_UI_TEXT.test(s), s).toBe(false);
+      expect(EXHAUST_LABEL.test(s), s).toBe(false);
+      expect(SPIRIT_SLEEPS.test(s), s).toBe(false);
+      expect(OTHER_CARD_TYPES.test(s), s).toBe(false);
+    }
+  });
+
+  it('the Almanac text passes the same list (FC-01; release step 6)', () => {
+    initGameDb();
+    const text = almanacText();
+    expect(text.length).toBeGreaterThan(150);
+    for (const s of text) {
       expect(BANNED_UI_TEXT.test(s), s).toBe(false);
       expect(EXHAUST_LABEL.test(s), s).toBe(false);
       expect(SPIRIT_SLEEPS.test(s), s).toBe(false);
@@ -107,39 +124,86 @@ describe('the duel copy module (plan 5.9)', () => {
   });
 });
 
-describe('player-facing strings outside the copy module (WP14-PHONE-08)', () => {
+describe('player-facing strings outside the copy module (WP14-PHONE-08, CONTENT-05)', () => {
   /**
-   * Literal text in the duel's components: JSX text and the attributes a player can see or hear
-   * (title, aria-label, aria-description, alt, placeholder), with `${…}` parts taken out. New
-   * player-facing text belongs in copy.ts; whatever literal text remains must still pass 0b.
+   * Literal text in every component of src/ui (each .tsx file under it but the dev Gallery and
+   * tests): string literals, the text parts of template literals, and JSX text, read from the
+   * parsed source so quotes in JSX text and `${…}` parts cannot confuse it. Module paths, object
+   * keys, type literals and code attributes (class, data-*, id, key, style, …) are skipped, and so
+   * is a string whose every word looks like code (a class list, an id, a key). New player-facing
+   * text belongs in copy.ts; whatever literal text remains must still pass 0b.
    */
-  const dir = new URL('./', import.meta.url);
-  const literals = (): Array<[string, string]> => {
-    const out: Array<[string, string]> = [];
-    for (const f of readdirSync(dir).filter((x) => x.endsWith('.tsx') && !x.includes('.test.'))) {
-      const src = readFileSync(new URL(f, dir), 'utf8')
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/^\s*\/\/.*$/gm, '');
-      const attr = /(?:title|aria-label|aria-description|alt|placeholder)=(?:"([^"]*)"|\{`([^`]*)`\}|\{'([^']*)'\}|\{"([^"]*)"\})/g;
-      for (const m of src.matchAll(attr)) out.push([f, (m[1] ?? m[2] ?? m[3] ?? m[4]).replace(/\$\{[^}]*\}/g, 'X')]);
-      for (const m of src.matchAll(/>\s*([A-Za-z][^<>{}]*?)\s*</g)) out.push([f, m[1]]);
-    }
-    return out;
+  const ui = fileURLToPath(new URL('../', import.meta.url));
+  const CODE_ATTR = /^(class|className|key|id|style|role|type|for|htmlFor|href|src|viewBox|d|fill|stroke|data-.*|aria-hidden|aria-live|inputMode|autoComplete|loading|decoding|width|height|x|y|cx|cy|r|rx|ry|points|transform)$/;
+  const CODE_WORD = /^[a-z][A-Za-z0-9]*(?:[-_:./][A-Za-z0-9]*)*$|^[.#[]|^[^A-Za-z]*$/;
+  const sources = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? sources(join(dir, e.name)) : e.name.endsWith('.tsx') && !e.name.includes('.test.') && e.name !== 'Gallery.tsx' ? [join(dir, e.name)] : [],
+    );
+  type AstNode = { type: string; [k: string]: unknown };
+  const textsOf = (file: string): string[] => {
+    const { program, errors } = parseSync(file, readFileSync(file, 'utf8'), { lang: 'tsx' });
+    expect(errors, file).toEqual([]);
+    const out: string[] = [];
+    const visit = (v: unknown): void => {
+      if (Array.isArray(v)) return v.forEach(visit);
+      if (!v || typeof v !== 'object' || typeof (v as AstNode).type !== 'string') return;
+      const n = v as AstNode;
+      switch (n.type) {
+        case 'ImportDeclaration':
+        case 'ExportAllDeclaration':
+        case 'ImportExpression':
+        case 'TSImportType':
+        case 'TSLiteralType':
+          return;
+        case 'JSXAttribute': {
+          const name = n.name as { type: string; name: unknown };
+          const id = name.type === 'JSXNamespacedName' ? (name.name as { name: string }).name : (name.name as string);
+          if (CODE_ATTR.test(id)) return;
+          break;
+        }
+        case 'Property':
+          if (!n.computed) return visit(n.value);
+          break;
+        case 'Literal':
+          if (typeof n.value === 'string') out.push(n.value);
+          return;
+        case 'TemplateLiteral':
+          for (const q of n.quasis as Array<{ value: { cooked: string | null; raw: string } }>) out.push(q.value.cooked ?? q.value.raw);
+          return visit(n.expressions);
+        case 'JSXText':
+          out.push((n.value as string).replace(/\s+/g, ' ').trim());
+          return;
+      }
+      for (const [k, c] of Object.entries(n)) if (k !== 'type' && k !== 'start' && k !== 'end') visit(c);
+    };
+    visit(program);
+    return out.filter((t) => /[A-Za-z]/.test(t) && !t.split(/\s+/).filter(Boolean).every((w) => CODE_WORD.test(w)));
   };
+  const literals = (): Array<[string, string]> =>
+    sources(ui).flatMap((f) => textsOf(f).map((t): [string, string] => [relative(ui, f).split(sep).join('/'), t]));
 
-  it('finds the literal text it scans', () => {
+  it('finds the literal text it scans, in every part of the UI', () => {
     const all = literals();
-    expect(all.length).toBeGreaterThan(40);
-    expect(all.some(([f, s]) => f === 'Bars.tsx' && s === 'Duel log')).toBe(true);
+    expect(all.length).toBeGreaterThan(400);
+    expect(all.some(([f, s]) => f === 'duel/Bars.tsx' && s === 'Duel log')).toBe(true);
+    // outside the duel: Settings, the run end and a shared component
+    expect(all.some(([f, s]) => f === 'screens/SettingsScreen.tsx' && s === 'Reset all progress?')).toBe(true);
+    expect(all.some(([f, s]) => f === 'screens/SettingsScreen.tsx' && s === 'Project Lotus · an original card duel in a moonlit garden.')).toBe(true);
+    expect(new Set(all.map(([f]) => f.split('/')[0])).size).toBeGreaterThanOrEqual(5);
+    // code is not text: class lists, test ids, module paths, keys
+    expect(all.some(([, s]) => s === 'counter is-button' || s === 'menu-tips' || s.startsWith('../'))).toBe(false);
   });
 
-  it('has no banned term in any literal of src/ui/duel/*.tsx', () => {
+  it('has no banned term in any literal of src/ui/**/*.tsx', () => {
     for (const [f, s] of literals()) {
       expect(BANNED_UI_TEXT.test(s), `${f}: ${s}`).toBe(false);
       expect(EXHAUST_LABEL.test(s), `${f}: ${s}`).toBe(false);
+      expect(OTHER_CARD_TYPES.test(s), `${f}: ${s}`).toBe(false);
     }
   });
 
+  const dir = new URL('./', import.meta.url);
   it('the hand preview and the Tailwind chip read their words from the copy module', () => {
     const preview = readFileSync(new URL('HandPreview.tsx', dir), 'utf8');
     expect(preview).not.toMatch(/'Play · choose target'|'Play shrine'/);

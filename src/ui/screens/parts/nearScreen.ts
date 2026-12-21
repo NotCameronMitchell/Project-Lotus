@@ -206,3 +206,19 @@ export function useProgressiveCount(total: number, deps: readonly unknown[]): nu
   }, [more, shownFrames]);
   return count;
 }
+
+/**
+ * How many of `total` items to render: `first` now (0: none until the next frame), then `step`
+ * more per frame that draws no face, until all are in (the Almanac's sections, P10-PROD-04).
+ * `first` may grow (a new target).
+ */
+export function useProgressive(total: number, first: number, step: number): number {
+  const [frames, setFrames] = useState(0);
+  const count = progressiveCount(total, frames, Math.max(0, first), step);
+  const more = count < total;
+  useEffect(() => {
+    if (!more) return undefined;
+    return work.addBackground(() => setFrames((f) => f + 1));
+  }, [more, frames]);
+  return count;
+}
